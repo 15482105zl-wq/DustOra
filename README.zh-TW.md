@@ -9,7 +9,7 @@
 ## 亮點
 
 - **不聯網也能全部用**：詞庫、手寫、語音識別、拍照識字、實時字幕都在手機上運行，完整版裝上就能離線用。
-- **自己訓練的九鍵模型**：九鍵用 DustOra 自己訓練的詞組模型，長句一口氣打完，逐鍵選詞。
+- **整句模型**：九鍵、14 鍵、26 鍵、雙拼都有整句模型，長句一口氣打完，逐鍵選詞。
 - **一個鍵盤，多種打法**：全拼 26 鍵、九鍵、14 鍵；六種內置雙拼，還能自建方案；五筆、筆畫、倉頡、注音；日語、英文、西班牙語。
 - **手寫一次寫好幾個字**：中文、英文、日語連寫，數學公式直接識別成 LaTeX，支持 S Pen。
 - **給聽障人士的實時字幕**：把周圍的話轉成字幕，自動區分說話人，通話時也能用，有人叫你名字時振動。
@@ -24,6 +24,9 @@
    - **完整版** `DustOra-<版本>-full-arm64-v8a.apk`：內置 SenseVoice 語音、手寫、聲紋、聯想模型和九鍵詞組模型，裝上就能離線用。邊說邊出字的 Paraformer 不內置，需要時在應用裡下載。
 2. 安裝後在系統設置裡啟用 **DustOra**，並把它設為當前輸入法。
 3. 以後在「設置 › 關於 › 檢查更新」更新，會從本倉庫的 Releases 下載和現在同一種（輕量／完整）的安裝包交給系統安裝。
+
+**怎麼認官方安裝包**：DustOra 只在本倉庫的 [Releases](https://github.com/15482105zl-wq/DustOra/releases) 發布，包名 `com.dustan.dustora`。
+正式簽名證書 SHA-256：`C9:5A:56:36:C8:09:2F:C4:E5:11:30:E6:D6:CF:9E:90:7E:08:E8:55:90:02:6C:ED:3E:5F:5A:AC:69:1B:B5:63`。
 
 > 帶谷歌服務的手機（三星、海外版機型等）從 2027 年起安裝未在谷歌登記的應用要先開一次「高級安裝」，國行手機和 adb 安裝不受影響，見 [谷歌開發者驗證與安裝](docs/android-developer-verification.md)。
 
@@ -72,7 +75,6 @@
 **剪貼板與同步**
 
 - 剪貼板歷史、固定、搜索、自定義分組，導出 TXT／Markdown／JSON；短信驗證碼在候選欄提示。
-- 和電腦端 DustOra（還沒公開）掃碼配對後，兩邊剪貼板互相同步。
 - Android 換機可用手機 ZIP。與其他平台交換資料時，在「備份與恢復」選擇[跨端 JSON](docs/portable-backup.schema.json)，分別合併輸入偏好、外觀和個人資料。匯出詞庫、短語、聯想和選詞記錄前需開啟「包含詞庫和學習記錄」。
 - 跨端 JSON 也能透過 WebDAV 手動上傳和合併。檔案未加密，不含帳號、剪貼簿和本機配置。匯入新增的拼音詞庫後，到詞庫管理套用變更。
 
@@ -98,7 +100,7 @@ git submodule update --init --recursive
 ./gradlew assembleOffline
 ```
 
-需要 JDK 17 和 NDK `29.0.14206865`。構建時會聯網下載霧凇拼音、日語詞庫、筆畫、倉頡碼錶和 sherpa-onnx 運行庫，按記錄的 SHA-256 校驗後打進安裝包。日常出包用倉庫根目錄的 `packager.cmd`（雙擊打開圖形界面，帶參數是命令行），預設見 `scripts/packager/config.json`；版本規則見 [打包與版本規則](docs/packaging.md)。
+需要 JDK 17 和 NDK `29.0.14206865`。構建時會聯網下載霧凇拼音、日語詞庫、筆畫、倉頡碼錶和 sherpa-onnx 運行庫，按記錄的 SHA-256 校驗後打進安裝包。版本規則見 [打包與版本規則](docs/packaging.md)。
 
 離線包 `assembleOffline` 在發佈包基礎上經 `app/src/offline/AndroidManifest.xml` 移除 `INTERNET` 權限，安裝後由系統禁止一切聯網：模型/詞庫下載、擴展商店、檢查更新、剪貼板同步均不可用，請配合完整版離線模型內置包使用，適合高敏感環境。
 
@@ -106,14 +108,10 @@ git submodule update --init --recursive
 
 源碼包名 `com.kingzcheung.xime`、插件標識、`xime.yaml` / `xime.custom.yaml` 和擴展商店協議沿用早期命名，安裝身份是 `com.dustan.dustora`。取捨見 [命名與身份記錄](docs/cyime-identity.md)。
 
-## 相關項目
+## 更多
 
-- 上游作者的前作：[Cyletix-Keyboard](https://github.com/Cyletix/Cyletix-Keyboard)（2024 年的鍵盤佈局研究，DustOra10 佈局出自這裡）、ASRInput（電腦上的語音字幕，字幕逐字出現的節奏沿用它）。
-- 社區 Linux 版：[tuxKOH/CyIME 的 linux-desktop-preview 分支](https://github.com/tuxKOH/CyIME/tree/feat/linux-desktop-preview)（IBus 拼音 + 電腦剪貼簿，tuxKOH 維護）。歡迎 Linux 版本的魔改，上游暫時不會維護 Linux 版本。
-
-## 貢獻
-
-見 [CONTRIBUTING.md](CONTRIBUTING.md)：先提 Issue，再提最小修改的 PR。
+- [使用說明](docs/usage.md)：各項功能在哪裡設置、怎麼用。
+- [貢獻](CONTRIBUTING.md)：先提 Issue，再提最小修改的 PR。
 
 ## 鳴謝
 
@@ -150,7 +148,7 @@ DustOra 用到了下面這些項目、數據和模型，感謝作者們的工作
 | [FrequencyWords](https://github.com/hermitdave/FrequencyWords) | Hermit Dave | 西班牙語補全詞表 | 代碼 MIT；詞表 CC BY-SA 4.0 |
 | [ChaiPUA 字體](https://github.com/tansongchen/input) | 譚淞宸（tansongchen） | 顯示五筆字根等擴展區字符 | 字體內未標明 |
 
-### 語料（訓練 DustOra 自己的模型）
+### 語料（整句模型的訓練語料）
 
 | 語料 | 作者 | 用在哪裡 | 許可證 |
 | --- | --- | --- | --- |
@@ -199,4 +197,4 @@ DustOra 的交互、外觀和鍵位參考過下面這些產品和方案：
 
 ## 許可證
 
-[GPLv3](LICENSE)。DustOra 基於 [CyIME](https://github.com/Cyletix/CyIME) 修改；CyIME 自 2026-09-21 起基於 [Xime](https://github.com/ximeiorg/Xime)（GPL-3.0）獨立開發，源文件中原有的版權聲明照常保留。第三方組件、數據和模型按各自的許可證分發，見上面的鳴謝和 `app/src/main/assets/NOTICE.txt`。注意智能聯想 base 模型（CC BY-NC-SA 4.0）和公式手寫模型（訓練數據 MathWriting 為 CC BY-NC-SA 4.0）不能用於商業用途。
+[GPLv3](LICENSE)。DustOra 自 2026-12-11 起基於 [CyIME](https://github.com/Cyletix/CyIME) 修改；CyIME 自 2026-09-21 起基於 [Xime](https://github.com/ximeiorg/Xime)（GPL-3.0）獨立開發，源文件中原有的版權聲明照常保留。第三方組件、數據和模型按各自的許可證分發，見上面的鳴謝和 `app/src/main/assets/NOTICE.txt`。注意智能聯想 base 模型（CC BY-NC-SA 4.0）和公式手寫模型（訓練數據 MathWriting 為 CC BY-NC-SA 4.0）不能用於商業用途。

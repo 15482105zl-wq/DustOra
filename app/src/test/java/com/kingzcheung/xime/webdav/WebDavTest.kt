@@ -36,7 +36,7 @@ class WebDavTest {
         assertTrue(entries[0].directory)
         val file = entries[1]
         assertFalse(file.directory)
-        assertEquals("DustOra备份-2026-11-25-101010.zip", file.name)
+        assertEquals("CyIME备份-2026-11-25-101010.zip", file.name)
         assertEquals(12345L, file.size)
         val expected = Calendar.getInstance(TimeZone.getTimeZone("GMT")).apply {
             clear(); set(2026, Calendar.NOVEMBER, 25, 1, 10, 10)

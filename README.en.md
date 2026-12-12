@@ -9,7 +9,7 @@
 ## Highlights
 
 - **Everything works offline**: dictionaries, handwriting, speech recognition, photo text recognition and live captions all run on the phone. The full package works offline right after install.
-- **Its own 9-key model**: 9-key input uses a phrase model trained for DustOra, so you can type a whole sentence and pick words key by key.
+- **Sentence models**: 9-key, 14-key, 26-key and Shuangpin all have sentence models, so you can type a whole sentence and pick words key by key.
 - **One keyboard, many ways to type**: 26-key Pinyin, 9-key, 14-key; six built-in Shuangpin layouts plus your own; Wubi, stroke, Cangjie, Zhuyin; Japanese, English and Spanish.
 - **Write several characters at once**: Chinese, English and Japanese handwriting in one go, math formulas recognized as LaTeX, S Pen support.
 - **Live captions for people who are hard of hearing**: turns speech around you into captions, tells speakers apart, works during calls, and vibrates when someone says your name.
@@ -24,6 +24,9 @@ Requires Android 9.0 (API 28) or later. Packages are ARM64 only.
    - **Full** `DustOra-<version>-full-arm64-v8a.apk`: bundles the SenseVoice voice model, handwriting, speaker, prediction and 9-key phrase models, so it works offline right away. The streaming Paraformer model is not bundled; download it in the app if you want text while you speak.
 2. Enable **DustOra** in the system settings and make it the current keyboard.
 3. Later updates: "Settings › About › Check for updates" downloads the same edition (lite or full) from this repo's Releases and hands it to the system installer.
+
+**Official packages**: DustOra is only released from this repo's [Releases](https://github.com/15482105zl-wq/DustOra/releases), package name `com.dustan.dustora`.
+Official signing certificate SHA-256: `C9:5A:56:36:C8:09:2F:C4:E5:11:30:E6:D6:CF:9E:90:7E:08:E8:55:90:02:6C:ED:3E:5F:5A:AC:69:1B:B5:63`.
 
 > On phones with Google services (Samsung, global models), apps from developers not registered with Google need a one-time "advanced flow" to install from 2027. Phones sold in mainland China and adb installs are not affected. See [Google developer verification](docs/android-developer-verification.md) (Chinese).
 
@@ -72,7 +75,6 @@ Features marked "off by default" have to be turned on in the settings.
 **Clipboard and sync**
 
 - Clipboard history, pinning, search, custom groups, export to TXT / Markdown / JSON; SMS codes show up in the candidate bar.
-- Pair with DustOra for Windows (not public yet) by QR code to sync the clipboard both ways.
 - Use a phone ZIP for Android migration or a [cross-device JSON file](docs/portable-backup.schema.json) to merge typing preferences, appearance and personal data separately. Enable “Include dictionaries and learning history” to export pinyin dictionaries, phrases, predictions and Rime selections.
 - You can also upload and merge JSON backups manually via WebDAV. Files are unencrypted and exclude accounts, clipboard contents and local layouts. Apply imported pinyin dictionaries in Dictionary Management.
 
@@ -98,7 +100,7 @@ git submodule update --init --recursive
 ./gradlew assembleOffline
 ```
 
-Needs JDK 17 and NDK `29.0.14206865`. The build downloads rime-ice, the Japanese dictionaries, the stroke and Cangjie tables and the sherpa-onnx runtime, checks them against recorded SHA-256 digests and packs them into the APK. Day-to-day packages are built with `packager.cmd` in the repo root (double-click for the GUI, or pass arguments); presets are in `scripts/packager/config.json`, version rules in [docs/packaging.md](docs/packaging.md) (Chinese).
+Needs JDK 17 and NDK `29.0.14206865`. The build downloads rime-ice, the Japanese dictionaries, the stroke and Cangjie tables and the sherpa-onnx runtime, checks them against recorded SHA-256 digests and packs them into the APK. Version rules in [docs/packaging.md](docs/packaging.md) (Chinese).
 
 The offline build `assembleOffline` adds `app/src/offline/AndroidManifest.xml` on top of release to remove the `INTERNET` permission, so the OS forbids all network access: model/dictionary downloads, the extension store, update checks and clipboard sync are unavailable. Pair it with the full offline-model package; suited to high-sensitivity environments.
 
@@ -106,12 +108,8 @@ Tech stack: Kotlin · Jetpack Compose · Material 3 · librime (JNI / C++) · ON
 
 The source namespace `com.kingzcheung.xime`, plugin IDs, `xime.yaml` / `xime.custom.yaml` and the extension store protocol keep their early names; the install ID is `com.dustan.dustora`. See [docs/cyime-identity.md](docs/cyime-identity.md) (Chinese).
 
-## Related projects
+## More
 
-- The upstream author's earlier work: [Cyletix-Keyboard](https://github.com/Cyletix/Cyletix-Keyboard) (2024 keyboard layout research, where the DustOra10 layout comes from) and ASRInput (desktop voice captions; DustOra's caption pacing follows it).
-- Community Linux port: [tuxKOH/CyIME, branch linux-desktop-preview](https://github.com/tuxKOH/CyIME/tree/feat/linux-desktop-preview) (IBus Pinyin + desktop clipboard, maintained by tuxKOH). Linux forks are welcome, but upstream doesn't maintain a Linux version for now.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) (Chinese): open an issue first, then a minimal pull request.
+- [User guide](docs/usage.md) (Chinese): where each feature is set and how to use it.
+- [Contributing](CONTRIBUTING.md) (Chinese): open an issue first, then a minimal pull request.
 

@@ -11,7 +11,7 @@
 目标是做出世界上最好用的开源输入法：最好的词库、最好的算法、最好的性能优化、最全面的多模态辅助输入、最好看的主题、音效、震动，最合理的排布，最全面的输入法，以及离线语音手写拍照识别。
 
 - **全功能离线服务**：词库、手写、语音识别、拍照识字、实时字幕都在手机上运行。完整版装上就能离线用；轻量版首次使用语音、翻译、拍照识别、日语等功能前，需在「扩展 › 模型」联网下载对应模型或词库，下载后离线使用。
-- **个人算法模型**：九键、14 键、26 键、双拼都用 DustOra 自己训练的整句模型，长句一口气打完，逐键选词。
+- **整句模型**：九键、14 键、26 键、双拼都有整句模型，长句一口气打完，逐键选词。
 - **多语言布局方案**：全拼 26 键、九键、14 键；六种内置双拼，还能自建方案；五笔、笔画、仓颉、注音；英语、日语、韩语、西班牙语、俄语、法语、德语、意大利语、越南语、马来语。
 - **手写**：中文、英文、日语连写，LaTeX公式识别，支持 S Pen。
 - **自定义外观**：固定、悬浮、分体三种放法，悬浮键盘能拖动、缩放、旋转；多套配色、玻璃效果、自己的图片做背景。
@@ -28,6 +28,7 @@
 3. 以后在「设置 › 关于 › 检查更新」更新，会从本仓库的 Releases 下载和现在同一种（轻量／完整）的安装包交给系统安装。
 
 **怎么认官方安装包**：DustOra 只在本仓库的 [Releases](https://github.com/15482105zl-wq/DustOra/releases) 发布，包名 `com.dustan.dustora`。
+正式签名证书 SHA-256：`C9:5A:56:36:C8:09:2F:C4:E5:11:30:E6:D6:CF:9E:90:7E:08:E8:55:90:02:6C:ED:3E:5F:5A:AC:69:1B:B5:63`。
 
 GitHub 上有很多 fork 在发自己改过的安装包，有的也叫 DustOra、用一样的版本号，还删掉了「非官方安装包」提示。别处下载的安装包请自行核对来源，出了问题请找它的发布者。查签名可以用 MT 管理器之类的工具看安装包的「签名信息」。
 
@@ -94,7 +95,6 @@ GitHub 上有很多 fork 在发自己改过的安装包，有的也叫 DustOra�
 **剪贴板与同步**
 
 - 剪贴板历史、固定、搜索、自定义分组，导出 TXT／Markdown／JSON；短信验证码在候选栏提示。
-- 和电脑端 DustOra（还没公开）扫码配对后，两边剪贴板互相同步。
 - Android 换机用手机 ZIP（包含自定义按键、符号预设、自建布局及其他设置）；只导出或迁移上下角标、滑动动作、固定符号栏和符号预设时，在「备份与恢复」用「自定义按键备份」（`.cyime-keys.json`）；和其他平台交换数据时，选择[跨端 JSON](docs/portable-backup.schema.json)，可以分别合并输入偏好、外观和个人数据。导出词库、短语、联想和选词记录前需开启「包含词库和学习记录」。
 - 跨端 JSON 也可通过 WebDAV 手动上传和合并。文件未加密，不含账号、剪贴板和本机布局。导入新增的拼音词库后，到词库管理应用更改。
 
@@ -107,8 +107,6 @@ GitHub 上有很多 fork 在发自己改过的安装包，有的也叫 DustOra�
 
 - [使用说明](docs/usage.md)：各项功能在哪里设置、怎么用。
 - [贡献](CONTRIBUTING.md)：先提 Issue，再提最小修改的 PR。
-- 上游作者的前作：[Cyletix-Keyboard](https://github.com/Cyletix/Cyletix-Keyboard)（2024 年的键盘布局研究，DustOra10 布局出自这里）、ASRInput（PC语音字幕软件，语音参数和矫正逻辑沿用此项目）。
-- 社区 Linux 版：[tuxKOH/CyIME 的 linux-desktop-preview 分支](https://github.com/tuxKOH/CyIME/tree/feat/linux-desktop-preview)（IBus 拼音 + 电脑剪贴板，tuxKOH 维护）。欢迎 Linux 版本的魔改，上游暂时不会维护 Linux 版本。
 
 <details>
 <summary>构建</summary>
@@ -128,7 +126,7 @@ git submodule update --init --recursive
 ./gradlew assembleOffline
 ```
 
-需要 JDK 17 和 NDK `29.0.14206865`。构建时会联网下载雾凇拼音、日语词库、笔画、仓颉码表和 sherpa-onnx 运行库，按记录的 SHA-256 校验后打进安装包。日常出包用仓库根目录的 `packager.cmd`（双击打开图形界面，带参数是命令行），预设见 `scripts/packager/config.json`；版本规则见 [打包与版本规则](docs/packaging.md)。
+需要 JDK 17 和 NDK `29.0.14206865`。构建时会联网下载雾凇拼音、日语词库、笔画、仓颉码表和 sherpa-onnx 运行库，按记录的 SHA-256 校验后打进安装包。版本规则见 [打包与版本规则](docs/packaging.md)。
 
 离线包 `assembleOffline` 在发布包基础上经 `app/src/offline/AndroidManifest.xml` 移除 `INTERNET` 权限，安装后由系统禁止一切联网：模型/词库下载、扩展商店、检查更新、剪贴板同步均不可用，请配合完整版离线模型内置包使用，适合高敏感环境。
 
@@ -192,7 +190,7 @@ DustOra 用到了下面这些项目、数据和模型，感谢作者们的工作
 | [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) | MDBG | 中→英释义 | CC BY-SA 4.0 |
 | [opus-mt-zh-en](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) | Helsinki-NLP | 常见短语的参考译文（电脑上离线生成） | CC BY 4.0 |
 
-### 语料（训练 DustOra 自己的模型）
+### 语料（整句模型的训练语料）
 
 | 语料 | 作者 | 用途 | 许可证 |
 | --- | --- | --- | --- |
@@ -278,5 +276,5 @@ DustOra 用到了下面这些项目、数据和模型，感谢作者们的工作
 
 ## 许可证
 
-[GPLv3](LICENSE)。DustOra 基于 [CyIME](https://github.com/Cyletix/CyIME) 修改；CyIME 自 2026-09-21 起基于 [Xime](https://github.com/ximeiorg/Xime)（GPL-3.0）独立开发，源文件中原有的版权声明照常保留。第三方组件、数据和模型按各自的许可证分发，见上面的鸣谢和 `app/src/main/assets/NOTICE.txt`。注意公式手写模型的训练数据 MathWriting 为 CC BY-NC-SA 4.0，不能用于商业用途。
+[GPLv3](LICENSE)。DustOra 自 2026-12-11 起基于 [CyIME](https://github.com/Cyletix/CyIME) 修改；CyIME 自 2026-09-21 起基于 [Xime](https://github.com/ximeiorg/Xime)（GPL-3.0）独立开发，源文件中原有的版权声明照常保留。第三方组件、数据和模型按各自的许可证分发，见上面的鸣谢和 `app/src/main/assets/NOTICE.txt`。注意公式手写模型的训练数据 MathWriting 为 CC BY-NC-SA 4.0，不能用于商业用途。
 

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "================================"
-echo "CyIME 测试运行脚本"
+echo "DustOra 测试运行脚本"
 echo "================================"
 echo ""
 
