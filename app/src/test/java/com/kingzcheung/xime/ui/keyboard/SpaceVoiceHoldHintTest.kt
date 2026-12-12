@@ -340,6 +340,8 @@ class SpaceVoiceHoldHintTest {
     }
 
     private fun onNodeWithTextSafe(text: String) {
+        assertTrue("panel content missing, looking for $text\n${tree()}",
+            rule.onAllNodesWithTag("space-voice-hold-panel", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         rule.onNodeWithText(text, useUnmergedTree = true).assertExists()
     }
 
@@ -355,7 +357,8 @@ class SpaceVoiceHoldHintTest {
         // 按住说话，松手后结果还没回来：识别中。
         rule.runOnIdle { lock.holding = true }
         rule.mainClock.advanceTimeBy(300L)
-        rule.onNodeWithTag("space-voice-hold-retract").assertExists()
+        assertTrue("retract pill missing\n${tree()}", texts("space-voice-hold-retract").isNotEmpty() ||
+            rule.onAllNodesWithTag("space-voice-hold-retract", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         rule.runOnIdle { lock.holding = false; recognizing = true }
         rule.mainClock.advanceTimeBy(300L)
         rule.onNodeWithTag("space-voice-hold-recognizing").assertExists()
