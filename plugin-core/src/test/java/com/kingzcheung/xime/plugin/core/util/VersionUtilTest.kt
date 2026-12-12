@@ -47,6 +47,16 @@ class VersionUtilTest {
     }
 
     @Test
+    fun `upstream base version gates plugin host range`() {
+        // 插件 min/maxHostVersion 是上游版本体系，用代码基线比，不用 DustOra 的 2.x。
+        val base = VersionUtil.UPSTREAM_BASE_VERSION
+        assertFalse(VersionUtil.isHostSupported(base, "1.17.0", null))
+        assertTrue(VersionUtil.isHostSupported(base, "1.16.0", null))
+        assertTrue(VersionUtil.isHostSupported(base, null, base))
+        assertFalse(VersionUtil.isHostSupported("2.0.0", null, base))
+    }
+
+    @Test
     fun `both bounds should reject outside and accept inside`() {
         assertFalse(VersionUtil.isHostSupported("2.5.0", "2.6.0", "2.9.0"))
         assertTrue(VersionUtil.isHostSupported("2.7.0", "2.6.0", "2.9.0"))

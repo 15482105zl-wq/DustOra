@@ -9,7 +9,18 @@ import android.content.Context
  */
 object VersionUtil {
 
-    /** 读取宿主 app 的 versionName。 */
+    /**
+     * 当前代码对应的上游基线版本。
+     *
+     * DustOra 自己的版本号（2.x）与上游 CyIME 的版本号（1.x）是两套体系：
+     * 商店索引、插件 min/maxHostVersion、方案 appVersion 等兼容性约束写的都是
+     * 上游版本，必须拿这个基线去比，不能拿 DustOra 的 versionName 比——
+     * 否则 2.0.0 大于一切 1.x 约束，要求上游 >=1.17.0 的插件会被误判兼容。
+     * 合并上游新版本时手动更新这里。
+     */
+    const val UPSTREAM_BASE_VERSION = "1.16.10"
+
+    /** 读取宿主 app 的 versionName（DustOra 自己的版本号，不用于上游兼容性判定）。 */
     fun getHostVersionName(context: Context): String? {
         return try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName

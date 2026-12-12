@@ -284,13 +284,20 @@ android {
         checkDependencies = true
     }
 
-    // 分架构打包
+    // 分架构打包。正式发布只编 arm64 轻量版（-PonlyAbi=arm64-v8a）；
+    // R8 冒烟在 x86_64 模拟器上装包，用 -PonlyAbi=x86_64 单独编一份不发布的。
     splits {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-            isUniversalApk = true
+            val onlyAbi = providers.gradleProperty("onlyAbi").orNull
+            if (onlyAbi != null) {
+                include(onlyAbi)
+                isUniversalApk = false
+            } else {
+                include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+                isUniversalApk = true
+            }
         }
     }
 }

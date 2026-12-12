@@ -197,6 +197,16 @@ class XimeIndexParserTest {
     }
 
     @Test
+    fun `compatibility uses upstream base version not DustOra version`() {
+        // 约束是上游版本体系：基线 1.16.10 对 >=1.17.0 必须判不兼容。
+        // 若误拿 DustOra 自己的 2.0.0 去比，会误判兼容——调用点必须传基线版本。
+        val base = com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION
+        assertFalse(XimeIndexParser.isCompatible(base, ">=1.17.0"))
+        assertTrue(XimeIndexParser.isCompatible("2.0.0", ">=1.17.0"))
+        assertTrue(XimeIndexParser.isCompatible(base, ">=1.16.0"))
+    }
+
+    @Test
     fun `minAppVersionLabel strips operator`() {
         assertEquals("2.3.0", XimeIndexParser.minAppVersionLabel(">=2.3.0"))
         assertEquals("9.9.9", XimeIndexParser.minAppVersionLabel(">=9.9.9"))

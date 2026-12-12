@@ -1,9 +1,15 @@
 name: Build and Release APK
 
+# 正式发布只手动触发：有人盯着跑通之前不挂 tag 自动发布。
+# 只发 arm64 轻量版一个包，资产名固定 DustOra-<版本>-arm64-v8a.apk，
+# 这是应用内更新检查唯一认的命名。
 on:
-  push:
-    tags:
-      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（不带 v 前缀，如 2.0.1；须与 build.gradle.kts 的 versionName 一致）'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -18,6 +24,41 @@ jobs:
         with:
           submodules: recursive
           fetch-depth: 0
+
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # tag 不带 v 前缀：应用内更新检查按纯数字段解析版本号，带 v 会解析失败。
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::版本号格式不对（不要带 v 前缀）：$VERSION"
+            exit 1
+          fi
+          VERSION_NAME=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
+          if [ "$VERSION" != "$VERSION_NAME" ]; then
+            echo "::error::输入版本 $VERSION 与 build.gradle.kts 的 versionName $VERSION_NAME 不一致"
+            exit 1
+          fi
+          if [ ! -f "docs/$VERSION.md" ]; then
+            echo "::error::缺 Release 正文 docs/$VERSION.md"
+            exit 1
+          fi
+          if git rev-parse "refs/tags/$VERSION" >/dev/null 2>&1; then
+            echo "::error::tag $VERSION 已存在，不覆盖已发布的版本"
+            exit 1
+          fi
+          VERSION_CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts | head -1)
+          PREV_TAG=$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+          if [ -n "$PREV_TAG" ]; then
+            PREV_CODE=$(git show "$PREV_TAG:app/build.gradle.kts" | grep -oP 'versionCode = \K[0-9]+' | head -1)
+            echo "上一版 $PREV_TAG versionCode=$PREV_CODE，本版 versionCode=$VERSION_CODE"
+            if [ "$VERSION_CODE" -le "$PREV_CODE" ]; then
+              echo "::error::versionCode 必须比上一版大"
+              exit 1
+            fi
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -69,10 +110,10 @@ jobs:
       - name: Setup signing keystore
         run: |
           cat > app/keystore.properties <<'EOF'
-          keyBase64=${{ secrets.SIGNING_KEY }}
-          storePassword=${{ secrets.KEY_STORE_PASSWORD }}
-          keyAlias=${{ secrets.ALIAS }}
-          keyPassword=${{ secrets.KEY_PASSWORD }}
+          keyBase64=${{ secrets.DUSTORA_KEYSTORE_BASE64 }}
+          storePassword=${{ secrets.DUSTORA_KEYSTORE_PASSWORD }}
+          keyAlias=${{ secrets.DUSTORA_KEY_ALIAS }}
+          keyPassword=${{ secrets.DUSTORA_KEY_PASSWORD }}
           EOF
 
       - name: Grant execute permission for gradlew
@@ -99,71 +140,57 @@ jobs:
           name: release-layout-gate
           path: app/build/outputs/androidTest-results/connected/
 
-      - name: Build Release APKs (Signed)
+      - name: Build Release APK (arm64 slim, signed)
         # A failed geometry test aborts this job before any release asset is built/uploaded.
         if: success()
         run: |
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease -PonlyAbi=arm64-v8a --no-daemon
           mkdir -p app/build/outputs/apk/distribution
-          cp app/build/outputs/apk/release/DustOra-*.apk app/build/outputs/apk/distribution/
+          cp "app/build/outputs/apk/release/DustOra-${{ env.VERSION }}-arm64-v8a.apk" app/build/outputs/apk/distribution/
 
-      - name: Required offline edition gate
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          APK="app/build/outputs/apk/distribution/DustOra-${{ env.VERSION }}-arm64-v8a.apk"
+          OUT=$("$APKSIGNER" verify --verbose --min-sdk-version 23 --print-certs "$APK")
+          # vivo OriginOS rejects APKs without a v1 (JAR) signature as 「安装包缺乏开发者证书」.
+          # --min-sdk-version 23: for minSdk >= 24 apksigner skips v1 and always reports it false.
+          echo "$OUT" | grep -q 'Verified using v1 scheme (JAR signing): true'
+          echo "$OUT" | grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true'
+          echo "Verified: $APK"
+
+      # R8 寄存器陷阱只在 release（minify）构建出现：函数被内联到 257 个寄存器时
+      # ART 校验失败、弹键盘闪退，debug 构建和单测都抓不到（见 app/proguard-rules.pro）。
+      # 模拟器是 x86_64，单独编一份不发布的 x86_64 release 包装上冒烟：
+      # 装包、启用并设为默认输入法、启动主界面、确认进程活着且输入法服务已注册。
+      - name: Build Release APK for R8 smoke (x86_64, not published)
+        run: ./gradlew assembleRelease -PonlyAbi=x86_64 --no-daemon
+
+      - name: R8 smoke on emulator (install release APK, enable IME)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29
           arch: x86_64
           profile: pixel_3a
-          script: ./gradlew :app:connectedDebugAndroidTest -PbundleModels=true -PpythonExecutable=python3 -Pandroid.testInstrumentationRunnerArguments.class=com.kingzcheung.xime.ui.LayoutGeometryGateTest,com.kingzcheung.xime.ui.PanelLayoutAuditTest,com.kingzcheung.xime.ui.ExpandedCandidateLayoutTest,com.kingzcheung.xime.ui.OfflineEditionTest,com.kingzcheung.xime.ui.VisualStyleIntegrationTest,com.kingzcheung.xime.ui.IconAppearanceTest --no-daemon
-
-      - name: Build offline Release APKs
-        run: |
-          ./gradlew assembleRelease -PbundleModels=true -PpythonExecutable=python3 --no-daemon
-          cp app/build/outputs/apk/release/DustOra-*-full-*.apk app/build/outputs/apk/distribution/
-
-      - name: Build Plugin XIPKs (Unsigned)
-        run: bash scripts/build-plugins.sh
-
-      - name: Verify APK signatures
-        run: |
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
-          for apk in app/build/outputs/apk/distribution/DustOra-*.apk; do
-            OUT=$("$APKSIGNER" verify --verbose --min-sdk-version 23 --print-certs "$apk")
-            # vivo OriginOS rejects APKs without a v1 (JAR) signature as 「安装包缺乏开发者证书」.
-            # --min-sdk-version 23: for minSdk >= 24 apksigner skips v1 and always reports it false.
-            echo "$OUT" | grep -q 'Verified using v1 scheme (JAR signing): true'
-            echo "$OUT" | grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true'
-            echo "Verified: $apk"
-          done
-
-      - name: Get version from tag
-        id: get_version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
-
-      - name: Find APKs and plugin XIPKs
-        id: find_apks
-        run: |
-          MAIN_APKS=$(find app/build/outputs/apk/distribution -name "DustOra-*.apk" -type f | sort | tr '\n' ',' | sed 's/,$//')
-          PLUGIN_XIPKS=$(find build/plugin-release -name "*.xipk" -type f | sort | tr '\n' ',' | sed 's/,$//')
-
-          echo "main_apks=$MAIN_APKS" >> $GITHUB_OUTPUT
-          echo "plugin_xipks=$PLUGIN_XIPKS" >> $GITHUB_OUTPUT
-
-          if [ -z "$MAIN_APKS" ]; then
-            echo "::warning::No main app APKs found!"
-          fi
-          if [ -z "$PLUGIN_XIPKS" ]; then
-            echo "::warning::No plugin XIPKs found!"
-          fi
+          script: |
+            adb install -r "app/build/outputs/apk/release/DustOra-${{ env.VERSION }}-x86_64.apk"
+            adb shell ime enable com.dustan.dustora/com.kingzcheung.xime.service.XimeInputMethodService
+            adb shell ime set com.dustan.dustora/com.kingzcheung.xime.service.XimeInputMethodService
+            adb shell am start -n com.dustan.dustora/com.kingzcheung.xime.MainActivity
+            sleep 8
+            adb shell pidof com.dustan.dustora
+            adb shell dumpsys input_method | grep -q com.dustan.dustora
+            adb shell dumpsys activity processes | grep -q com.dustan.dustora
 
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
-          name: DustOra ${{ steps.get_version.outputs.VERSION }}
+          tag_name: ${{ env.VERSION }}
+          name: DustOra ${{ env.VERSION }}
+          body_path: docs/${{ env.VERSION }}.md
           generate_release_notes: false
-          files: |
-            ${{ steps.find_apks.outputs.main_apks }}
-            ${{ steps.find_apks.outputs.plugin_xipks }}
-          overwrite: true
+          files: app/build/outputs/apk/distribution/DustOra-${{ env.VERSION }}-arm64-v8a.apk
+          overwrite: false
           draft: false
           prerelease: false
         env:

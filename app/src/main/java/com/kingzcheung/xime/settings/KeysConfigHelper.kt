@@ -11,7 +11,6 @@ import com.charleskorn.kaml.YamlList
 import com.charleskorn.kaml.YamlMap
 import com.charleskorn.kaml.YamlNode
 import com.charleskorn.kaml.YamlScalar
-import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.keyboard.GestureAction
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.serialization.DeserializationStrategy
@@ -1079,8 +1078,10 @@ object KeysConfigHelper {
             val merged = try { loadMergedConfig(context) } catch (_: YamlException) { null }
             val meta = merged?.metadata
             if (meta != null && meta.appVersion.isNotBlank()) {
-                if (!checkVersionConstraint(BuildConfig.VERSION_NAME, meta.appVersion)) {
-                    Log.w(TAG, "Config requires app_version ${meta.appVersion}, current is ${BuildConfig.VERSION_NAME}")
+                // 约束是上游版本体系，用代码基线版本比，不能用 DustOra 自己的版本号
+                val baseVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION
+                if (!checkVersionConstraint(baseVersion, meta.appVersion)) {
+                    Log.w(TAG, "Config requires app_version ${meta.appVersion}, upstream base is $baseVersion")
                 }
             }
             _configVersion.value++

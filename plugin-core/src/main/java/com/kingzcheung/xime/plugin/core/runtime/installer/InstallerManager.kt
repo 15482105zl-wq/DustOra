@@ -359,10 +359,9 @@ class InstallerManager(
         }
         val pluginDir = getPluginDirectory(pluginId)
 
-        // 校验插件声明的宿主版本范围
-        val hostVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(context)
-        if (hostVersion != null &&
-            !com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupported(
+        // 校验插件声明的宿主版本范围（约束是上游版本体系，用代码基线版本比）
+        val hostVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION
+        if (!com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupported(
                 hostVersion, pluginConfig.minHostVersion, pluginConfig.maxHostVersion
             )
         ) {

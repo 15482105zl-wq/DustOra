@@ -3,7 +3,6 @@ package com.kingzcheung.xime.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
 import com.kingzcheung.xime.settings.MarketPluginItem
 import com.kingzcheung.xime.settings.PluginsDirectIndex
@@ -53,7 +52,12 @@ class PluginMarketViewModel(app: Application) : AndroidViewModel(app) {
         val installed = installedVersions()
         val items = index.plugins.distinctBy { it.id }
             .filter { it.id.isNotBlank() && it.id !in XimeIndexSource.RETIRED_PLUGIN_IDS }.map {
-            XimeIndexParser.toPluginItem(it, BuildConfig.VERSION_NAME, installed)
+            // 约束是上游版本体系，用代码基线版本比，不能用 DustOra 自己的版本号
+            XimeIndexParser.toPluginItem(
+                it,
+                com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION,
+                installed
+            )
         }
         state.update { it.copy(plugins = items, source = source) }
     }
