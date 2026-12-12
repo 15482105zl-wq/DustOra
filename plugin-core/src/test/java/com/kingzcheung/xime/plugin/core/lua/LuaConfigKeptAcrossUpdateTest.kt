@@ -76,9 +76,9 @@ class LuaConfigKeptAcrossUpdateTest {
         "model" to "deepseek-chat",
     )
 
-    /** 108 带的插件原包（store/plugins/packages 里的 xipk）解到临时目录。 */
+    /** 108 带的插件原包（测试夹具，商店只留最新版）解到临时目录。 */
     private fun shippedPackage(name: String): File {
-        val xipk = File("../store/plugins/packages/$name.xipk")
+        val xipk = File("src/test/resources/fixtures/$name.xipk")
         assertTrue("应有原包: ${xipk.absolutePath}", xipk.isFile)
         val dir = Files.createTempDirectory("xipk-$name").toFile().also { tempDirs += it }
         ZipFile(xipk).use { zip ->

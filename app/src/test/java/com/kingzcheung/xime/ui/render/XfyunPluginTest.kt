@@ -60,7 +60,7 @@ class XfyunPluginTest {
     }
 
     @Test fun installedPreXfyunPluginsStillUseTheirOriginalCustomApi() {
-        val root = listOf(File("../store/plugins/packages"), File("store/plugins/packages")).first { it.isDirectory }
+        val root = File("src/test/resources/fixtures")
         values["baseUrl"] = "https://compatible.example.test/v1"
         values["model"] = "existing-model"
         for ((name, version) in mapOf("ai-rewrite" to "0.3.2", "translate" to "0.3.0")) {
