@@ -323,61 +323,52 @@ class SpaceVoiceHoldHintTest {
                     modifier = Modifier.matchParentSize())
             }
         }
+        // 先让首帧组合跑完再翻状态：setContent 后立刻停时钟，面板根本不会组合出来。
+        rule.waitForIdle()
     }
 
     @Test fun `right pill says send with the paper plane when the field can send, newline otherwise`() {
         setPanelOnly()
-        rule.mainClock.autoAdvance = false
         rule.runOnIdle { lock.holding = true }
-        rule.mainClock.advanceTimeBy(300L)
-        onNodeWithTextSafe("换行")
+        rule.waitForIdle()
+        rule.onNodeWithText("换行", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("space-voice-hold-release-hint").assertTextEquals("松手结束")
         rule.runOnIdle { rightIsSend = true }
-        rule.mainClock.advanceTimeBy(300L)
-        onNodeWithTextSafe("发送")
+        rule.waitForIdle()
+        rule.onNodeWithText("发送", useUnmergedTree = true).assertExists()
         rule.runOnIdle { lock.holding = false }
-        settle()
-    }
-
-    private fun onNodeWithTextSafe(text: String) {
-        assertTrue("panel content missing, looking for $text\n${tree()}",
-            rule.onAllNodesWithTag("space-voice-hold-panel", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-        rule.onNodeWithText(text, useUnmergedTree = true).assertExists()
+        rule.waitForIdle()
     }
 
     @Test fun `recognizing shows after release until the result lands, and never on its own`() {
         setPanelOnly()
-        rule.mainClock.autoAdvance = false
         // 没按住过（工具栏点按结束那条路）：识别中不自己冒出来。
         rule.runOnIdle { recognizing = true }
-        rule.mainClock.advanceTimeBy(300L)
+        rule.waitForIdle()
         rule.onNodeWithTag("space-voice-hold-recognizing").assertDoesNotExist()
-        rule.runOnIdle { recognizing = false }
-        rule.mainClock.advanceTimeBy(300L)
-        // 按住说话，松手后结果还没回来：识别中。
-        rule.runOnIdle { lock.holding = true }
-        rule.mainClock.advanceTimeBy(300L)
-        assertTrue("retract pill missing\n${tree()}", texts("space-voice-hold-retract").isNotEmpty() ||
-            rule.onAllNodesWithTag("space-voice-hold-retract", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        rule.runOnIdle { recognizing = false; lock.holding = true }
+        rule.waitForIdle()
+        rule.onNodeWithTag("space-voice-hold-retract").assertExists()
+        // 松手后结果还没回来：识别中。
         rule.runOnIdle { lock.holding = false; recognizing = true }
-        rule.mainClock.advanceTimeBy(300L)
+        rule.waitForIdle()
         rule.onNodeWithTag("space-voice-hold-recognizing").assertExists()
         // 结果上屏或出错：识别中消失，面板收起。
         rule.runOnIdle { recognizing = false }
-        settle()
+        rule.waitForIdle()
         rule.onNodeWithTag("space-voice-hold-recognizing").assertDoesNotExist()
         rule.onNodeWithTag("space-voice-hold-panel").assertDoesNotExist()
     }
 
     @Test fun `recognizing gives the keyboard back after about a second and a half`() {
         setPanelOnly()
-        rule.mainClock.autoAdvance = false
         rule.runOnIdle { lock.holding = true }
-        rule.mainClock.advanceTimeBy(300L)
+        rule.waitForIdle()
         rule.runOnIdle { lock.holding = false; recognizing = true }
-        rule.mainClock.advanceTimeBy(300L)
+        rule.waitForIdle()
         rule.onNodeWithTag("space-voice-hold-recognizing").assertExists()
         // 结果一直不回来：约 1.5 秒后先收面板，不卡住（发送照旧等结果上屏后执行）。
+        rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1600L)
         rule.mainClock.advanceTimeBy(300L)
         rule.onNodeWithTag("space-voice-hold-recognizing").assertDoesNotExist()
