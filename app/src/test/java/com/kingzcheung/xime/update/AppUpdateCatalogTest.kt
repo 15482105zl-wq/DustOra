@@ -174,4 +174,38 @@ class AppUpdateCatalogTest {
         assertEquals(listOf("1.15.102", "1.15.101"), latest.notes.map { it.version })
         assertEquals("1.15.102", AppUpdateCatalog.latest(manifest, false, listOf("arm64-v8a"))!!.version)
     }
+
+    // 备用线路的静态版本清单（update/latest.json，经 jsDelivr 分发）。
+    private val staticLatest = """{"version":"2.0.1","tag":"2.0.1","notes":"- 修了甲\n- 修了乙","assets":[
+        {"name":"DustOra-2.0.1-arm64-v8a.apk","size":194323856,"sha256":"ABCDEF"},
+        {"name":"DustOra-2.0.1-full-arm64-v8a.apk","size":700000000,"sha256":"123456"}]}"""
+
+    @Test
+    fun staticManifestPicksSameEditionAndBuildsGithubUrl() {
+        val lite = AppUpdateCatalog.latestFromStatic(staticLatest, full = false, abis = listOf("arm64-v8a"), current = "2.0.0")!!
+        assertEquals("2.0.1", lite.version)
+        assertEquals("DustOra-2.0.1-arm64-v8a.apk", lite.asset!!.name)
+        assertEquals("https://github.com/15482105zl-wq/DustOra/releases/download/2.0.1/DustOra-2.0.1-arm64-v8a.apk", lite.asset!!.url)
+        assertEquals(194323856L, lite.asset!!.sizeBytes)
+        assertEquals("abcdef", lite.asset!!.sha256)
+        assertEquals("DustOra-2.0.1-full-arm64-v8a.apk", lite.otherEdition!!.name)
+        assertEquals(listOf("2.0.1"), lite.notes.map { it.version })
+        val full = AppUpdateCatalog.latestFromStatic(staticLatest, full = true, abis = listOf("arm64-v8a"))!!
+        assertEquals("DustOra-2.0.1-full-arm64-v8a.apk", full.asset!!.name)
+    }
+
+    @Test
+    fun staticManifestStaleOrBroken() {
+        // 清单比已装的旧：照样解析，调用方靠版本号判断，不误报更新，说明也不收。
+        val stale = AppUpdateCatalog.latestFromStatic(staticLatest, false, listOf("arm64-v8a"), current = "2.0.2")!!
+        assertFalse(AppUpdateCatalog.isNewer(stale.version, "2.0.2"))
+        assertTrue(stale.notes.isEmpty())
+        // 坏清单返回 null，调用方据此把原始错误抛出去。
+        assertNull(AppUpdateCatalog.latestFromStatic("not json", false, listOf("arm64-v8a")))
+        assertNull(AppUpdateCatalog.latestFromStatic("""{"tag":"windows-2026.10.30","assets":[]}""", false, listOf("arm64-v8a")))
+        // 没有对应架构的包时只给发布页。
+        val noAbi = AppUpdateCatalog.latestFromStatic(staticLatest, false, listOf("x86_64"))!!
+        assertNull(noAbi.asset)
+        assertEquals("https://github.com/15482105zl-wq/DustOra/releases/tag/2.0.1", noAbi.pageUrl)
+    }
 }

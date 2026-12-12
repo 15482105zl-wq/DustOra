@@ -1,4 +1,4 @@
-﻿name: Build and Test APK
+name: Build and Test APK
 
 on:
   push:
@@ -73,6 +73,11 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
         
+      - name: Check -PonlyAbi configuration (release.yml path)
+        # release.yml 用 -PonlyAbi=arm64-v8a 单架构打包；它与 ndk abiFilters 冲突时
+        # 配置阶段就报错。dry-run 只走配置、不真编，日常 CI 里顺带验这条路不挂。
+        run: ./gradlew :app:assembleRelease -PonlyAbi=arm64-v8a --dry-run --no-daemon
+
       - name: Run Unit Tests
         run: ./gradlew :app:testDebugUnitTest :plugin-core:testDebugUnitTest --no-daemon
         
@@ -96,6 +101,33 @@ jobs:
 
       - name: Build Full Debug APKs
         run: ./gradlew assembleDebug -PbundleModels=true -PpythonExecutable=python3 --no-daemon
+
+      - name: Check 16KB page alignment (arm64 .so, report only)
+        # targetSdk 35：16KB 页面设备上 ELF LOAD 段对齐不足的 .so 加载不了。
+        # 先只报告不拦构建（预编译库改不了也要先看清哪些不过），结果逐个库打在日志里。
+        if: always()
+        continue-on-error: true
+        run: |
+          shopt -s nullglob
+          for apk in app/build/outputs/apk/debug/*arm64-v8a.apk; do
+            echo "== $apk"
+            rm -rf /tmp/so16k && mkdir -p /tmp/so16k
+            unzip -o -q "$apk" 'lib/arm64-v8a/*.so' -d /tmp/so16k || { echo "  (no arm64 .so)"; continue; }
+            for so in /tmp/so16k/lib/arm64-v8a/*.so; do
+              name=$(basename "$so")
+              aligns=$(readelf -lW "$so" | awk '$1=="LOAD"{print $NF}')
+              bad=""
+              for a in $aligns; do
+                v=$((a))
+                if [ "$v" -lt 16384 ]; then bad="$bad $a"; fi
+              done
+              if [ -n "$bad" ]; then
+                echo "  FAIL $name LOAD aligns:$aligns"
+              else
+                echo "  PASS $name LOAD aligns:$aligns"
+              fi
+            done
+          done
 
       - name: Build Plugin XIPKs
         run: bash scripts/build-plugins.sh

@@ -259,7 +259,11 @@ object XimeIndexSource {
                 // 只管工具类（键盘菜单里有按钮的）；语音等单选类仍在各自的设置页里选用。
                 // 以前装过但从没拨过开关的（旧版市场装完默认停用）也算，再装一次就能用；拨过的不动。
                 val neverChosen = !com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.hasChoice(context, pluginId)
-                if ((firstInstall || neverChosen) && PluginManager.getAllInstallPlugins().find { it.id == pluginId }?.type == "tool") {
+                val installedInfo = PluginManager.getAllInstallPlugins().find { it.id == pluginId }
+                // 通讯录插件不在这里自动启用：打开它要先拿到通讯录权限（设置页的权限流程把关），
+                // 装完直接显示已开却没权限、实际不起作用。只安装，用户打开时再要权限。
+                val needsContactsPermission = installedInfo?.capabilities?.contacts == true
+                if ((firstInstall || neverChosen) && !needsContactsPermission && installedInfo?.type == "tool") {
                     SettingsPreferences.setPluginEnabled(context, pluginId, true)
                     PluginManager.launchPlugin(pluginId)
                 }

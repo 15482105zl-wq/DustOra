@@ -118,9 +118,12 @@ android {
         testInstrumentationRunner = if (providers.gradleProperty("uiRenderingOnly").orNull == "true")
             "com.kingzcheung.xime.ui.UiRenderingTestRunner" else "androidx.test.runner.AndroidJUnitRunner"
 
-        // NDK 配置
+        // NDK 配置。-PonlyAbi 单架构打包时 abiFilters 必须同步收窄到同一个架构，
+        // 否则与 splits 的 include 冲突、配置阶段直接报错（release.yml 走的就是这条路）。
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            val onlyAbi = providers.gradleProperty("onlyAbi").orNull
+            abiFilters += if (onlyAbi != null) listOf(onlyAbi)
+                else listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
         }
 
         // 构建信息
@@ -383,7 +386,7 @@ dependencies {
     // ZXing for QR code generation
     implementation("com.google.zxing:core:3.5.4")
     // Bundled OCR works without Play Services or a first-use model download.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+    implementation(libs.onnxruntime.android)
     implementation("org.opencv:opencv:4.12.0")
     implementation("androidx.camera:camera-camera2:1.6.2")
     implementation("androidx.camera:camera-lifecycle:1.6.2")

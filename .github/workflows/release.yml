@@ -195,3 +195,47 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # 应用内更新的备用线路读仓库里的静态版本清单（经 jsDelivr 分发）：
+      # 每次发版把最新版信息写回 update/latest.json，免得清单过期。
+      - name: Update static latest.json (update-check fallback)
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/distribution/DustOra-${{ env.VERSION }}-arm64-v8a.apk"
+          mkdir -p update
+          VERSION="${{ env.VERSION }}" APK="$APK" python3 - <<'PY'
+          import hashlib, json, os
+          version = os.environ["VERSION"]
+          apk = os.environ["APK"]
+          digest = hashlib.sha256()
+          with open(apk, "rb") as f:
+              for chunk in iter(lambda: f.read(1 << 20), b""):
+                  digest.update(chunk)
+          notes = ""
+          notes_path = f"docs/{version}.md"
+          if os.path.exists(notes_path):
+              notes = open(notes_path, encoding="utf-8").read().strip()
+          data = {
+              "version": version,
+              "tag": version,
+              "notes": notes,
+              "assets": [{
+                  "name": os.path.basename(apk),
+                  "size": os.path.getsize(apk),
+                  "sha256": digest.hexdigest(),
+              }],
+          }
+          with open("update/latest.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(json.dumps(data, ensure_ascii=False))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add update/latest.json
+          if git diff --cached --quiet; then
+            echo "latest.json unchanged"
+          else
+            git commit -m "chore: update/latest.json 更新到 ${{ env.VERSION }} [skip ci]"
+            git push origin HEAD:main
+          fi

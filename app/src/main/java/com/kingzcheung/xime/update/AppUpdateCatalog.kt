@@ -9,7 +9,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-/** 一个已公开的 Android 正式版（来自 GitHub 或魔搭上的同一份副本）。 */
+/** 一个已公开的 Android 正式版（来自 GitHub Releases，或备用线路的静态版本清单）。 */
 data class AppRelease(
     val version: String,
     val tag: String,
@@ -40,11 +40,16 @@ data class AppReleaseAsset(
 /**
  * 不需要自己的服务器：版本信息直接取咱们 fork 的 GitHub Releases。
  * 同一个仓库里还有 Windows 版（windows-日期）和模型（models）的发布，只认 x.y.z 标签；草稿和预发布不算。
- * 不走魔搭副本（那是上游的）：只查 GitHub。
+ * 不走魔搭副本（那是上游的）。GitHub API 无令牌每 IP 每小时 60 次、共享 IP 易被限流，
+ * 国内直连也不稳：API 查不到时改读仓库里的静态版本清单 update/latest.json（经 jsDelivr 分发，
+ * 发布流程每次发版时自动更新），见 [latestFromStatic]。
  */
 object AppUpdateCatalog {
     const val RELEASES_API = "https://api.github.com/repos/15482105zl-wq/DustOra/releases?per_page=30"
     const val RELEASES_PAGE = "https://github.com/15482105zl-wq/DustOra/releases"
+
+    /** 备用线路：仓库里的静态版本清单，经 jsDelivr 分发；只在 GitHub API 查不到时用。 */
+    const val STATIC_LATEST_URL = "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustOra@main/update/latest.json"
 
     fun releasesPage(): String = RELEASES_PAGE
 
@@ -106,6 +111,34 @@ object AppUpdateCatalog {
             .distinctBy { it.version }
             .sortedWith { a, b -> compareVersions(b.version, a.version) }
         return newest.copy(notes = notes)
+    }
+
+    /**
+     * 备用线路的静态版本清单（update/latest.json）：只记最新一版，
+     * 形如 {"version":"2.0.1","tag":"2.0.1","notes":"…","assets":[{"name":"DustOra-2.0.1-arm64-v8a.apk","size":1,"sha256":"…"}]}。
+     * 安装包地址按 tag 与文件名拼 GitHub 下载链接，挑选规则与 [latest] 相同。
+     * 清单过期（比已装的旧）时照样返回，调用方按版本号判断有没有更新。
+     */
+    fun latestFromStatic(staticJson: String, full: Boolean, abis: List<String>, current: String? = null): AppRelease? {
+        val root = runCatching { json.parseToJsonElement(staticJson) as? JsonObject }.getOrNull() ?: return null
+        val tag = root.text("tag") ?: return null
+        val version = androidTag.find(tag)?.groupValues?.get(1) ?: return null
+        val assets = runCatching { root["assets"]?.jsonArray }.getOrNull().orEmpty()
+            .mapNotNull { it as? JsonObject }
+            .mapNotNull { asset ->
+                val name = asset.text("name") ?: return@mapNotNull null
+                val match = apkName.find(name) ?: return@mapNotNull null
+                val sha = asset.text("sha256")?.lowercase()?.takeIf { it.isNotBlank() }
+                Triple(match.groupValues[1] == "-full", match.groupValues[2],
+                    AppReleaseAsset(name, githubAssetUrl(tag, name), asset.number("size") ?: 0L, sha))
+            }
+        fun pick(edition: Boolean): AppReleaseAsset? = (abis + "universal").firstNotNullOfOrNull { abi ->
+            assets.firstOrNull { it.first == edition && it.second == abi }?.third
+        }
+        val note = root.text("notes")?.trim()?.takeIf { it.isNotEmpty() }
+            ?.takeIf { current == null || isNewer(version, current) }
+            ?.let { ReleaseNote(version, it) }
+        return AppRelease(version, tag, "$RELEASES_PAGE/tag/$tag", pick(full), listOfNotNull(note), pick(!full))
     }
 
     private fun parseRelease(release: JsonObject, full: Boolean, abis: List<String>): AppRelease? {

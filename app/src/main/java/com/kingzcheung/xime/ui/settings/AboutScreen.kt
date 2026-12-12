@@ -146,6 +146,81 @@ object AppInfo {
             name = "Xime（DustOra 基于它开发）",
             license = "GPL-3.0",
             url = "https://github.com/ximeiorg/Xime"
+        ),
+        LicenseItem(
+            name = "ONNX Runtime",
+            license = "MIT",
+            url = "https://github.com/microsoft/onnxruntime"
+        ),
+        LicenseItem(
+            name = "sherpa-onnx",
+            license = "Apache-2.0",
+            url = "https://github.com/k2-fsa/sherpa-onnx"
+        ),
+        LicenseItem(
+            name = "OpenCV",
+            license = "Apache-2.0",
+            url = "https://github.com/opencv/opencv"
+        ),
+        LicenseItem(
+            name = "slimt（离线翻译引擎 libcytranslate）",
+            license = "GPL-2.0",
+            url = "https://github.com/jerinphilip/slimt"
+        ),
+        LicenseItem(
+            name = "Sora Editor（方案文件编辑器，未修改使用）",
+            license = "LGPL-2.1-or-later",
+            url = "https://github.com/Rosemoe/sora-editor"
+        ),
+        LicenseItem(
+            name = "luaj（插件脚本运行库）",
+            license = "MIT",
+            url = "https://github.com/luaj/luaj"
+        ),
+        LicenseItem(
+            name = "OkHttp",
+            license = "Apache-2.0",
+            url = "https://github.com/square/okhttp"
+        ),
+        LicenseItem(
+            name = "ZXing",
+            license = "Apache-2.0",
+            url = "https://github.com/zxing/zxing"
+        ),
+        LicenseItem(
+            name = "AndroidX Room",
+            license = "Apache-2.0",
+            url = "https://developer.android.com/jetpack/androidx/releases/room"
+        ),
+        LicenseItem(
+            name = "AndroidX CameraX",
+            license = "Apache-2.0（原生代码含 BSD-3-Clause）",
+            url = "https://developer.android.com/jetpack/androidx/releases/camera"
+        ),
+        LicenseItem(
+            name = "Coil",
+            license = "Apache-2.0",
+            url = "https://github.com/coil-kt/coil"
+        ),
+        LicenseItem(
+            name = "Apache Commons Compress",
+            license = "Apache-2.0",
+            url = "https://commons.apache.org/proper/commons-compress/"
+        ),
+        LicenseItem(
+            name = "kotlinx.serialization / kotlinx.coroutines",
+            license = "Apache-2.0",
+            url = "https://github.com/Kotlin/kotlinx.serialization"
+        ),
+        LicenseItem(
+            name = "kaml",
+            license = "Apache-2.0",
+            url = "https://github.com/charleskorn/kaml"
+        ),
+        LicenseItem(
+            name = "exp4j",
+            license = "Apache-2.0",
+            url = "https://github.com/fasseg/exp4j"
         )
     )
 }
@@ -214,7 +289,7 @@ fun AboutContent(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "DustOra 是一款开源 Android 输入法。拼音、九键、双拼、五笔、仓颉、注音、英文都能打；词库、手写、语音都在手机上运行，模型也在本机运行，不联网也能全部使用。基于 Rime 引擎，遵循 GNU GPLv3 开源协议。",
+                            text = "DustOra 是一款开源 Android 输入法。拼音、九键、双拼、五笔、仓颉、注音、英文都能打；词库、手写、语音等模型都在手机上运行。轻量版首次使用语音、翻译、拍照识别、日语等功能前，需要联网下载对应的模型或词库，下载后即可离线使用。基于 Rime 引擎，遵循 GNU GPLv3 开源协议。",
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -529,7 +604,7 @@ fun PrivacyPolicyContent(
 
                         PrivacySection(
                             title = "可选联网服务",
-                            content = "网络权限仅用于下载输入方案与离线模型、检查与下载应用更新。除此之外，只有您主动开启的功能（如剪贴板跨设备同步）才会联网；未开启时不会外传任何输入音频或文本。"
+                            content = "网络权限仅用于以下几件事：下载离线模型与词库（目录来自上游 CyIME 仓库）、浏览与下载插件和输入方案（目录来自 DustOra 仓库）、检查与下载应用更新。除此之外，只有您主动开启的功能（如剪贴板跨设备同步）才会联网；未开启时不会外传任何输入音频或文本。"
                         )
 
                         PrivacySection(
@@ -539,7 +614,7 @@ fun PrivacyPolicyContent(
 
                         PrivacySection(
                             title = "更新检查与下载源",
-                            content = "仅当您点击「检查更新」或开启「自动检查更新」「自动更新模型」时，应用才会向发布仓库查询版本号并下载对应安装包或模型文件，查询过程不包含任何个人输入内容。"
+                            content = "仅当您点击「检查更新」或开启「自动检查更新」「自动更新模型」时，应用才会向发布仓库查询版本号并下载对应安装包或模型文件；GitHub 查不到时改读仓库里的静态版本清单（经 jsDelivr 分发）。查询过程不包含任何个人输入内容。"
                         )
 
                         PrivacySection(
@@ -554,7 +629,7 @@ fun PrivacyPolicyContent(
 
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "更新日期：2026年12月11日",
+                            text = "更新日期：2026年12月13日",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

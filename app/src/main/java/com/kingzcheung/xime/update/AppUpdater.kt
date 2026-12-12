@@ -42,7 +42,8 @@ sealed interface AppUpdateState {
 }
 
 /**
- * 应用内检查更新：查 GitHub Releases（国内先查魔搭上的副本，失败再换另一边），下载同版本类型（轻量版 / 完整版）的安装包，核对哈希和签名后交给系统安装程序。
+ * 应用内检查更新：先查 GitHub Releases，查不到（限流或连不上）再读仓库里的静态版本清单（经 jsDelivr 分发），
+ * 下载同版本类型（轻量版 / 完整版）的安装包，核对哈希和签名后交给系统安装程序。
  * Android 不允许普通应用静默安装，每次都由用户在系统界面里点「安装」。自动检查默认打开（只查不下载），手动关过的保持关。
  */
 object AppUpdater {
@@ -156,15 +157,25 @@ object AppUpdater {
         }
     }
 
-    /** 只查咱们 fork 的 GitHub Releases，不走魔搭副本（那是上游的）。 */
+    /**
+     * 只查咱们 fork：先 GitHub Releases API；限流或连不上时改读仓库里的静态版本清单（jsDelivr）。
+     * 两条线路都失败才把 GitHub 那次的错误抛出去。不走魔搭副本（那是上游的）。
+     */
     private fun fetchLatest(): AppRelease? {
         return try {
             fetchFrom()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            FileLogger.w(TAG, "GitHub 查不到更新：${e.message}")
-            throw e
+            FileLogger.w(TAG, "GitHub 查不到更新，换静态版本清单：${e.message}")
+            try {
+                fetchFromStatic()
+            } catch (e2: CancellationException) {
+                throw e2
+            } catch (e2: Exception) {
+                FileLogger.w(TAG, "静态版本清单也查不到：${e2.message}")
+                throw e
+            }
         }?.let { latest ->
             // 自用版（打包器「装到我的设备」）带个人九键模型、CyLM 和私有释义，公开包覆盖上去会把它们换掉：
             // 只提示有新版，不给一键下载安装，点了去发布页。
@@ -182,6 +193,19 @@ object AppUpdater {
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             return AppUpdateCatalog.latest(response.body.string(), BuildConfig.BUNDLED_MODELS, Build.SUPPORTED_ABIS.toList(),
                 current = BuildConfig.VERSION_NAME)
+        }
+    }
+
+    private fun fetchFromStatic(): AppRelease? {
+        val request = Request.Builder()
+            .url(AppUpdateCatalog.STATIC_LATEST_URL)
+            .header("User-Agent", "DustOra/${BuildConfig.VERSION_NAME}")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            return AppUpdateCatalog.latestFromStatic(response.body.string(), BuildConfig.BUNDLED_MODELS,
+                Build.SUPPORTED_ABIS.toList(), current = BuildConfig.VERSION_NAME)
+                ?: throw IOException("静态版本清单解析失败")
         }
     }
 
@@ -365,7 +389,7 @@ object AppUpdater {
         return when {
             chain.any { it is java.net.UnknownHostException || it is java.net.ConnectException ||
                 it is java.net.SocketTimeoutException || it is javax.net.ssl.SSLException } ->
-                "连不上 GitHub 和魔搭，请检查网络后重试，或点上面的「查看最新版本」在浏览器里下载"
+                "连不上 GitHub，请检查网络后重试，或点上面的「查看最新版本」在浏览器里下载"
             "rate-limited" in text -> "GitHub 暂时限制了查询次数，过一会儿再试"
             "ENOSPC" in text || "No space left" in text -> "存储空间不够，清理一些空间后重试"
             "校验失败" in text || "不完整" in text -> "下载的安装包不完整，请重试"
