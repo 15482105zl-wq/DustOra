@@ -289,15 +289,14 @@ android {
 
     // 分架构打包。正式发布只编 arm64 轻量版（-PonlyAbi=arm64-v8a）；
     // R8 冒烟在 x86_64 模拟器上装包，用 -PonlyAbi=x86_64 单独编一份不发布的。
+    // 单架构时关掉 splits、靠上面的 abiFilters 收窄：AGP 不许 abiFilters 与
+    // splits 同时设同一个架构，配置阶段直接报错（Conflicting configuration）。
     splits {
         abi {
-            isEnable = true
-            reset()
             val onlyAbi = providers.gradleProperty("onlyAbi").orNull
-            if (onlyAbi != null) {
-                include(onlyAbi)
-                isUniversalApk = false
-            } else {
+            isEnable = onlyAbi == null
+            if (onlyAbi == null) {
+                reset()
                 include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
                 isUniversalApk = true
             }
@@ -308,7 +307,10 @@ android {
 android.applicationVariants.all {
     val appName = "DustOra"
     outputs.all {
-        val abi = filters.find { it.filterType.toString() == "ABI" }?.identifier ?: "universal"
+        // 单架构（-PonlyAbi）关了 splits、没有 ABI filter，名字里的架构用参数补上，
+        // 保证产物仍叫 DustOra-<版本>-arm64-v8a.apk（更新检查只认这个命名）。
+        val abi = providers.gradleProperty("onlyAbi").orNull
+            ?: filters.find { it.filterType.toString() == "ABI" }?.identifier ?: "universal"
         val buildLabel = if (buildType.name == "debug") "-debug" else ""
         val edition = if (providers.gradleProperty("bundleModels").orNull == "true") "-full" else ""
         (this as BaseVariantOutputImpl).outputFileName = "$appName-$versionName$edition$buildLabel-$abi.apk"
