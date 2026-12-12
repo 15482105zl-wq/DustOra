@@ -2618,7 +2618,7 @@ CPU 未测	CPU not tested
 入口：键盘工具栏 › {0}	Entry: keyboard toolbar › {0}
 入口：键盘菜单 › {0}	Entry: keyboard menu › {0}
 入口：键盘菜单 › 排列，把「{0}」拖进工具栏或菜单	Entry: keyboard menu › Order; drag “{0}” into the toolbar or menu
-需要 DustOra {0} 或更高版本	Needs DustOra {0} or later
+当前版本不支持此插件，请更新 DustOra 后再试	This plugin is not supported by the current version; update DustOra and try again
 装好后日语出现在键盘的语言切换里。	Once installed, Japanese appears in the keyboard's language switching.
 要下载日语词库和转换引擎（约 {0}）。	Downloads the Japanese dictionary and conversion engine (about {0}).
 不用下载。	No download needed.
@@ -5291,3 +5291,7 @@ DustOra 隐私策略	DustOra Privacy Policy
 支持九键、14 键、26 键和双拼，占用约 49 MB。	Supports 9-key, 14-key, 26-key, and double Pinyin; uses about 49 MB.
 支持九键、14 键、26 键和双拼，占用 24 MB。	Supports 9-key, 14-key, 26-key, and double Pinyin; uses 24 MB.
 优先节省内存：改用轻量版整句模型（24 MB）。	Save memory by using the lite sentence model (24 MB).
+已识别为「自定义按键备份」，确认后将仅恢复按键配置	Recognized as "Custom key backup"; confirming will restore key settings only
+已识别为「跨端备份（JSON）」，请选择要合并的项	Recognized as "Cross-device backup (JSON)"; choose items to merge
+所选文件是「自定义按键备份」（.cyime-keys.json），请使用下方「自定义按键备份 → 导入按键」恢复	Selected file is a "Custom key backup" (.cyime-keys.json); use "Custom key backup → Import keys" below
+所选文件是「跨端备份（JSON）」，请使用下方「跨端备份（JSON） → 导入 JSON」恢复	Selected file is a "Cross-device backup (JSON)"; use "Cross-device backup (JSON) → Import JSON" below

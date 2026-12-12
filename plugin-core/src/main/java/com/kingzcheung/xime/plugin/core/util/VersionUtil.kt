@@ -18,7 +18,7 @@ object VersionUtil {
      * 否则 2.0.0 大于一切 1.x 约束，要求上游 >=1.17.0 的插件会被误判兼容。
      * 合并上游新版本时手动更新这里。
      */
-    const val UPSTREAM_BASE_VERSION = "1.16.10"
+    const val UPSTREAM_BASE_VERSION = "1.16.11"
 
     /** 读取宿主 app 的 versionName（DustOra 自己的版本号，不用于上游兼容性判定）。 */
     fun getHostVersionName(context: Context): String? {
