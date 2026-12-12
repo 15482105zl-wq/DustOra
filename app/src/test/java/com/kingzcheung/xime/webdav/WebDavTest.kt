@@ -36,7 +36,7 @@ class WebDavTest {
         assertTrue(entries[0].directory)
         val file = entries[1]
         assertFalse(file.directory)
-        assertEquals("CyIME备份-2026-11-25-101010.zip", file.name)
+        assertEquals("DustOra备份-2026-11-25-101010.zip", file.name)
         assertEquals(12345L, file.size)
         val expected = Calendar.getInstance(TimeZone.getTimeZone("GMT")).apply {
             clear(); set(2026, Calendar.NOVEMBER, 25, 1, 10, 10)
@@ -61,14 +61,14 @@ class WebDavTest {
 
     @Test fun `backup file name sorts by time`() {
         val a = WebDavBackup.fileName(java.util.Date(0))
-        assertTrue(a.startsWith("CyIME备份-") && a.endsWith(".zip"))
+        assertTrue(a.startsWith("DustOra备份-") && a.endsWith(".zip"))
     }
 
     @Test fun portableDownloadChecksBytesAndPreviewsBeforeAnyMerge() {
         val server = ServerSocket(0, 3, InetAddress.getByName("127.0.0.1"))
         val path = "/CyIME/backups/"
         val name = WebDavBackup.portableName(java.util.Date(0))
-        assertTrue(name.startsWith("CyIME-Android-") && name.endsWith(".json"))
+        assertTrue(name.startsWith("DustOra-Android-") && name.endsWith(".json"))
         val config = WebDav.Config("http://127.0.0.1:${server.localPort}", "", "")
         val doc = """{"schema":1,"preferences":{"Theme":"light"},"phrases":[{"Code":"dz","Text":"我的地址"}]}"""
         val worker = thread(isDaemon = true) {
@@ -121,7 +121,7 @@ class WebDavTest {
             WebDavBackup.uploadPortable(config, PortableBackupIO.Export(doc.toByteArray(), 0))
             assertEquals(setOf("phone.zip", "ios.json"), WebDavBackup.list(config).map { it.name }.toSet())
             worker.join(2000)
-            assertTrue(requests.first().startsWith("PUT /CyIME/backups/CyIME-Android-"))
+            assertTrue(requests.first().startsWith("PUT /CyIME/backups/DustOra-Android-"))
             assertTrue(requests.first().contains("If-None-Match: *", true))
             assertTrue(requests.first().endsWith(doc))
             assertTrue(requests.last().startsWith("PROPFIND /CyIME/backups/ "))

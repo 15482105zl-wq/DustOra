@@ -296,8 +296,7 @@ private fun RecordingRow(rec: Recording, checked: Boolean, enabled: Boolean, onC
         Checkbox(checked = checked, enabled = enabled, onCheckedChange = { onCheck() })
         Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("${timeLabel(rec.startedAt)} · ${durationLabel(rec.endedAt - rec.startedAt)}", style = MaterialTheme.typography.bodyLarge)
-            val tail = if (rec.uploaded) " · 已上传" else ""
-            Text("${rec.mode.label} · ${rec.lines} 行$tail", style = MaterialTheme.typography.bodySmall, color = muted)
+            Text("${rec.mode.label} · ${rec.lines} 行", style = MaterialTheme.typography.bodySmall, color = muted)
             if (rec.crash.isNotEmpty()) androidx.compose.material3.Text(rec.crash, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
         }

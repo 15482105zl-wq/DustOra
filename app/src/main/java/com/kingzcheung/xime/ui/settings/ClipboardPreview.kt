@@ -124,7 +124,7 @@ internal fun ClipboardLivePreview(
         }
         TextCard("收货地址：上海市徐汇区漕溪北路 88 号", pinned = true, maxLines = 1)
         val long = "明天下午三点在三楼会议室开会，记得带上周的数据和打印好的方案，会后一起去吃饭，地点我再发你。"
-        val link = "https://cyletix.github.io/CyIME/"
+        val link = "https://github.com/15482105zl-wq/DustOra"
         val showPhoto = recentImages == ClipboardRecentImages.WITH_PHOTOS
         if (list) {
             TextCard(long)

@@ -4613,7 +4613,6 @@ DustOra 默认使用本地输入与识别。主动启用在线语音或其他联
 自动附加的信息：{0}	Automatically included: {0}
 预览完整反馈	Preview full report
 反馈内容	Report contents
-反馈已上传	Report uploaded
 在反馈群中提供此编号，便于作者查找对应的反馈和日志。	Share this ID in the support group so the developer can locate the report and logs.
 预览仅显示末尾部分，发送时将包含完整内容。	Only the end is shown here. The full contents will be sent.
 未记录到日志	No logs recorded

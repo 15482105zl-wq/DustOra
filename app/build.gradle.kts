@@ -33,10 +33,14 @@ val preparePluginMarket by tasks.registering(Sync::class) {
 tasks.named("preBuild").configure { dependsOn(preparePluginMarket) }
 
 // 关于 › 更新内容：发 Release 用的 docs/<x.y.z>.md 一起打进安装包，看说明不联网。
+// 只带 DustOra 自己的版本（2.0.0 起）；docs 里上游 CyIME 的旧说明留在仓库，不进包、不显示。
 val prepareReleaseNotes by tasks.registering(Sync::class) {
     from(rootProject.file("docs")) {
         include("*.md")
-        eachFile { if (!name.matches(Regex("""\d+\.\d+\.\d+\.md"""))) exclude() }
+        eachFile {
+            val major = name.substringBefore('.').toIntOrNull()
+            if (!name.matches(Regex("""\d+\.\d+\.\d+\.md""")) || major == null || major < 2) exclude()
+        }
         into("release-notes")
     }
     includeEmptyDirs = false
