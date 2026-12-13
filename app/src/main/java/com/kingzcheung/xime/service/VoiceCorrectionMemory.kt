@@ -16,8 +16,9 @@ internal object VoiceCorrectionMemory {
     /** 提示条停留多久（毫秒）：不点就自己消失，不打扰打字。 */
     const val PROMPT_TIMEOUT_MS = 8_000L
 
-    /** 错词/正词最长几个字：再长多半是整句重写，不当一个词记。 */
+    /** 错词/正词最长几个字：再长多半是整句重写，不当一个词记。英文词天生更长，上限放宽。 */
     private const val MAX_WORD_LENGTH = 8
+    private const val MAX_LATIN_WORD_LENGTH = 24
 
     /**
      * [before] 上屏那一刻光标前的文字，[after] 现在光标前的文字，
@@ -54,7 +55,9 @@ internal object VoiceCorrectionMemory {
         if (wrong.isEmpty() || right.isEmpty()) return null
         // 单字替换不提示：改一个字多半是顺手修字，记下来会误伤所有带这个字的词。
         if (wrong.length < 2 || right.length < 2) return null
-        if (wrong.length > MAX_WORD_LENGTH || right.length > MAX_WORD_LENGTH) return null
+        val maxLength = if (wrong.all(::isLatinWordChar) && right.all(::isLatinWordChar))
+            MAX_LATIN_WORD_LENGTH else MAX_WORD_LENGTH
+        if (wrong.length > maxLength || right.length > maxLength) return null
         if (!wrong.all(::isWordChar) || !right.all(::isWordChar)) return null
         // 差异必须完整落在刚上屏那段里：起点不早于那段的开头。
         val committedStart = before.length - committedLength
