@@ -8,6 +8,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -32,11 +34,14 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -340,7 +345,10 @@ internal fun CommonPhrasesView(
                             maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.size(12.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { confirmingDelete = null }) { Text("取消") }
+                            TextButton(
+                                onClick = { confirmingDelete = null },
+                                colors = ButtonDefaults.textButtonColors(contentColor = cardColors.text),
+                            ) { Text("取消") }
                             TextButton(onClick = {
                                 store.delete(phrase.id)
                                 confirmingDelete = null
@@ -377,49 +385,69 @@ private fun CategoryChip(label: String, selected: Boolean, tag: String, onClick:
 
 /** Add / edit form over the phrases list; the category is optional (empty = the plain list). */
 @Composable
-private fun PhraseEditor(draft: PhraseDraft, onDismiss: () -> Unit, onSave: (String, String) -> Boolean) {
+internal fun PhraseEditor(draft: PhraseDraft, onDismiss: () -> Unit, onSave: (String, String) -> Boolean) {
     val colors = MaterialTheme.colorScheme
     val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
     var text by remember(draft) { mutableStateOf(draft.text) }
     var category by remember(draft) { mutableStateOf(draft.category) }
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = cardColors.text,
+        unfocusedTextColor = cardColors.text,
+        cursorColor = cardColors.text,
+        focusedBorderColor = colors.primary,
+        unfocusedBorderColor = cardColors.text.copy(alpha = .3f),
+        unfocusedLabelColor = cardColors.text.copy(alpha = .6f),
+    )
     Box(
         Modifier.fillMaxSize().background(cardColors.scrim)
             .clickable { onDismiss() }
             .testTag("phrase-editor"),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp))
-                .background(cardColors.card)
-                .clickable(enabled = false) {}
-                .padding(16.dp),
-        ) {
-            Text(
-                if (draft.id == null) "新增常用语" else "编辑常用语",
-                fontSize = 16.sp, fontWeight = FontWeight.Medium, color = cardColors.text,
-            )
-            Spacer(Modifier.size(12.dp))
-            OutlinedTextField(
-                value = text, onValueChange = { text = it },
-                label = { Text("常用语") },
-                modifier = Modifier.fillMaxWidth().testTag("phrase-editor-text"),
-                minLines = 2, maxLines = 5,
-            )
-            Spacer(Modifier.size(8.dp))
-            OutlinedTextField(
-                value = category, onValueChange = { category = it },
-                label = { Text("分类（可不填）") },
-                modifier = Modifier.fillMaxWidth().testTag("phrase-editor-category"),
-                singleLine = true,
-            )
-            Spacer(Modifier.size(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("取消") }
-                TextButton(
-                    onClick = { onSave(text, category) },
-                    enabled = text.isNotBlank(),
-                    modifier = Modifier.testTag("phrase-editor-save"),
-                ) { Text("保存") }
+        // 卡片最高不超过面板，输入框在滚动区里，取消/保存固定在滚动区外永远可见：
+        // 长文本把卡片撑出面板时保存键被顶没了（boss 真机实测找不到保存）。
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.heightIn(max = maxHeight - 24.dp).clip(RoundedCornerShape(16.dp))
+                    .background(cardColors.card)
+                    .clickable(enabled = false) {}
+                    .padding(16.dp),
+            ) {
+                Text(
+                    if (draft.id == null) "新增常用语" else "编辑常用语",
+                    fontSize = 16.sp, fontWeight = FontWeight.Medium, color = cardColors.text,
+                )
+                Spacer(Modifier.size(12.dp))
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = text, onValueChange = { text = it },
+                        label = { Text("常用语") },
+                        modifier = Modifier.fillMaxWidth().testTag("phrase-editor-text"),
+                        minLines = 2, maxLines = 3,
+                        colors = fieldColors,
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    OutlinedTextField(
+                        value = category, onValueChange = { category = it },
+                        label = { Text("分类（可不填）") },
+                        modifier = Modifier.fillMaxWidth().testTag("phrase-editor-category"),
+                        singleLine = true,
+                        colors = fieldColors,
+                    )
+                }
+                Spacer(Modifier.size(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.textButtonColors(contentColor = cardColors.text),
+                    ) { Text("取消") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = { onSave(text, category) },
+                        enabled = text.isNotBlank(),
+                        modifier = Modifier.testTag("phrase-editor-save"),
+                    ) { Text("保存") }
+                }
             }
         }
     }

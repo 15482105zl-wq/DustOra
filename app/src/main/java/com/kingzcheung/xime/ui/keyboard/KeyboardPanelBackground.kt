@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import com.kingzcheung.xime.settings.BackgroundConfig
@@ -60,9 +61,39 @@ internal fun keyboardCardColors(): KeyboardCardColors {
     val colors = MaterialTheme.colorScheme
     val palette = com.kingzcheung.xime.ui.theme.LocalKeyboardPalette.current
     val glass = LocalKeyboardInputPreferences.current.frostedGlass
-    return KeyboardCardColors(
-        card = palette?.key?.copy(alpha = 1f) ?: if (glass.enabled) colors.surface.copy(alpha = 1f) else colors.surfaceContainerHigh,
-        text = palette?.text ?: colors.onSurface,
-        scrim = colors.scrim.copy(alpha = .32f),
+    return keyboardCardColorsFor(
+        surface = colors.surface,
+        surfaceContainerHigh = colors.surfaceContainerHigh,
+        onSurface = colors.onSurface,
+        scrim = colors.scrim,
+        key = palette?.key,
+        paletteText = palette?.text,
+        glassEnabled = glass.enabled,
     )
+}
+
+/**
+ * 玻璃主题的按键色是半透明白，直接 copy(alpha = 1f) 会变纯白，而文字取的是浅色，白底白字
+ * （常用语编辑框实测）。半透明按键色要叠在底色上，再兜底保证卡片与文字的亮度差。
+ */
+internal fun keyboardCardColorsFor(
+    surface: Color,
+    surfaceContainerHigh: Color,
+    onSurface: Color,
+    scrim: Color,
+    key: Color?,
+    paletteText: Color?,
+    glassEnabled: Boolean,
+): KeyboardCardColors {
+    val base = surface.copy(alpha = 1f)
+    val card = when {
+        key == null -> if (glassEnabled) base else surfaceContainerHigh
+        key.alpha >= .95f -> key
+        else -> key.compositeOver(base)
+    }
+    var text = paletteText ?: onSurface
+    if (kotlin.math.abs(card.luminance() - text.luminance()) < .35f) {
+        text = if (card.luminance() < .5f) Color.White else Color(0xFF1C1B1F)
+    }
+    return KeyboardCardColors(card = card, text = text, scrim = scrim.copy(alpha = .32f))
 }
