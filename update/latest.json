@@ -1,12 +1,12 @@
 {
-  "version": "2.0.2",
-  "tag": "2.0.2",
+  "version": "2.0.3",
+  "tag": "2.0.3",
   "notes": "",
   "assets": [
     {
-      "name": "DustOra-2.0.2-arm64-v8a.apk",
-      "size": 193672182,
-      "sha256": "31492ac535858f34e7c8318f77194472e51121b3cfa64c7d0f9d884301317a10"
+      "name": "DustOra-2.0.3-arm64-v8a.apk",
+      "size": 193949957,
+      "sha256": "94e6f7b1abcfb95ab15bf161768f30aab28908762dce1494a770fe658371a78c"
     }
   ]
 }
