@@ -1,0 +1,68 @@
+package com.kingzcheung.xime.service
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** 语音纠错自动记忆：上屏后把一个词改成另一个词才提示记住，整句重写、纯增删、改标点都不提示。 */
+class VoiceCorrectionMemoryTest {
+    private fun detect(before: String, after: String, committed: Int) =
+        VoiceCorrectionMemory.detectWordReplacement(before, after, committed)
+
+    @Test fun oneWordReplacedInsideCommitted() {
+        // 刚上屏「这也太南崩了」，用户把南崩改成难绷。
+        assertEquals("南崩" to "难绷", detect("这也太南崩了", "这也太难绷了", committed = 6))
+        // 前面有旧字，只改刚上屏那段里的词。
+        assertEquals("塞伯" to "赛博", detect("你好，这也太塞伯朋克了", "你好，这也太赛博朋克了", committed = 9))
+        // 词长变了也算一个词换一个词。
+        assertEquals("南崩" to "难绷啊", detect("太南崩了", "太难绷啊了", committed = 4))
+        // 英文词改对大小写/拼写。
+        assertEquals("cyberpunk" to "Cyberpunk", detect("play cyberpunk now", "play Cyberpunk now", committed = 13))
+    }
+
+    @Test fun noChangeNoPrompt() {
+        assertNull(detect("这也太南崩了", "这也太南崩了", committed = 6))
+    }
+
+    @Test fun pureInsertOrDeleteNoPrompt() {
+        // 接着打字（纯增）不提示。
+        assertNull(detect("这也太南崩了", "这也太南崩了啊", committed = 6))
+        // 只删字（还没打新词）不提示，等他打完再比。
+        assertNull(detect("这也太南崩了", "这也太了", committed = 6))
+    }
+
+    @Test fun rewriteOrLongSpanNoPrompt() {
+        // 整句重写：差异太长。
+        assertNull(detect("今天天气真不错我们去公园玩吧", "明天要下雨还是在家休息好了", committed = 14))
+        // 一个「词」超过上限不当词记。
+        assertNull(detect("一二三四五六七八九", "甲乙丙丁戊己庚辛壬", committed = 9))
+    }
+
+    @Test fun punctuationOnlyNoPrompt() {
+        // 只改标点不提示。
+        assertNull(detect("你好。", "你好！", committed = 3))
+        // 改动里带标点（连标点一起换掉）不提示，宁可漏记。
+        assertNull(detect("太南崩了。", "太难绷了！", committed = 5))
+        // 加空格不提示。
+        assertNull(detect("你好世界", "你好 世界", committed = 4))
+    }
+
+    @Test fun editingOlderTextNoPrompt() {
+        // 改的是上屏之前就有的旧字（差异落在刚上屏那段之外）。
+        assertNull(detect("南崩，这也太难绷了", "难绷，这也太难绷了", committed = 7))
+        // 新旧连在一起改，跨出刚上屏那段，不提示。
+        assertNull(detect("旧字南崩了", "新字难绷了", committed = 3))
+    }
+
+    @Test fun appendRuleReplacesSameWrongWord() {
+        assertEquals("南崩 难绷", VoiceCorrectionMemory.appendRule("", "南崩", "难绷"))
+        assertEquals("塞伯 赛博\n南崩 难绷",
+            VoiceCorrectionMemory.appendRule("塞伯 赛博", "南崩", "难绷"))
+        // 同一个错词记过旧的，新记的覆盖，旧行删掉不留两条。
+        assertEquals("塞伯 赛博\n南崩 难绷",
+            VoiceCorrectionMemory.appendRule("南崩 南蹦\n塞伯 赛博", "南崩", "难绷"))
+        // 词表末尾的空行不带进新文本。
+        assertEquals("塞伯 赛博\n南崩 难绷",
+            VoiceCorrectionMemory.appendRule("塞伯 赛博\n\n", "南崩", "难绷"))
+    }
+}

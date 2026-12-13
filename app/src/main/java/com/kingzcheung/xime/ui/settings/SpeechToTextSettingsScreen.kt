@@ -189,6 +189,8 @@ fun SpeechToTextSettingsContent(
 
             SettingsSection(title = "纠错") { SpeechCorrectionSettings() }
 
+            SettingsSection(title = "说完即发") { SpeechAutoSendSettings() }
+
             if (OfflineAsrSettings.isSupported()) {
                 // 一律用本地模型，不再有在线语音选项。
                 run {

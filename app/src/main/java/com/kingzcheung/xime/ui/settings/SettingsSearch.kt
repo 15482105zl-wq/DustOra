@@ -389,6 +389,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("分段方式", speech, SettingsRoutes.SpeechToText, "分段 换行 空一行 长停顿 段落 另起一行 不分段 语音", section = "分段方式"),
         SettingsSearchEntry("停顿多久算长停顿", speech, SettingsRoutes.SpeechToText, "分段 停顿 时长 阈值 秒 换行 语音", section = "分段方式"),
         SettingsSearchEntry("语音纠错", speech, SettingsRoutes.SpeechToText, "纠错 错词 正词 替换 同音字 识别错 认错 改词 映射 纠错词库 语音", section = "纠错"),
+        SettingsSearchEntry("说完即发", speech, SettingsRoutes.SpeechToText, "说完即发 自动发送 停顿发送 倒计时 等待时长 语音", section = "说完即发"),
+        SettingsSearchEntry("等待时长", speech, SettingsRoutes.SpeechToText, "说完即发 等待 时长 秒 倒计时 发送 语音", section = "说完即发"),
         // 字幕是插件（11-05）：设置在字幕插件那一页；没装时搜索结果换成去插件市场（[withCaptionPluginState]）。
         SettingsSearchEntry("字幕", captionPage, CAPTION_PLUGIN_TARGET, "字幕 听障 老人 对话 实时字幕 插件"),
         SettingsSearchEntry("桌面显示“字幕”图标", captionPage, CAPTION_PLUGIN_TARGET, "字幕 桌面图标 快捷方式"),

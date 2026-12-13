@@ -37,7 +37,7 @@ internal fun SpeechCorrectionSettings() {
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("语音纠错", style = MaterialTheme.typography.bodyLarge)
-                Text("每行一条：错词 空格 正词。",
+                Text("每行一条：错词 空格 正词。语音上屏后改了词，会问你要不要记住。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = enabled, onCheckedChange = null, colors = settingsSwitchColors())

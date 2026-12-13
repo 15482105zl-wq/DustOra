@@ -174,6 +174,8 @@ object SettingsPreferences {
     const val KEY_STT_FILLER_CUSTOM = "stt_filler_custom"
     const val KEY_STT_PARAGRAPH_MODE = "stt_paragraph_mode"
     const val KEY_STT_PARAGRAPH_THRESHOLD_MS = "stt_paragraph_threshold_ms"
+    const val KEY_STT_AUTO_SEND = "stt_auto_send"
+    const val KEY_STT_AUTO_SEND_WAIT_MS = "stt_auto_send_wait_ms"
     const val KEY_STT_PILL_RESUME = "stt_pill_resume"
     const val KEY_STT_OTHER_AUDIO = "stt_other_audio"
     private const val KEY_STT_MUSIC_MUTED_BY_VOICE = "stt_music_muted_by_voice"
@@ -1543,6 +1545,21 @@ object SettingsPreferences {
     fun setSttParagraphThresholdMs(context: Context, thresholdMs: Long) =
         getPrefs(context).edit().putInt(KEY_STT_PARAGRAPH_THRESHOLD_MS,
             thresholdMs.coerceIn(1500L, 4000L).toInt()).apply()
+
+    /**
+     * 说完即发（本地版，2026-12-13 对照豆包补）：识别结果上屏后等一小会儿，没人接着说话/打字
+     * 就按输入框的发送动作发出去；不能发送的框什么都不做。默认关，等待 1～5 秒、默认 2 秒。
+     * 见 VoiceAutoSend。
+     */
+    fun isSttAutoSend(context: Context) = getPrefs(context).getBoolean(KEY_STT_AUTO_SEND, false)
+    fun setSttAutoSend(context: Context, enabled: Boolean) =
+        getPrefs(context).edit().putBoolean(KEY_STT_AUTO_SEND, enabled).apply()
+    fun getSttAutoSendWaitMs(context: Context): Long =
+        com.kingzcheung.xime.service.VoiceAutoSend.clampWaitMs(
+            getPrefs(context).getInt(KEY_STT_AUTO_SEND_WAIT_MS, 2000).toLong())
+    fun setSttAutoSendWaitMs(context: Context, waitMs: Long) =
+        getPrefs(context).edit().putInt(KEY_STT_AUTO_SEND_WAIT_MS,
+            com.kingzcheung.xime.service.VoiceAutoSend.clampWaitMs(waitMs).toInt()).apply()
 
     /**
      * 开车连续语音：语音悬浮条听写时发出消息或离开输入框，回到同一应用的输入框自动接着听。

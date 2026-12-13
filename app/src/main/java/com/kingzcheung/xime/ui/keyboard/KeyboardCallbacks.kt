@@ -98,7 +98,12 @@ data class KeyboardCallbacks(
     val toolPanel: ToolPanelCallbacks = ToolPanelCallbacks(),
     val floating: FloatingCallbacks = FloatingCallbacks(),
     val undo: UndoCallbacks = UndoCallbacks(),
+    val voicePost: VoicePostCallbacks = VoicePostCallbacks(),
 ) {
+    // VoicePostCallbacks
+    val onCancelVoiceAutoSend: (() -> Unit)? get() = voicePost.onCancelVoiceAutoSend
+    val onConfirmVoiceCorrection: (() -> Unit)? get() = voicePost.onConfirmVoiceCorrection
+    val onDismissVoiceCorrection: (() -> Unit)? get() = voicePost.onDismissVoiceCorrection
     // UndoCallbacks
     val startDeleteHold: (() -> DeleteHoldSession)? get() = undo.startDeleteHold
     val onUndoForget: (() -> Unit)? get() = undo.onUndoForget
@@ -356,6 +361,16 @@ data class PreeditEditCallbacks(
 )
 
 /** 撤回、撤销（12-07 长按优化）。见 [KeyboardCallbacks]。 */
+/**
+ * 语音上屏后的两条底部提示（2026-12-13 对照豆包补）：说完即发的倒计时条点一下取消；
+ * 纠错自动记忆的「记住 错词→正词？」点记住才写进词表。见 [KeyboardCallbacks]。
+ */
+data class VoicePostCallbacks(
+    val onCancelVoiceAutoSend: (() -> Unit)? = null,
+    val onConfirmVoiceCorrection: (() -> Unit)? = null,
+    val onDismissVoiceCorrection: (() -> Unit)? = null,
+)
+
 data class UndoCallbacks(
     /** 删除键按住连删开始：返回的会话在松手时结束，这次删掉的字能下滑撤回。 */
     val startDeleteHold: (() -> DeleteHoldSession)? = null,

@@ -51,6 +51,13 @@ class VoiceRecognitionHandler(
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
     /** 目标输入框是不是多行（分段方式的换行只在多行框里插，单行框不插）。 */
     private val isMultilineEditor: () -> Boolean = { false },
+    /**
+     * 一段识别文字定稿上屏（工具栏听写的每一句、按住说话的整句）：宿主借此开始
+     * 说完即发的倒计时、语音纠错自动记忆的盯守。临时预览不算，不回调。
+     */
+    private val onVoiceTextCommitted: (String) -> Unit = {},
+    /** 新的临时结果到了（用户接着说话）：宿主借此取消说完即发的倒计时。 */
+    private val onVoicePartialActivity: () -> Unit = {},
 ) {
     companion object {
         private const val TAG = "VoiceRecognition"
@@ -555,6 +562,7 @@ class VoiceRecognitionHandler(
     // 增量语音模式：先结束 composing，再只提交增量，避免重复与整段重写。
     private fun commitFinal(ic: InputConnection, finalText: String, partial: String) {
         if (finalText.isNotBlank()) sessionCommittedText = true
+        val committed = finalText
         com.kingzcheung.xime.stats.TypingStats.onCommit(finalText, isPaste = false,
             source = com.kingzcheung.xime.stats.TypingStatsData.Source.VOICE)
         ic.finishComposingText()
@@ -572,6 +580,7 @@ class VoiceRecognitionHandler(
             }
             ic.commitText(finalText, 1)
         }
+        if (committed.isNotBlank()) onVoiceTextCommitted(committed)
     }
     
     // 引擎逐句返回时，只在下一句真正开始后插入一个分隔空格；句尾不留空格。
@@ -593,6 +602,7 @@ class VoiceRecognitionHandler(
         toolbarText.update(ic, toolbarSentencePrefix.orEmpty() + text)
         recentDictation = toolbarSentencePrefix.orEmpty() + text
         dictationCaret = toolbarText.writeEnd
+        if (final && text.isNotBlank()) onVoiceTextCommitted(text)
     }
 
     /** 工具栏听写最近写进输入框的字和写完后的光标位置：宿主重启输入框后靠它们回到原处接着写。 */
@@ -666,6 +676,7 @@ class VoiceRecognitionHandler(
         val cleanText = if (toolbarSession) rawText else applyParagraphBreaks(rawText)
         if (cleanText == lastPartialText) return
         lastPartialText = cleanText
+        if (cleanText.isNotBlank()) onVoicePartialActivity()
 
         val ic = getInputConnection()
         if (ic != null) {

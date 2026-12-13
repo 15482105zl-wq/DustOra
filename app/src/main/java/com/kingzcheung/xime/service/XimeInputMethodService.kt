@@ -373,6 +373,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val voiceAmplitudeState = mutableFloatStateOf(0f)
     /** 松手后识别还没出结果：结束会话时置 true，最终结果上屏或出错（onVoiceComplete）时清掉。按住说话面板靠它显示“识别中…”收尾态。 */
     private val voiceRecognizingState = mutableStateOf(false)
+    /** 说完即发倒计时：非 null 时是这一轮倒计时的总时长（毫秒），键盘底部显示倒计时条，点一下取消。 */
+    private val voiceAutoSendCountdownState = mutableStateOf<Long?>(null)
+    /** 语音纠错自动记忆的提示（错词 to 正词）：非 null 时键盘底部弹「记住 错词→正词？」。 */
+    private val voiceCorrectionPromptState = mutableStateOf<Pair<String, String>?>(null)
     private val voiceSpectrumState = mutableStateOf(FloatArray(16))
     /** 实体键盘 Caps Lock 状态，按键事件到达即更新，供收起栏显示 ⇪。 */
     private val hardwareCapsLockState = mutableStateOf(false)
@@ -1091,7 +1095,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             // 没识别出文字（最终结果为空/纯空白）就滑右松手：待发送旗标作废，不发送也不换行；
             // 识别出错同样不执行。两者分开报，收尾恢复照常走。
             if (recognized && hasText) performVoiceSendOrNewlineIfPending()
-            else voiceSendOrNewlineAfterFinish = false
+            else {
+                voiceSendOrNewlineAfterFinish = false
+                // 识别出错或没出字：说完即发的倒计时不留（没出字本来也不会开始，出错时清掉残留）。
+                if (!recognized) cancelVoiceAutoSendCountdown()
+            }
             restoreAfterVoiceFinish()
         },
         onAmplitudeChanged = { amplitude ->
@@ -1106,6 +1114,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         onSessionStart = {
             // 上一次滑右的发送还没等到最终结果就又开始说话：作废，不带到这次。
             voiceSendOrNewlineAfterFinish = false
+            // 又开始说话：说完即发的倒计时取消，纠错记忆的盯守也换成这次的。
+            cancelVoiceAutoSendCountdown()
+            voiceCorrectionWatch = null
             voiceRecognizingState.value = false
             voiceTarget.begin()
         },
@@ -1115,6 +1126,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 it and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
             } == true
         },
+        onVoiceTextCommitted = { text -> onVoiceTextCommitted(text) },
+        onVoicePartialActivity = { cancelVoiceAutoSendCountdown() },
     )
 
     /**
@@ -1138,6 +1151,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     /** 按住空格说话上滑取消：停麦，撤掉这次已经写进输入框的字，迟到的识别结果也不再写。 */
     internal fun cancelVoiceSession() {
         voiceSendOrNewlineAfterFinish = false
+        cancelVoiceAutoSendCountdown()
+        voiceCorrectionWatch = null
         voiceRecognizingState.value = false
         voiceRecognitionHandler.discardSession()
         voiceRecognitionHandler.cancelPreStart()
@@ -1169,6 +1184,128 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         } else {
             runCatching { currentInputConnection?.commitText("\n", 1) }
         }
+    }
+
+    // ---- 说完即发（本地版）+ 语音纠错自动记忆（2026-12-13 对照豆包补）----
+    // 一段识别文字定稿上屏后：纠错记忆开始盯守（15 秒内改了一个词就弹提示问要不要记住），
+    // 说完即发开关开着且这个框能发送时开始倒计时。继续说话（新临时结果）、打字/删字/挪光标
+    // （光标前文字变了）、切输入框、取消会话，都会取消倒计时；提示不确认就不记。
+
+    /** 纠错记忆盯守：上屏那一刻光标前的文字、刚上屏那段的长度、截止时间、输入会话。 */
+    private class VoiceCorrectionWatch(
+        val sessionId: Long,
+        val before: String,
+        val committedLength: Int,
+        val deadlineMs: Long,
+    )
+
+    private var voiceCorrectionWatch: VoiceCorrectionWatch? = null
+    private var voiceAutoSendSessionId: Long? = null
+    private var voiceAutoSendSnapshot: String? = null
+
+    private val voiceAutoSendRunnable = Runnable { fireVoiceAutoSend() }
+    private val clearVoiceCorrectionPrompt = Runnable { voiceCorrectionPromptState.value = null }
+
+    private fun onVoiceTextCommitted(text: String) {
+        // 写进键盘内置输入框、密码框、无痕状态：不盯守、不自动发送。
+        if (voiceTarget.internal || isSecretEditor() ||
+            com.kingzcheung.xime.settings.IncognitoState.active) return
+        val before = runCatching {
+            currentInputConnection?.getTextBeforeCursor(200, 0)?.toString()
+        }.getOrNull() ?: return
+        voiceCorrectionWatch = VoiceCorrectionWatch(
+            sessionId = uiState.value.inputSessionId,
+            before = before,
+            committedLength = minOf(text.length + 2, before.length),
+            deadlineMs = System.currentTimeMillis() + VoiceCorrectionMemory.WATCH_WINDOW_MS,
+        )
+        val action = currentInputEditorInfo?.imeOptions?.let { EnterKeyAction.voiceHoldAction(it) }
+        if (!VoiceAutoSend.shouldStartCountdown(
+                enabled = SettingsPreferences.isSttAutoSend(this),
+                hasText = text.isNotBlank(),
+                internalTarget = voiceTarget.internal,
+                action = action,
+                slideSendPending = voiceSendOrNewlineAfterFinish,
+            )) return
+        val waitMs = SettingsPreferences.getSttAutoSendWaitMs(this)
+        cancelVoiceAutoSendCountdown()
+        voiceAutoSendSessionId = uiState.value.inputSessionId
+        voiceAutoSendSnapshot = before
+        voiceAutoSendCountdownState.value = waitMs
+        mainHandler.postDelayed(voiceAutoSendRunnable, waitMs)
+    }
+
+    internal fun cancelVoiceAutoSendCountdown() {
+        mainHandler.removeCallbacks(voiceAutoSendRunnable)
+        voiceAutoSendCountdownState.value = null
+        voiceAutoSendSessionId = null
+        voiceAutoSendSnapshot = null
+    }
+
+    private fun fireVoiceAutoSend() {
+        val sessionId = voiceAutoSendSessionId
+        val snapshot = voiceAutoSendSnapshot
+        cancelVoiceAutoSendCountdown()
+        if (sessionId == null || snapshot == null) return
+        val action = currentInputEditorInfo?.imeOptions?.let { EnterKeyAction.voiceHoldAction(it) }
+        val beforeNow = runCatching {
+            currentInputConnection?.getTextBeforeCursor(200, 0)?.toString()
+        }.getOrNull()
+        if (!VoiceAutoSend.shouldFire(
+                enabled = SettingsPreferences.isSttAutoSend(this),
+                internalTarget = voiceTarget.internal,
+                action = action,
+                sessionUnchanged = sessionId == uiState.value.inputSessionId,
+                textUnchanged = beforeNow == snapshot,
+            )) return
+        // 和按住说话右边同一规则：能发送才执行那个动作，不能发送什么都不做，不补换行。
+        runCatching { currentInputConnection?.performEditorAction(action!!) }
+    }
+
+    /**
+     * 光标/选区变化时核对：倒计时期间光标前文字变了（打字、删字、挪光标）就取消倒计时；
+     * 纠错盯守窗口内把刚上屏的一个词改成另一个词，弹提示问要不要记住。
+     */
+    private fun checkVoicePostCommitEdit() {
+        val countingDown = voiceAutoSendCountdownState.value != null
+        val watch = voiceCorrectionWatch
+        if (!countingDown && watch == null) return
+        if (voiceTarget.internal) return
+        val beforeNow = runCatching {
+            currentInputConnection?.getTextBeforeCursor(200, 0)?.toString()
+        }.getOrNull() ?: return
+        if (countingDown && beforeNow != voiceAutoSendSnapshot) cancelVoiceAutoSendCountdown()
+        if (watch == null) return
+        if (watch.sessionId != uiState.value.inputSessionId ||
+            System.currentTimeMillis() > watch.deadlineMs) {
+            voiceCorrectionWatch = null
+            return
+        }
+        val pair = VoiceCorrectionMemory.detectWordReplacement(
+            watch.before, beforeNow, watch.committedLength) ?: return
+        // 已经记过的（词表里已有这一对）不再问。
+        val rules = SettingsPreferences.getSttCorrectionsText(this)
+        voiceCorrectionWatch = null
+        if (rules.lineSequence().any { VoiceCorrections.parseLine(it) == pair }) return
+        voiceCorrectionPromptState.value = pair
+        mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
+        mainHandler.postDelayed(clearVoiceCorrectionPrompt, VoiceCorrectionMemory.PROMPT_TIMEOUT_MS)
+    }
+
+    /** 点了提示条的「记住」：写进现有纠错词表并打开语音纠错（不打开记了也不生效）。 */
+    internal fun confirmVoiceCorrectionMemory() {
+        val pair = voiceCorrectionPromptState.value ?: return
+        voiceCorrectionPromptState.value = null
+        mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
+        val rules = SettingsPreferences.getSttCorrectionsText(this)
+        SettingsPreferences.setSttCorrectionsText(
+            this, VoiceCorrectionMemory.appendRule(rules, pair.first, pair.second))
+        SettingsPreferences.setSttCorrections(this, true)
+    }
+
+    internal fun dismissVoiceCorrectionMemory() {
+        voiceCorrectionPromptState.value = null
+        mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
     }
 
     /** 语音会话结束（松手/最终结果已提交/超时兜底/出错）后恢复键盘状态。幂等，不含发送动作。 */
@@ -3615,6 +3752,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 glideEnglishPreview = glideEnglishPreview,
                                 voiceAmplitudeState = this@XimeInputMethodService.voiceAmplitudeState,
                                 voiceRecognizingState = this@XimeInputMethodService.voiceRecognizingState,
+                                voiceAutoSendCountdownState = this@XimeInputMethodService.voiceAutoSendCountdownState,
+                                voiceCorrectionPromptState = this@XimeInputMethodService.voiceCorrectionPromptState,
                                 voiceSpectrumState = this@XimeInputMethodService.voiceSpectrumState,
                                 callbacks = callbacks,
                                 inlineSuggestions = if (settingsPreviewEditor) emptyList() else inlineSuggestionManager?.suggestions.orEmpty(),
@@ -5095,6 +5234,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd
             )
         }
+        checkVoicePostCommitEdit()
         digitSeparatorGuess.selectionChanged(newSelStart, newSelEnd)
         // 先对上回执，下面再问光标前文字时才知道记住的那份还算不算数。
         (currentInputConnection as? TrackedInputConnection)?.memory
@@ -5548,6 +5688,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         EnterKeyAction.label(editorInfo.imeOptions, appSend = SettingsPreferences.isEnterSendsEnabled(this))
 
     override fun onFinishInput() {
+        // 切走输入框：说完即发倒计时和纠错盯守都作废，提示条收起。
+        cancelVoiceAutoSendCountdown()
+        voiceCorrectionWatch = null
+        dismissVoiceCorrectionMemory()
         // 在清拼音之前记下：宿主换了个框接着用这段字时，新框开始输入时接回来（InlineHandoff）。
         captureInlineHandoff()
         clipboardBarObserver.stop()

@@ -94,6 +94,11 @@ internal fun rememberImeKeyboardCallbacks(
                 },
                 onUndoForget = { service.keyRouter.undoForgetCandidate() },
             ),
+            voicePost = com.kingzcheung.xime.ui.keyboard.VoicePostCallbacks(
+                onCancelVoiceAutoSend = { service.cancelVoiceAutoSendCountdown() },
+                onConfirmVoiceCorrection = { service.confirmVoiceCorrectionMemory() },
+                onDismissVoiceCorrection = { service.dismissVoiceCorrectionMemory() },
+            ),
             isDeleteDragging = { service.deleteDragActive.value },
             onLetterNeighbors = { schema, encoded -> service.keyRouter.letterNeighbors = schema to encoded },
             inputAdmissionTicket = {

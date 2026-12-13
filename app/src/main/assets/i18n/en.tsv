@@ -2543,6 +2543,13 @@ SenseVoice 校正	SenseVoice correction
 激进	Aggressive
 自定义口水词	Custom filler words
 每行一个，可选	One per line, optional
+说完即发	Send when done speaking
+说完停顿一会儿就自动发送；发送前有倒计时，点一下可取消。不能发送的输入框不会动作。	Sends automatically after a pause; a countdown shows first and a tap cancels it. Fields that cannot send are left alone.
+等待时长	Wait time
+停顿超过这个时长、结果已上屏才发送	Sends once the pause passes this and the result is on screen
+即将发送，点一下取消	Sending soon, tap to cancel
+记住	Remember
+每行一条：错词 空格 正词。语音上屏后改了词，会问你要不要记住。	One per line: wrong word, space, right word. If you fix a word after dictating, you will be asked whether to remember it.
 分段方式	Paragraph breaks
 不分段	No breaks
 停顿多久都接着写在同一段	Keeps writing in the same paragraph however long you pause
