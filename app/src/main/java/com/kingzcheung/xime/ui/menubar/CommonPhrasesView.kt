@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -111,8 +112,9 @@ internal fun ClipboardPhrasesHeader(
             Spacer(Modifier.width(6.dp))
             HeaderCircleButton(Icons.Default.Add, "新增常用语", "phrases-add", onAddPhrase)
         } else {
-            // Keep the tabs centred: the same width the two phrase buttons take.
-            Spacer(Modifier.width(74.dp))
+            // Keep the tabs centred: the same width the two phrase buttons take
+            // (40dp circles in 48dp touch targets, 6dp apart).
+            Spacer(Modifier.width(102.dp))
         }
     }
 }
@@ -148,7 +150,7 @@ private fun HeaderCircleButton(
 ) {
     val colors = MaterialTheme.colorScheme
     Box(
-        Modifier.size(34.dp).clip(CircleShape)
+        Modifier.minimumInteractiveComponentSize().size(40.dp).clip(CircleShape)
             .background(colors.onSurface.copy(alpha = .08f))
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(tag),
@@ -390,64 +392,46 @@ internal fun PhraseEditor(draft: PhraseDraft, onDismiss: () -> Unit, onSave: (St
     val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
     var text by remember(draft) { mutableStateOf(draft.text) }
     var category by remember(draft) { mutableStateOf(draft.category) }
+    var failed by remember(draft) { mutableStateOf(false) }
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = cardColors.text,
-        unfocusedTextColor = cardColors.text,
+        focusedTextColor = cardColors.text, unfocusedTextColor = cardColors.text,
         cursorColor = cardColors.text,
-        focusedBorderColor = colors.primary,
-        unfocusedBorderColor = cardColors.text.copy(alpha = .3f),
-        unfocusedLabelColor = cardColors.text.copy(alpha = .6f),
+        focusedBorderColor = colors.primary, unfocusedBorderColor = cardColors.text.copy(alpha = 0.3f),
+        focusedLabelColor = colors.primary, unfocusedLabelColor = cardColors.text.copy(alpha = 0.6f),
     )
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(cardColors.scrim)
-            .clickable { onDismiss() }
+            .clickable { if (text == draft.text && category == draft.category) onDismiss() }
             .testTag("phrase-editor"),
         contentAlignment = Alignment.Center,
     ) {
-        // 卡片最高不超过面板，输入框在滚动区里，取消/保存固定在滚动区外永远可见：
-        // 长文本把卡片撑出面板时保存键被顶没了（boss 真机实测找不到保存）。
-        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-            Column(
-                Modifier.heightIn(max = maxHeight - 24.dp).clip(RoundedCornerShape(16.dp))
-                    .background(cardColors.card)
-                    .clickable(enabled = false) {}
-                    .padding(16.dp),
-            ) {
-                Text(
-                    if (draft.id == null) "新增常用语" else "编辑常用语",
-                    fontSize = 16.sp, fontWeight = FontWeight.Medium, color = cardColors.text,
-                )
-                Spacer(Modifier.size(12.dp))
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(
-                        value = text, onValueChange = { text = it },
-                        label = { Text("常用语") },
-                        modifier = Modifier.fillMaxWidth().testTag("phrase-editor-text"),
-                        minLines = 2, maxLines = 3,
-                        colors = fieldColors,
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    OutlinedTextField(
-                        value = category, onValueChange = { category = it },
-                        label = { Text("分类（可不填）") },
-                        modifier = Modifier.fillMaxWidth().testTag("phrase-editor-category"),
-                        singleLine = true,
-                        colors = fieldColors,
-                    )
-                }
-                Spacer(Modifier.size(12.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.textButtonColors(contentColor = cardColors.text),
-                    ) { Text("取消") }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = { onSave(text, category) },
-                        enabled = text.isNotBlank(),
-                        modifier = Modifier.testTag("phrase-editor-save"),
-                    ) { Text("保存") }
-                }
+        Column(
+            Modifier.padding(horizontal = 16.dp).heightIn(max = maxHeight - 24.dp)
+                .clip(RoundedCornerShape(16.dp)).background(cardColors.card)
+                .clickable(enabled = false) {}.padding(16.dp),
+        ) {
+            Text(if (draft.id == null) "新增常用语" else "编辑常用语",
+                fontSize = 16.sp, fontWeight = FontWeight.Medium, color = cardColors.text)
+            Spacer(Modifier.size(12.dp))
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("常用语") },
+                    modifier = Modifier.fillMaxWidth().testTag("phrase-editor-text"),
+                    minLines = 2, maxLines = 3, colors = fieldColors)
+                Spacer(Modifier.size(8.dp))
+                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("分类（可不填）") },
+                    modifier = Modifier.fillMaxWidth().testTag("phrase-editor-category"),
+                    singleLine = true, colors = fieldColors)
+                if (failed) Text("保存失败，请再试一次", color = colors.error, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp))
+            }
+            Spacer(Modifier.size(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss,
+                    colors = ButtonDefaults.textButtonColors(contentColor = cardColors.text)) { Text("取消") }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { failed = !onSave(text, category) }, enabled = text.isNotBlank(),
+                    modifier = Modifier.testTag("phrase-editor-save")) { Text("保存") }
             }
         }
     }

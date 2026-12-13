@@ -72,9 +72,15 @@ internal fun keyboardCardColors(): KeyboardCardColors {
     )
 }
 
+private fun contrastRatio(a: Color, b: Color): Float {
+    val hi = maxOf(a.luminance(), b.luminance())
+    val lo = minOf(a.luminance(), b.luminance())
+    return (hi + 0.05f) / (lo + 0.05f)
+}
+
 /**
  * 玻璃主题的按键色是半透明白，直接 copy(alpha = 1f) 会变纯白，而文字取的是浅色，白底白字
- * （常用语编辑框实测）。半透明按键色要叠在底色上，再兜底保证卡片与文字的亮度差。
+ * （常用语编辑框、剪贴板长按菜单实测）。半透明按键色要叠在底色上，再兜底保证对比度 ≥ 4.5。
  */
 internal fun keyboardCardColorsFor(
     surface: Color,
@@ -88,12 +94,10 @@ internal fun keyboardCardColorsFor(
     val base = surface.copy(alpha = 1f)
     val card = when {
         key == null -> if (glassEnabled) base else surfaceContainerHigh
-        key.alpha >= .95f -> key
+        key.alpha >= 0.95f -> key
         else -> key.compositeOver(base)
     }
     var text = paletteText ?: onSurface
-    if (kotlin.math.abs(card.luminance() - text.luminance()) < .35f) {
-        text = if (card.luminance() < .5f) Color.White else Color(0xFF1C1B1F)
-    }
-    return KeyboardCardColors(card = card, text = text, scrim = scrim.copy(alpha = .32f))
+    if (contrastRatio(card, text) < 4.5f) text = if (card.luminance() < 0.5f) Color.White else Color(0xFF1C1B1F)
+    return KeyboardCardColors(card = card, text = text, scrim = scrim.copy(alpha = 0.32f))
 }

@@ -9,9 +9,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.FrostedGlassConfig
@@ -26,11 +29,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import kotlin.math.abs
 
 /**
  * 常用语编辑框在玻璃主题下白底白字、长文本把保存键顶出面板（boss 真机实测）。
- * 卡片色四种主题都要和文字拉开亮度差，编辑框里保存键永远可见。
+ * 卡片色四种主题与文字的对比度都要 ≥ 4.5，编辑框里保存键永远可见。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = Application::class)
@@ -38,8 +40,10 @@ class PhraseEditorGlassTest {
     @get:Rule val rule = createComposeRule()
 
     private fun assertReadable(name: String, card: Color, text: Color) {
-        val diff = abs(card.luminance() - text.luminance())
-        assertTrue("$name 卡片 $card 文字 $text 亮度差 $diff < .35", diff >= .35f)
+        val hi = maxOf(card.luminance(), text.luminance())
+        val lo = minOf(card.luminance(), text.luminance())
+        val ratio = (hi + 0.05f) / (lo + 0.05f)
+        assertTrue("$name 卡片 $card 文字 $text 对比度 $ratio < 4.5", ratio >= 4.5f)
     }
 
     @Test fun cardColorsReadableInFourThemes() {
@@ -120,5 +124,37 @@ class PhraseEditorGlassTest {
         }
         rule.onNodeWithTag("phrase-editor-save").assertIsDisplayed()
         rule.onNodeWithTag("phrase-editor-text").assertIsDisplayed()
+    }
+
+    @Test fun scrimClickKeepsEditorWhenChanged() {
+        val palette = KeyboardPalette(
+            background = Color(0xFF191C22), key = Color.White.copy(alpha = .2f), text = Color.White,
+            accent = Color(0xFFB4CAFA), function = Color(0xFF495A7D), functionText = Color.White,
+            enter = Color(0xFF495A7D), candidateText = Color(0xFFB4CAFA), selectedText = Color.White,
+        )
+        var dismissed = false
+        rule.setContent {
+            MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF191C22))) {
+                CompositionLocalProvider(
+                    LocalKeyboardPalette provides palette,
+                    LocalKeyboardInputPreferences provides KeyboardInputPreferences(
+                        frostedGlass = FrostedGlassConfig(enabled = true),
+                    ),
+                ) {
+                    Box(Modifier.size(360.dp, 300.dp)) {
+                        PhraseEditor(
+                            draft = PhraseDraft(null, "原话", ""),
+                            onDismiss = { dismissed = true }, onSave = { _, _ -> true },
+                        )
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("phrase-editor-text").performTextInput("改")
+        // 点遮罩角落：有改动不关闭，保存键还在。
+        rule.onNodeWithTag("phrase-editor").performTouchInput { click(Offset(12f, 12f)) }
+        rule.waitForIdle()
+        assertTrue("有改动点遮罩不该关闭", !dismissed)
+        rule.onNodeWithTag("phrase-editor-save").assertIsDisplayed()
     }
 }
