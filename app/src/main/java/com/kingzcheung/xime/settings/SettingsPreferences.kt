@@ -375,6 +375,16 @@ object SettingsPreferences {
             .putBoolean(KEY_DOUBAO_TOOLBAR_MIGRATED, true).apply()
     }
 
+    /** 工具栏按钮不满一行时贴哪边（定制工具栏里的「靠左吸附 / 靠右吸附」）。老数据没有这个键，默认靠右（照豆包）。 */
+    const val KEY_TOOLBAR_ALIGN_RIGHT = "toolbar_align_right"
+
+    fun isToolbarAlignRight(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_TOOLBAR_ALIGN_RIGHT, true)
+
+    fun setToolbarAlignRight(context: Context, right: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_TOOLBAR_ALIGN_RIGHT, right).apply()
+    }
+
     /** 豆包式工具栏一次性迁移（2026-12-10 精简改版）：已保存过的工具栏/菜单按豆包顺序重排一次，之后用户自己调的不再动。 */
     private const val KEY_DOUBAO_TOOLBAR_MIGRATED = "doubao_toolbar_v1_migrated"
 

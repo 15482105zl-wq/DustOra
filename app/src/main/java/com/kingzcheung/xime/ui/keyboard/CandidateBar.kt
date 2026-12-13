@@ -362,6 +362,10 @@ fun CandidateBar(
     var hidesOnRight by remember(preferences) {
         mutableStateOf(preferences.getBoolean(SettingsPreferences.KEY_CANDIDATE_RIGHT_HIDES, false))
     }
+    // 工具栏吸附（定制工具栏里选）：按钮不满一行时贴左还是贴右，改完当场生效。
+    var toolbarAlignRight by remember(preferences) {
+        mutableStateOf(SettingsPreferences.isToolbarAlignRight(context))
+    }
     // 两端按钮按下时的底色。原来「候选栏按钮按压高亮」开着时更深一档；那个开关 11-24 去掉了（关着也亮，他说有没有都一样），
     // 存着的旧值不再读，大家都是原来的默认样子。
     val edgePressedFill = iconButtonContainer
@@ -381,6 +385,9 @@ fun CandidateBar(
             }
             if (key == SettingsPreferences.KEY_CANDIDATE_RIGHT_HIDES || key == null) {
                 hidesOnRight = preferences.getBoolean(SettingsPreferences.KEY_CANDIDATE_RIGHT_HIDES, false)
+            }
+            if (key == SettingsPreferences.KEY_TOOLBAR_ALIGN_RIGHT || key == null) {
+                toolbarAlignRight = SettingsPreferences.isToolbarAlignRight(context)
             }
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
@@ -976,6 +983,7 @@ fun CandidateBar(
                     } else {
                         val editor = LocalInlineQuickActionEditor.current
                         ReorderableToolbar(toolbarActions, protectedVisuals.accentColor, callbacks.onReorderToolbar,
+                            fixedSlots = true, alignRight = toolbarAlignRight,
                             modifier = Modifier.weight(1f).then(joinFade).onGloballyPositioned {
                                 editor?.toolbarArea = it.boundsInRoot()
                             }) { action ->

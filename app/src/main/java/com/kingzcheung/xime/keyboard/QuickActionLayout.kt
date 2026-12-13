@@ -99,6 +99,22 @@ data class QuickActionLayout(val toolbar: List<String>, val menu: List<String>, 
             return result
         }
 
+        /**
+         * 定制工具栏点选（豆包式）：不在工具栏就加到末尾，在工具栏就拿下来。
+         * 菜单原样留着（同一个入口可以两处都放）；底部按钮栏与工具栏互斥，
+         * 加进工具栏的从底部拿掉（[normalize] 保证）。「设置」和「定制工具栏」
+         * 是仅有的入口时不许拿下来，免得再也进不去设置、打不开定制页。
+         */
+        fun toggleToolbar(layout: QuickActionLayout, id: String): QuickActionLayout {
+            if (id.isEmpty() || id.startsWith("#")) return layout
+            if (id in layout.toolbar) {
+                val elsewhere = id in layout.menu || id in layout.bottom
+                if (!elsewhere && (id == PINNED || id == ToolbarButton.ARRANGE.id)) return layout
+                return normalize(layout.toolbar - id, layout.menu, layout.bottom)
+            }
+            return normalize(layout.toolbar + id, layout.menu, layout.bottom)
+        }
+
         fun fromEditorOrder(order: List<String>): QuickActionLayout {
             // 分隔条本身不可拖动，但列表重排后仍可能先后颠倒；按位置分区：每项归它上面最近的那个分隔条，保证每项只归一处。
             val dividers = listOf(MENU_DIVIDER, BOTTOM_DIVIDER, UNUSED_DIVIDER)

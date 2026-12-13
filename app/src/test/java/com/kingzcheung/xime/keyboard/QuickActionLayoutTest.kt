@@ -57,6 +57,44 @@ class QuickActionLayoutTest {
             QuickActionLayout(saved.toolbar, saved.menu - hidden), saved, hidden))
     }
 
+    /** 定制工具栏点选：灰格子点一下加到工具栏末尾，蓝格子再点拿下来；菜单原样留着。 */
+    @Test fun togglingToolbarItemAddsToEndAndRemovesAgain() {
+        val start = QuickActionLayout(listOf("traditional", "clipboard"), listOf("voice", "emoji", "arrange", "settings"))
+        val added = QuickActionLayout.toggleToolbar(start, "emoji")
+        assertEquals(listOf("traditional", "clipboard", "emoji"), added.toolbar)
+        assertEquals(start.menu, added.menu)
+        val removed = QuickActionLayout.toggleToolbar(added, "clipboard")
+        assertEquals(listOf("traditional", "emoji"), removed.toolbar)
+        assertEquals(start.menu, removed.menu)
+        // 底部按钮栏与工具栏互斥：加进工具栏就从底部拿掉
+        val withBottom = QuickActionLayout(listOf("emoji"), listOf("settings"), listOf("phrases"))
+        val moved = QuickActionLayout.toggleToolbar(withBottom, "phrases")
+        assertEquals(listOf("emoji", "phrases"), moved.toolbar)
+        assertEquals(emptyList<String>(), moved.bottom)
+    }
+
+    /** 「设置」「定制工具栏」是仅有的入口时点选拿不下来；别处还有就可以拿。 */
+    @Test fun settingsAndArrangeCannotBeToggledOffWhenTheyAreTheOnlyEntry() {
+        val only = QuickActionLayout(listOf("settings", "arrange"), listOf("emoji"))
+        assertEquals(only.toolbar, QuickActionLayout.toggleToolbar(only, "settings").toolbar)
+        assertEquals(only.toolbar, QuickActionLayout.toggleToolbar(only, "arrange").toolbar)
+        val alsoInMenu = QuickActionLayout(listOf("settings", "arrange"), listOf("settings", "arrange"))
+        assertEquals(listOf("arrange"), QuickActionLayout.toggleToolbar(alsoInMenu, "settings").toolbar)
+        assertEquals(listOf("settings"), QuickActionLayout.toggleToolbar(alsoInMenu, "arrange").toolbar)
+    }
+
+    /** 旧数据升级：已保存的工具栏/菜单读出来原样不变，点选只动被点的那一项。 */
+    @Test fun savedLayoutSurvivesUpgradeAndToggleOnlyTouchesOneItem() {
+        val saved = QuickActionLayout.normalize(
+            listOf("schema", "emoji", "ocr", "clipboard"),
+            listOf("voice", "emoji", "arrange", "settings"))
+        assertEquals(listOf("schema", "emoji", "ocr", "clipboard"), saved.toolbar)
+        val toggled = QuickActionLayout.toggleToolbar(saved, "voice")
+        assertEquals(saved.toolbar + "voice", toggled.toolbar)
+        assertEquals(saved.menu, toggled.menu)
+        assertEquals(saved, QuickActionLayout.toggleToolbar(toggled, "voice"))
+    }
+
     @Test fun enabledPluginButtonGoesIntoMenuBeforeArrange() {
         val plugin = "com.example.plugin:open"
         val menu = listOf("settings", "ocr", "arrange")

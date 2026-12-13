@@ -257,39 +257,32 @@ class ToolbarUiTest {
     }
 
     @Test
-    fun shortCustomizePanelScrollsToCompleteLabelsAndKeepsTheExistingSelection() {
-        val plugin = ToolbarButtonItem.Plugin(
-            id = "test.long_label",
-            label = "长名称插件功能入口",
-            icon = PluginIcon(text = "测"),
-            pluginId = "test",
-            action = "open_panel",
-        )
+    fun customizePanelTapToAddAndRemoveKeepsExistingSelection() {
         var saved = listOf(ToolbarButton.CLIPBOARD.id)
         rule.setContent {
             MaterialTheme {
                 var selected by remember { mutableStateOf(saved) }
                 ToolbarCustomizeView(
                     toolbarButtons = selected,
-                    pluginButtons = listOf(plugin),
                     keyTextColor = Color.Black,
                     backgroundColor = Color.White,
                     accentColor = Color.Blue,
                     keyBgColor = Color.LightGray,
                     onUpdateQuickActions = { selected = it.toolbar; saved = it.toolbar },
                     onDismiss = {},
-                    modifier = Modifier.size(width = 320.dp, height = 160.dp),
+                    modifier = Modifier.size(width = 360.dp, height = 420.dp),
                 )
             }
         }
-        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("quick-action:${plugin.id}"))
-        val label = rule.onNodeWithText(plugin.label, useUnmergedTree = true)
-        label.assertIsDisplayed()
-        val textLayouts = mutableListOf<TextLayoutResult>()
-        label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(textLayouts) }
-        assertFalse(textLayouts.single().hasVisualOverflow)
-        // Arranging never changes the saved toolbar until something is dragged.
+        // 打开面板本身不动已保存的工具栏；顶部是现在的工具栏，带「−」。
+        rule.onNodeWithTag("quick-action-top:clipboard").assertIsDisplayed()
+        rule.onNodeWithTag("toolbar-align:靠左吸附").assertIsDisplayed()
         rule.runOnIdle { assertEquals(listOf(ToolbarButton.CLIPBOARD.id), saved) }
+        // 点灰格子（表情）加到工具栏末尾，再点「−」拿下来。
+        rule.onNodeWithTag("quick-action:emoji").performClick()
+        rule.runOnIdle { assertEquals(listOf("clipboard", "emoji"), saved) }
+        rule.onNodeWithTag("quick-action-remove:emoji").performClick()
+        rule.runOnIdle { assertEquals(listOf("clipboard"), saved) }
     }
 
     @Test fun voiceKeepsAllToolbarButtonsAndHighlightsOnlyMicrophone() {

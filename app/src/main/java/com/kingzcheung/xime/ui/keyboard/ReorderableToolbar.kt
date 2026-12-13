@@ -61,7 +61,11 @@ internal fun reorderVisibleToolbar(saved: List<String>, order: List<String>): Li
 @Composable
 internal fun ReorderableToolbar(
     actions: List<ToolbarAction>, accent: Color, onReorder: ((List<String>) -> Unit)?,
-    modifier: Modifier = Modifier, content: @Composable (ToolbarAction) -> Unit,
+    modifier: Modifier = Modifier,
+    /** 固定格宽（约 44dp）排，不再等分整行；按钮不满一行时按 [alignRight] 贴左或贴右。分体半边不用。 */
+    fixedSlots: Boolean = false,
+    alignRight: Boolean = false,
+    content: @Composable (ToolbarAction) -> Unit,
 ) {
     val ids = actions.map { it.item.id }
     var order by remember { mutableStateOf(ids) }
@@ -160,19 +164,34 @@ internal fun ReorderableToolbar(
         }) {
         // 每个图标占等宽一格，整格可点；放不下时按最小格宽横向滚动。
         // 不满时不用 horizontalScroll 且按 weight(1f) 均分，避免 dp→px 取整多出 1~2px 造成微幅横滑。
+        // 固定格宽时每格约 44dp，不满一行贴左或贴右（定制工具栏的吸附设置）；格子多到
+        // 44dp 排不下就先把格宽收到刚好排满（不小于 36dp），再多才横向滚动。
         val count = displayedOrder.size.coerceAtLeast(1)
         val needsScroll = count * minSlotPx > constraints.maxWidth
-        val slotWidth = maxOf(maxWidth / count, 36.dp)
+        val fixedSlotWidth = when {
+            count * 44.dp <= maxWidth -> 44.dp
+            needsScroll -> 36.dp
+            else -> maxWidth / count
+        }
+        val slotWidth = if (fixedSlots) fixedSlotWidth else maxOf(maxWidth / count, 36.dp)
         Row(
             if (needsScroll) Modifier.horizontalScroll(scroll, enabled = inlineEditor?.dragging == null).widthIn(min = maxWidth)
             else Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = when {
+                !fixedSlots -> Arrangement.SpaceEvenly
+                alignRight -> Arrangement.End
+                else -> Arrangement.Start
+            },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             displayedOrder.forEach { id ->
                 val action = actions.firstOrNull { it.item.id == id } ?: return@forEach
                 key(id) {
-                    Box((if (needsScroll) Modifier.width(36.dp) else Modifier.weight(1f)).testTag("toolbar-slot")
+                    Box((when {
+                        fixedSlots -> Modifier.width(fixedSlotWidth)
+                        needsScroll -> Modifier.width(36.dp)
+                        else -> Modifier.weight(1f)
+                    }).testTag("toolbar-slot")
                         .onGloballyPositioned { bounds[id] = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())) },
                         contentAlignment = Alignment.Center) {
                         content(action)
