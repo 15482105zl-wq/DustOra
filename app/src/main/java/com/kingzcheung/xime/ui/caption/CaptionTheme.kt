@@ -16,7 +16,13 @@ import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.ui.theme.LocalKeyboardPalette
 import com.kingzcheung.xime.ui.theme.keyboardBackground
 
-private fun readableOn(color: Color) = if (color.luminance() > .5f) Color(0xFF111111) else Color.White
+private fun readableOn(color: Color): Color {
+    fun contrast(a: Color, b: Color): Float {
+        val hi = maxOf(a.luminance(), b.luminance()); val lo = minOf(a.luminance(), b.luminance())
+        return (hi + .05f) / (lo + .05f)
+    }
+    return if (contrast(Color(0xFF111111), color) >= contrast(Color.White, color)) Color(0xFF111111) else Color.White
+}
 
 /**
  * 字幕页跟随键盘主题：底图/渐变用键盘背景，按钮用键帽色，面板用功能键色，主操作用回车键色，

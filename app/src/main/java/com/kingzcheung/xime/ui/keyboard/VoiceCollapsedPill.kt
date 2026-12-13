@@ -202,7 +202,7 @@ private fun VoicePillContinuous(on: Boolean, color: Color, accentColor: Color, o
             .background(accentColor.copy(alpha = fill))
             .border(1.dp, (if (on) accentColor else color).copy(alpha = 0.55f + 0.45f * fill), shape),
             contentAlignment = Alignment.Center) {
-            Text("连续", color = androidx.compose.ui.graphics.lerp(color, Color.White, fill), fontSize = 12.sp, maxLines = 1)
+            Text("连续", color = androidx.compose.ui.graphics.lerp(color, readableThemeText(Color.White, accentColor), fill), fontSize = 12.sp, maxLines = 1)
         }
     }
 }

@@ -3593,6 +3593,7 @@ private fun CandidateDetailsCard(details: CandidateDetails, modifier: Modifier, 
         contentAlignment = Alignment.Center
     ) {
         Card(
+            onClick = {},
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.widthIn(max = 360.dp),
             colors = CardDefaults.cardColors(containerColor = cardColors.card)
@@ -3652,6 +3653,7 @@ private fun CandidatePinCard(word: String, note: String?, actions: List<PinCardA
         contentAlignment = Alignment.Center
     ) {
         Card(
+            onClick = {},
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.widthIn(max = 360.dp),
             colors = CardDefaults.cardColors(containerColor = cardColors.card)
@@ -3781,6 +3783,7 @@ internal fun KeyboardConfirmCard(title: String, message: String, confirmLabel: S
         contentAlignment = Alignment.Center
     ) {
         Card(
+            onClick = {},
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.widthIn(max = 300.dp),
             colors = CardDefaults.cardColors(containerColor = cardColors.card)

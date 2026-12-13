@@ -228,7 +228,7 @@ private fun SlideThumb(src: String, width: Dp, height: Dp, label: String? = null
             modifier = Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .45f),
                 RoundedCornerShape(topEnd = 6.dp)).padding(horizontal = 4.dp))
         // 叉的点按范围 32dp：小图上也好点中，不会误点到图片本身。
-        Box(Modifier.align(Alignment.TopEnd).size(32.dp).clickable(onClick = onRemove)
+        Box(Modifier.align(Alignment.TopEnd).size(40.dp).clickable(onClick = onRemove)
             .semantics { contentDescription = "删掉这张" }.testTag("background-slide-remove:$src"),
             contentAlignment = Alignment.Center) {
             Icon(Icons.Default.Close, null, tint = Color.White,

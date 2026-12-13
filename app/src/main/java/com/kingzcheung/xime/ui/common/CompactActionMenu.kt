@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.ui.keyboard.LocalKeyboardInputPreferences
+import com.kingzcheung.xime.ui.keyboard.keyboardCardColors
 import com.kingzcheung.xime.ui.theme.cyPopupEnter
 import kotlin.math.max
 import kotlin.math.min
@@ -96,7 +97,9 @@ internal fun CompactActionMenu(
     val style = LocalTextStyle.current.merge(TextStyle(fontSize = CompactMenuStyle.FontSize, lineHeight = CompactMenuStyle.LineHeight))
     val glass = LocalKeyboardInputPreferences.current.frostedGlass
     val palette = com.kingzcheung.xime.ui.theme.LocalKeyboardPalette.current
-    val menuText = palette?.text ?: colors.onSurface
+    // 夜光机械深色键色是半透明白，copy(alpha=1f) 拼底会白底白字；走已修的卡片色（叠底+对比度兜底）。
+    val cardColors = keyboardCardColors()
+    val menuText = cardColors.text
     // 输入法窗口没有返回键分发器（系统返回由 IME 自己处理）；无条件调用 BackHandler 会直接崩溃。
     if (LocalOnBackPressedDispatcherOwner.current != null) BackHandler(onBack = onDismiss)
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -137,11 +140,10 @@ internal fun CompactActionMenu(
             val origin = TransformOrigin(
                 ((anchor.center.x - placement.left) / placement.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
                 ((anchor.center.y - placement.top) / placement.height.coerceAtLeast(1f)).coerceIn(0f, 1f))
-            Surface(Modifier.cyPopupEnter(origin).testTag(tag), shape = CompactMenuStyle.Shape,
+            Surface(onClick = {}, Modifier.cyPopupEnter(origin).testTag(tag), shape = CompactMenuStyle.Shape,
                 // This overlay covers existing records, so it is opaque; it uses the keyboard palette so
                 // it matches the keys of every theme instead of a (possibly white) Material surface.
-                color = palette?.key?.copy(alpha = 1f)
-                    ?: if (glass.enabled) colors.surface.copy(alpha = 1f) else colors.surfaceContainerHigh,
+                color = cardColors.card,
                 shadowElevation = CompactMenuStyle.Elevation, tonalElevation = 0.dp) {
                 Column(Modifier.testTag(surfaceTag)
                     .verticalScroll(rememberScrollState()).padding(vertical = CompactMenuStyle.SurfacePadding)) {

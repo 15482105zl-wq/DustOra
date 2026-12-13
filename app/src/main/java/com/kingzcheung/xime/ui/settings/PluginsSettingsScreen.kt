@@ -367,7 +367,7 @@ private fun ExtensionItem(
                             contentDescription = "有错误",
                             tint = MaterialTheme.colorScheme.error,
                             // 点红色感叹号看错误（以前这个对话框打不开）
-                            modifier = Modifier.clickable { showErrorDialog = true }.padding(4.dp).size(14.dp)
+                            modifier = Modifier.clickable { showErrorDialog = true }.padding(17.dp).size(14.dp)
                         )
                     }
 

@@ -303,16 +303,18 @@ private fun InfoMetric(node: UiNode, textColor: Color, accentColor: Color) {
 private fun InfoAction(node: UiNode, keyColor: Color, textColor: Color, enabled: Boolean, onAction: (String) -> Unit) {
     val actionId = node.key ?: return
     val label = node.label ?: return
+    // 键色可能是半透明白（夜光机械深色），直接拼实底白底白字；走卡片色叠底+对比度兜底。
+    val cardColors = keyboardCardColors()
     FilledTonalButton(
         onClick = { onAction(actionId) },
         enabled = enabled,
         modifier = Modifier.heightIn(min = 40.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = keyColor.copy(alpha = 1f),
-            contentColor = textColor,
-            disabledContainerColor = keyColor.copy(alpha = 0.5f),
-            disabledContentColor = textColor.copy(alpha = 0.4f),
+            containerColor = cardColors.card,
+            contentColor = cardColors.text,
+            disabledContainerColor = cardColors.card.copy(alpha = 0.5f),
+            disabledContentColor = cardColors.text.copy(alpha = 0.4f),
         ),
     ) {
         Text(text = label, fontSize = 14.sp)

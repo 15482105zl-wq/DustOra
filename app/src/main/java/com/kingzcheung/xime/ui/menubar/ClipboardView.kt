@@ -243,7 +243,8 @@ internal fun LongPressMenuOverlay(
         val placeOnRight = (constraints.maxWidth - anchor.right) >= anchor.left
         androidx.compose.ui.layout.Layout(content = {
             Surface(
-                Modifier.graphicsLayer {
+                onClick = {},
+                modifier = Modifier.graphicsLayer {
                     val p = enterProgress.value
                     alpha = p
                     scaleX = 0.92f + 0.08f * p

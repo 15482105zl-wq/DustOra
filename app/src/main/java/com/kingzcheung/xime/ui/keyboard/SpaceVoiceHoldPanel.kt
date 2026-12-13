@@ -201,7 +201,8 @@ private fun VoiceWing(
         when {
             !armed -> textColor.copy(alpha = 0.85f)
             retract -> if (isDark) Color(0xFFFFD9D6) else Color(0xFFB3261E)
-            else -> Color.White
+            // 深色主题 accent 多为浅色，写死白字看不清；按对比度取可读色。
+            else -> readableThemeText(Color.White, accent)
         }, tween(140), label = "voiceWingFg")
     val scale by animateFloatAsState(if (armed) 1.04f else 1f,
         spring(dampingRatio = 0.55f, stiffness = 500f), label = "voiceWingScale")

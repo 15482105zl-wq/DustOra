@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -216,7 +217,7 @@ private fun resolveSidePillColors(
     borderBase: Color,
 ): Triple<Color, Color, Color?> {
     val bg = (panelBg ?: functionBg).copy(alpha = 1f)
-    val base = (keyBg ?: functionBg).copy(alpha = 1f)
+    val base = (keyBg ?: functionBg).compositeOver(bg)
     val container = if (sideContrast(bg, base) >= 1.25f) base
     else {
         val liftTarget = if (bg.luminance() < 0.35f) Color.White else Color.Black

@@ -338,7 +338,10 @@ internal fun CommonPhrasesView(
                 ) {
                     Column(
                         Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(16.dp))
-                            .background(cardColors.card).padding(16.dp),
+                            .background(cardColors.card)
+                            .clickable(interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
+                                indication = null) {}
+                            .padding(16.dp),
                     ) {
                         Text("删除这条常用语？", fontSize = 16.sp, fontWeight = FontWeight.Medium,
                             color = cardColors.text)
@@ -408,7 +411,8 @@ internal fun PhraseEditor(draft: PhraseDraft, onDismiss: () -> Unit, onSave: (St
         Column(
             Modifier.padding(horizontal = 16.dp).heightIn(max = maxHeight - 24.dp)
                 .clip(RoundedCornerShape(16.dp)).background(cardColors.card)
-                .clickable(enabled = false) {}.padding(16.dp),
+                .clickable(interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
+                    indication = null) {}.padding(16.dp),
         ) {
             Text(if (draft.id == null) "新增常用语" else "编辑常用语",
                 fontSize = 16.sp, fontWeight = FontWeight.Medium, color = cardColors.text)

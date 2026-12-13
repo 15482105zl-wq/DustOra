@@ -127,10 +127,10 @@ fun ToolbarCustomizeView(
         Row(Modifier.fillMaxWidth().clipboardPanelExpandGesture().height(64.dp)
             .padding(horizontal = 12.dp).testTag("quick-actions-header"),
             verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(accentColor)
+            Box(Modifier.size(48.dp).clip(CircleShape).background(accentColor)
                 .clickable(onClick = onDismiss).testTag("quick-actions-done")
                 .semantics { contentDescription = "完成" }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                Icon(Icons.Default.Check, contentDescription = null, tint = com.kingzcheung.xime.ui.keyboard.readableThemeText(Color.White, accentColor), modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.width(8.dp))
             CustomizeTopRow(

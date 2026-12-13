@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.kingzcheung.xime.ui.i18n.Text
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,8 +64,14 @@ internal fun LegendKeyboardColors(content: @Composable () -> Unit) {
     if (palette == null) { content(); return }
     val scheme = MaterialTheme.colorScheme
     val board = palette.background.copy(alpha = 1f)
-    val text = palette.text.copy(alpha = 1f)
-    val key = legendKeyColor(board, palette.key.copy(alpha = 1f), text)
+    // 夜光机械深色键色是半透明白，copy(alpha=1f) 拼键面会白键白字；先叠在底色上。
+    val key = legendKeyColor(board, palette.key.compositeOver(board), palette.text.copy(alpha = 1f))
+    var text = palette.text.copy(alpha = 1f)
+    fun contrast(a: Color, b: Color): Float {
+        val hi = maxOf(a.luminance(), b.luminance()); val lo = minOf(a.luminance(), b.luminance())
+        return (hi + .05f) / (lo + .05f)
+    }
+    if (contrast(key, text) < 4.5f) text = if (key.luminance() < 0.5f) Color.White else Color(0xFF1C1B1F)
     MaterialTheme(colorScheme = scheme.copy(surface = key, surfaceVariant = board, onSurface = text,
         outlineVariant = androidx.compose.ui.graphics.lerp(board, text, .18f)), content = content)
 }

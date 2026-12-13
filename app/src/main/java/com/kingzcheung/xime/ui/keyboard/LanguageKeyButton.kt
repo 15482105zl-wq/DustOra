@@ -467,7 +467,8 @@ internal fun languageMenuColors(
     palette: KeyboardPalette?, fallbackSurface: Color, fallbackText: Color, fallbackAccent: Color,
     glass: FrostedGlassConfig, blurBehind: Boolean,
 ): LanguageMenuColors {
-    val opaque = palette?.key?.copy(alpha = 1f) ?: fallbackSurface.copy(alpha = 1f)
+    // 半透明键色（夜光机械深色）先叠在底色上，别拼成纯白菜单。
+    val opaque = palette?.key?.compositeOver(fallbackSurface.copy(alpha = 1f)) ?: fallbackSurface.copy(alpha = 1f)
     val text = resolveFrostedTextSurface(opaque, palette?.text ?: fallbackText).text
     val surface = if (glass.enabled && blurBehind) {
         // 目标比 4.5 稍高：sRGB 颜色按 8 位存，两次叠加的取整会把刚好达标的结果压到线下。

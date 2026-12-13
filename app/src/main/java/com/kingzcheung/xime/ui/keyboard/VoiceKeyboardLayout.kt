@@ -144,7 +144,7 @@ fun VoiceKeyboardLayout(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Undo,
                     contentDescription = "撤销",
-                    tint = if (leftActive) Color.White else if (isDarkTheme) Color.DarkGray else Color.Gray,
+                    tint = if (leftActive) readableThemeText(Color.White, activeColor) else if (isDarkTheme) Color.LightGray else Color.Gray,
                     modifier = Modifier
                         .size(28.dp)
                         .scale(if (leftActive) 1.15f else 1f)
@@ -193,7 +193,7 @@ fun VoiceKeyboardLayout(
                 Icon(
                     imageVector = Icons.Default.ArrowUpward,
                     contentDescription = "发送",
-                    tint = if (rightActive) Color.White else if (isDarkTheme) Color.DarkGray else Color.Gray,
+                    tint = if (rightActive) readableThemeText(Color.White, activeColor) else if (isDarkTheme) Color.LightGray else Color.Gray,
                     modifier = Modifier
                         .size(28.dp)
                         .scale(if (rightActive) 1.15f else 1f)
