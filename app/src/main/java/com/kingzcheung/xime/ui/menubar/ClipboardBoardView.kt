@@ -109,7 +109,7 @@ internal fun ConnectedClipboardBoard(
     var page by remember(phrases) {
         mutableStateOf(if (phrases) ClipboardPhrasesPage.Phrases else ClipboardPhrasesPage.Clipboard)
     }
-    var phrasesSorting by remember(phrases) { mutableStateOf(false) }
+    var phrasesManaging by remember(phrases) { mutableStateOf(false) }
     var phraseDraft by remember(phrases) { mutableStateOf<PhraseDraft?>(null) }
     // Back from the add / edit form: the board opens on the tab it was closed from.
     val returnTab = remember(groupStore) { if (showControls) groupStore.takeReturnTab() else null }
@@ -160,15 +160,17 @@ internal fun ConnectedClipboardBoard(
         pendingTextPins = inFlight + pendingClipboardTextPins(textItems, completed)
     }
     Column(modifier.fillMaxSize().keyboardPanelBackground(MaterialTheme.colorScheme.surface)) {
-    if (showControls && liveQuery == null) ClipboardPhrasesHeader(
-        page = page, sorting = phrasesSorting, onBack = onBack,
-        onPage = { page = it; if (it == ClipboardPhrasesPage.Clipboard) phrasesSorting = false },
-        onToggleSort = { phrasesSorting = !phrasesSorting },
+    // 多选管理时顶栏换成常用语自己的「全选 / 删除 / 关闭」，见 CommonPhrasesView。
+    if (showControls && liveQuery == null && !phrasesManaging) ClipboardPhrasesHeader(
+        page = page, onBack = onBack,
+        onPage = { page = it },
+        onManagePhrases = { phrasesManaging = true },
         onAddPhrase = { phraseDraft = PhraseDraft(null, "", "") },
     )
     if (showControls && liveQuery == null && page == ClipboardPhrasesPage.Phrases) {
         CommonPhrasesView(
-            sorting = phrasesSorting, draft = phraseDraft, onDraft = { phraseDraft = it },
+            managing = phrasesManaging, onManaging = { phrasesManaging = it },
+            draft = phraseDraft, onDraft = { phraseDraft = it },
             onSelectText = onSelectText, modifier = Modifier.weight(1f),
         )
     } else ClipboardBoardView(shownText, if (searchResults != null) emptyList() else images, initialImages, expanded, pins, photoAccess, failure,

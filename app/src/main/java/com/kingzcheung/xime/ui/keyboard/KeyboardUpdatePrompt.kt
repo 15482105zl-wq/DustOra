@@ -28,6 +28,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +53,8 @@ internal fun KeyboardUpdatePrompt(modifier: Modifier = Modifier) {
     val state by AppUpdater.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val cardColors = keyboardCardColors()
+    // 按量计费网络下点「立即更新」先确认一次（包约 194MB），确认后才下载。
+    var confirmMetered by remember(release.version) { mutableStateOf(false) }
     SplitGapTouchCover()
     Box(
         modifier = modifier
@@ -92,7 +96,38 @@ internal fun KeyboardUpdatePrompt(modifier: Modifier = Modifier) {
                     )
                 }
                 Spacer(Modifier.height(14.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (confirmMetered) {
+                    val sizeMb = release.asset?.sizeBytes?.takeIf { it > 0 }
+                        ?.let { "约 ${(it + 512 * 1024) / (1024 * 1024)}MB" } ?: "约 194MB"
+                    Text(
+                        "当前是按量计费网络，安装包$sizeMb，继续下载会用流量。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cardColors.text,
+                        modifier = Modifier.testTag("keyboard-update-prompt-metered"),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = {
+                                confirmMetered = false
+                                AppUpdater.download(context, release)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                .testTag("keyboard-update-prompt-metered-confirm"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = readableThemeText(
+                                    MaterialTheme.colorScheme.onPrimary, MaterialTheme.colorScheme.primary),
+                            ),
+                        ) { Text("继续下载") }
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(
+                            onClick = { confirmMetered = false },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                                .testTag("keyboard-update-prompt-metered-cancel"),
+                        ) { Text("取消", color = cardColors.text) }
+                    }
+                } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val accent = MaterialTheme.colorScheme.primary
                     Button(
                         onClick = {
@@ -102,7 +137,11 @@ internal fun KeyboardUpdatePrompt(modifier: Modifier = Modifier) {
                                         AppUpdater.dismissKeyboardPrompt()
                                     }
                                 else -> if (release.asset != null) {
-                                    AppUpdater.download(context, release)
+                                    if (AppUpdater.isMeteredNetwork(context)) {
+                                        confirmMetered = true
+                                    } else {
+                                        AppUpdater.download(context, release)
+                                    }
                                 } else {
                                     runCatching {
                                         context.startActivity(

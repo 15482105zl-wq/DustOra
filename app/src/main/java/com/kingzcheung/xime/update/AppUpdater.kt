@@ -58,8 +58,10 @@ object AppUpdater {
     /** 键盘提示里点了「稍后提示」的版本和下次可再提示的时间（1 天后）。 */
     private const val KEY_SNOOZE_VERSION = "snooze_prompt_version"
     private const val KEY_SNOOZE_UNTIL = "snooze_prompt_until_ms"
-    /** 自动检查节流：离上次检查不足 6 小时不重复查（键盘弹出、打开设置共用）。 */
-    private const val AUTO_INTERVAL_MS = 6L * 60 * 60 * 1000
+    /** 已查到的最新版本（落盘）：进程被杀重启后、节流期内也能在键盘上提示，不用等下次检查。 */
+    private const val KEY_LATEST = "latest_release_json"
+    /** 自动检查节流：每天查一次（键盘弹出、打开设置共用；boss 2026-12-13 定）。 */
+    internal const val AUTO_INTERVAL_MS = 24L * 60 * 60 * 1000
     /** 「稍后提示」后隔多久再在键盘上提示同一版本。 */
     internal const val SNOOZE_MS = 24L * 60 * 60 * 1000
     /** 下载前至少留出的余量，免得把存储塞满。 */
@@ -79,6 +81,64 @@ object AppUpdater {
     fun init(context: Context) {
         storeManaged = AppUpdateCatalog.isStoreInstaller(installerOf(context))
         _skipped.value = prefs(context).getString(KEY_SKIPPED, null)
+        // 上次查到的新版落了盘：进程重启后先恢复，键盘弹出就能提示，不等下一次检查。
+        if (_state.value is AppUpdateState.Idle) {
+            loadPersistedLatest(context)?.let { _state.value = AppUpdateState.Available(it) }
+        }
+    }
+
+    /** 把已查到的最新版本落盘；没有新版时清掉。只存提示和下载要用的字段。 */
+    private fun persistLatest(context: Context, release: AppRelease?) {
+        val editor = prefs(context).edit()
+        if (release == null) {
+            editor.remove(KEY_LATEST)
+        } else {
+            val json = org.json.JSONObject()
+                .put("version", release.version).put("tag", release.tag).put("pageUrl", release.pageUrl)
+            release.asset?.let { asset ->
+                json.put("asset", org.json.JSONObject().put("name", asset.name).put("url", asset.url)
+                    .put("size", asset.sizeBytes).put("sha256", asset.sha256 ?: org.json.JSONObject.NULL)
+                    .put("mirrors", org.json.JSONArray(asset.mirrors)))
+            }
+            release.otherEdition?.let { asset ->
+                json.put("other", org.json.JSONObject().put("name", asset.name).put("url", asset.url)
+                    .put("size", asset.sizeBytes).put("sha256", asset.sha256 ?: org.json.JSONObject.NULL)
+                    .put("mirrors", org.json.JSONArray(asset.mirrors)))
+            }
+            json.put("notes", org.json.JSONArray(release.notes.map {
+                org.json.JSONObject().put("version", it.version).put("markdown", it.markdown)
+            }))
+            editor.putString(KEY_LATEST, json.toString())
+        }
+        editor.apply()
+    }
+
+    private fun loadPersistedLatest(context: Context): AppRelease? {
+        val raw = prefs(context).getString(KEY_LATEST, null) ?: return null
+        return runCatching {
+            val json = org.json.JSONObject(raw)
+            fun asset(key: String): AppReleaseAsset? = json.optJSONObject(key)?.let { a ->
+                AppReleaseAsset(
+                    name = a.getString("name"), url = a.getString("url"),
+                    sizeBytes = a.optLong("size", 0L),
+                    sha256 = a.optString("sha256").takeIf { it.isNotBlank() && it != "null" },
+                    mirrors = a.optJSONArray("mirrors")?.let { arr ->
+                        (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                    }.orEmpty(),
+                )
+            }
+            val notes = json.optJSONArray("notes")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { ReleaseNote(it.optString("version"), it.optString("markdown")) }
+                }
+            }.orEmpty()
+            AppRelease(
+                version = json.getString("version"), tag = json.getString("tag"),
+                pageUrl = json.optString("pageUrl", AppUpdateCatalog.RELEASES_PAGE),
+                asset = if (privateBuild) null else asset("asset"),
+                notes = notes, otherEdition = asset("other"),
+            ).takeIf { AppUpdateCatalog.isNewer(it.version, BuildConfig.VERSION_NAME) }
+        }.getOrNull()
     }
 
     private fun installerOf(context: Context): String? = try {
@@ -127,6 +187,7 @@ object AppUpdater {
     internal fun shouldPromptOnKeyboard(
         release: AppRelease,
         autoEnabled: Boolean,
+        sensitiveEditor: Boolean = false,
         skipped: String?,
         neverPrompt: String?,
         snoozeVersion: String?,
@@ -134,6 +195,8 @@ object AppUpdater {
         nowMs: Long,
     ): Boolean {
         if (!autoEnabled) return false
+        // 密码/验证码/支付类输入框不弹提示，不打断敏感输入。
+        if (sensitiveEditor) return false
         if (skipped != null && AppUpdateCatalog.compareVersions(release.version, skipped) <= 0) return false
         if (neverPrompt != null && AppUpdateCatalog.compareVersions(release.version, neverPrompt) <= 0) return false
         if (snoozeVersion == release.version && nowMs < snoozeUntilMs) return false
@@ -141,11 +204,11 @@ object AppUpdater {
     }
 
     /**
-     * 键盘弹出时调用（输入法窗口显示）：先看手头有没有已查到的新版，有就把提示置上；
-     * 再按 6 小时节流在后台查一次（不卡键盘弹出、不等结果，查到也等下次弹出再提示）。
-     * 自动检查关了就不查不弹；检查失败不打扰。
+     * 键盘弹出时调用（输入法窗口显示）：先看手头有没有已查到的新版（内存或落盘的），有就把提示置上；
+     * 再按每天一次节流在后台查一次（不卡键盘弹出、不等结果，查到也等下次弹出再提示）。
+     * 自动检查关了就不查不弹；敏感输入框（密码/支付）不弹；检查失败不打扰。
      */
-    fun onKeyboardShown(context: Context) {
+    fun onKeyboardShown(context: Context, sensitiveEditor: Boolean = false) {
         if (!supported) return
         val app = context.applicationContext
         if (!isAutoCheckEnabled(app)) {
@@ -157,13 +220,13 @@ object AppUpdater {
             is AppUpdateState.Downloading -> current.release
             is AppUpdateState.ReadyToInstall -> current.release
             is AppUpdateState.Failed -> current.release
-            else -> null
+            else -> loadPersistedLatest(app)?.also { _state.value = AppUpdateState.Available(it) }
         }
         val p = prefs(app)
         _keyboardPrompt.value = pending?.takeIf {
             // 正在下载/已下好/下载失败的是用户已经点了更新的，照常显示进度，不受稍后/不再提示限制。
             _state.value !is AppUpdateState.Available || shouldPromptOnKeyboard(
-                it, autoEnabled = true, skipped = _skipped.value,
+                it, autoEnabled = true, sensitiveEditor = sensitiveEditor, skipped = _skipped.value,
                 neverPrompt = p.getString(KEY_NEVER_PROMPT, null),
                 snoozeVersion = p.getString(KEY_SNOOZE_VERSION, null),
                 snoozeUntilMs = p.getLong(KEY_SNOOZE_UNTIL, 0L),
@@ -213,7 +276,7 @@ object AppUpdater {
         if (enabled) checkIfDue(context) else _keyboardPrompt.value = null
     }
 
-    /** 打开设置/弹出键盘时调用：清掉已经装上的旧安装包；开了自动检查且离上次超过 6 小时才去查。 */
+    /** 打开设置/弹出键盘时调用：清掉已经装上的旧安装包；开了自动检查且离上次超过一天才去查。 */
     fun checkIfDue(context: Context) {
         val app = context.applicationContext
         scope.launch { cleanupInstalled(app) }
@@ -233,12 +296,18 @@ object AppUpdater {
             try {
                 val latest = fetchLatest()
                 prefs(app).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
-                _state.value = when {
-                    latest != null && AppUpdateCatalog.isNewer(latest.version, BuildConfig.VERSION_NAME) -> AppUpdateState.Available(latest)
-                    else -> AppUpdateState.UpToDate(latest?.version)
+                val newer = latest?.takeIf { AppUpdateCatalog.isNewer(it.version, BuildConfig.VERSION_NAME) }
+                persistLatest(app, newer)
+                // 正在下载/已下好/下载失败是用户已经点了更新的：自动检查结果不许覆盖，提示卡不回退。
+                val busy = _state.value is AppUpdateState.Downloading ||
+                    _state.value is AppUpdateState.ReadyToInstall ||
+                    _state.value is AppUpdateState.Failed
+                if (manual || !busy) {
+                    _state.value = if (newer != null) AppUpdateState.Available(newer)
+                        else AppUpdateState.UpToDate(latest?.version)
+                    // 已是最新（比如刚更新完）：键盘提示撤掉。查到新版不在这里弹，等下次弹出键盘。
+                    if (_state.value is AppUpdateState.UpToDate) _keyboardPrompt.value = null
                 }
-                // 已是最新（比如刚更新完）：键盘提示撤掉。查到新版不在这里弹，等下次弹出键盘。
-                if (_state.value is AppUpdateState.UpToDate) _keyboardPrompt.value = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

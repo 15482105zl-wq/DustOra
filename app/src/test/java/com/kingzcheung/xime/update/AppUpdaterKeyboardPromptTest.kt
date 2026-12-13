@@ -17,13 +17,14 @@ class AppUpdaterKeyboardPromptTest {
     private fun should(
         version: String = "2.0.6",
         autoEnabled: Boolean = true,
+        sensitiveEditor: Boolean = false,
         skipped: String? = null,
         neverPrompt: String? = null,
         snoozeVersion: String? = null,
         snoozeUntilMs: Long = 0L,
         nowMs: Long = 1_000_000L,
     ) = AppUpdater.shouldPromptOnKeyboard(
-        release(version), autoEnabled, skipped, neverPrompt, snoozeVersion, snoozeUntilMs, nowMs,
+        release(version), autoEnabled, sensitiveEditor, skipped, neverPrompt, snoozeVersion, snoozeUntilMs, nowMs,
     )
 
     @Test
@@ -50,6 +51,18 @@ class AppUpdaterKeyboardPromptTest {
         assertTrue(should(snoozeVersion = "2.0.6", snoozeUntilMs = now, nowMs = now))
         // 稍后的是旧版，新版不受影响。
         assertTrue(should(version = "2.0.7", snoozeVersion = "2.0.6", snoozeUntilMs = now + AppUpdater.SNOOZE_MS, nowMs = now))
+    }
+
+    @Test
+    fun sensitiveEditorNeverPrompts() {
+        // 密码/验证码/支付类输入框不弹提示。
+        assertFalse(should(sensitiveEditor = true))
+        assertTrue(should(sensitiveEditor = false))
+    }
+
+    @Test
+    fun autoCheckIntervalIsOneDay() {
+        assertTrue(AppUpdater.AUTO_INTERVAL_MS == 24L * 60 * 60 * 1000)
     }
 
     @Test

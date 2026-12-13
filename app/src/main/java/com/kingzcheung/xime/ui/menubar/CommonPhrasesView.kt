@@ -1,10 +1,8 @@
 package com.kingzcheung.xime.ui.menubar
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,12 +22,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Edit
@@ -74,15 +74,15 @@ internal enum class ClipboardPhrasesPage { Clipboard, Phrases }
 
 /**
  * The panel's top row, as the boss asked for it: back on the left, 「剪贴板 | 常用语」in the middle,
- * and on the phrases side the sort and add buttons on the right.
+ * and on the phrases side the manage (☰, multi-select like Doubao) and add buttons on the right.
+ * Reordering is long-press drag on the cards themselves.
  */
 @Composable
 internal fun ClipboardPhrasesHeader(
     page: ClipboardPhrasesPage,
-    sorting: Boolean,
     onBack: () -> Unit,
     onPage: (ClipboardPhrasesPage) -> Unit,
-    onToggleSort: () -> Unit,
+    onManagePhrases: () -> Unit,
     onAddPhrase: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -106,8 +106,8 @@ internal fun ClipboardPhrasesHeader(
         Spacer(Modifier.weight(1f))
         if (page == ClipboardPhrasesPage.Phrases) {
             HeaderCircleButton(
-                if (sorting) Icons.Default.Check else Icons.AutoMirrored.Filled.List,
-                if (sorting) "完成排序" else "排序常用语", "phrases-sort", onToggleSort,
+                Icons.AutoMirrored.Filled.List,
+                "管理常用语", "phrases-manage", onManagePhrases,
             )
             Spacer(Modifier.width(6.dp))
             HeaderCircleButton(Icons.Default.Add, "新增常用语", "phrases-add", onAddPhrase)
@@ -165,12 +165,14 @@ internal data class PhraseDraft(val id: String?, val text: String, val category:
 
 /**
  * The phrases side: one card per phrase, tap to put it into the text. Categories (the old clipboard
- * groups, migrated) show as chips when there are any. Sorting is long-press drag, like the groups.
+ * groups, migrated) show as chips when there are any. Long-press drag reorders (boss 2026-12-14:
+ * it must work from the plain list); the ☰ button opens multi-select manage （全选/删除/关闭，
+ * Doubao style), where drag still works.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CommonPhrasesView(
-    sorting: Boolean,
+    managing: Boolean,
+    onManaging: (Boolean) -> Unit,
     draft: PhraseDraft?,
     onDraft: (PhraseDraft?) -> Unit,
     onSelectText: (String) -> Unit,
@@ -188,8 +190,53 @@ internal fun CommonPhrasesView(
     }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var confirmingDelete by remember { mutableStateOf<CommonPhrase?>(null) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmingDeleteSelected by remember { mutableStateOf(false) }
+    // 列表变了（删完/分类切换）就把已选里不存在的去掉。
+    val selectedShown = selected intersect shown.map { it.id }.toSet()
 
     Column(modifier.fillMaxSize().testTag("common-phrases")) {
+        if (managing) {
+            // 多选管理顶栏（照豆包）：左「全选」，右删除和关闭。
+            val allSelected = shown.isNotEmpty() && selectedShown.size == shown.size
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)
+                    .testTag("phrases-manage-header"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .background(colors.onSurface.copy(alpha = .08f))
+                        .clickable(role = Role.Checkbox) {
+                            selected = if (allSelected) emptySet() else shown.map { it.id }.toSet()
+                        }
+                        .heightIn(min = 40.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("phrases-manage-select-all"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Check, null, Modifier.size(18.dp),
+                        tint = if (allSelected) colors.primary else colors.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        if (selectedShown.isEmpty()) "全选" else "全选 ${selectedShown.size}/${shown.size}",
+                        color = if (allSelected) colors.primary else colors.onSurface,
+                        fontSize = 15.sp,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                HeaderCircleButton(
+                    Icons.Default.DeleteOutline, "删除所选", "phrases-manage-delete",
+                ) { if (selectedShown.isNotEmpty()) confirmingDeleteSelected = true }
+                Spacer(Modifier.width(6.dp))
+                HeaderCircleButton(Icons.Default.Close, "关闭管理", "phrases-manage-close") {
+                    selected = emptySet()
+                    onManaging(false)
+                }
+            }
+        }
         if (categories.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
@@ -202,7 +249,7 @@ internal fun CommonPhrasesView(
                 }
             }
         }
-        if (sorting && shown.size > 1) {
+        if (shown.size > 1) {
             Text(
                 "长按拖动排序",
                 color = colors.onSurfaceVariant.copy(alpha = .8f), fontSize = 12.sp,
@@ -230,7 +277,7 @@ internal fun CommonPhrasesView(
             } else {
                 val drag = rememberDragOrder(shown.map { it.id }) { ids -> store.reorder(ids) }
                 val byId = remember(shown) { shown.associateBy { it.id } }
-                val rows = if (sorting) drag.order.mapNotNull(byId::get) else shown
+                val rows = drag.order.mapNotNull(byId::get)
                 LazyColumn(
                     Modifier.fillMaxSize().testTag("phrases-list"),
                     state = drag.list,
@@ -238,10 +285,11 @@ internal fun CommonPhrasesView(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(rows, key = { it.id }) { phrase ->
-                        val dragging = sorting && drag.dragging == phrase.id
+                        val dragging = drag.dragging == phrase.id
+                        val chosen = phrase.id in selectedShown
                         Row(
                             Modifier.fillMaxWidth()
-                                .then(if (sorting) dragOrderItem(drag, phrase.id) else Modifier)
+                                .then(dragOrderItem(drag, phrase.id))
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
                                     if (dragging) androidx.compose.ui.graphics.lerp(
@@ -252,24 +300,36 @@ internal fun CommonPhrasesView(
                                     if (dragging) colors.primary
                                     else colors.onSurface.copy(alpha = .08f),
                                     RoundedCornerShape(12.dp))
-                                .combinedClickable(
-                                    role = Role.Button,
-                                    onClick = { if (!sorting) onSelectText(phrase.text) },
-                                    onLongClick = { if (!sorting) menuFor = phrase.id },
-                                    onLongClickLabel = "更多操作",
-                                )
+                                // 长按归拖动排序（combinedClickable 的长按会抢手势，boss 真机拖不动）；
+                                // 编辑/删除走右边 ⋮ 菜单。
+                                .clickable(role = if (managing) Role.Checkbox else Role.Button) {
+                                    if (managing) {
+                                        selected = if (chosen) selected - phrase.id else selected + phrase.id
+                                    } else {
+                                        onSelectText(phrase.text)
+                                    }
+                                }
                                 .heightIn(min = 48.dp)
                                 .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
                                 .testTag("phrase:${phrase.id}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            if (managing) {
+                                Icon(
+                                    if (chosen) Icons.Default.CheckCircle
+                                    else Icons.Default.RadioButtonUnchecked,
+                                    if (chosen) "已选" else "未选",
+                                    Modifier.size(22.dp).padding(end = 10.dp),
+                                    tint = if (chosen) colors.primary else colors.onSurfaceVariant,
+                                )
+                            }
                             Text(
                                 phrase.text,
                                 Modifier.weight(1f),
                                 color = colors.onSurface, fontSize = 16.sp, lineHeight = 23.sp,
                                 maxLines = 3, overflow = TextOverflow.Ellipsis,
                             )
-                            if (sorting) {
+                            if (managing) {
                                 Icon(
                                     Icons.Default.DragIndicator, "长按拖动",
                                     Modifier.size(20.dp).padding(end = 8.dp),
@@ -327,6 +387,39 @@ internal fun CommonPhrasesView(
                         ok
                     },
                 )
+            }
+            if (confirmingDeleteSelected) {
+                val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
+                Box(
+                    Modifier.fillMaxSize().background(cardColors.scrim)
+                        .clickable { confirmingDeleteSelected = false }
+                        .testTag("phrases-manage-delete-confirm"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(16.dp))
+                            .background(cardColors.card)
+                            .clickable(interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
+                                indication = null) {}
+                            .padding(16.dp),
+                    ) {
+                        Text("删除所选 ${selectedShown.size} 条常用语？", fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium, color = cardColors.text)
+                        Spacer(Modifier.size(12.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(
+                                onClick = { confirmingDeleteSelected = false },
+                                colors = ButtonDefaults.textButtonColors(contentColor = cardColors.text),
+                            ) { Text("取消") }
+                            TextButton(onClick = {
+                                store.deleteAll(selectedShown)
+                                selected = emptySet()
+                                confirmingDeleteSelected = false
+                                onManaging(false)
+                            }) { Text("删除", color = colors.error) }
+                        }
+                    }
+                }
             }
             confirmingDelete?.let { phrase ->
                 val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
@@ -417,17 +510,17 @@ internal fun PhraseEditor(draft: PhraseDraft, onDismiss: () -> Unit, onSave: (St
             Text(if (draft.id == null) "新增常用语" else "编辑常用语",
                 fontSize = 16.sp, fontWeight = FontWeight.Medium, color = cardColors.text)
             Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("常用语") },
-                    modifier = Modifier.fillMaxWidth().testTag("phrase-editor-text"),
-                    minLines = 2, maxLines = 3, colors = fieldColors)
-                Spacer(Modifier.size(8.dp))
-                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("分类（可不填）") },
-                    modifier = Modifier.fillMaxWidth().testTag("phrase-editor-category"),
-                    singleLine = true, colors = fieldColors)
-                if (failed) Text("保存失败，请再试一次", color = colors.error, fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 6.dp))
-            }
+            // 输入框给足高度、边框完整（boss 真机：旧版套在滚动列里被压扁、缺底边）。
+            // 长文本在框内滚动，保存键固定在卡底。
+            OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("常用语") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp).testTag("phrase-editor-text"),
+                minLines = 3, maxLines = 4, colors = fieldColors)
+            Spacer(Modifier.size(8.dp))
+            OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("分类（可不填）") },
+                modifier = Modifier.fillMaxWidth().testTag("phrase-editor-category"),
+                singleLine = true, colors = fieldColors)
+            if (failed) Text("保存失败，请再试一次", color = colors.error, fontSize = 13.sp,
+                modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.size(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically) {

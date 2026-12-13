@@ -39,6 +39,10 @@ class CommonPhraseStore private constructor(context: Context) {
 
     @Synchronized fun delete(id: String): Boolean = save(CommonPhraseOps.removed(_phrases.value, id))
 
+    /** 多选删除：一批一起删，一次落盘。 */
+    @Synchronized fun deleteAll(ids: Collection<String>): Boolean =
+        save(_phrases.value.filterNot { it.id in ids })
+
     /** The dragged order of the visible phrases; see [CommonPhraseOps.reordered]. */
     @Synchronized fun reorder(ids: List<String>): Boolean = save(CommonPhraseOps.reorderedSlots(_phrases.value, ids))
 
