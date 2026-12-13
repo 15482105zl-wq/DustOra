@@ -120,7 +120,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // Ctrl+回车在没声明动作的框里执行「发送」；有的应用不理这个动作，见 [sendWithFallback]。
         if (ctrl && !terminal && plan == EnterKeyAction.EditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
             return sendWithFallback(ic, info?.packageName)
-        // 数字后面刚上的半角 . ,（[DigitSeparatorGuess]）：回车换行、发送前按句末标点改成 。，（「价格是5。」）。
+        // 数字后面刚上的半角 . , :（[DigitSeparatorGuess]）：回车换行、发送前按句末标点改成 。，：（「价格是5。」）。
         service.digitSeparatorGuess.beforeEnter(ic, newline = plan == EnterKeyAction.Newline,
             now = android.os.SystemClock.uptimeMillis())
         when (plan) {
@@ -3407,7 +3407,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             hold?.allowsDeletion(imeContent = true)
             return
         }
-        // 数字后的 . , 刚被自动改成 。，：紧接着这一下退格改回半角（[DigitSeparatorGuess]，11-25）。长按连删不算。
+        // 数字后的 . , : 刚被自动改成全角（。，、：）：紧接着这一下退格改回半角（[DigitSeparatorGuess]，11-25）。长按连删不算。
         if (hold == null && service.t9PartialSegments.isEmpty() && service.candidateState.value.let { !it.isComposing && it.inputText.isEmpty() } &&
             withEditor { service.currentInputConnection?.let { service.digitSeparatorGuess.undoOnDelete(it, android.os.SystemClock.uptimeMillis()) } == true }) return
         // 退格改变输入上下文：使在途的联想预测结果失效，防止过期结果迟到回填
@@ -4250,6 +4250,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             }
         }
     }
+
+    /** 左右滑走「已忘记…」那一行（12-11）：只收起提示，和 3 秒到时、按键收起同一条路。 */
+    internal fun dismissForgetUndo() = forgetUndo.dismiss()
 
     private fun refreshAfterForget(schemaId: String) {
         val refreshT9 = service.keyboardCallbacks?.onT9RefreshAfterPreeditEdit

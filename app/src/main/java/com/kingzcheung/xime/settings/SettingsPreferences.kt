@@ -70,7 +70,7 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_PAIRED_SYMBOLS, enabled).apply()
     }
 
-    /** 数字后输入「。」「，」「、」先上半角 . ,，后续非数字再改回全角；默认开，关掉时原样上屏且按一次退格仍可转半角。 */
+    /** 数字后输入「。」「，」「：」（日语含「、」）先上半角 . , :，后续非数字再改回全角；默认开，关掉时原样上屏且按一次退格仍可转半角。 */
     const val KEY_DIGIT_SMART_PUNCTUATION = "digit_smart_punctuation"
     fun isDigitSmartPunctuationEnabled(context: Context): Boolean =
         getPrefs(context).getBoolean(KEY_DIGIT_SMART_PUNCTUATION, true)

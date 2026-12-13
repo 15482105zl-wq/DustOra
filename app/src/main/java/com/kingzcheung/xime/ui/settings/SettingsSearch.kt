@@ -188,7 +188,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry(KEY_EDITOR_TITLE, layouts, SEARCH_TARGET_KEY_EDITOR, "按键符号 自定义按键 改键 角标 符号编辑 字母键符号 上下角标 下滑符号 14键符号 自定义布局符号 侧栏 笔画 短语 常用符号栏 手写符号 数字行 数字侧栏 数字键盘 滑动动作 zxcv 撤销 剪切 复制 粘贴 全选 段首 段尾 保存符号预设 载入符号预设 符号预设 存为版本 载入版本"),
         SettingsSearchEntry("标点上屏首选", layouts, layoutIndex, "标点 逗号 句号 问号 首选 第一个候选 上屏 候选上屏 打逗号 选词 搜狗"),
         SettingsSearchEntry("输入成对符号", layouts, layoutIndex, "成对 配对 括号 引号 书名号 自动补全 闭合 光标中间"),
-        SettingsSearchEntry("数字后标点自动半角", layouts, layoutIndex, "数字 标点 句号 逗号 顿号 小数点 千分位 半角 全角 自动半角 日语 退格"),
+        SettingsSearchEntry("数字后标点自动半角", layouts, layoutIndex, "数字 标点 句号 逗号 冒号 顿号 小数点 千分位 半角 全角 自动半角 日语 退格"),
         SettingsSearchEntry("选完 Emoji 自动返回", layouts, layoutIndex, "表情 表情页 表情面板 自动返回 表情锁定 锁定表情 非锁定 解锁 回到打字 输入界面"),
         SettingsSearchEntry("回车发送", layouts, layoutIndex, "回车 发送 换行 enter 回车键发送消息 微信 QQ 直接发送 Ctrl+回车 Ctrl+Enter !@# 发不出去 发送不了 回车变空格 换行变空格"),
         SettingsSearchEntry("填满留空处", layouts, layoutIndex, "一体 一体式 镂空 两侧 空白 留空 透明 遮住 背景 连起来"),

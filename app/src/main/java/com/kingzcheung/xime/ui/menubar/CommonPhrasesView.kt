@@ -513,8 +513,8 @@ internal fun PhraseEditor(draft: PhraseDraft, onDismiss: () -> Unit, onSave: (St
             // 输入框给足高度、边框完整（boss 真机：旧版套在滚动列里被压扁、缺底边）。
             // 长文本在框内滚动，保存键固定在卡底。
             OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("常用语") },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp).testTag("phrase-editor-text"),
-                minLines = 3, maxLines = 4, colors = fieldColors)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp, max = 96.dp).testTag("phrase-editor-text"),
+                minLines = 2, maxLines = 4, colors = fieldColors)
             Spacer(Modifier.size(8.dp))
             OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("分类（可不填）") },
                 modifier = Modifier.fillMaxWidth().testTag("phrase-editor-category"),

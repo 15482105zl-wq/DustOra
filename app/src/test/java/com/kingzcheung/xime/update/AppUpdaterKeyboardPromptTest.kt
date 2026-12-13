@@ -66,6 +66,14 @@ class AppUpdaterKeyboardPromptTest {
     }
 
     @Test
+    fun immediatePromptOnlyBeforeTyping() {
+        // boss 定版：键盘开着还没打字，当次直接弹；已打字等下次打开；键盘没开不弹。
+        assertTrue(AppUpdater.shouldPromptImmediately(keyboardVisible = true, typedSinceShown = false))
+        assertFalse(AppUpdater.shouldPromptImmediately(keyboardVisible = true, typedSinceShown = true))
+        assertFalse(AppUpdater.shouldPromptImmediately(keyboardVisible = false, typedSinceShown = false))
+    }
+
+    @Test
     fun skippedVersionStaysSilent() {
         assertFalse(should(version = "2.0.6", skipped = "2.0.6"))
         assertTrue(should(version = "2.0.7", skipped = "2.0.6"))

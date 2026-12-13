@@ -4398,6 +4398,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        com.kingzcheung.xime.update.AppUpdater.noteKeyboardInput()
         keyRouter.cancelPendingSendFallback()
         inputStallWatchdog?.onInput()
         mouseSideButtonAction(keyCode, event)?.let { action ->
@@ -4802,6 +4803,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun dispatchKey(key: String) {
+        // 打开键盘后打过字了：更新提示不再当次弹，等下次打开（boss 2026-12-14 定版）。
+        com.kingzcheung.xime.update.AppUpdater.noteKeyboardInput()
         // 与物理键盘 onKeyDown 同一入口：handleKeyPress 内部自行调度到 key-processing 线程
         keyRouter.handleKeyPress(key, false)
     }
@@ -5798,6 +5801,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        com.kingzcheung.xime.update.AppUpdater.onKeyboardHidden()
         if (::keyboardContainer.isInitialized) keyboardContainer.clearMouseHover()
         gamepadInput.reset()
         resizeInsetsFreeze.forget()

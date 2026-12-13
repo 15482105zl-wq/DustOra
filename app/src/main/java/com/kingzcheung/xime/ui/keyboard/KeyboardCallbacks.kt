@@ -107,6 +107,8 @@ data class KeyboardCallbacks(
     // UndoCallbacks
     val startDeleteHold: (() -> DeleteHoldSession)? get() = undo.startDeleteHold
     val onUndoForget: (() -> Unit)? get() = undo.onUndoForget
+    /** 左右滑走「已忘记…」那一行（12-11）：只收起提示，刚删的词库结果不动。 */
+    val onDismissForgetUndo: (() -> Unit)? get() = undo.onDismissForgetUndo
     // GlideCallbacks
     val onGlideWord: ((List<com.kingzcheung.xime.glide.GlideCandidate>, (String) -> String) -> Unit)? get() = glide.onGlideWord
     val onGlideCode: ((String, List<String>, Long?) -> Unit)? get() = glide.onGlideCode
@@ -376,6 +378,8 @@ data class UndoCallbacks(
     val startDeleteHold: (() -> DeleteHoldSession)? = null,
     /** 长按删除候选后键盘顶上的「撤销」：把刚删的放回。 */
     val onUndoForget: (() -> Unit)? = null,
+    /** 左右滑走「已忘记…」那一行：只收起提示（和 3 秒到时、按键收起同一条路），词库结果不动。 */
+    val onDismissForgetUndo: (() -> Unit)? = null,
 )
 
 /** 候选长按卡片（删除、固定、拆词重选）和候选展开页。见 [KeyboardCallbacks]。 */

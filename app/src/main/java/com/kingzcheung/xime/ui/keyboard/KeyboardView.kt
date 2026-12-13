@@ -17,6 +17,7 @@ import com.kingzcheung.xime.clipboard.ClipboardDraftSaveResult
 import com.kingzcheung.xime.clipboard.ClipboardFormSubmission
 import com.kingzcheung.xime.service.QuickSendFormEditTextHolder
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.Box
@@ -129,6 +131,7 @@ import com.kingzcheung.xime.ui.menubar.ClipboardView
 import com.kingzcheung.xime.ui.menubar.SchemaListView
 import com.kingzcheung.xime.ui.menubar.ToolbarCustomizeView
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
+import com.kingzcheung.xime.ui.theme.CyMotion
 import com.kingzcheung.xime.ui.theme.keyboardBackground
 import com.kingzcheung.xime.ui.theme.cySwapFadeIn
 import com.kingzcheung.xime.util.FileLogger
@@ -3109,7 +3112,9 @@ fun KeyboardView(
         // 下面三块盖在键盘上的提示（语音没起来、方案还在加载、正在加载词库）各自是单独的函数：写在这个大 lambda 里
         // 它在正式包里会超过 256 个寄存器，R8 会写错指令（见 proguard-rules.pro）。
         state.voiceNotice?.let { notice -> KeyboardVoiceNoticeLayer(notice, keyTextColor, keyboardBgColor, keyboardContext) }
-        state.forgetUndoMessage?.let { message -> KeyboardForgetUndoLayer(message, keyTextColor, keyboardBgColor, callbacks.onUndoForget) }
+        state.forgetUndoMessage?.let { message ->
+            KeyboardForgetUndoLayer(message, keyTextColor, keyboardBgColor, callbacks.onUndoForget, callbacks.onDismissForgetUndo)
+        }
         KeyboardVoicePostLayer(voiceAutoSendCountdownState.value, voiceCorrectionPromptState.value,
             keyTextColor, keyboardBgColor, callbacks)
 
@@ -4209,16 +4214,57 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceNoticeLayer
     }
 }
 
+/** 这条提示水平方向滑走多远算「滑走」（12-11）：跟手走到这里就收起，不到就弹回原位。 */
+private const val FORGET_UNDO_SWIPE_DISMISS_DP = 48
+
 /**
  * 长按删除候选后盖在键盘顶上的一行：说删掉了什么，右边「撤销」（12-07）。和语音提示同一个位置、同一个样子；
  * 只盖这一行，下面的键照常能按（按键、选字就收起，见 CandidateForgetUndo）。
+ * 12-11：这一行能像通知一样左右滑走，向左向右都算；滑走只收起提示，刚删的词库结果不动。
  */
 @Composable
 internal fun androidx.compose.foundation.layout.BoxScope.KeyboardForgetUndoLayer(
     message: String, keyTextColor: Color, keyboardBgColor: Color, onUndo: (() -> Unit)?,
+    onDismiss: (() -> Unit)? = null,
 ) {
+    // 手势挂在这一行上，不挂外面 matchParentSize 的 Box：那层是整块键盘的覆盖层，挂上去会吃掉下面按键的
+    // 点击和滑动。跟手时只改平移、不淡出（用户 12-11：滑到后半段发涩，也不要透明度）；没滑够松手弹回原位。
+    val swipeScope = rememberCoroutineScope()
+    val dismissOnSwipe: () -> Unit = onDismiss ?: {}
+    val dismissAtPx = with(LocalDensity.current) { FORGET_UNDO_SWIPE_DISMISS_DP.dp.toPx() }
+    var swipeOffsetPx by remember { mutableFloatStateOf(0f) }
+    var settleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    LaunchedEffect(message) { settleJob?.cancel(); swipeOffsetPx = 0f }
     Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopCenter) {
-        Row(Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
+        Row(Modifier.padding(8.dp)
+            // 只改 graphicsLayer 的平移：每帧只重画，不重新测量/重新放置，也不加透明图层（12-11 用户：后半段发涩）。
+            .graphicsLayer { translationX = swipeOffsetPx }
+            .background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
+            .then(if (onDismiss == null) Modifier else Modifier.pointerInput(onDismiss) {
+                detectHorizontalDragGestures(
+                    // 起滑时先停掉上一次的回弹，免得动画和跟手抢着写同一个位置。
+                    onDragStart = { settleJob?.cancel() },
+                    onDragCancel = {
+                        settleJob = swipeScope.launch {
+                            animate(swipeOffsetPx, 0f, animationSpec = CyMotion.move()) { value, _ -> swipeOffsetPx = value }
+                        }
+                    },
+                    onDragEnd = {
+                        // 滑够阈值：收回提示（和 3 秒到时、按键收起同一条路，dismiss() 本身幂等）。
+                        if (abs(swipeOffsetPx) >= dismissAtPx) {
+                            dismissOnSwipe()
+                        } else {
+                            settleJob = swipeScope.launch {
+                                animate(swipeOffsetPx, 0f, animationSpec = CyMotion.move()) { value, _ -> swipeOffsetPx = value }
+                            }
+                        }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        swipeOffsetPx += dragAmount
+                    },
+                )
+            })
             .padding(start = 12.dp).testTag("forget-undo"), verticalAlignment = Alignment.CenterVertically) {
             Text(message, color = keyTextColor, fontSize = 13.sp, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
             if (onUndo != null) TextButton(onClick = onUndo, modifier = Modifier.testTag("forget-undo-action")) {

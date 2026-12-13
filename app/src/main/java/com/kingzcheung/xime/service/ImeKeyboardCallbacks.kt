@@ -93,6 +93,7 @@ internal fun rememberImeKeyboardCallbacks(
                     DeleteHoldSession(held::finish)
                 },
                 onUndoForget = { service.keyRouter.undoForgetCandidate() },
+                onDismissForgetUndo = { service.keyRouter.dismissForgetUndo() },
             ),
             voicePost = com.kingzcheung.xime.ui.keyboard.VoicePostCallbacks(
                 onCancelVoiceAutoSend = { service.cancelVoiceAutoSendCountdown() },
