@@ -31,7 +31,7 @@ class VoiceFillerWordsTest {
         assertEquals("我去，买菜", aggressive("我去，那个，买菜"))
         assertEquals("好", aggressive("好，对吧"))
         assertEquals("我去买菜", aggressive("你知道吧，我去买菜"))
-        assertEquals("我去买菜", aggressive("那個，我去買菜"))
+        assertEquals("我去買菜", aggressive("那個，我去買菜"))
     }
 
     @Test fun `句中连接词不删`() {
