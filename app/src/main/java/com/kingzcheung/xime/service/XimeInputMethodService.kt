@@ -1081,14 +1081,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         getInputConnection = { voiceTarget.connection() },
         // 松手即恢复键盘（面板转“识别中…”收尾态）；发送/换行不在这里执行，等最终结果上屏。
         onRecordingStopped = { restoreAfterVoiceFinish() },
-        onVoiceComplete = { recognized ->
+        onVoiceComplete = { recognized, hasText ->
             // 结果上屏或出错：面板的“识别中…”收尾态到此结束。
             voiceRecognizingState.value = false
             val action = pendingVoiceAction
             pendingVoiceAction = null
             action?.invoke()
 
-            if (recognized) performVoiceSendOrNewlineIfPending()
+            // 没识别出文字（最终结果为空/纯空白）就滑右松手：待发送旗标作废，不发送也不换行；
+            // 识别出错同样不执行。两者分开报，收尾恢复照常走。
+            if (recognized && hasText) performVoiceSendOrNewlineIfPending()
             else voiceSendOrNewlineAfterFinish = false
             restoreAfterVoiceFinish()
         },
@@ -1172,9 +1174,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 经 onVoiceComplete 成功回调时执行。看输入框的回车动作：发送、前往、搜索就执行它，
      * 否则补一个换行。松手那一刻不执行——那时最终结果还没上屏，发送会把没说完的字发出去。
      */
+    /** 这次按住说话写进键盘内置输入框（翻译栏、搜索框等）：右药丸写“结束”，滑右松手只结束，不动宿主。 */
+    internal fun voiceHoldInternalTarget(): Boolean = voiceTarget.internal
+
     private fun performVoiceSendOrNewlineIfPending() {
         if (!voiceSendOrNewlineAfterFinish) return
         voiceSendOrNewlineAfterFinish = false
+        // 语音写进键盘内置输入框：文字留在内置框里，不对宿主应用执行发送/前往/搜索，也不补换行。
+        if (voiceTarget.internal) return
         val action = currentInputEditorInfo?.imeOptions?.let { EnterKeyAction.voiceHoldAction(it) }
         if (action != null) {
             runCatching { currentInputConnection?.performEditorAction(action) }

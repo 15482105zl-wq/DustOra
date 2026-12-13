@@ -35,7 +35,7 @@ class VoiceRecordingLifecycleTest {
                 editor.requestFocus()
                 val connection = editor.onCreateInputConnection(EditorInfo())!!
                 handler = VoiceRecognitionHandler(context, { state = it }, { state }, { connection },
-                    onVoiceComplete = { completed++; state = state.copy(isVoiceMode = false, voiceSticky = false) })
+                    onVoiceComplete = { _, _ -> completed++; state = state.copy(isVoiceMode = false, voiceSticky = false) })
                 handler.initialize()
                 initialized = true
             }

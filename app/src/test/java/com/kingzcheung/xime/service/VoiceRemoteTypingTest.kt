@@ -64,7 +64,7 @@ class VoiceRemoteTypingTest {
             onStateChanged = { currentState = it },
             getState = { currentState },
             getInputConnection = { mockInputConnection },
-            onVoiceComplete = { voiceCompleteCount++ },
+            onVoiceComplete = { _, _ -> voiceCompleteCount++ },
             managerFactory = { mockManager },
             mainHandler = mockMainHandler,
             remoteTyping = { if (remoteOn) { text: String -> sent += text } else null },

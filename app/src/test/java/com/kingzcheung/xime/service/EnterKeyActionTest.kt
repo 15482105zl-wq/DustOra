@@ -8,6 +8,7 @@ import com.kingzcheung.xime.service.EnterKeyAction.EnterKey
 import com.kingzcheung.xime.service.EnterKeyAction.Newline
 import com.kingzcheung.xime.service.EnterKeyAction.ShiftEnterKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** 回车键面写什么就做什么，Shift+回车换行，Ctrl+回车发送（用户 11-03：键上写换行，聊天软件里回车却发了出去）。 */
@@ -110,6 +111,31 @@ class EnterKeyActionTest {
         assertEquals(EnterKey, EnterKeyAction.shiftEnter(EditorInfo.IME_ACTION_UNSPECIFIED, InputType.TYPE_NULL, false))
         // 终端：Shift+回车交给终端。
         assertEquals(ShiftEnterKey, EnterKeyAction.shiftEnter(send, multiLine, terminal = true))
+    }
+
+    /** 按住说话滑右的判定矩阵（2026-12-13 Cloud 补查）：声明发送的框带「回车不做动作」也发送，同 Ctrl+回车。 */
+    @Test fun voiceHoldActionMatrix() {
+        // 发送：带不带「回车不做动作」都执行发送（TIM、微信聊天框就是 SEND + 该标记）。
+        assertEquals(send, EnterKeyAction.voiceHoldAction(send))
+        assertEquals(send, EnterKeyAction.voiceHoldAction(send or noEnter))
+        // 前往、搜索：没标才执行，标了按原规则换行。
+        assertEquals(EditorInfo.IME_ACTION_GO, EnterKeyAction.voiceHoldAction(EditorInfo.IME_ACTION_GO))
+        assertEquals(EditorInfo.IME_ACTION_SEARCH, EnterKeyAction.voiceHoldAction(EditorInfo.IME_ACTION_SEARCH))
+        assertNull(EnterKeyAction.voiceHoldAction(EditorInfo.IME_ACTION_GO or noEnter))
+        assertNull(EnterKeyAction.voiceHoldAction(EditorInfo.IME_ACTION_SEARCH or noEnter))
+        // 其余：完成、下一项、上一项、无动作、未声明，一律换行（返回 null）。
+        assertNull(EnterKeyAction.voiceHoldAction(EditorInfo.IME_ACTION_DONE))
+        assertNull(EnterKeyAction.voiceHoldAction(EditorInfo.IME_ACTION_DONE or noEnter))
+        assertNull(EnterKeyAction.voiceHoldAction(EditorInfo.IME_ACTION_NEXT))
+        assertNull(EnterKeyAction.voiceHoldAction(EditorInfo.IME_ACTION_PREVIOUS))
+        assertNull(EnterKeyAction.voiceHoldAction(EditorInfo.IME_ACTION_NONE))
+        assertNull(EnterKeyAction.voiceHoldAction(EditorInfo.IME_ACTION_UNSPECIFIED))
+        assertNull(EnterKeyAction.voiceHoldAction(noEnter))
+        // 其他 imeOptions 标记不干扰判定。
+        assertEquals(send, EnterKeyAction.voiceHoldAction(
+            send or noEnter or EditorInfo.IME_FLAG_NO_FULLSCREEN))
+        assertEquals(EditorInfo.IME_ACTION_SEARCH, EnterKeyAction.voiceHoldAction(
+            EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_FULLSCREEN))
     }
 
     /** 用户 11-05：「回车发送」打开时，应用自己设了回车发送的框里普通回车发送、键面写发送；默认关时不变。 */

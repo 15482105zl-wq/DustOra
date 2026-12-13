@@ -73,6 +73,8 @@ internal fun SpaceVoiceHoldPanel(
     isDark: Boolean,
     /** 右边药丸是不是“发送”（和松手结算同一规则）：输入框动作是发送、前往、搜索时 true，否则写“换行”。 */
     rightIsSend: Boolean = false,
+    /** 语音写进键盘内置输入框（翻译栏、搜索框等）：右药丸写“结束”，滑右松手只结束，不触发宿主发送/换行，文案与行为一致。 */
+    internalTarget: Boolean = false,
     /** 松手后识别还没出结果（结果上屏或出错后变回 false）：面板转“识别中…”收尾态。只在刚按住说话松手时出现。 */
     recognizing: Boolean = false,
     modifier: Modifier = Modifier,
@@ -168,9 +170,16 @@ internal fun SpaceVoiceHoldPanel(
                             modifier = Modifier.offset(
                                 x = (centerX - pillDx - PILL_WIDTH / 2f).coerceIn(4.dp, maxOf(4.dp, panelW - PILL_WIDTH - 4.dp)),
                                 y = pillY).testTag("space-voice-hold-retract"))
-                        HoldPill(if (rightIsSend) "发送" else "换行",
-                            icon = if (rightIsSend) Icons.AutoMirrored.Filled.Send
-                                else Icons.AutoMirrored.Filled.KeyboardReturn,
+                        HoldPill(when {
+                                internalTarget -> "结束"
+                                rightIsSend -> "发送"
+                                else -> "换行"
+                            },
+                            icon = when {
+                                internalTarget -> null
+                                rightIsSend -> Icons.AutoMirrored.Filled.Send
+                                else -> Icons.AutoMirrored.Filled.KeyboardReturn
+                            },
                             armed = state.holdAction == 1, retract = false,
                             accent = accent, surface = surface, textColor = textColor, isDark = isDark,
                             modifier = Modifier.offset(
@@ -179,7 +188,11 @@ internal fun SpaceVoiceHoldPanel(
                         // 底部提示：滑到哪边就写哪边的松手提示，渐变切换；到位时字色变亮。
                         val hint = when (state.holdAction) {
                             -1 -> "松手撤回"
-                            1 -> if (rightIsSend) "松手发送" else "松手换行"
+                            1 -> when {
+                                internalTarget -> "松手结束"
+                                rightIsSend -> "松手发送"
+                                else -> "松手换行"
+                            }
                             else -> "松手结束"
                         }
                         val hintColor by animateColorAsState(

@@ -62,6 +62,8 @@ data class KeyboardCallbacks(
     val onVoiceHoldNewline: (() -> Unit)? = null,
     /** 按住说话右边按钮是不是“发送”（和 [onVoiceHoldNewline] 同一规则）：输入框动作是发送、前往、搜索时 true，否则写“换行”。 */
     val voiceHoldRightIsSend: (() -> Boolean)? = null,
+    /** 这次按住说话写进键盘内置输入框（翻译栏、搜索框等）：右药丸写“结束”，滑右松手只结束，不触发宿主发送/换行。 */
+    val voiceHoldInternalTarget: (() -> Boolean)? = null,
     val onPageDown: (() -> Unit)? = null,
     val onPageUp: (() -> Unit)? = null,
     val onCursorMove: ((Int) -> Unit)? = null,

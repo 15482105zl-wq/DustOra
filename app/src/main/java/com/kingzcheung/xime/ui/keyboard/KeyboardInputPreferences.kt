@@ -870,6 +870,8 @@ data class KeyboardInputActions(
     val onVoiceHoldNewline: (() -> Unit)? = null,
     /** 按住说话右边按钮是不是“发送”（和 [onVoiceHoldNewline] 同一规则）：输入框动作是发送、前往、搜索时 true，否则写“换行”。默认 false。 */
     val voiceHoldRightIsSend: Boolean = false,
+    /** 这次按住说话写进键盘内置输入框：空格提示和右药丸写“松手结束/结束”，不写发送/换行。默认 false。 */
+    val voiceHoldInternalTarget: Boolean = false,
     val isSttEnabled: Boolean = false,
     val schemas: List<SchemaInfo> = emptyList(),
     val currentInputModeId: String = "",

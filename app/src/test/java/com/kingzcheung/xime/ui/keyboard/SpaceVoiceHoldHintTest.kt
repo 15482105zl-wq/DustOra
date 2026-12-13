@@ -310,16 +310,18 @@ class SpaceVoiceHoldHintTest {
     // ---- 面板重做（2026-12-13，boss 已批模板）：右药丸发送/换行、识别中收尾态 ----
     private var recognizing by mutableStateOf(false)
     private var rightIsSend by mutableStateOf(false)
+    private var internalTarget by mutableStateOf(false)
 
     private fun setPanelOnly() {
         recognizing = false
         rightIsSend = false
+        internalTarget = false
         lock.holding = false
         lock.holdAction = 0
         rule.setContent {
             Box(Modifier.size(360.dp, 300.dp)) {
                 SpaceVoiceHoldPanel(lock, Color.Blue, Color.White, Color.Black, false,
-                    rightIsSend = rightIsSend, recognizing = recognizing,
+                    rightIsSend = rightIsSend, internalTarget = internalTarget, recognizing = recognizing,
                     modifier = Modifier.matchParentSize())
             }
         }
@@ -337,6 +339,21 @@ class SpaceVoiceHoldHintTest {
         rule.waitForIdle()
         rule.onNodeWithText("发送", useUnmergedTree = true).assertExists()
         rule.runOnIdle { lock.holding = false }
+        rule.waitForIdle()
+    }
+
+    @Test fun `internal target right pill says end and hint stays release to end`() {
+        // 语音写进翻译栏、搜索框等键盘内置框：滑右只结束、不触发宿主发送/换行，药丸和提示都写结束。
+        setPanelOnly()
+        rule.runOnIdle { internalTarget = true; rightIsSend = true; lock.holding = true }
+        rule.waitForIdle()
+        rule.onNodeWithText("结束", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("发送", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("换行", useUnmergedTree = true).assertDoesNotExist()
+        rule.runOnIdle { lock.holdAction = 1 }
+        rule.waitForIdle()
+        rule.onNodeWithTag("space-voice-hold-release-hint").assertTextEquals("松手结束")
+        rule.runOnIdle { lock.holding = false; lock.holdAction = 0 }
         rule.waitForIdle()
     }
 

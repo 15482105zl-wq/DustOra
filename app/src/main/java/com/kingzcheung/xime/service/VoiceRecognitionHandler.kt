@@ -21,10 +21,12 @@ class VoiceRecognitionHandler(
     private val getState: () -> InputUIState,
     private val getInputConnection: () -> InputConnection?,
     /**
-     * 一次语音会话收尾完成。参数 true 表示识别正常完成、最终结果（或超时兜底的部分结果）已上屏；
-     * false 表示识别出错或会话被丢弃，宿主挂在收尾后的动作（如滑右“发送或换行”）不要执行。
+     * 一次语音会话收尾完成。第一个参数 true 表示识别正常完成（最终结果或超时兜底的部分结果已处理），
+     * false 表示识别出错或会话被丢弃；第二个参数表示这次会话实际提交了非空白文字。
+     * 宿主挂在收尾后的滑右“发送或换行”只在两个都为 true 时执行：识别成功但没出字（最终结果为空/纯空白）
+     * 和识别出错一样不发送，但两者仍分开报，宿主不必把没出字当失败处理。
      */
-    private val onVoiceComplete: (Boolean) -> Unit = {},
+    private val onVoiceComplete: (Boolean, Boolean) -> Unit = { _, _ -> },
     /** 录音停止即恢复工具栏；最终文本仍允许后台收尾。 */
     private val onRecordingStopped: () -> Unit = {},
     private val onAmplitudeChanged: (Float) -> Unit = {},
@@ -161,6 +163,7 @@ class VoiceRecognitionHandler(
         toolbarSentencePrefix = null
         lastToolbarFinal = ""
         lastPartialText = ""
+        sessionCommittedText = false
         recentDictation = ""
         dictationCaret = null
 
@@ -251,7 +254,7 @@ class VoiceRecognitionHandler(
             abandonSession()
             cancelPreStart()
             if (::speechRecognitionManager.isInitialized) speechRecognitionManager.cancelRecognition()
-            onVoiceComplete(false)
+            onVoiceComplete(false, sessionCommittedText)
         }
         return false
     }
@@ -267,6 +270,8 @@ class VoiceRecognitionHandler(
     private var lastToolbarFinal = ""
     private var toolbarSentencePrefix: String? = null
     private var lastPartialText = ""
+    /** 这次会话实际提交过非空白文字（最终结果、超时兜底的部分结果、隔空发送的整句）；临时预览不算。 */
+    private var sessionCommittedText = false
     private var lastAmplitudeUpdate = 0L
     private var smoothedAmplitude = 0f
     private var smoothedSpectrum = FloatArray(16)
@@ -350,7 +355,7 @@ class VoiceRecognitionHandler(
     private fun cancelPendingWriteOnSelectionChange() {
         val wasWaiting = finishing
         abandonSession()
-        if (wasWaiting) onVoiceComplete(false)
+        if (wasWaiting) onVoiceComplete(false, sessionCommittedText)
     }
 
     /** 说话开始时的光标位置（读不到为 null），上滑取消时用来算这次写进了多少字。 */
@@ -411,7 +416,7 @@ class VoiceRecognitionHandler(
         }
         if (toolbarSession) {
             if (lastPartialText.isNotBlank()) {
-                getInputConnection()?.let { updateToolbarText(it, lastPartialText) }
+                getInputConnection()?.let { updateToolbarText(it, lastPartialText, final = true) }
             }
             toolbarText.reset()
             toolbarSentencePrefix = null
@@ -447,7 +452,7 @@ class VoiceRecognitionHandler(
             // 无已识别文本（没说话/极短语音）：无内容可等，直接结束；
             // 迟到的最终结果仍走正常提交路径（说了话就该上屏）
             speechRecognitionManager.stopRecognition()
-            onVoiceComplete(true)
+            onVoiceComplete(true, sessionCommittedText)
             return
         }
         finishing = true
@@ -474,7 +479,7 @@ class VoiceRecognitionHandler(
         // partial; the recognizer language was already validated at session start.
         // commitPendingOnRelease also rejects late finals after this fallback.
         commitPendingOnRelease()
-        onVoiceComplete(true)
+        onVoiceComplete(true, sessionCommittedText)
     }
 
     private fun receiveFinal(text: String, parts: List<SpeechSegment>?) {
@@ -498,7 +503,7 @@ class VoiceRecognitionHandler(
         if (sessionAbandoned) {
             sessionAbandoned = false
             lastPartialText = ""
-            onVoiceComplete(false)
+            onVoiceComplete(false, sessionCommittedText)
             return
         }
 
@@ -506,7 +511,7 @@ class VoiceRecognitionHandler(
             // 抬起时已提交，忽略迟到的重复最终结果
             suppressDuplicateFinal = false
             lastPartialText = ""
-            onVoiceComplete(true)
+            onVoiceComplete(true, sessionCommittedText)
             return
         }
 
@@ -530,7 +535,7 @@ class VoiceRecognitionHandler(
             lastPartialText = ""
             if (wasFinishing) {
                 if (toolbarSession) suppressDuplicateFinal = true
-                onVoiceComplete(!error)
+                onVoiceComplete(!error, sessionCommittedText)
             }
             return
         }
@@ -538,10 +543,11 @@ class VoiceRecognitionHandler(
             // 部分引擎 stop 时重发上一句 final；没有新 partial 时只保留一次。
             if (cleanText.isNotEmpty() && !isErrorText &&
                 !(wasFinishing && lastPartialText.isEmpty() && cleanText == lastToolbarFinal)) {
-                getInputConnection()?.let { updateToolbarText(it, cleanText) }
+                getInputConnection()?.let { updateToolbarText(it, cleanText, final = true) }
                 lastToolbarFinal = cleanText
             } else if (cleanText.isEmpty() && lastPartialText.isNotEmpty() && !SettingsPreferences.isSttUseLocal(context)) {
-                getInputConnection()?.let { updateToolbarText(it, lastPartialText) }
+                // 在线引擎最后给空结果、把已显示的临时结果定稿留下：以实际提交的文字为准，算出了字。
+                getInputConnection()?.let { updateToolbarText(it, lastPartialText, final = true) }
             }
             if (cleanText.isEmpty() && SettingsPreferences.isSttUseLocal(context)) {
                 getInputConnection()?.let { toolbarText.update(it, "") }
@@ -551,7 +557,7 @@ class VoiceRecognitionHandler(
             lastPartialText = ""
             if (wasFinishing) {
                 suppressDuplicateFinal = true
-                onVoiceComplete(!isErrorText)
+                onVoiceComplete(!isErrorText, sessionCommittedText)
             }
             return
         }
@@ -572,11 +578,12 @@ class VoiceRecognitionHandler(
             // （isVoiceMode || isRecording）全部失效，录音线程会一直在后台运行。
             return
         }
-        onVoiceComplete(!isErrorText)
+        onVoiceComplete(!isErrorText, sessionCommittedText)
     }
     
     // 增量语音模式：先结束 composing，再只提交增量，避免重复与整段重写。
     private fun commitFinal(ic: InputConnection, finalText: String, partial: String) {
+        if (finalText.isNotBlank()) sessionCommittedText = true
         com.kingzcheung.xime.stats.TypingStats.onCommit(finalText, isPaste = false,
             source = com.kingzcheung.xime.stats.TypingStatsData.Source.VOICE)
         ic.finishComposingText()
@@ -598,6 +605,7 @@ class VoiceRecognitionHandler(
     
     /** 隔空输入：清掉手机输入框里的预览，把这一句发到电脑。 */
     private fun sendRemote(sink: (String) -> Unit, text: String) {
+        if (text.isNotBlank()) sessionCommittedText = true
         clearRemotePreview()
         // 两句英文之间补一个空格（电脑上的光标前文读不到，按本次会话上一句判断）；中文不加。
         val gap = if (remoteSent.lastOrNull()?.let { it.isLetterOrDigit() && it.code < 128 || it in ".,!?;:" } == true &&
@@ -613,7 +621,9 @@ class VoiceRecognitionHandler(
     }
 
     // 引擎逐句返回时，只在下一句真正开始后插入一个分隔空格；句尾不留空格。
-    private fun updateToolbarText(ic: InputConnection, text: String) {
+    private fun updateToolbarText(ic: InputConnection, text: String, final: Boolean = false) {
+        // 临时预览不算出了字：最终结果为空时预览会被清掉，那时滑右不能发送。只有定稿提交才记。
+        if (final && text.isNotBlank()) sessionCommittedText = true
         if (toolbarSentencePrefix == null) {
             val preceding = if (lastToolbarFinal.isNotEmpty())
                 ic.getTextBeforeCursor(lastToolbarFinal.length, 0)?.toString() else null
@@ -754,7 +764,7 @@ class VoiceRecognitionHandler(
             errorToast = Toast.makeText(context, error, Toast.LENGTH_LONG)
             errorToast?.show()
         }
-        onVoiceComplete(false)
+        onVoiceComplete(false, sessionCommittedText)
         if (userVisible && error.isNotBlank()) showVoiceNotice(error)
     }
 

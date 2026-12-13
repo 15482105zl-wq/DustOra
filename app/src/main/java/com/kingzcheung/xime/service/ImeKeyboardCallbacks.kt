@@ -357,8 +357,10 @@ internal fun rememberImeKeyboardCallbacks(
                 if (state.isVoiceMode && state.voiceSticky) service.endVoiceSessionWithSendOrNewline()
             },
             voiceHoldRightIsSend = {
-                service.currentInputEditorInfo?.imeOptions?.let { EnterKeyAction.voiceHoldAction(it) } != null
+                !service.voiceHoldInternalTarget() &&
+                    service.currentInputEditorInfo?.imeOptions?.let { EnterKeyAction.voiceHoldAction(it) } != null
             },
+            voiceHoldInternalTarget = { service.voiceHoldInternalTarget() },
             onPageDown = { service.keyRouter.pageDown() },
             onPageUp = { service.keyRouter.pageUp() },
             onCursorMove = { direction ->

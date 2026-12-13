@@ -90,6 +90,7 @@ fun SpaceKeyButton(
     val onVoiceHoldCancel by rememberUpdatedState(actions.onVoiceHoldCancel)
     val onVoiceHoldNewline by rememberUpdatedState(actions.onVoiceHoldNewline)
     val voiceHoldRightIsSend = actions.voiceHoldRightIsSend
+    val voiceHoldInternalTarget = actions.voiceHoldInternalTarget
     val voiceOn by rememberUpdatedState(isVoiceMode)
     val holdAction = settings.effectiveSpaceHold
     val cursorUnitPx = rememberCursorUnitPx()
@@ -475,7 +476,11 @@ fun SpaceKeyButton(
                     Text(when {
                         voiceLocked && !voiceHoldStarted -> "点按结束"
                         voiceHoldStarted && voiceLock?.holdAction == -1 -> "松手撤回"
-                        voiceHoldStarted && voiceLock?.holdAction == 1 -> if (voiceHoldRightIsSend) "松手发送" else "松手换行"
+                        voiceHoldStarted && voiceLock?.holdAction == 1 -> when {
+                            voiceHoldInternalTarget -> "松手结束"
+                            voiceHoldRightIsSend -> "松手发送"
+                            else -> "松手换行"
+                        }
                         showVoiceCancel && voiceCancelArmed -> "松手取消"
                         showVoiceCancel -> "上滑取消"
                         else -> "正在听…"

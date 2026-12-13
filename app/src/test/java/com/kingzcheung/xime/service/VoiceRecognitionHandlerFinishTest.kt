@@ -62,6 +62,8 @@ class VoiceRecognitionHandlerFinishTest {
     private var voiceCompleteCount = 0
     /** onVoiceComplete 的成败参数逐次记录；true 才允许宿主执行滑右“发送或换行”。 */
     private val voiceCompleteResults = mutableListOf<Boolean>()
+    /** onVoiceComplete 的“实际提交了非空白文字”参数逐次记录；成败与它都为 true 才许发送。 */
+    private val voiceCompleteHasText = mutableListOf<Boolean>()
     /** onVoiceComplete 触发那一刻输入框里的字，用来证明发送动作排在最终结果上屏之后。 */
     private val editorAtVoiceComplete = mutableListOf<String>()
     private var currentState = InputUIState(currentSchemaId = "rime_ice")
@@ -130,9 +132,10 @@ class VoiceRecognitionHandlerFinishTest {
             onStateChanged = { stateChanges.add(it); currentState = it },
             getState = { currentState },
             getInputConnection = { mockInputConnection },
-            onVoiceComplete = { recognized ->
+            onVoiceComplete = { recognized, hasText ->
                 voiceCompleteCount++
                 voiceCompleteResults.add(recognized)
+                voiceCompleteHasText.add(hasText)
                 editorAtVoiceComplete.add(editor.toString())
             },
             managerFactory = { mockManager },
@@ -1019,7 +1022,50 @@ class VoiceRecognitionHandlerFinishTest {
         startToolbar(); onPartial("你好")
         handler.finishRecognition(); runTimeouts()
         assertEquals(listOf(true), voiceCompleteResults)
+        assertEquals(listOf(true), voiceCompleteHasText)
         assertEquals(listOf("你好"), editorAtVoiceComplete)
+    }
+
+    @Test fun `最终结果为空时识别成功但没出字不许发送`() {
+        // 没识别出文字就滑右松手：完成报成功（不是出错），但 hasText 为 false，宿主作废待发送旗标。
+        startToolbar(); onPartial("你好")
+        handler.finishRecognition()
+        onResult("")
+        assertEquals(listOf(true), voiceCompleteResults)
+        assertEquals(listOf(false), voiceCompleteHasText)
+        // 本地引擎空结果把临时预览清掉，框里没有这次的字。
+        assertEquals("", editor.toString())
+    }
+
+    @Test fun `最终结果纯空白时没出字不许发送`() {
+        startToolbar(); onPartial("你好")
+        handler.finishRecognition()
+        onResult("   ")
+        assertEquals(listOf(true), voiceCompleteResults)
+        assertEquals(listOf(false), voiceCompleteHasText)
+    }
+
+    @Test fun `没说话直接松手完成成功但没出字`() {
+        startToolbar()
+        handler.finishRecognition()
+        // 没说出字：最终结果为空，成功但没出字。
+        onResult("")
+        assertEquals(listOf(true), voiceCompleteResults)
+        assertEquals(listOf(false), voiceCompleteHasText)
+    }
+
+    @Test fun `超时兜底部分结果纯空白时没出字不许发送`() {
+        startToolbar(); onPartial("   ")
+        handler.finishRecognition(); runTimeouts()
+        assertEquals(listOf(true), voiceCompleteResults)
+        assertEquals(listOf(false), voiceCompleteHasText)
+    }
+
+    @Test fun `出错时成败为失败与没出字分开报`() {
+        startToolbar(); onPartial("你好")
+        handler.finishRecognition()
+        onError("引擎出错", false)
+        assertEquals(listOf(false), voiceCompleteResults)
     }
 
     @After

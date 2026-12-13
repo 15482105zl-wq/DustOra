@@ -575,6 +575,7 @@ fun KeyboardView(
             onVoiceHoldCancel = callbacks.onVoiceHoldCancel,
             onVoiceHoldNewline = callbacks.onVoiceHoldNewline,
             voiceHoldRightIsSend = callbacks.voiceHoldRightIsSend?.invoke() ?: false,
+            voiceHoldInternalTarget = callbacks.voiceHoldInternalTarget?.invoke() ?: false,
             isSttEnabled = state.isSttEnabled,
             schemas = com.kingzcheung.xime.settings.InputModes.available(state.schemas),
             currentInputModeId = com.kingzcheung.xime.settings.InputModes.selectedId(state.currentSchemaId, state.isAsciiMode),
@@ -3076,6 +3077,7 @@ fun KeyboardView(
             SpaceVoiceHoldPanel(spaceVoiceLock, accentColor, keyBgColor, candidateTextColor, state.isDarkTheme,
                 modifier = Modifier.matchParentSize().zIndex(30f),
                 rightIsSend = callbacks.voiceHoldRightIsSend?.invoke() ?: false,
+                internalTarget = callbacks.voiceHoldInternalTarget?.invoke() ?: false,
                 recognizing = voiceRecognizingState.value)
             }
             // 横条和快捷按钮共用卡片底部，系统导航区仍由宿主避让。
