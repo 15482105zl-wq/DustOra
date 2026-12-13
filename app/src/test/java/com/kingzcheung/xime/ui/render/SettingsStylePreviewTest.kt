@@ -137,7 +137,8 @@ class SettingsStylePreviewTest {
             assertFalse(expanded)
         }
         assertEquals(end.x, rect("toolbar-visual:settings").center.x, 1f)
-        assertTrue(rect("quick-action:emoji").top < rect("quick-action:symbol").top)
+        // 定制页是 4 列网格：表情和符号在第一行，同一高度。
+        assertEquals(rect("quick-action:emoji").top, rect("quick-action:symbol").top, 1f)
         node("toolbar-visual:emoji").performTouchInput {
             down(center)
             moveBy(androidx.compose.ui.geometry.Offset(0f, -120f))
