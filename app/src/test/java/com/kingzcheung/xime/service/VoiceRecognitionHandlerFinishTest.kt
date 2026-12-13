@@ -77,7 +77,6 @@ class VoiceRecognitionHandlerFinishTest {
     /** mock mainHandler 的 postDelayed 队列，可手动推进超时。 */
     private val posted = mutableListOf<Runnable>()
     private var fakeNowMs = 1_000L
-    private var remoteSinkFn: ((String) -> Unit)? = null
     private var segmentedCallback: ((List<SpeechSegment>, Boolean) -> Unit)? = null
 
     private lateinit var onResult: (String) -> Unit
@@ -124,7 +123,6 @@ class VoiceRecognitionHandlerFinishTest {
         IncognitoState.clipboardSearch = false
         TerminalEditor.active = false
         fakeNowMs = 1_000L
-        remoteSinkFn = null
 
         handler = VoiceRecognitionHandler(
             context = mockContext,
@@ -140,7 +138,6 @@ class VoiceRecognitionHandlerFinishTest {
             },
             managerFactory = { mockManager },
             mainHandler = mockMainHandler,
-            remoteTyping = { remoteSinkFn },
             traditionalConverter = { traditional },
             clockMs = { fakeNowMs },
         )

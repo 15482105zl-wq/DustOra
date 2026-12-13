@@ -1100,9 +1100,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         onSpectrumChanged = { spectrum ->
             voiceSpectrumState.value = spectrum
         },
-        // 写进键盘自己的框时，应用输入框里没有语音的组合区，也不发到电脑。
+        // 写进键盘自己的框时，应用输入框里没有语音的组合区。
         onComposingWritten = { if (!voiceTarget.internal) markInputBoxComposing() },
-        remoteTyping = { if (voiceTarget.internal) null else remoteTypingSink() },
         traditionalConverter = { if (traditionalChineseOutput()) rimeEngine::toTraditional else null },
         onSessionStart = {
             // 上一次滑右的发送还没等到最终结果就又开始说话：作废，不带到这次。
@@ -1111,30 +1110,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             voiceTarget.begin()
         },
     )
-
-    /** 隔空输入开着、存过电脑时：说完的话发到电脑（RemoteTyping），开始说话时提示一次发到哪。 */
-    private fun remoteTypingSink(): ((String) -> Unit)? {
-        if (!SettingsPreferences.isSttRemoteTyping(this) || !com.kingzcheung.xime.clipboard.sync.RemoteTyping.available()) return null
-        voiceRecognitionHandler.showVoiceNotice("隔空输入：说的话发到" +
-            (com.kingzcheung.xime.clipboard.sync.RemoteTyping.knownComputer()?.let { " $it" } ?: "电脑"))
-        return { text -> com.kingzcheung.xime.clipboard.sync.RemoteTyping.send(text, ::onRemoteTyped) }
-    }
-
-    private fun onRemoteTyped(text: String, result: com.kingzcheung.xime.clipboard.sync.RemoteTypingSender.Result) {
-        when {
-            result.typed -> Unit
-            result.copied -> voiceRecognitionHandler.showVoiceNotice(
-                "${result.computer ?: "电脑"} 上当前不是 DustOra 输入框，已放到电脑剪贴板，按 Ctrl+V 粘贴")
-            else -> {
-                // 没发出去的话不能丢：放到手机剪贴板。
-                runCatching {
-                    (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                        .setPrimaryClip(android.content.ClipData.newPlainText("DustOra", text))
-                }
-                voiceRecognitionHandler.showVoiceNotice("没发到电脑：${result.error ?: "连不上电脑"}。这句已复制到手机剪贴板")
-            }
-        }
-    }
 
     /**
      * 结束语音会话的统一出口：停止预启动并进入收尾——等待引擎最终结果后提交，

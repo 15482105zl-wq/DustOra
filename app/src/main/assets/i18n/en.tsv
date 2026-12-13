@@ -133,15 +133,8 @@ DustOra 设备	DustOra device
 未连接 Wi-Fi，无法显示二维码	Not on Wi-Fi, so the QR code can't be shown
 保存失败	Save failed
 已连接 {0}	Connected to {0}
-没有连上支持隔空输入的电脑（电脑端 DustOra 需开着手机互联并更新到新版）	No computer that supports remote typing is connected (DustOra on the computer needs phone link on and the latest version)
 {0} 已撤销配对，请重新连接	{0} revoked the pairing. Please reconnect
-{0} 关了「接收手机内容」或暂停了这台手机	{0} turned off “Receive from phone” or paused this phone
-{0} 上的 DustOra 版本太旧，不支持隔空输入	DustOra on {0} is too old for remote typing
-这段太长，最多 64 KiB	This text is too long (max 64 KiB)
-两端版本不匹配，请更新 DustOra	Versions don't match. Please update DustOra
-{0} 暂时无法输入（{1}）	{0} can't type right now ({1})
 连不上 {0}	Can't reach {0}
-连不上电脑	Can't reach the computer
 已配对 {0}，同网自动重连	Paired with {0}; reconnects automatically on the same network
 配对凭据无法读取，请重新配对；原记录已保留	Can't read the pairing credentials. Please pair again; the old record is kept
 发现电脑但无法解析地址，请更新电脑端或使用扫码连接	Found a computer but couldn't resolve its address. Update DustOra on the computer or connect by QR code
@@ -704,10 +697,7 @@ Clipboard sync plugin {0} 未声明同步协议，拒绝启动	=
 实例	=
 实力	=
 事例	=
-隔空输入：说的话发到	Remote typing: speech goes to
 电脑	computer
-{0} 上当前不是 DustOra 输入框，已放到电脑剪贴板，按 Ctrl+V 粘贴	The focused field on {0} isn't a DustOra field; it's on the computer clipboard, press Ctrl+V to paste
-没发到电脑：{0}。这句已复制到手机剪贴板	Not sent to the computer: {0}. The sentence was copied to the phone clipboard
 简体中文	=
 繁體中文	=
 日本語	=
@@ -2528,6 +2518,17 @@ SenseVoice 校正	SenseVoice correction
 重试下载 {0}	Retry downloading {0}
 下载 {0} ({1})	Download {0} ({1})
 自动加标点	Auto punctuation
+标点方式	Punctuation style
+智能添加标点	Smart punctuation
+按意思自动加标点，句末也带	Adds punctuation by meaning, including at the end
+空格代替标点	Spaces instead of punctuation
+不加标点，停顿处空一格	No punctuation; a space where you pause
+句末不加标点	No final punctuation
+中间保留标点，整段最后不带	Keeps punctuation in the middle, none at the very end
+自己逐项开关，在下面「高级」里改	Set each switch yourself under “Advanced” below
+高级	Advanced
+展开	Expand
+收起	Collapse
 逗号、顿号、分号	Commas, enumeration commas, semicolons
 问号、感叹号	Question and exclamation marks
 末尾的标点	Final punctuation
@@ -2882,7 +2883,6 @@ CommentDisplayCard - 显示注释	=
 连续语音	Continuous voice
 用蓝牙耳机的麦克风	Use the Bluetooth headset mic
 连着蓝牙耳机时用耳机收音；说话时耳机里的音乐会暂时变成通话音质	With a Bluetooth headset connected, listen through its mic; music in the headset drops to call quality while you talk
-隔空输入	Remote typing
 保存语音调优录音	Save voice tuning recordings
 中文语音	Chinese voice
 整句定稿	Sentence finalizing
@@ -3895,7 +3895,7 @@ Shift、Ctrl、空格、删除键的小技巧	Tips for Shift, Ctrl, Space and De
 按住时沿键边显示进度	Show progress along the key edge while holding
 按到旁边的键时也能出想打的词	Get the intended word when you hit a neighboring key
 按机型和导航按钮自动留位，不重复加高	Detect navigation buttons and account for space already reserved by the system
-按意思自动加标点。本地中文要在「说完后」选整句定稿	Add punctuation by meaning. For local Chinese, choose whole-sentence finalizing under “After speaking”
+按意思自动加标点。想要标点更准，下面「说完后」选整句定稿	Add punctuation by meaning. For more accurate punctuation, choose whole-sentence finalizing under “After speaking” below
 按键加亮边，按住时变亮	Keys get a bright edge and light up when pressed
 按键角标、侧栏和数字行的符号	Symbols on keys, side bars and the number row
 换配色时保留背景图片	Keep the background image when changing colors
@@ -3991,8 +3991,6 @@ Shift、Ctrl、空格、删除键的小技巧	Tips for Shift, Ctrl, Space and De
 语音转文本关着。	Speech to text is off.
 说完后整句再认一遍，更准但稍慢	Re-check the whole sentence when you finish; more accurate but slower
 说的数字写成 325、3.5、50% 这样	Write spoken numbers as 325, 3.5, 50%
-说的话发到电脑上，不在手机上屏	Send speech to your computer instead of this phone
-说的话发到电脑上，需先在「剪贴板同步」连上电脑	Send speech to your computer; connect it in “Clipboard sync” first
 说话时上滑松手，不上屏	Slide up and release to discard while speaking
 说话时键缝显示音量	Key gaps show the volume while speaking
 调低更透明	Lower is more transparent

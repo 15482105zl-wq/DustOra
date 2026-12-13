@@ -170,7 +170,6 @@ object SettingsPreferences {
     const val KEY_STT_CORRECTIONS = "stt_corrections"
     const val KEY_STT_CORRECTIONS_TEXT = "stt_corrections_text"
     const val KEY_STT_PILL_RESUME = "stt_pill_resume"
-    const val KEY_STT_REMOTE_TYPING = "stt_remote_typing"
     const val KEY_STT_OTHER_AUDIO = "stt_other_audio"
     private const val KEY_STT_MUSIC_MUTED_BY_VOICE = "stt_music_muted_by_voice"
     private const val KEY_STT_MUSIC_VOLUME_BEFORE_VOICE = "stt_music_volume_before_voice"
@@ -1527,18 +1526,6 @@ object SettingsPreferences {
 
     fun setSttPillResume(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_STT_PILL_RESUME, enabled).apply()
-    }
-
-    /**
-     * 隔空输入（用户 2026-11-02 要的，参照微信输入法）：说完的话经剪贴板同步的连接发到电脑光标处，
-     * 手机输入框只做预览不上屏。默认关；见 RemoteTyping。
-     */
-    fun isSttRemoteTyping(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_STT_REMOTE_TYPING, false)
-    }
-
-    fun setSttRemoteTyping(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_STT_REMOTE_TYPING, enabled).apply()
     }
 
     /**

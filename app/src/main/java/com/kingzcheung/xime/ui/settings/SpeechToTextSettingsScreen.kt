@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.twotone.GraphicEq
 import androidx.compose.material.icons.twotone.Tune
 import androidx.compose.material.icons.twotone.RecordVoiceOver
-import androidx.compose.material.icons.twotone.Computer
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.twotone.VolumeOff
 import androidx.compose.material.icons.filled.Settings
@@ -161,13 +160,6 @@ fun SpeechToTextSettingsContent(
                     SettingsToggleItem(icon = Icons.TwoTone.RecordVoiceOver, title = "用蓝牙耳机的麦克风",
                         subtitle = "连着蓝牙耳机时用耳机收音；说话时耳机里的音乐会暂时变成通话音质",
                         checked = bluetoothMic, onCheckedChange = { bluetoothMic = it; SettingsPreferences.setSttBluetoothMic(context, it) })
-                    // 隔空输入（用户 11-02 要的，参照微信）：默认关；走剪贴板同步已配对的电脑。
-                    var remoteTyping by remember { mutableStateOf(SettingsPreferences.isSttRemoteTyping(context)) }
-                    val computers = com.kingzcheung.xime.clipboard.sync.WindowsDevices.saved.value
-                    SettingsToggleItem(icon = Icons.TwoTone.Computer, title = "隔空输入",
-                        subtitle = if (computers.isEmpty()) "说的话发到电脑上，需先在「剪贴板同步」连上电脑"
-                            else "说的话发到电脑上，不在手机上屏",
-                        checked = remoteTyping, onCheckedChange = { remoteTyping = it; SettingsPreferences.setSttRemoteTyping(context, it) })
                     // 方言（2026-12-10 精简改版第三轮，豆包有）：中文语音识别按方言解码；粤语走 SenseVoice 的 yue，
                     // 普通话仍是 zh。只影响中文语音，其他语言不变。
                     var dialect by remember { mutableStateOf(SettingsPreferences.getVoiceDialect(context)) }

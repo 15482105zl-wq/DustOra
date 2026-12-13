@@ -9,6 +9,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import com.kingzcheung.xime.service.VoicePunctuationPreset
+import com.kingzcheung.xime.service.VoicePunctuationSwitches
 import androidx.compose.material3.*
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.runtime.*
@@ -278,37 +282,89 @@ private fun ModelDownloadAction(id: String, downloads: Map<String, ModelDownload
     }
 }
 
+/**
+ * 语音标点（2026-12-13 对照豆包补快捷选项）：顶部四选一，选哪项就把组合写进原有六个开关；
+ * 原有开关收进「高级」折叠，手动改后与任何预设对不上就显示「自定义」。
+ * 现状默认值（自动加标点关、停顿处加空格开）正好是「空格代替标点」那一组，见 [VoicePunctuationPreset]。
+ */
 @Composable
 internal fun SpeechPunctuationSettings() {
     val context = LocalContext.current
-    var autoPunctuation by remember { mutableStateOf(SettingsPreferences.isSttAutoPunctuation(context)) }
+    var switches by remember { mutableStateOf(VoicePunctuationSwitches(
+        autoPunctuation = SettingsPreferences.isSttAutoPunctuation(context),
+        comma = SettingsPreferences.isSttPunctuationComma(context),
+        period = SettingsPreferences.isSttPunctuationPeriod(context),
+        question = SettingsPreferences.isSttPunctuationQuestion(context),
+        trailing = SettingsPreferences.isSttPunctuationTrailing(context),
+        pauseSpace = SettingsPreferences.isSttPauseSpace(context),
+    )) }
+    var advancedOpen by remember { mutableStateOf(false) }
+    fun apply(next: VoicePunctuationSwitches) {
+        switches = next
+        SettingsPreferences.setSttAutoPunctuation(context, next.autoPunctuation)
+        SettingsPreferences.setSttPunctuationComma(context, next.comma)
+        SettingsPreferences.setSttPunctuationPeriod(context, next.period)
+        SettingsPreferences.setSttPunctuationQuestion(context, next.question)
+        SettingsPreferences.setSttPunctuationTrailing(context, next.trailing)
+        SettingsPreferences.setSttPauseSpace(context, next.pauseSpace)
+    }
+    val preset = VoicePunctuationPreset.of(switches)
+    Column(Modifier.settingsSearchAnchor("标点方式").selectableGroup()) {
+        listOf(
+            VoicePunctuationPreset.SMART to ("智能添加标点" to "按意思自动加标点，句末也带"),
+            VoicePunctuationPreset.SPACE to ("空格代替标点" to "不加标点，停顿处空一格"),
+            VoicePunctuationPreset.NO_TRAILING to ("句末不加标点" to "中间保留标点，整段最后不带"),
+            VoicePunctuationPreset.CUSTOM to ("自定义" to "自己逐项开关，在下面「高级」里改"),
+        ).forEach { (option, texts) ->
+            Row(Modifier.fillMaxWidth().testTag("speech-punctuation-preset:${option.id}")
+                .selectable(preset == option, role = Role.RadioButton) {
+                    // 自定义不写开关，只把「高级」展开让人逐项改；改完对不上预设就停在自定义。
+                    option.switches?.let(::apply) ?: run { advancedOpen = true }
+                }
+                .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(preset == option, onClick = null)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(texts.first, style = MaterialTheme.typography.bodyLarge)
+                    Text(texts.second, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
     HorizontalDivider(modifier = Modifier.padding(start = 16.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    Row(Modifier.fillMaxWidth().testTag("speech-punctuation-advanced")
+        .clickable { advancedOpen = !advancedOpen }
+        .padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("高级", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Icon(if (advancedOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = if (advancedOpen) "收起" else "展开")
+    }
+    if (!advancedOpen) return
     Row(Modifier.fillMaxWidth().settingsSearchAnchor("自动加标点").testTag("speech-auto-punctuation")
-        .toggleable(value = autoPunctuation, role = Role.Switch,
-            onValueChange = { autoPunctuation = it; SettingsPreferences.setSttAutoPunctuation(context, it) })
+        .toggleable(value = switches.autoPunctuation, role = Role.Switch,
+            onValueChange = { apply(switches.copy(autoPunctuation = it)) })
         .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("自动加标点", style = MaterialTheme.typography.bodyLarge)
-            Text("按意思自动加标点。本地中文要在「说完后」选整句定稿",
+            Text("按意思自动加标点。想要标点更准，下面「说完后」选整句定稿",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = autoPunctuation, onCheckedChange = null,
+        Switch(checked = switches.autoPunctuation, onCheckedChange = null,
             colors = settingsSwitchColors())
     }
     // 只带一部分标点：自动加标点开着时逐项一行开关，默认全开；关掉的那类按「停顿处加空格」留空格或不留。
-    if (autoPunctuation) listOf(
-        Triple("逗号、顿号、分号", SettingsPreferences::isSttPunctuationComma, SettingsPreferences::setSttPunctuationComma),
-        Triple("句号", SettingsPreferences::isSttPunctuationPeriod, SettingsPreferences::setSttPunctuationPeriod),
-        Triple("问号、感叹号", SettingsPreferences::isSttPunctuationQuestion, SettingsPreferences::setSttPunctuationQuestion),
-        Triple("末尾的标点", SettingsPreferences::isSttPunctuationTrailing, SettingsPreferences::setSttPunctuationTrailing),
-    ).forEach { (title, read, write) ->
-        var kept by remember(title) { mutableStateOf(read(context)) }
+    if (switches.autoPunctuation) listOf(
+        Triple("逗号、顿号、分号", switches.comma, { v: Boolean -> switches.copy(comma = v) }),
+        Triple("句号", switches.period, { v: Boolean -> switches.copy(period = v) }),
+        Triple("问号、感叹号", switches.question, { v: Boolean -> switches.copy(question = v) }),
+        Triple("末尾的标点", switches.trailing, { v: Boolean -> switches.copy(trailing = v) }),
+    ).forEach { (title, kept, change) ->
         HorizontalDivider(modifier = Modifier.padding(start = 32.dp),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         Row(Modifier.fillMaxWidth().testTag("speech-auto-punctuation:$title")
-            .toggleable(value = kept, role = Role.Switch, onValueChange = { kept = it; write(context, it) })
+            .toggleable(value = kept, role = Role.Switch, onValueChange = { apply(change(it)) })
             .padding(start = 32.dp, top = 12.dp, end = 16.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -323,20 +379,19 @@ internal fun SpeechPunctuationSettings() {
             Switch(checked = kept, onCheckedChange = null, colors = settingsSwitchColors())
         }
     }
-    var pauseSpace by remember { mutableStateOf(SettingsPreferences.isSttPauseSpace(context)) }
     HorizontalDivider(modifier = Modifier.padding(start = 16.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     Row(Modifier.fillMaxWidth().settingsSearchAnchor("停顿处加空格").testTag("speech-pause-space")
-        .toggleable(value = pauseSpace, role = Role.Switch,
-            onValueChange = { pauseSpace = it; SettingsPreferences.setSttPauseSpace(context, it) })
+        .toggleable(value = switches.pauseSpace, role = Role.Switch,
+            onValueChange = { apply(switches.copy(pauseSpace = it)) })
         .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("停顿处加空格", style = MaterialTheme.typography.bodyLarge)
-            Text(if (pauseSpace) "说话停顿、没加标点的地方空一格。" else "中文里不加空格；英文单词之间照常空一格。",
+            Text(if (switches.pauseSpace) "说话停顿、没加标点的地方空一格。" else "中文里不加空格；英文单词之间照常空一格。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = pauseSpace, onCheckedChange = null, colors = settingsSwitchColors())
+        Switch(checked = switches.pauseSpace, onCheckedChange = null, colors = settingsSwitchColors())
     }
 }
 

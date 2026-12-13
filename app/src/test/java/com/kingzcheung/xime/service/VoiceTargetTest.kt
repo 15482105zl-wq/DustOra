@@ -27,7 +27,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.whenever
 
 /**
- * 翻译栏里语音输入（11-11）：开始说话时焦点在键盘自己的输入框，这次说的话写进那个框，不写应用的框、不发到电脑；
+ * 翻译栏里语音输入（11-11）：开始说话时焦点在键盘自己的输入框，这次说的话写进那个框，不写应用的框；
  * 说到一半焦点挪走也不换框。
  */
 @RunWith(MockitoJUnitRunner.Silent::class)
@@ -42,7 +42,6 @@ class VoiceTargetTest {
     /** 当前焦点所在的键盘内部输入框；null 表示焦点在应用的输入框。 */
     private var focused: String? = null
     private var barConnected = true
-    private val sent = mutableListOf<String>()
     private var hostComposingMarks = 0
     private var currentState = InputUIState(currentSchemaId = "rime_ice")
     private lateinit var target: VoiceTarget<String>
@@ -70,9 +69,8 @@ class VoiceTargetTest {
             getInputConnection = { target.connection() },
             managerFactory = { mockManager },
             mainHandler = mockMainHandler,
-            // 和输入法服务里一样：写进键盘自己的框时不标应用的组合区，不发到电脑。
+            // 和输入法服务里一样：写进键盘自己的框时不标应用的组合区。
             onComposingWritten = { if (!target.internal) hostComposingMarks++ },
-            remoteTyping = { if (target.internal) null else { text: String -> sent += text } },
             onSessionStart = { target.begin() },
         )
         handler.initialize()
@@ -102,7 +100,6 @@ class VoiceTargetTest {
         verify(hostConnection, never()).setComposingText(any(), anyInt())
         verify(hostConnection, never()).commitText(any(), anyInt())
         assertEquals(0, hostComposingMarks)
-        assertTrue(sent.isEmpty())
     }
 
     @Test fun `工具栏听写中焦点挪走也接着写翻译栏`() {
@@ -114,13 +111,13 @@ class VoiceTargetTest {
         verify(hostConnection, never()).commitText(any(), anyInt())
     }
 
-    @Test fun `焦点在应用输入框时照旧写应用的框、隔空输入照旧`() {
+    @Test fun `焦点在应用输入框时照旧写应用的框`() {
         focused = null
         start(toolbar = false)
         assertFalse(target.internal)
         onPartial("你好")
         handler.commitPendingOnRelease()
-        assertEquals(listOf("你好"), sent)
+        verify(hostConnection).setComposingText(eq("你好"), anyInt())
         assertEquals(1, hostComposingMarks)
         verify(barConnection, never()).setComposingText(any(), anyInt())
     }

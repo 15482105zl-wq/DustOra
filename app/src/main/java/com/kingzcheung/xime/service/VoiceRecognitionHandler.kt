@@ -38,13 +38,8 @@ class VoiceRecognitionHandler(
     /** 超时调度器，供测试注入并手动推进。 */
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
     /**
-     * 隔空输入：开着并且有可发的电脑时返回发送函数（开始说话时取一次）。说完的话交给它发到电脑，
-     * 手机输入框里只用 composing 预览，句子说完即清掉，不上屏。
-     */
-    private val remoteTyping: () -> ((String) -> Unit)? = { null },
-    /**
      * 「繁体输出」开着（或当前是注音）时返回简转繁函数（和打字同一张 OpenCC 表），否则 null：
-     * 中文语音的预览、上屏、隔空输入都按它出正体。每次出字时取，设置中途改了下一句起生效。
+     * 中文语音的预览、上屏都按它出正体。每次出字时取，设置中途改了下一句起生效。
      */
     private val traditionalConverter: () -> ((String) -> String)? = { null },
     /**
@@ -151,14 +146,12 @@ class VoiceRecognitionHandler(
         mainHandler.removeCallbacks(finishTimeoutRunnable)
         suppressDuplicateFinal = false
         sessionAbandoned = false
-        // 先定下这次写进哪个框，下面的隔空输入、光标前文字都按它取。
+        // 先定下这次写进哪个框，下面的光标前文字按它取。
         onSessionStart()
         inputSession = getState().inputSessionId
         inputLanguages = languages
         requestedRecordingLanguage = language
         toolbarSession = getState().voiceSticky
-        remoteSink = remoteTyping()
-        remoteSent = ""
         toolbarText.reset()
         toolbarSentencePrefix = null
         lastToolbarFinal = ""
@@ -260,17 +253,11 @@ class VoiceRecognitionHandler(
     }
 
     private var toolbarSession = false
-    /** 本次会话发到电脑（隔空输入）；null 时照常写本机输入框。 */
-    private var remoteSink: ((String) -> Unit)? = null
-    /** 本次会话已发到电脑的上一句，用来在两句英文之间补一个空格。 */
-    private var remoteSent = ""
-    /** 手机输入框里正显示着隔空输入的预览。 */
-    private var remotePreview = false
     private val toolbarText = StreamingVoiceText()
     private var lastToolbarFinal = ""
     private var toolbarSentencePrefix: String? = null
     private var lastPartialText = ""
-    /** 这次会话实际提交过非空白文字（最终结果、超时兜底的部分结果、隔空发送的整句）；临时预览不算。 */
+    /** 这次会话实际提交过非空白文字（最终结果、超时兜底的部分结果）；临时预览不算。 */
     private var sessionCommittedText = false
     private var lastAmplitudeUpdate = 0L
     private var smoothedAmplitude = 0f
@@ -293,8 +280,6 @@ class VoiceRecognitionHandler(
     fun abandonPendingOnManualInput() { if (finishing) abandonSession() }
 
     fun abandonSession() {
-        // 隔空输入的预览不能留在手机输入框里变成正文。
-        clearRemotePreview()
         sessionAbandoned = true
         toolbarText.reset()
         toolbarSentencePrefix = null
@@ -321,7 +306,7 @@ class VoiceRecognitionHandler(
         candidatesStart: Int,
         candidatesEnd: Int,
     ) {
-        if (sessionAbandoned || toolbarSession || remoteSink != null || TerminalEditor.active) return
+        if (sessionAbandoned || toolbarSession || TerminalEditor.active) return
         if (!finishing) {
             if (inputSession != null && newSelStart == newSelEnd && newSelStart >= 0) {
                 lastKnownHostCaret = newSelStart
@@ -370,8 +355,8 @@ class VoiceRecognitionHandler(
      */
     fun discardSession() {
         val ic = getInputConnection()
-        // 隔空输入的预览由 abandonSession 清；终端里字已经发出去，不能再发退格去删。
-        if (ic != null && remoteSink == null && !TerminalEditor.active) {
+        // 终端里字已经发出去，不能再发退格去删。
+        if (ic != null && !TerminalEditor.active) {
             ic.beginBatchEdit()
             try {
                 if (toolbarSession) spokenLength(ic).takeIf { it > 0 }?.let { ic.deleteSurroundingText(it, 0) }
@@ -404,16 +389,6 @@ class VoiceRecognitionHandler(
     fun commitPendingOnRelease() {
         if (!acceptsInputSession()) return
         if (sessionAbandoned || suppressDuplicateFinal) return
-        remoteSink?.let { sink ->
-            // 隔空输入：松手时把预览中的这一句发出去，手机输入框清掉预览。
-            val partial = lastPartialText
-            if (!toolbarSession && partial.isEmpty()) return
-            if (partial.isNotBlank()) sendRemote(sink, partial)
-            if (toolbarSession) { toolbarText.reset(); toolbarSentencePrefix = null }
-            lastPartialText = ""
-            suppressDuplicateFinal = true
-            return
-        }
         if (toolbarSession) {
             if (lastPartialText.isNotBlank()) {
                 getInputConnection()?.let { updateToolbarText(it, lastPartialText, final = true) }
@@ -518,27 +493,6 @@ class VoiceRecognitionHandler(
         val cleanText = normalizeResult(text, parts, isFinal = true)
         // 引擎把出错写成最终结果文字（"错误:..."）：不算识别成功，宿主挂在收尾后的发送动作不执行。
         val isErrorText = text.trimStart().startsWith("错误:") || text.trimStart().startsWith("错误：")
-        remoteSink?.let { sink ->
-            // 隔空输入：整句发到电脑；规则同本机上屏（错误文字不发，工具栏模式 stop 时重发的上一句只发一次）。
-            val error = isErrorText
-            val repeated = toolbarSession && wasFinishing && lastPartialText.isEmpty() && cleanText == lastToolbarFinal
-            val piece = when {
-                error || repeated -> ""
-                cleanText.isNotEmpty() -> cleanText
-                // 在线引擎最后给空结果：发已显示的临时结果（本机上屏同样留下它）。
-                !SettingsPreferences.isSttUseLocal(context) -> lastPartialText
-                else -> ""
-            }
-            if (piece.isNotBlank()) { sendRemote(sink, piece); lastToolbarFinal = piece }
-            else clearRemotePreview()
-            if (toolbarSession) { toolbarText.reset(); toolbarSentencePrefix = null }
-            lastPartialText = ""
-            if (wasFinishing) {
-                if (toolbarSession) suppressDuplicateFinal = true
-                onVoiceComplete(!error, sessionCommittedText)
-            }
-            return
-        }
         if (toolbarSession) {
             // 部分引擎 stop 时重发上一句 final；没有新 partial 时只保留一次。
             if (cleanText.isNotEmpty() && !isErrorText &&
@@ -603,23 +557,6 @@ class VoiceRecognitionHandler(
         }
     }
     
-    /** 隔空输入：清掉手机输入框里的预览，把这一句发到电脑。 */
-    private fun sendRemote(sink: (String) -> Unit, text: String) {
-        if (text.isNotBlank()) sessionCommittedText = true
-        clearRemotePreview()
-        // 两句英文之间补一个空格（电脑上的光标前文读不到，按本次会话上一句判断）；中文不加。
-        val gap = if (remoteSent.lastOrNull()?.let { it.isLetterOrDigit() && it.code < 128 || it in ".,!?;:" } == true &&
-            text.first().let { it.isLetterOrDigit() && it.code < 128 }) " " else ""
-        sink(gap + text)
-        remoteSent = text
-    }
-
-    private fun clearRemotePreview() {
-        if (!remotePreview) return
-        remotePreview = false
-        getInputConnection()?.let { it.setComposingText("", 1); it.finishComposingText() }
-    }
-
     // 引擎逐句返回时，只在下一句真正开始后插入一个分隔空格；句尾不留空格。
     private fun updateToolbarText(ic: InputConnection, text: String, final: Boolean = false) {
         // 临时预览不算出了字：最终结果为空时预览会被清掉，那时滑右不能发送。只有定稿提交才记。
@@ -647,7 +584,7 @@ class VoiceRecognitionHandler(
      */
     fun continueAfterHostRestart(hostCarets: List<Int>): Boolean {
         if (!::speechRecognitionManager.isInitialized || inputSession == null || sessionAbandoned || finishing ||
-            suppressDuplicateFinal || remoteSink != null || TerminalEditor.active) return false
+            suppressDuplicateFinal || TerminalEditor.active) return false
         val ic = getInputConnection() ?: return false
         // 按住说话的临时结果在组合区里：重启时框架把它定成了正文，要重新标回组合区，否则下一次临时结果会重复写一遍。
         val composing = !toolbarSession && lastPartialText.isNotEmpty()
@@ -705,10 +642,7 @@ class VoiceRecognitionHandler(
         lastPartialText = cleanText
 
         val ic = getInputConnection()
-        if (ic != null && remoteSink != null) {
-            // 隔空输入：只在手机输入框里预览（composing），说完发到电脑后清掉。
-            if (!TerminalEditor.active) { onComposingWritten(); ic.setComposingText(cleanText, 1); remotePreview = true }
-        } else if (ic != null) {
+        if (ic != null) {
             if (toolbarSession) {
                 updateToolbarText(ic, cleanText)
             } else if (!TerminalEditor.active) {
@@ -745,7 +679,7 @@ class VoiceRecognitionHandler(
         consecutiveVoiceFailures++
         maybeAutoDownloadVoiceModel()
         val wasFinishing = finishing
-        if (toolbarSession || remoteSink != null) commitPendingOnRelease()
+        if (toolbarSession) commitPendingOnRelease()
         finishing = false
         finishDeadlineMs = 0L
         mainHandler.removeCallbacks(finishTimeoutRunnable)
