@@ -384,6 +384,10 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("自动加标点", speech, SettingsRoutes.SpeechToText, "标点 逗号 句号 问号 感叹号 顿号 分号 自动标点 去掉标点 不加标点 部分标点 只要逗号 不要句号 末尾标点 句末标点 最后不带标点 空格 在线接口 语音", section = "语音标点"),
         SettingsSearchEntry("停顿处加空格", speech, SettingsRoutes.SpeechToText, "空格 不加空格 去掉空格 没有空格 不要空格 停顿 断句 中文空格 语音", section = "语音标点"),
         SettingsSearchEntry("数字转阿拉伯数字", speech, SettingsRoutes.SpeechToText, "数字 阿拉伯数字 中文数字 大写数字 小写数字 ITN 金额 年份 电话 百分比 小数 时间 语音", section = "数字"),
+        SettingsSearchEntry("口水词去除", speech, SettingsRoutes.SpeechToText, "口水词 嗯 呃 那个 然后 废话 去除 删除 激进 自定义口水词 语音", section = "口水词去除"),
+        SettingsSearchEntry("去除强度", speech, SettingsRoutes.SpeechToText, "口水词 正常 激进 强度 误删 语音", section = "口水词去除"),
+        SettingsSearchEntry("分段方式", speech, SettingsRoutes.SpeechToText, "分段 换行 空一行 长停顿 段落 另起一行 不分段 语音", section = "分段方式"),
+        SettingsSearchEntry("停顿多久算长停顿", speech, SettingsRoutes.SpeechToText, "分段 停顿 时长 阈值 秒 换行 语音", section = "分段方式"),
         SettingsSearchEntry("语音纠错", speech, SettingsRoutes.SpeechToText, "纠错 错词 正词 替换 同音字 识别错 认错 改词 映射 纠错词库 语音", section = "纠错"),
         // 字幕是插件（11-05）：设置在字幕插件那一页；没装时搜索结果换成去插件市场（[withCaptionPluginState]）。
         SettingsSearchEntry("字幕", captionPage, CAPTION_PLUGIN_TARGET, "字幕 听障 老人 对话 实时字幕 插件"),

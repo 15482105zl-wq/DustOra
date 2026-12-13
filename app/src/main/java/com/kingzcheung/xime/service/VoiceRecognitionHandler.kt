@@ -49,6 +49,8 @@ class VoiceRecognitionHandler(
     private val onSessionStart: () -> Unit = {},
     /** 单调时钟（毫秒），供收尾预算扣减与测试推进。 */
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    /** 目标输入框是不是多行（分段方式的换行只在多行框里插，单行框不插）。 */
+    private val isMultilineEditor: () -> Boolean = { false },
 ) {
     companion object {
         private const val TAG = "VoiceRecognition"
@@ -156,6 +158,10 @@ class VoiceRecognitionHandler(
         toolbarSentencePrefix = null
         lastToolbarFinal = ""
         lastPartialText = ""
+        rawPartialLength = 0
+        silenceTracker.reset()
+        pendingParagraphBreak = ""
+        paragraphBreakOffsets.clear()
         sessionCommittedText = false
         recentDictation = ""
         dictationCaret = null
@@ -257,6 +263,14 @@ class VoiceRecognitionHandler(
     private var lastToolbarFinal = ""
     private var toolbarSentencePrefix: String? = null
     private var lastPartialText = ""
+    /** 最近一次临时结果没插分段换行时的长度（分段位置按这个坐标记）。 */
+    private var rawPartialLength = 0
+    /** 分段方式：从录音振幅估停顿（后端 VAD 的真实停顿没传到上屏层，见 VoiceParagraph）。 */
+    private val silenceTracker = VoiceSilenceTracker()
+    /** 工具栏听写：长停顿后下一句开头要插的换行（下一句定稿/预览时用掉）。 */
+    private var pendingParagraphBreak = ""
+    /** 按住说话：分段换行插在临时结果的哪个位置（坐标是没插换行时的长度）。 */
+    private val paragraphBreakOffsets = mutableListOf<Pair<Int, String>>()
     /** 这次会话实际提交过非空白文字（最终结果、超时兜底的部分结果）；临时预览不算。 */
     private var sessionCommittedText = false
     private var lastAmplitudeUpdate = 0L
@@ -283,6 +297,8 @@ class VoiceRecognitionHandler(
         sessionAbandoned = true
         toolbarText.reset()
         toolbarSentencePrefix = null
+        pendingParagraphBreak = ""
+        paragraphBreakOffsets.clear()
         finishing = false
         finishDeadlineMs = 0L
         mainHandler.removeCallbacks(finishTimeoutRunnable)
@@ -391,7 +407,7 @@ class VoiceRecognitionHandler(
         if (sessionAbandoned || suppressDuplicateFinal) return
         if (toolbarSession) {
             if (lastPartialText.isNotBlank()) {
-                getInputConnection()?.let { updateToolbarText(it, lastPartialText, final = true) }
+                getInputConnection()?.let { updateToolbarText(it, applyFillerRemoval(lastPartialText), final = true) }
             }
             toolbarText.reset()
             toolbarSentencePrefix = null
@@ -404,7 +420,7 @@ class VoiceRecognitionHandler(
         Log.d(TAG, "commitPendingOnRelease: ic=${ic != null}, suppress=$suppressDuplicateFinal")
         if (ic == null) return
         if (partial.isEmpty()) return
-        val finalText = partial
+        val finalText = applyFillerRemoval(partial)
         commitFinal(ic, finalText, partial)
         suppressDuplicateFinal = true
         lastPartialText = ""
@@ -490,7 +506,8 @@ class VoiceRecognitionHandler(
             return
         }
 
-        val cleanText = normalizeResult(text, parts, isFinal = true)
+        val cleanText = if (toolbarSession) normalizeResult(text, parts, isFinal = true)
+            else applyParagraphBreaks(normalizeResult(text, parts, isFinal = true))
         // 引擎把出错写成最终结果文字（"错误:..."）：不算识别成功，宿主挂在收尾后的发送动作不执行。
         val isErrorText = text.trimStart().startsWith("错误:") || text.trimStart().startsWith("错误：")
         if (toolbarSession) {
@@ -501,7 +518,7 @@ class VoiceRecognitionHandler(
                 lastToolbarFinal = cleanText
             } else if (cleanText.isEmpty() && lastPartialText.isNotEmpty() && !SettingsPreferences.isSttUseLocal(context)) {
                 // 在线引擎最后给空结果、把已显示的临时结果定稿留下：以实际提交的文字为准，算出了字。
-                getInputConnection()?.let { updateToolbarText(it, lastPartialText, final = true) }
+                getInputConnection()?.let { updateToolbarText(it, applyFillerRemoval(lastPartialText), final = true) }
             }
             if (cleanText.isEmpty() && SettingsPreferences.isSttUseLocal(context)) {
                 getInputConnection()?.let { toolbarText.update(it, "") }
@@ -564,8 +581,13 @@ class VoiceRecognitionHandler(
         if (toolbarSentencePrefix == null) {
             val preceding = if (lastToolbarFinal.isNotEmpty())
                 ic.getTextBeforeCursor(lastToolbarFinal.length, 0)?.toString() else null
-            // 「停顿处加空格」关掉时，挨着中文的两句之间也不加空格（英文两句之间照加）。
-            toolbarSentencePrefix = if (preceding == lastToolbarFinal && !preceding.isNullOrEmpty() &&
+            // 分段方式：长停顿后的下一句另起一行（或空一行），用 commitText 写换行，不触发发送。
+            // 段首（前面还没字）不插；pendingParagraphBreak 只在这一句开头用一次。
+            toolbarSentencePrefix = if (pendingParagraphBreak.isNotEmpty() &&
+                preceding == lastToolbarFinal && !preceding.isNullOrEmpty()) {
+                pendingParagraphBreak.also { pendingParagraphBreak = "" }
+            } else if (preceding == lastToolbarFinal && !preceding.isNullOrEmpty() &&
+                // 「停顿处加空格」关掉时，挨着中文的两句之间也不加空格（英文两句之间照加）。
                 (SettingsPreferences.isSttPauseSpace(context) || !isCjkText(preceding.last()) && text.firstOrNull()?.let(::isCjkText) != true)) " " else ""
         }
         toolbarText.update(ic, toolbarSentencePrefix.orEmpty() + text)
@@ -627,6 +649,8 @@ class VoiceRecognitionHandler(
                 arabicNumbers)
         }.filter(String::isNotEmpty).joinToString(" ")
             .let { formatVoiceScript(it, SettingsPreferences.isSttPauseSpace(context), traditional) }
+            // 口水词去除只在定稿上屏前做，预览照旧出原样；只处理中文（VoiceFillerWords 里判）。
+            .let { if (isFinal) applyFillerRemoval(it) else it }
             .let { corrections?.apply(it) ?: it }
     }
 
@@ -637,7 +661,9 @@ class VoiceRecognitionHandler(
     private fun handlePartialResult(text: String, parts: List<SpeechSegment>? = null) {
         if (!acceptsInputSession()) return
         if (sessionAbandoned || suppressDuplicateFinal) return
-        val cleanText = normalizeResult(text, parts)
+        val rawText = normalizeResult(text, parts)
+        rawPartialLength = rawText.length
+        val cleanText = if (toolbarSession) rawText else applyParagraphBreaks(rawText)
         if (cleanText == lastPartialText) return
         lastPartialText = cleanText
 
@@ -736,7 +762,52 @@ class VoiceRecognitionHandler(
             if (com.kingzcheung.xime.speech.SpeechStartProblems.opensSettings(message)) 10_000 else 5000)
     }
 
+    /** 口水词去除开关开着才删；关着原样返回。 */
+    private fun applyFillerRemoval(text: String): String =
+        if (!SettingsPreferences.isSttFillerWords(context)) text
+        else VoiceFillerWords.remove(text, SettingsPreferences.getSttFillerMode(context),
+            VoiceFillerWords.parseCustom(SettingsPreferences.getSttFillerCustomText(context)))
+
+    /**
+     * 振幅里估出的长停顿结束、重新开口时调用：按分段方式决定下一段开头插不插换行。
+     * 工具栏听写记成下一句前缀；按住说话记下临时结果当前长度，之后预览和定稿都在那里插。
+     */
+    private fun onLongPauseEnded(pauseMs: Long) {
+        val paragraphBreak = voiceParagraphBreak(
+            mode = SettingsPreferences.getSttParagraphMode(context),
+            pauseMs = pauseMs,
+            thresholdMs = SettingsPreferences.getSttParagraphThresholdMs(context),
+            multiline = isMultilineEditor(),
+            hasPreviousText = lastToolbarFinal.isNotBlank() || lastPartialText.isNotBlank(),
+        )
+        if (paragraphBreak.isEmpty()) return
+        if (toolbarSession) pendingParagraphBreak = paragraphBreak
+        else if (paragraphBreakOffsets.none { it.first == rawPartialLength }) {
+            paragraphBreakOffsets += rawPartialLength to paragraphBreak
+        }
+    }
+
+    /** 把记下的分段换行插进按住说话的文字；位置超出文字范围（定稿改短了）就不插，段首不插。 */
+    private fun applyParagraphBreaks(text: String): String {
+        if (paragraphBreakOffsets.isEmpty() || text.isEmpty()) return text
+        var result = text
+        for ((offset, paragraphBreak) in paragraphBreakOffsets.sortedByDescending { it.first }) {
+            if (offset <= 0 || offset >= result.length) continue
+            if (result[offset - 1] == '\n' || result[offset] == '\n') continue
+            // 换行贴着的空格去掉，不留行尾/行首空格。
+            var start = offset
+            while (start > 0 && result[start - 1] == ' ') start--
+            var end = offset
+            while (end < result.length && result[end] == ' ') end++
+            if (start == 0 || end >= result.length) continue
+            result = result.substring(0, start) + paragraphBreak + result.substring(end)
+        }
+        return result
+    }
+
     private fun handleAmplitudeUpdate(amplitude: Float) {
+        // 分段方式的停顿估算用原始振幅，不等下面的节流和平滑。
+        silenceTracker.onAmplitude(amplitude, clockMs())?.let(::onLongPauseEnded)
         val now = System.currentTimeMillis()
         if (now - lastAmplitudeUpdate < 80) return
         lastAmplitudeUpdate = now

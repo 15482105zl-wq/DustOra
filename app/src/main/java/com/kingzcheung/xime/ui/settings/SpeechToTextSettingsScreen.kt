@@ -181,6 +181,10 @@ fun SpeechToTextSettingsContent(
 
             SettingsSection(title = "语音标点") { SpeechPunctuationSettings() }
 
+            SettingsSection(title = "口水词去除") { SpeechFillerSettings() }
+
+            SettingsSection(title = "分段方式") { SpeechParagraphSettings() }
+
             SettingsSection(title = "数字") { SpeechNumberSettings() }
 
             SettingsSection(title = "纠错") { SpeechCorrectionSettings() }

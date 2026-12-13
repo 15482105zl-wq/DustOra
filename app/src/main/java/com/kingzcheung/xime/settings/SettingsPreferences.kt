@@ -169,6 +169,11 @@ object SettingsPreferences {
     const val KEY_STT_ARABIC_NUMBERS = "stt_arabic_numbers"
     const val KEY_STT_CORRECTIONS = "stt_corrections"
     const val KEY_STT_CORRECTIONS_TEXT = "stt_corrections_text"
+    const val KEY_STT_FILLER = "stt_filler_words"
+    const val KEY_STT_FILLER_MODE = "stt_filler_mode"
+    const val KEY_STT_FILLER_CUSTOM = "stt_filler_custom"
+    const val KEY_STT_PARAGRAPH_MODE = "stt_paragraph_mode"
+    const val KEY_STT_PARAGRAPH_THRESHOLD_MS = "stt_paragraph_threshold_ms"
     const val KEY_STT_PILL_RESUME = "stt_pill_resume"
     const val KEY_STT_OTHER_AUDIO = "stt_other_audio"
     private const val KEY_STT_MUSIC_MUTED_BY_VOICE = "stt_music_muted_by_voice"
@@ -1508,6 +1513,36 @@ object SettingsPreferences {
     fun getSttCorrectionsText(context: Context): String = getPrefs(context).getString(KEY_STT_CORRECTIONS_TEXT, "").orEmpty()
     fun setSttCorrectionsText(context: Context, text: String) =
         getPrefs(context).edit().putString(KEY_STT_CORRECTIONS_TEXT, text).apply()
+
+    /**
+     * 口水词去除（2026-12-13 对照豆包补）：最终结果上屏前删孤立的嗯、呃、额，激进模式再加
+     * 那个、然后等。默认关；只是一次文字扫描，没有可测的性能开销，不登记。见 VoiceFillerWords。
+     */
+    fun isSttFillerWords(context: Context) = getPrefs(context).getBoolean(KEY_STT_FILLER, false)
+    fun setSttFillerWords(context: Context, enabled: Boolean) =
+        getPrefs(context).edit().putBoolean(KEY_STT_FILLER, enabled).apply()
+    fun getSttFillerMode(context: Context): com.kingzcheung.xime.service.VoiceFillerMode =
+        com.kingzcheung.xime.service.VoiceFillerMode.fromId(getPrefs(context).getString(KEY_STT_FILLER_MODE, null))
+    fun setSttFillerMode(context: Context, mode: com.kingzcheung.xime.service.VoiceFillerMode) =
+        getPrefs(context).edit().putString(KEY_STT_FILLER_MODE, mode.id).apply()
+    fun getSttFillerCustomText(context: Context): String =
+        getPrefs(context).getString(KEY_STT_FILLER_CUSTOM, "").orEmpty()
+    fun setSttFillerCustomText(context: Context, text: String) =
+        getPrefs(context).edit().putString(KEY_STT_FILLER_CUSTOM, text).apply()
+
+    /**
+     * 分段方式（2026-12-13 对照豆包补）：一次连续语音里停顿够久，下一段另起一行（或空一行）。
+     * 默认不分段；阈值 1.5～4 秒、默认 2.5 秒。见 VoiceParagraph。
+     */
+    fun getSttParagraphMode(context: Context): com.kingzcheung.xime.service.VoiceParagraphMode =
+        com.kingzcheung.xime.service.VoiceParagraphMode.fromId(getPrefs(context).getString(KEY_STT_PARAGRAPH_MODE, null))
+    fun setSttParagraphMode(context: Context, mode: com.kingzcheung.xime.service.VoiceParagraphMode) =
+        getPrefs(context).edit().putString(KEY_STT_PARAGRAPH_MODE, mode.id).apply()
+    fun getSttParagraphThresholdMs(context: Context): Long =
+        getPrefs(context).getInt(KEY_STT_PARAGRAPH_THRESHOLD_MS, 2500).coerceIn(1500, 4000).toLong()
+    fun setSttParagraphThresholdMs(context: Context, thresholdMs: Long) =
+        getPrefs(context).edit().putInt(KEY_STT_PARAGRAPH_THRESHOLD_MS,
+            thresholdMs.coerceIn(1500L, 4000L).toInt()).apply()
 
     /**
      * 开车连续语音：语音悬浮条听写时发出消息或离开输入框，回到同一应用的输入框自动接着听。

@@ -2535,6 +2535,25 @@ SenseVoice 校正	SenseVoice correction
 整段话最后保留句号、问号等标点。	Keeps the period, question mark and so on at the end of the passage.
 保留模型打的{0}。	Keeps the model's {0}.
 停顿处加空格	Space at pauses
+口水词去除	Remove filler words
+口水词例如：嗯/呃/那个/然后等。激进模式可能误删。	Filler words like 嗯, 呃, 那个 and 然后. Aggressive mode may delete real words.
+去除强度	Removal strength
+只删句首、逗号后、句末孤立的嗯、呃、额	Only removes isolated 嗯, 呃 and 额 at the start, after commas, or at the end
+连那个、然后、就是这类也删，只删孤立出现的	Also removes 那个, 然后, 就是 and the like, only when they stand alone
+正常	Normal
+激进	Aggressive
+自定义口水词	Custom filler words
+每行一个，可选	One per line, optional
+分段方式	Paragraph breaks
+不分段	No breaks
+停顿多久都接着写在同一段	Keeps writing in the same paragraph however long you pause
+长停顿换行	New line after a long pause
+停顿够久，下一段另起一行	Starts a new line after a long enough pause
+长停顿换行并空一行	Blank line after a long pause
+停顿够久，下一段空一行再写	Leaves a blank line after a long enough pause
+停顿多久算长停顿	How long counts as a long pause
+停顿超过这个时长，下一段才分段	The next part starts a new paragraph only after a pause longer than this
+{0}秒	{0}s
 说话停顿、没加标点的地方空一格。	Leaves a space where you pause and no punctuation is added.
 中文里不加空格；英文单词之间照常空一格。	No spaces in Chinese text; English words are still separated by a space.
 数字转阿拉伯数字	Convert numbers to digits
