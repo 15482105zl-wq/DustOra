@@ -322,20 +322,21 @@ internal fun CommonPhrasesView(
                 )
             }
             confirmingDelete?.let { phrase ->
+                val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
                 Box(
-                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f))
+                    Modifier.fillMaxSize().background(cardColors.scrim)
                         .clickable { confirmingDelete = null }
                         .testTag("phrase-delete-confirm"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(16.dp))
-                            .background(colors.surface).padding(16.dp),
+                            .background(cardColors.card).padding(16.dp),
                     ) {
                         Text("删除这条常用语？", fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                            color = colors.onSurface)
+                            color = cardColors.text)
                         Spacer(Modifier.size(8.dp))
-                        Text(phrase.text, fontSize = 14.sp, color = colors.onSurfaceVariant,
+                        Text(phrase.text, fontSize = 14.sp, color = cardColors.text.copy(alpha = .75f),
                             maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.size(12.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -378,23 +379,24 @@ private fun CategoryChip(label: String, selected: Boolean, tag: String, onClick:
 @Composable
 private fun PhraseEditor(draft: PhraseDraft, onDismiss: () -> Unit, onSave: (String, String) -> Boolean) {
     val colors = MaterialTheme.colorScheme
+    val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
     var text by remember(draft) { mutableStateOf(draft.text) }
     var category by remember(draft) { mutableStateOf(draft.category) }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f))
+        Modifier.fillMaxSize().background(cardColors.scrim)
             .clickable { onDismiss() }
             .testTag("phrase-editor"),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp))
-                .background(colors.surface)
+                .background(cardColors.card)
                 .clickable(enabled = false) {}
                 .padding(16.dp),
         ) {
             Text(
                 if (draft.id == null) "新增常用语" else "编辑常用语",
-                fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onSurface,
+                fontSize = 16.sp, fontWeight = FontWeight.Medium, color = cardColors.text,
             )
             Spacer(Modifier.size(12.dp))
             OutlinedTextField(

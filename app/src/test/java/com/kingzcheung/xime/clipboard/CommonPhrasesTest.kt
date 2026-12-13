@@ -84,7 +84,7 @@ class CommonPhrasesTest {
         assertEquals(listOf("接人了", "马上接人", "麻烦发一下发票抬头"), phrases.map { it.text })
         assertEquals(listOf("常用语", "常用语", "工作"), phrases.map { it.category })
         assertEquals(listOf(0, 1, 2), phrases.map { it.sortOrder })
-        assertEquals(setOf("text:1", "text:2", "text:4"), keys)
+        assertEquals(setOf("text:1", "text:2", "text:5"), keys)
     }
 
     @Test fun migrationWithNoGroupsIsEmpty() {
