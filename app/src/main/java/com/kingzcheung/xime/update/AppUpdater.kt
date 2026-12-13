@@ -53,7 +53,15 @@ object AppUpdater {
     private const val KEY_LAST_CHECK = "last_check_ms"
     /** 用户点了「跳过此版本」的版本；不比它新的版本不在设置首页提示，关于页手动检查照常显示。 */
     private const val KEY_SKIPPED = "skipped_version"
-    private const val AUTO_INTERVAL_MS = 24L * 60 * 60 * 1000
+    /** 键盘提示里点了「不再提示」的版本：这一版永远不再在键盘上弹，新版本再弹。 */
+    private const val KEY_NEVER_PROMPT = "never_prompt_version"
+    /** 键盘提示里点了「稍后提示」的版本和下次可再提示的时间（1 天后）。 */
+    private const val KEY_SNOOZE_VERSION = "snooze_prompt_version"
+    private const val KEY_SNOOZE_UNTIL = "snooze_prompt_until_ms"
+    /** 自动检查节流：离上次检查不足 6 小时不重复查（键盘弹出、打开设置共用）。 */
+    private const val AUTO_INTERVAL_MS = 6L * 60 * 60 * 1000
+    /** 「稍后提示」后隔多久再在键盘上提示同一版本。 */
+    internal const val SNOOZE_MS = 24L * 60 * 60 * 1000
     /** 下载前至少留出的余量，免得把存储塞满。 */
     private const val SPACE_MARGIN = 64L * 1024 * 1024
 
@@ -105,6 +113,88 @@ object AppUpdater {
         _skipped.value = null
     }
 
+    private val _keyboardPrompt = MutableStateFlow<AppRelease?>(null)
+    /**
+     * 键盘上方要弹的更新提示。只在键盘弹出那一刻由 [onKeyboardShown] 置上：
+     * 检查结果在打字中途回来也不往上蹦，等下次弹出键盘再提示，不打断输入。
+     */
+    val keyboardPrompt: StateFlow<AppRelease?> = _keyboardPrompt
+
+    /**
+     * 这一版现在该不该在键盘上提示。纯判定，单测覆盖：
+     * 自动检查关了不提示；跳过/不再提示的版本不提示；「稍后提示」未到时间不提示。
+     */
+    internal fun shouldPromptOnKeyboard(
+        release: AppRelease,
+        autoEnabled: Boolean,
+        skipped: String?,
+        neverPrompt: String?,
+        snoozeVersion: String?,
+        snoozeUntilMs: Long,
+        nowMs: Long,
+    ): Boolean {
+        if (!autoEnabled) return false
+        if (skipped != null && AppUpdateCatalog.compareVersions(release.version, skipped) <= 0) return false
+        if (neverPrompt != null && AppUpdateCatalog.compareVersions(release.version, neverPrompt) <= 0) return false
+        if (snoozeVersion == release.version && nowMs < snoozeUntilMs) return false
+        return true
+    }
+
+    /**
+     * 键盘弹出时调用（输入法窗口显示）：先看手头有没有已查到的新版，有就把提示置上；
+     * 再按 6 小时节流在后台查一次（不卡键盘弹出、不等结果，查到也等下次弹出再提示）。
+     * 自动检查关了就不查不弹；检查失败不打扰。
+     */
+    fun onKeyboardShown(context: Context) {
+        if (!supported) return
+        val app = context.applicationContext
+        if (!isAutoCheckEnabled(app)) {
+            _keyboardPrompt.value = null
+            return
+        }
+        val pending = when (val current = _state.value) {
+            is AppUpdateState.Available -> current.release
+            is AppUpdateState.Downloading -> current.release
+            is AppUpdateState.ReadyToInstall -> current.release
+            is AppUpdateState.Failed -> current.release
+            else -> null
+        }
+        val p = prefs(app)
+        _keyboardPrompt.value = pending?.takeIf {
+            // 正在下载/已下好/下载失败的是用户已经点了更新的，照常显示进度，不受稍后/不再提示限制。
+            _state.value !is AppUpdateState.Available || shouldPromptOnKeyboard(
+                it, autoEnabled = true, skipped = _skipped.value,
+                neverPrompt = p.getString(KEY_NEVER_PROMPT, null),
+                snoozeVersion = p.getString(KEY_SNOOZE_VERSION, null),
+                snoozeUntilMs = p.getLong(KEY_SNOOZE_UNTIL, 0L),
+                nowMs = System.currentTimeMillis(),
+            )
+        }
+        checkIfDue(app)
+    }
+
+    /** 「稍后提示」：关掉本次，同一版本 1 天后再在键盘上提示。 */
+    fun snoozeKeyboardPrompt(context: Context) {
+        val release = _keyboardPrompt.value ?: return
+        prefs(context).edit()
+            .putString(KEY_SNOOZE_VERSION, release.version)
+            .putLong(KEY_SNOOZE_UNTIL, System.currentTimeMillis() + SNOOZE_MS)
+            .apply()
+        _keyboardPrompt.value = null
+    }
+
+    /** 「不再提示」：这一版永远不再在键盘上弹，新版本再弹。 */
+    fun neverPromptOnKeyboard(context: Context) {
+        val release = _keyboardPrompt.value ?: return
+        prefs(context).edit().putString(KEY_NEVER_PROMPT, release.version).apply()
+        _keyboardPrompt.value = null
+    }
+
+    /** 提示卡上的关闭（下载中取消等场景只关卡，不记稍后/不再提示）。 */
+    fun dismissKeyboardPrompt() {
+        _keyboardPrompt.value = null
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
@@ -120,10 +210,10 @@ object AppUpdater {
 
     fun setAutoCheckEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_AUTO, enabled).apply()
-        if (enabled) checkIfDue(context)
+        if (enabled) checkIfDue(context) else _keyboardPrompt.value = null
     }
 
-    /** 打开设置时调用：清掉已经装上的旧安装包；开了自动检查且离上次超过一天才去查。 */
+    /** 打开设置/弹出键盘时调用：清掉已经装上的旧安装包；开了自动检查且离上次超过 6 小时才去查。 */
     fun checkIfDue(context: Context) {
         val app = context.applicationContext
         scope.launch { cleanupInstalled(app) }
@@ -147,6 +237,8 @@ object AppUpdater {
                     latest != null && AppUpdateCatalog.isNewer(latest.version, BuildConfig.VERSION_NAME) -> AppUpdateState.Available(latest)
                     else -> AppUpdateState.UpToDate(latest?.version)
                 }
+                // 已是最新（比如刚更新完）：键盘提示撤掉。查到新版不在这里弹，等下次弹出键盘。
+                if (_state.value is AppUpdateState.UpToDate) _keyboardPrompt.value = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

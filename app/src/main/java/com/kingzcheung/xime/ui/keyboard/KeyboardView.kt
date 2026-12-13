@@ -3167,6 +3167,10 @@ fun KeyboardView(
                 onClose = { onHapticFeedback?.invoke(); candidateDetails = null })
         }
 
+        // 新版本提示（boss 2026-12-13）：键盘弹出时有新版直接在键盘上方弹卡，
+        // 立即更新/稍后提示/不再提示；打字中途查到不蹦，等下次弹出。逻辑在 AppUpdater。
+        KeyboardUpdatePrompt(Modifier.matchParentSize().zIndex(40f))
+
         // A route change replaces only the panel content, never restarts the reveal host.
             KeyboardPanelReveal(
                 visible = page is KeyboardPage.Overlay,

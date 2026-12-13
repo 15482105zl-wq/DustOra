@@ -1,0 +1,204 @@
+package com.kingzcheung.xime.ui.keyboard
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kingzcheung.xime.update.AppRelease
+import com.kingzcheung.xime.update.AppUpdateState
+import com.kingzcheung.xime.update.AppUpdater
+
+/**
+ * 键盘上方的新版本提示卡（boss 2026-12-13 批准模板）：标题「发现新版本 X」、更新内容、
+ * 三个按钮「立即更新 / 稍后提示 / 不再提示」。只在键盘弹出那一刻由
+ * [AppUpdater.onKeyboardShown] 置上，打字中途查到新版不蹦，等下次弹出再提示。
+ * 底字走 [keyboardCardColors] 成对取色，四种主题可读；点卡外等同「稍后提示」。
+ */
+@Composable
+internal fun KeyboardUpdatePrompt(modifier: Modifier = Modifier) {
+    val prompt by AppUpdater.keyboardPrompt.collectAsStateWithLifecycle()
+    val release = prompt ?: return
+    val state by AppUpdater.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val cardColors = keyboardCardColors()
+    SplitGapTouchCover()
+    Box(
+        modifier = modifier
+            .background(cardColors.scrim)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { AppUpdater.snoozeKeyboardPrompt(context) },
+            )
+            .testTag("keyboard-update-prompt"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            onClick = {},
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = cardColors.card),
+        ) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+                Text(
+                    text = updatePromptTitle(state, release),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cardColors.text,
+                )
+                Spacer(Modifier.height(8.dp))
+                // 更新内容可滑，按钮固定在卡片底下，长说明不会把按钮顶出卡片。
+                Column(
+                    Modifier
+                        .heightIn(max = 180.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = updatePromptBody(state, release),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cardColors.text.copy(alpha = .75f),
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val accent = MaterialTheme.colorScheme.primary
+                    Button(
+                        onClick = {
+                            when (val current = state) {
+                                is AppUpdateState.ReadyToInstall ->
+                                    if (AppUpdater.install(context, current.file)) {
+                                        AppUpdater.dismissKeyboardPrompt()
+                                    }
+                                else -> if (release.asset != null) {
+                                    AppUpdater.download(context, release)
+                                } else {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(release.pageUrl))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                    AppUpdater.dismissKeyboardPrompt()
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("keyboard-update-prompt-update"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = readableThemeText(MaterialTheme.colorScheme.onPrimary, accent),
+                        ),
+                    ) {
+                        Text(
+                            when (state) {
+                                is AppUpdateState.Downloading -> "下载中…"
+                                is AppUpdateState.ReadyToInstall -> "立即安装"
+                                is AppUpdateState.Failed -> "重新下载"
+                                else -> "立即更新"
+                            },
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = {
+                            // 下载中/已下好点「稍后提示」只关卡，不记 1 天静默，进度下次弹出照常显示。
+                            if (state is AppUpdateState.Downloading || state is AppUpdateState.ReadyToInstall) {
+                                AppUpdater.dismissKeyboardPrompt()
+                            } else {
+                                AppUpdater.snoozeKeyboardPrompt(context)
+                            }
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("keyboard-update-prompt-snooze"),
+                    ) {
+                        Text("稍后提示", color = cardColors.text)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    TextButton(
+                        onClick = { AppUpdater.neverPromptOnKeyboard(context) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("keyboard-update-prompt-never"),
+                    ) {
+                        Text("不再提示", color = cardColors.text.copy(alpha = .75f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun updatePromptTitle(state: AppUpdateState, release: AppRelease): String = when (state) {
+    is AppUpdateState.Downloading -> "正在下载 ${release.version}"
+    is AppUpdateState.ReadyToInstall -> "${release.version} 已下载好"
+    is AppUpdateState.Failed -> "${release.version} 下载失败"
+    else -> "发现新版本 ${release.version}"
+}
+
+private fun updatePromptBody(state: AppUpdateState, release: AppRelease): String = when (state) {
+    is AppUpdateState.Downloading -> {
+        val percent = if (state.total > 0) (state.downloaded * 100 / state.total).toInt() else 0
+        "已下载 $percent%，下好后点「立即安装」。"
+    }
+    is AppUpdateState.ReadyToInstall -> "点「立即安装」在系统界面确认安装，设置和数据保留。"
+    is AppUpdateState.Failed -> state.message
+    else -> releaseNotesExcerpt(release)
+        ?: "在应用内直接更新即可，无需卸载，设置和数据保留。"
+}
+
+/**
+ * 更新内容取发布说明（Release 正文）要点：去掉标题行和 Markdown 记号，留正文行。
+ * 取不到返回 null，卡片只写版本号加一句通用话，不编内容。
+ */
+internal fun releaseNotesExcerpt(release: AppRelease): String? {
+    val markdown = release.notes.firstOrNull { it.version == release.version }?.markdown
+        ?: release.notes.firstOrNull()?.markdown
+        ?: return null
+    val lines = markdown.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") }
+        .map { line ->
+            line.removePrefix("- ").removePrefix("* ")
+                .replace(Regex("""\[([^\]]+)\]\([^)]+\)"""), "$1")
+                .replace("**", "").replace("`", "")
+        }
+        .filter { it.isNotEmpty() }
+        .take(8)
+        .toList()
+    return lines.joinToString("\n").ifBlank { null }
+}
