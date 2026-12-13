@@ -647,6 +647,7 @@ class ClipboardManager private constructor(private val context: Context) {
             val groups = ClipboardGroupStore.getInstance(context)
             restoreKeptRecords(groups)
             syncGroupedRecords(groups.state.value)
+            migrateGroupsToCommonPhrases(groups)
             scope.launch {
                 // Sorting or hiding tabs leaves membership intact, so the history needs no database write.
                 groups.state.distinctUntilChangedBy { it.members }.collect {
@@ -720,6 +721,34 @@ class ClipboardManager private constructor(private val context: Context) {
         } catch (error: Exception) {
             Log.e(TAG, "Could not mark grouped clipboard records", error)
         }
+    }
+
+    /**
+     * One-time split of 常用语 out of the clipboard (boss 2026-12-13): every group's text records
+     * become saved phrases under the group's name as category, then leave their group (the record
+     * itself stays in history; image members stay grouped). Runs after the kept records are back
+     * and marked, before anything trims. On any failure the groups are left exactly as they were
+     * and the next start retries.
+     */
+    private suspend fun migrateGroupsToCommonPhrases(groups: ClipboardGroupStore) {
+        val store = CommonPhraseStore.getInstance(context)
+        if (store.migratedFromGroups) return
+        runCatching {
+            val state = groups.state.value
+            val records = dao.keptEntries().map { MigratableRecord(it.id, it.text, it.timestamp, it.sensitive) }
+            val (phrases, keys) = migrateGroupsToPhrases(state, records)
+            check(store.migrateOnce(phrases)) { "phrase store write failed" }
+            if (keys.isNotEmpty()) {
+                val touchedGroups = keys.mapNotNull { state.members[it] }.toSet()
+                groups.assign(keys, null)
+                // A group whose text all moved to phrases and that holds nothing else goes away;
+                // groups still holding images stay in the clipboard.
+                groups.state.value.groups
+                    .filter { it.id in touchedGroups && groups.state.value.count(it.id) == 0 }
+                    .forEach { groups.delete(it.id) }
+            }
+            if (phrases.isNotEmpty()) Log.i(TAG, "Migrated ${phrases.size} grouped records to common phrases")
+        }.onFailure { Log.e(TAG, "Could not migrate clipboard groups to common phrases; groups kept", it) }
     }
 
     /**

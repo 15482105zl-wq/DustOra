@@ -1259,14 +1259,14 @@ fun KeyboardView(
                 is ToolbarButtonItem.Builtin -> when (item.button) {
                     ToolbarButton.EMOJI -> ({ viewModel.toggleOverlay(OverlayRoute.Emoji) })
                     ToolbarButton.CLIPBOARD -> ({
-                        // 从「常用语」直接切到「剪贴板」时，定位到「全部」（#874）。
+                        // 从「常用语」直接切到「剪贴板」时，定位到「全部」。
                         if (((page as? KeyboardPage.Overlay)?.route as? OverlayRoute.Clipboard)?.phrases == true) {
                             com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(quickContext).clearBoardPosition()
                         }
                         viewModel.toggleOverlay(OverlayRoute.Clipboard(0))
                     })
                     ToolbarButton.PHRASES -> ({
-                        // 打开时落在排在最前的分组（没有分组就是「全部」）；常用语开着时点它收起，剪贴板开着时点它切到常用语（#874）。
+                        // 打开时落在常用语页签；常用语开着时点它收起，剪贴板开着时点它切到常用语。
                         viewModel.toggleOverlay(OverlayRoute.Clipboard(0, phrases = true))
                     })
                     ToolbarButton.SCHEMA -> ({ viewModel.toggleOverlay(OverlayRoute.SchemaList) })

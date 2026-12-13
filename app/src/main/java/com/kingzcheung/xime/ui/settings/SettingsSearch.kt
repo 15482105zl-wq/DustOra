@@ -428,6 +428,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("剪贴板保留时间", clipboard, SettingsRoutes.ClipboardPanel,
             "剪贴板 定期清理 自动清理 自动删除 过期 天数 保留 历史记录", anchor = "保留时间", section = "历史记录"),
         SettingsSearchEntry("导出剪贴板", clipboard, SettingsRoutes.ClipboardPanel, "导出 剪贴板 记录 固定内容 备份"),
+        SettingsSearchEntry("常用语", clipboard, SettingsRoutes.ClipboardPanel,
+            "常用语 短语 收藏短语 快捷短语 存为常用语 新增常用语"),
         SettingsSearchEntry("导入剪贴板", clipboard, SettingsRoutes.ClipboardPanel, "导入 剪贴板 记录 固定内容 分组 恢复 换机"),
         page("已安装的模型", "$main › 离线语音", SettingsRoutes.ModelLocal, "模型 识字 语音 手写 本地 下载 模型管理"),
         page("离线语音", main, SettingsRoutes.ModelLocal, "离线语音 语音包 离线语音包 语音模型 SenseVoice 本地语音 下载 Wi-Fi 断网"),

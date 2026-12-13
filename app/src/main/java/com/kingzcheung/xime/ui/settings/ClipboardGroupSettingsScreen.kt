@@ -140,11 +140,11 @@ fun ClipboardGroupSettingsContent(onBack: () -> Unit) {
                 item(key = "add") {
                     ClipboardSettingsRow(first = false, last = true) {
                         SettingsItem(icon = Icons.TwoTone.CreateNewFolder, title = "新建分组",
-                            subtitle = "比如常用语、工作、家人", onClick = { naming = ClipboardGroup("", "") })
+                            subtitle = "比如工作、家人、图片", onClick = { naming = ClipboardGroup("", "") })
                     }
                 }
                 item(key = "note") {
-                    SettingsNote("长按拖动调整顺序。关掉的分类不显示，记录仍在「全部」里。常用语没有条数上限，共用 2MB 存储空间。")
+                    SettingsNote("长按拖动调整顺序。关掉的分类不显示，记录仍在「全部」里。分组是整理剪贴板记录用的；经常要发的话存到「常用语」，与剪贴板分开。")
                 }
             }
         }

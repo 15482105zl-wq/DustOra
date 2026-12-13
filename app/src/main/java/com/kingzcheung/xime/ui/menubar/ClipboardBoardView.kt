@@ -78,7 +78,7 @@ internal fun ConnectedClipboardBoard(
     liveQuery: ClipboardLiveQuery? = null,
     /** False in a short search results area (phone landscape): no category row, records only. */
     showControls: Boolean = true,
-    /** True when opened from the toolbar 常用语 button (#874): opens on the first group without polluting ordinary clipboard position. */
+    /** True when opened from the toolbar 常用语 button: the panel opens on the phrases page. */
     phrases: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -104,6 +104,13 @@ internal fun ConnectedClipboardBoard(
     LaunchedEffect(manager) { runCatching { manager.readMissedCopy(boardOpened = true) } }
     val groupStore = remember(context) { ClipboardGroupStore.getInstance(context) }
     val groups by groupStore.state.collectAsState()
+    // 剪贴板 and 常用语 are two pages of this panel, switched by the header tabs. The phrases page
+    // has its own store; nothing here reads clipboard history for it.
+    var page by remember(phrases) {
+        mutableStateOf(if (phrases) ClipboardPhrasesPage.Phrases else ClipboardPhrasesPage.Clipboard)
+    }
+    var phrasesSorting by remember(phrases) { mutableStateOf(false) }
+    var phraseDraft by remember(phrases) { mutableStateOf<PhraseDraft?>(null) }
     // Back from the add / edit form: the board opens on the tab it was closed from.
     val returnTab = remember(groupStore) { if (showControls) groupStore.takeReturnTab() else null }
     val unpinnedTotal by manager.unpinnedCount.collectAsState()
@@ -120,12 +127,10 @@ internal fun ConnectedClipboardBoard(
     var closeAfterPaste by remember(prefs) { mutableStateOf(clipboardClosesAfterPaste(prefs)) }
     // A search submitted from the keyboard search bar shows only its matches (fixed records too).
     val boardQuery by manager.boardQuery.collectAsState()
-    // 常用语、图片、表单返回和搜索都有明确的打开位置，不能被上次普通浏览覆盖，也不能反过来把常用语位置写成普通浏览记忆（#874）。
-    val phrasesTab = remember(phrases, groups) {
-        if (phrases && showControls) clipboardTabs(groups).firstOrNull { it is ClipboardTab.Group }?.key else null
-    }
-    val targetTab = returnTab ?: phrasesTab
-    val normalBoard = liveQuery == null && boardQuery.isBlank() && !initialImages && !incognito && !phrases
+    // 图片、表单返回和搜索都有明确的打开位置，不能被上次普通浏览覆盖。
+    val targetTab = returnTab
+    val normalBoard = liveQuery == null && boardQuery.isBlank() && !initialImages && !incognito &&
+        page == ClipboardPhrasesPage.Clipboard
     val pendingCopy by manager.pendingBoardCopy.collectAsState()
     val resume = remember(manager, phrases) {
         manager.boardPosition?.takeIf { normalBoard && targetTab == null && clipboardTabs(groups).any { tab -> tab.key == it.tabKey } }
@@ -154,7 +159,19 @@ internal fun ConnectedClipboardBoard(
         val completed = pendingTextPins.filterKeys { it !in pendingPinJobs }
         pendingTextPins = inFlight + pendingClipboardTextPins(textItems, completed)
     }
-    ClipboardBoardView(shownText, if (searchResults != null) emptyList() else images, initialImages, expanded, pins, photoAccess, failure,
+    Column(modifier.fillMaxSize().keyboardPanelBackground(MaterialTheme.colorScheme.surface)) {
+    if (showControls && liveQuery == null) ClipboardPhrasesHeader(
+        page = page, sorting = phrasesSorting, onBack = onBack,
+        onPage = { page = it; if (it == ClipboardPhrasesPage.Clipboard) phrasesSorting = false },
+        onToggleSort = { phrasesSorting = !phrasesSorting },
+        onAddPhrase = { phraseDraft = PhraseDraft(null, "", "") },
+    )
+    if (showControls && liveQuery == null && page == ClipboardPhrasesPage.Phrases) {
+        CommonPhrasesView(
+            sorting = phrasesSorting, draft = phraseDraft, onDraft = { phraseDraft = it },
+            onSelectText = onSelectText, modifier = Modifier.weight(1f),
+        )
+    } else ClipboardBoardView(shownText, if (searchResults != null) emptyList() else images, initialImages, expanded, pins, photoAccess, failure,
         onBack, onQuickSend, onSelectText, onImageSelect, onSplit, onAddQuick,
         onPinsChange = { updated ->
             val changedTextPins = ((pins - updated) + (updated - pins)).mapNotNull { key ->
@@ -194,7 +211,8 @@ internal fun ConnectedClipboardBoard(
         },
         onPick = { context.startActivity(Intent(context, ImageAccessActivity::class.java)
             .putExtra("pick_image", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-        onSystemPaste = onSystemPaste, onShare = onImageShare, onPullRemote = onPullRemote, modifier = modifier,
+        onSystemPaste = onSystemPaste, onShare = onImageShare, onPullRemote = onPullRemote,
+        modifier = Modifier.weight(1f),
         onAddPinned = onAddPinned, onEditText = onEditText, onDismissFailure = store::clearPasteFailure,
         onRecognizeDocument = onRecognizeDocument, onTranslateText = onTranslateText,
         unpinnedTextTotal = unpinnedTotal, onLoadMore = { if (searchResults == null) manager.loadMoreHistory() },
@@ -243,7 +261,12 @@ internal fun ConnectedClipboardBoard(
         onReorderPins = { keys ->
             pinOrder = keys
             prefs.edit().putString(CLIPBOARD_PIN_ORDER_KEY, encodePinOrder(keys)).apply()
+        },
+        onSaveAsPhrase = { text ->
+            val ok = CommonPhraseStore.getInstance(context).add(text)
+            Toast.makeText(context, if (ok) "已存为常用语" else "没存上，请重试", Toast.LENGTH_SHORT).show()
         })
+    }
 }
 
 /** Closes the keyboard this board is in (it runs inside the input method service). */
@@ -395,6 +418,8 @@ internal fun ClipboardBoardView(
     onReorderPins: ((List<String>) -> Unit)? = null,
     /** Whether recent gallery photos are included in the screenshot feed. */
     galleryPhotosEnabled: Boolean = false,
+    /** 长按菜单的「存为常用语」：把这条文字存进常用语（与剪贴板分开存）；null 不显示。 */
+    onSaveAsPhrase: ((String) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val appContext = LocalContext.current.applicationContext
@@ -936,6 +961,12 @@ internal fun ClipboardBoardView(
                 if (groups.groups.isNotEmpty()) {
                     add(LongPressMenuEntry(Icons.Default.Folder, groups.groupOf(card.key)?.let { "分组：${it.name}" } ?: "分组",
                         tag = "clipboard-item-group") { menuFocus = 0; groupMenu = anchor })
+                }
+                if (card is ClipboardCard.Text && !card.item.sensitive) {
+                    onSaveAsPhrase?.let { save ->
+                        add(LongPressMenuEntry(Icons.Default.Bookmarks, "存为常用语",
+                            tag = "clipboard-item-save-phrase") { save(card.item.text) })
+                    }
                 }
                 if (card is ClipboardCard.Text && card.item.sensitive) {
                     // A kept password: no 分词 (its pieces would be ordinary records), shown only on request.
