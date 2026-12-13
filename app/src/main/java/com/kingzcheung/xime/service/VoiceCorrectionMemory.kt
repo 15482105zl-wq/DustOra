@@ -35,19 +35,37 @@ internal object VoiceCorrectionMemory {
         var suffix = 0
         while (suffix < before.length - prefix && suffix < after.length - prefix &&
             before[before.length - 1 - suffix] == after[after.length - 1 - suffix]) suffix++
-        val wrong = before.substring(prefix, before.length - suffix)
-        val right = after.substring(prefix, after.length - suffix)
+        var start = prefix
+        var endBefore = before.length - suffix
+        var endAfter = after.length - suffix
+        // 英文只改了大小写/一个字母时差异只有一个字母：扩到整个英文词再记，
+        // 不然会记下 c→C 这种没用的条目。中文没有词边界，不扩。
+        if (before.substring(start, endBefore).all(::isLatinWordChar) &&
+            after.substring(start, endAfter).all(::isLatinWordChar)) {
+            while (start > 0 && isLatinWordChar(before[start - 1]) &&
+                isLatinWordChar(after[start - 1]) && before[start - 1] == after[start - 1]) start--
+            while (endBefore < before.length && endAfter < after.length &&
+                isLatinWordChar(before[endBefore]) && before[endBefore] == after[endAfter]) {
+                endBefore++; endAfter++
+            }
+        }
+        val wrong = before.substring(start, endBefore)
+        val right = after.substring(start, endAfter)
         if (wrong.isEmpty() || right.isEmpty()) return null
+        // 单字替换不提示：改一个字多半是顺手修字，记下来会误伤所有带这个字的词。
+        if (wrong.length < 2 || right.length < 2) return null
         if (wrong.length > MAX_WORD_LENGTH || right.length > MAX_WORD_LENGTH) return null
         if (!wrong.all(::isWordChar) || !right.all(::isWordChar)) return null
         // 差异必须完整落在刚上屏那段里：起点不早于那段的开头。
         val committedStart = before.length - committedLength
-        if (prefix < committedStart) return null
+        if (start < committedStart) return null
         return wrong to right
     }
 
     /** 词里能有的字：汉字、字母、数字。标点、空格、换行、符号都不算词的一部分。 */
     private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit()
+
+    private fun isLatinWordChar(c: Char): Boolean = c.code < 128 && c.isLetterOrDigit()
 
     /**
      * 把一条纠错写进现有词表文本：已有同错词的旧条目先删掉（新记的算数，和

@@ -20,6 +20,11 @@ class VoiceCorrectionMemoryTest {
         assertEquals("cyberpunk" to "Cyberpunk", detect("play cyberpunk now", "play Cyberpunk now", committed = 13))
     }
 
+    @Test fun singleCharChangeNoPrompt() {
+        // 只改一个字不提示，记下来会误伤所有带这个字的词。
+        assertNull(detect("太南崩了", "太难崩了", committed = 4))
+    }
+
     @Test fun noChangeNoPrompt() {
         assertNull(detect("这也太南崩了", "这也太南崩了", committed = 6))
     }
