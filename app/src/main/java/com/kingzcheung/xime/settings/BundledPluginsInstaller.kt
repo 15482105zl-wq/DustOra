@@ -8,10 +8,12 @@ import com.kingzcheung.xime.plugin.core.runtime.PluginManager
  * 随包预装插件（正式版，boss 2026-12-11 13:22 令）：装好就有，不用再去市场里点。
  * 仿内置 Windows 剪贴板同步的 (b) 通道：启动时从随包插件市场目录（assets/plugin-market/）
  * 经 [XimeIndexSource.installMarketPlugin] 装上并启用，不联网。
- * 预装 5 个：ai-rewrite、caption、contacts、translate（tool 类，装完自动启用；
+ * 预装 caption、contacts、translate（tool 类，装完自动启用；
  * contacts 例外：只安装不自动启用，打开时要走通讯录权限流程，见 ContactsPluginPermission）；
  * cyime-windows-sync 已走内置自动安装通道，不在这里重复装。
  * 不含 japanese（会留半复活尾巴，见插件预装机制调查 §3），不含 ai-reply（已删）。
+ * 不含 ai-rewrite（2026-12-13 起不再预装，也不随包；插件市场里仍可手动安装，
+ * 已经装了的用户不受影响、不自动卸载）。
  * 每个插件只装一次（成功才记旗标）：用户后来自己卸载的，不再强行装回来；
  * 装失败的不记旗标，下次启动再试。
  */
@@ -22,7 +24,6 @@ object BundledPluginsInstaller {
     private const val CONTACTS_ID = "com.kingzcheung.xime.plugin.contacts"
 
     private val PREINSTALLED = listOf(
-        "com.kingzcheung.xime.plugin.ai_rewrite",
         "com.kingzcheung.xime.plugin.caption",
         "com.kingzcheung.xime.plugin.contacts",
         "com.kingzcheung.xime.plugin.translate",

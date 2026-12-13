@@ -27,8 +27,27 @@ apply(from = "build-logic/tasks-t9-grammar.gradle.kts")
 apply(from = "build-logic/tasks-rime-manifest.gradle.kts")
 
 val preparePluginMarket by tasks.registering(Sync::class) {
-    from(rootProject.file("store/plugins")) { into("plugin-market") }
+    // AI 改写不再随包预装（2026-12-13）：包文件不进 assets，随包索引里的条目一并剔除，
+    // 免得市场手动装时先找随包文件、找不到就整条失败；手动装走远程索引下载。
+    // store/plugins 里的索引和包保留不动，远程市场照常列出；已装用户不受影响。
+    from(rootProject.file("store/plugins")) {
+        into("plugin-market")
+        exclude("packages/ai-rewrite-*.xipk")
+    }
     into(layout.buildDirectory.dir("generated/plugin-market-assets"))
+    doLast {
+        val index = layout.buildDirectory
+            .file("generated/plugin-market-assets/plugin-market/index.yaml").get().asFile
+        val kept = mutableListOf<String>()
+        var skipping = false
+        for (line in index.readLines()) {
+            if (line.startsWith("- id: ")) {
+                skipping = line.contains("com.kingzcheung.xime.plugin.ai_rewrite")
+            }
+            if (!skipping) kept += line
+        }
+        index.writeText(kept.joinToString("\n", postfix = "\n"))
+    }
 }
 tasks.named("preBuild").configure { dependsOn(preparePluginMarket) }
 

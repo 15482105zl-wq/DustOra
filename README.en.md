@@ -81,7 +81,7 @@ Features marked "off by default" have to be turned on in the settings.
 **Settings**
 
 - Settings search (synonyms, typos, Traditional characters), device-based recommended setup, performance levels.
-- Extensions: download schemes and models. AI rewrite, translation, live captions and contacts plugins ship preinstalled; more can be installed from the plugin market, or import Lua plugins (`.xipk`).
+- Extensions: download schemes and models. Translation, live captions and contacts plugins ship preinstalled; AI rewrite and more can be installed from the plugin market, or import Lua plugins (`.xipk`).
 
 ## Build
 

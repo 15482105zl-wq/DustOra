@@ -64,12 +64,12 @@ class PluginPageRenderTest {
 
     @Test fun managementRowsOpenThePluginPage() {
         rule.setContent { XimeTheme { SettingsScreen(initialRoute = "plugins") } }
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("AI 改写").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("翻译").fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodesWithText("设置").assertCountEquals(0)
         rule.onAllNodesWithContentDescription("卸载").assertCountEquals(0)
         rule.onAllNodesWithText("提示: 安装插件后点击右上角刷新按钮生效").assertCountEquals(0)
         shot("plugin-management.png")
-        rule.onNodeWithText("AI 改写").performClick()
+        rule.onNodeWithText("翻译").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("API 密钥").fetchSemanticsNodes().isNotEmpty() }
     }
 }

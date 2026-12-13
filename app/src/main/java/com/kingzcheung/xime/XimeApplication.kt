@@ -145,7 +145,7 @@ class XimeApplication : Application(), ImageLoaderFactory {
             PluginManager.loadEnabledPlugins()
             // 装着的翻译、字幕这些随包插件比安装包里的旧：直接用包里的升级。
             com.kingzcheung.xime.settings.XimeIndexSource.updateBundledPlugins(this@XimeApplication)
-            // 随包预装插件（正式版）：ai-rewrite、caption、contacts、translate 启动时自动装上并启用。
+            // 随包预装插件（正式版）：caption、contacts、translate 启动时自动装上并启用（AI 改写不再预装）。
             com.kingzcheung.xime.settings.BundledPluginsInstaller.installPreinstalled(this@XimeApplication)
             // 字幕是插件：用过字幕的老用户升级时自动装上；每次启动按插件状态放出或收起字幕的入口。
             com.kingzcheung.xime.ui.caption.CaptionPlugin.migrateOnce(this@XimeApplication)
