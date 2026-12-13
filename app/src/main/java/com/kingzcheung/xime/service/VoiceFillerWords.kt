@@ -30,7 +30,8 @@ object VoiceFillerWords {
 
     fun remove(text: String, mode: VoiceFillerMode, custom: List<String> = emptyList()): String {
         if (text.isEmpty() || text.none { it in '一'..'鿿' }) return text
-        val words = (NORMAL_WORDS + if (mode == VoiceFillerMode.AGGRESSIVE) AGGRESSIVE_WORDS else emptyList() +
+        val words: List<String> = (NORMAL_WORDS +
+            (if (mode == VoiceFillerMode.AGGRESSIVE) AGGRESSIVE_WORDS else emptyList()) +
             custom.map { it.trim() }.filter { it.isNotEmpty() })
             .distinct().sortedByDescending { it.length }
         var result = text
