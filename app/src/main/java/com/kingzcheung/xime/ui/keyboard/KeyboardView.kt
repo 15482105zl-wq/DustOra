@@ -76,6 +76,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -3076,10 +3077,19 @@ fun KeyboardView(
                     }
                 }
             }
-            // 按住说话的面板（2026-12-13 重做，boss 已批模板）：实底盖键盘、圆弧从空格生长、居中波形、
-            // 左右药丸滑入才亮、松手后“识别中…”收尾。最上面一层，不接触摸、不占布局；手势照旧由空格键自己算。
+            // 按住说话的面板（2026-12-13 照豆包重做）：实底盖工具栏加按键区、居中波形、底部左右翼片
+            // 滑入才亮、松手后“识别中…”收尾。面板本体在按键区这一层，往上扩一截盖住工具栏/候选栏，
+            // 底边仍停在按键区底边，只留下面地球键和收起键那一行；手势照旧由空格键自己算。
+            val voicePanelToolbarPx = with(LocalDensity.current) {
+                (candidateBarHeightDp(candidateBarScaleState.floatValue * candidateZoom) + state.preeditStripDp).dp.roundToPx()
+            }
             SpaceVoiceHoldPanel(spaceVoiceLock, accentColor, keyBgColor, candidateTextColor, state.isDarkTheme,
-                modifier = Modifier.matchParentSize().zIndex(30f),
+                modifier = Modifier.matchParentSize().zIndex(30f).layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints.copy(
+                        minHeight = constraints.maxHeight + voicePanelToolbarPx,
+                        maxHeight = constraints.maxHeight + voicePanelToolbarPx))
+                    layout(placeable.width, constraints.maxHeight) { placeable.place(0, -voicePanelToolbarPx) }
+                },
                 rightIsSend = callbacks.voiceHoldRightIsSend?.invoke() ?: false,
                 internalTarget = callbacks.voiceHoldInternalTarget?.invoke() ?: false,
                 recognizing = voiceRecognizingState.value)

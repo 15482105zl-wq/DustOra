@@ -38,9 +38,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
-import kotlin.math.hypot
-import kotlin.math.tan
 
 /**
  * 按住空格说话，滑到左右任意一把浮起来的锁上松手 = 锁定：手指离开也一直听，点一下空格结束并上屏
@@ -57,6 +54,8 @@ internal class SpaceVoiceLockState {
     var host: Rect = Rect.Zero
     /** 空格在 Compose 根里的位置。 */
     var space: Rect = Rect.Zero
+    /** 按住说话面板在 Compose 根里的位置（盖工具栏加按键区）：翼片判定按它的宽高比例算。面板自己量好写进来。 */
+    var panel: Rect = Rect.Zero
     /** 按钮尺寸（像素）；键盘外没量过时为 null，不能锁定。 */
     var metrics: SpaceVoiceLockMetrics? = null
     /** 这次长按开了麦、手指还按着：两把锁浮出来。 */
@@ -164,22 +163,21 @@ internal const val SPACE_VOICE_LOCK_ICON_LIFT = 0.06f
 internal fun spaceVoiceCancelArmed(lockArmed: Boolean, yInKey: Float, keyHeight: Float, onCancelButton: Boolean = false): Boolean =
     !lockArmed && (yInKey < -keyHeight || onCancelButton)
 
-/** 按住说话滑到左右药丸的判定半角：手指相对空格中心偏离竖直方向超过这个角度才算滑到那一边（Cloud 2026-12-13 面板重做，boss 已批模板）。 */
-private val SPACE_VOICE_HOLD_TAN = tan(Math.toRadians(35.0)).toFloat()
-
 /**
  * 按住说话手指滑到哪边：-1 左“撤回输入”、1 右“发送/换行”、0 都不在。
- * 按手指相对空格中心的角度和距离判，和面板上圆弧、药丸的位置一致：偏离竖直方向超过约 35° 算滑到那一边，
- * 中间直上不算（留给上滑取消）。离中心太近（[minDistance] 以内）不算，手指刚按上空格时的抖动不触发；
- * 还没高过空格多少（[minUp] 以内）也不算，沿着底排横滑不会误触。
+ * 按面板上两块翼片的范围判（豆包式面板，2026-12-13 重做）：手指在面板坐标里，
+ * x < 0.455W 且 y < 0.61H×1.1 算左，x > 0.545W 同样条件算右，其他算 0；
+ * 中间缺口（|x − 0.5W| < 0.045W）往上走仍然走已有的上滑取消。手指还在面板下半截
+ * （空格附近）时不算，刚按上空格的抖动和沿底排横滑都不触发。面板还没量到时不算。
  */
-internal fun spaceVoiceHoldAction(center: Offset, finger: Offset, minDistance: Float, minUp: Float): Int {
-    val dx = finger.x - center.x
-    val up = center.y - finger.y
-    if (up < minUp) return 0
-    if (hypot(dx, up) < minDistance) return 0
-    if (abs(dx) <= up * SPACE_VOICE_HOLD_TAN) return 0
-    return if (dx < 0f) -1 else 1
+internal fun spaceVoiceHoldAction(panel: Rect, fingerInRoot: Offset): Int {
+    if (panel.width <= 0f || panel.height <= 0f) return 0
+    val x = fingerInRoot.x - panel.left
+    val y = fingerInRoot.y - panel.top
+    if (y >= panel.height * 0.61f * 1.1f) return 0
+    if (x < panel.width * 0.455f) return -1
+    if (x > panel.width * 0.545f) return 1
+    return 0
 }
 
 /** 到位时按钮往手指那边吸多少（像素，最多 [max]）。 */

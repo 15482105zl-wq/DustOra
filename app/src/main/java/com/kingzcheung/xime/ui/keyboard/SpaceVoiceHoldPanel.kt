@@ -29,40 +29,41 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
-import kotlin.math.cos
-import kotlin.math.min
-import kotlin.math.sin
+import kotlin.math.exp
 
 /**
- * 按住说话的面板（2026-12-13 重做，Cloud 方案、boss 已批模板）：
- * 整块实底盖住键盘、颜色跟随主题；圆弧从空格位置生长淡入，波形居中（约 15 根圆头竖条、主题强调色、
- * 高度跟随实时音量），两个小药丸贴着圆弧排布——左“撤回输入”、右“发送”（纸飞机）或“换行”（回车，
- * 按输入框的回车动作定，和松手结算同一规则）；药丸默认较暗，手指滑进去才亮（右边强调色、左边淡红色、
- * 轻微放大回弹、字色变亮，触感在空格手势进入亮区时震一次）；底部提示渐变切换松手结束/撤回/发送/换行。
+ * 按住说话的面板（2026-12-13 照豆包重做，Cloud 逐行方案）：实底盖住工具栏加按键区（只留底部地球键
+ * 和收起键那一行），键盘和工具栏完全不透出；21 根圆头竖条波形居中偏上，青→蓝→靛渐变、高度跟随
+ * 实时音量；底部左右两块大翼片沿浅弧排布——左“撤回输入”、右“发送”（纸飞机）或“换行”（回车，
+ * 按输入框的回车动作定，和松手结算同一规则），内置输入框写“结束”；翼片外端伸出屏幕被裁掉、内端
+ * 半圆头、倾斜 7°，滑进去才亮（右边强调色、左边淡红色、轻微放大、触感在空格手势进入翼片时震一次）；
+ * 翼片下面是更浅的大圆顶，提示字在圆顶上渐变切换松手结束/撤回/发送/换行。
  * 松手后到识别结果上屏（或出错）之间显示“识别中…”收尾态，最多约 1.5 秒，不卡住。
  *
- * 面板不接触摸：手指已经按在空格上，手势照旧由空格键自己算（按相对空格中心的角度和距离判滑到哪边、
- * 松手结算）；右边松手走 onVoiceHoldNewline，最终结果上屏后才发送或换行。锁状态机保留，不再从右按钮进入。
- * 全部 animate*AsState，没有无限动画。
+ * 判定按翼片范围算（SpaceVoiceLock.spaceVoiceHoldAction 读本面板写进状态的范围）：手指在左翼片区
+ * 算撤回、右翼片区算发送/换行，中间缺口往上走上滑取消。面板吞掉其他手指，别穿透按到下面的键；
+ * 按住空格的那根手指已经在空格手势里，不受影响。右边松手走 onVoiceHoldNewline，最终结果上屏后
+ * 才发送或换行。全部 animate*AsState，没有无限动画。
  */
 @Composable
 internal fun SpaceVoiceHoldPanel(
@@ -109,102 +110,73 @@ internal fun SpaceVoiceHoldPanel(
     // 圆弧从空格位置生长：半径和张角一起长到满，约 200ms。
     val arcProgress by animateFloatAsState(if (holding) 1f else 0f,
         tween(200, easing = FastOutSlowInEasing), label = "voiceHoldArc")
-    val density = LocalDensity.current
-    var panelOrigin by remember { mutableStateOf(Offset.Zero) }
-    BoxWithConstraints(modifier.then(Modifier.fillMaxSize().zIndex(30f)
-        .onGloballyPositioned {
-            val origin = it.boundsInRoot().topLeft
-            if (origin != panelOrigin) panelOrigin = origin
-        }
-        .background(surface)
-        .graphicsLayer { alpha = shown }
-        .testTag("space-voice-hold-panel"))) {
-        val panelW = maxWidth
-        val panelH = maxHeight
-        // 空格中心换算到面板坐标：圆弧和药丸都以它为圆心；还没量到时退回面板底部中央。
-        val centerX: Dp
-        val centerY: Dp
-        if (state.space.width > 0f) {
-            centerX = with(density) { (state.space.center.x - panelOrigin.x).toDp() }
-            centerY = with(density) { (state.space.center.y - panelOrigin.y).toDp() }
-        } else {
-            centerX = panelW / 2f
-            centerY = panelH - 32.dp
-        }
-        val radius = min(panelW.value * 0.46f, panelH.value * 0.46f).dp
-        // 药丸贴在圆弧上、偏离竖直方向约 50°：手指滑向药丸时先过 35° 判定线，亮起来再到位。
-        val pillDx = (radius.value * sin(Math.toRadians(50.0))).toFloat().dp
-        val pillDy = (radius.value * cos(Math.toRadians(50.0))).toFloat().dp
-        val pillY = centerY - pillDy - PILL_HEIGHT / 2f
-        Box(Modifier.fillMaxSize().drawBehind {
-            val center = Offset(centerX.toPx(), centerY.toPx())
-            val r = radius.toPx() * (0.55f + 0.45f * arcProgress)
-            if (r > 0f && arcProgress > 0.01f) {
-                drawArc(
-                    color = accent.copy(alpha = 0.45f * shown),
-                    startAngle = -90f - 65f * arcProgress,
-                    sweepAngle = 130f * arcProgress,
-                    useCenter = false,
-                    topLeft = center - Offset(r, r),
-                    size = Size(r * 2f, r * 2f),
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
-                )
+    // 先变成不透明：玻璃主题的 surface 是半透明的，直接画会透出键盘。
+    // 深色底色按豆包截图吸管取色微调：面板底约 #28292B、翼片约 #364147、圆顶约 #202932。
+    val base = surface.compositeOver(if (isDark) Color(0xFF262C33) else Color.White)
+    val panelBg = lerp(base, Color.Black, if (isDark) 0.18f else 0.04f)
+    val domeColor = lerp(panelBg, textColor, if (isDark) 0.05f else 0.05f)
+    val wingColor = lerp(panelBg, textColor, if (isDark) 0.10f else 0.10f)
+    val rightLabel = when { internalTarget -> "结束"; rightIsSend -> "发送"; else -> "换行" }
+    val rightIcon = when {
+        internalTarget -> null
+        rightIsSend -> Icons.AutoMirrored.Filled.Send
+        else -> Icons.AutoMirrored.Filled.KeyboardReturn
+    }
+    val hint = when (state.holdAction) {
+        -1 -> "松手撤回"
+        1 -> when { internalTarget -> "松手结束"; rightIsSend -> "松手发送"; else -> "松手换行" }
+        else -> "松手结束"
+    }
+    val hintColor by animateColorAsState(
+        textColor.copy(alpha = if (state.holdAction != 0) 0.92f else 0.45f), tween(140), label = "voiceHoldHintColor")
+    BoxWithConstraints(
+        modifier.fillMaxSize().zIndex(30f).clipToBounds()
+            // 淡入淡出必须放在 background 前面，写在后面背景不跟着淡。
+            .graphicsLayer { alpha = shown }
+            .background(panelBg)
+            // 面板范围写进状态，空格手势按翼片范围判定滑到哪边（像 space 那样）。
+            .onGloballyPositioned { state.panel = it.boundsInRoot() }
+            // 面板在时吞掉其他手指，别穿透按到下面的键；按住空格的那根手指不受影响。
+            .pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
             }
+            .testTag("space-voice-hold-panel"),
+    ) {
+        val w = maxWidth
+        val h = maxHeight
+        val wingH = h * 0.22f
+        val wingW = w * 0.515f
+        val wingY = h * 0.50f - wingH / 2f
+        Box(Modifier.fillMaxSize().drawBehind {
+            // 豆包的圆顶：半径约 2.5 倍屏宽的浅圆，弧顶在 0.665H，从底边长出来。
+            val r = size.width * 2.5f
+            val top = size.height * (1f - 0.335f * arcProgress)
+            val center = Offset(size.width / 2f, top + r)
+            drawCircle(domeColor, radius = r, center = center)
+            drawCircle(textColor.copy(alpha = 0.08f), radius = r, center = center, style = Stroke(1.dp.toPx()))
         }) {
             Crossfade(targetState = recognizingShown, animationSpec = tween(160), label = "voiceHoldRecognizing") { rec ->
                 if (rec) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                        Text("识别中…", color = textColor.copy(alpha = 0.85f),
-                            fontSize = 17.sp, lineHeight = (17 * 1.2f).sp,
-                            modifier = Modifier.offset(y = panelH * 0.36f)
-                                .testTag("space-voice-hold-recognizing"))
+                        Text("识别中…", color = textColor.copy(alpha = 0.85f), fontSize = 17.sp,
+                            modifier = Modifier.offset(y = h * 0.40f).testTag("space-voice-hold-recognizing"))
                     }
                 } else {
                     Box(Modifier.fillMaxSize()) {
-                        // 居中波形：15 根圆头竖条，主题强调色，高度跟随实时音量。
-                        VoiceHoldWaveform(accent,
-                            Modifier.offset(x = (panelW - WAVE_WIDTH) / 2f, y = panelH * 0.26f - WAVE_HEIGHT / 2f)
-                                .testTag("space-voice-hold-waveform"))
-                        HoldPill("撤回输入", icon = null, armed = state.holdAction == -1, retract = true,
-                            accent = accent, surface = surface, textColor = textColor, isDark = isDark,
-                            modifier = Modifier.offset(
-                                x = (centerX - pillDx - PILL_WIDTH / 2f).coerceIn(4.dp, maxOf(4.dp, panelW - PILL_WIDTH - 4.dp)),
-                                y = pillY).testTag("space-voice-hold-retract"))
-                        HoldPill(when {
-                                internalTarget -> "结束"
-                                rightIsSend -> "发送"
-                                else -> "换行"
-                            },
-                            icon = when {
-                                internalTarget -> null
-                                rightIsSend -> Icons.AutoMirrored.Filled.Send
-                                else -> Icons.AutoMirrored.Filled.KeyboardReturn
-                            },
-                            armed = state.holdAction == 1, retract = false,
-                            accent = accent, surface = surface, textColor = textColor, isDark = isDark,
-                            modifier = Modifier.offset(
-                                x = (centerX + pillDx - PILL_WIDTH / 2f).coerceIn(4.dp, maxOf(4.dp, panelW - PILL_WIDTH - 4.dp)),
-                                y = pillY).testTag("space-voice-hold-lock"))
-                        // 底部提示：滑到哪边就写哪边的松手提示，渐变切换；到位时字色变亮。
-                        val hint = when (state.holdAction) {
-                            -1 -> "松手撤回"
-                            1 -> when {
-                                internalTarget -> "松手结束"
-                                rightIsSend -> "松手发送"
-                                else -> "松手换行"
-                            }
-                            else -> "松手结束"
-                        }
-                        val hintColor by animateColorAsState(
-                            if (state.holdAction != 0) textColor.copy(alpha = 0.92f)
-                            else textColor.copy(alpha = 0.55f),
-                            tween(140), label = "voiceHoldHintColor")
+                        VoiceHoldWaveform(Modifier.offset(x = w * 0.33f, y = h * 0.19f - h * 0.035f)
+                            .size(w * 0.34f, h * 0.07f).testTag("space-voice-hold-waveform"))
+                        VoiceWing("撤回输入", null, left = true, armed = state.holdAction == -1, retract = true,
+                            idleColor = wingColor, accent = accent, textColor = textColor, isDark = isDark,
+                            modifier = Modifier.offset(x = -w * 0.06f, y = wingY).size(wingW, wingH)
+                                .testTag("space-voice-hold-retract"))
+                        VoiceWing(rightLabel, rightIcon, left = false, armed = state.holdAction == 1, retract = false,
+                            idleColor = wingColor, accent = accent, textColor = textColor, isDark = isDark,
+                            modifier = Modifier.offset(x = w * 0.545f, y = wingY).size(wingW, wingH)
+                                .testTag("space-voice-hold-lock"))
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                             Crossfade(targetState = hint, animationSpec = tween(160), label = "voiceHoldHint") { text ->
-                                Text(text, color = hintColor,
-                                    fontSize = 15.sp, lineHeight = (15 * 1.2f).sp,
-                                    modifier = Modifier.offset(y = maxOf(centerY - 58.dp, pillY + PILL_HEIGHT + 16.dp))
-                                        .testTag("space-voice-hold-release-hint"))
+                                Text(text, color = hintColor, fontSize = 13.sp,
+                                    modifier = Modifier.offset(y = h * 0.77f).testTag("space-voice-hold-release-hint"))
                             }
                         }
                     }
@@ -214,74 +186,63 @@ internal fun SpaceVoiceHoldPanel(
     }
 }
 
-private val PILL_WIDTH = 108.dp
-private val PILL_HEIGHT = 40.dp
-private val WAVE_WIDTH = 170.dp
-private val WAVE_HEIGHT = 56.dp
 /** “识别中…”收尾态最多显示多久：结果再慢也先把键盘还给用户，发送照旧等结果上屏后执行。 */
 private const val SPACE_VOICE_RECOGNIZING_MAX_MS = 1500L
 
-/** 两个药丸共用的样子：默认较暗（主题底色上淡淡一层、字色压暗）；滑进去才亮并轻微放大回弹。 */
+/** 豆包的翼片：沿大弧摆的宽条，外端伸出屏幕被裁掉，内端是半圆头，倾斜 7°，文字再多转 4°。滑进去才亮。 */
 @Composable
-private fun HoldPill(
-    label: String,
-    icon: ImageVector?,
-    armed: Boolean,
-    retract: Boolean,
-    accent: Color,
-    surface: Color,
-    textColor: Color,
-    isDark: Boolean,
-    modifier: Modifier = Modifier,
+private fun VoiceWing(
+    label: String, icon: ImageVector?, left: Boolean, armed: Boolean, retract: Boolean,
+    idleColor: Color, accent: Color, textColor: Color, isDark: Boolean, modifier: Modifier = Modifier,
 ) {
-    val idleBg = lerp(surface, textColor, if (isDark) 0.14f else 0.08f)
-    val armedBg = if (retract) {
-        if (isDark) Color(0xFF8F3A36) else Color(0xFFF6D5D2)
-    } else accent
-    val bg by animateColorAsState(if (armed) armedBg else idleBg, tween(140), label = "voiceHoldPillBg")
+    val armedBg = if (retract) { if (isDark) Color(0xFF8F3A36) else Color(0xFFF6D5D2) } else accent
+    val bg by animateColorAsState(if (armed) armedBg else idleColor, tween(140), label = "voiceWingBg")
     val fg by animateColorAsState(
         when {
-            !armed -> textColor.copy(alpha = 0.6f)
+            !armed -> textColor.copy(alpha = 0.85f)
             retract -> if (isDark) Color(0xFFFFD9D6) else Color(0xFFB3261E)
             else -> Color.White
-        }, tween(140), label = "voiceHoldPillFg")
-    val scale by animateFloatAsState(if (armed) 1.12f else 1f,
-        spring(dampingRatio = 0.45f, stiffness = 600f), label = "voiceHoldPillScale")
-    Box(modifier.then(Modifier.size(PILL_WIDTH, PILL_HEIGHT)
-        .graphicsLayer { scaleX = scale; scaleY = scale }
-        .background(bg, RoundedCornerShape(50))),
-        contentAlignment = Alignment.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        }, tween(140), label = "voiceWingFg")
+    val scale by animateFloatAsState(if (armed) 1.04f else 1f,
+        spring(dampingRatio = 0.55f, stiffness = 500f), label = "voiceWingScale")
+    val shape = if (left) RoundedCornerShape(topStartPercent = 0, topEndPercent = 50, bottomEndPercent = 50, bottomStartPercent = 0)
+    else RoundedCornerShape(topStartPercent = 50, topEndPercent = 0, bottomEndPercent = 0, bottomStartPercent = 50)
+    Box(modifier.graphicsLayer { rotationZ = if (left) -7f else 7f; scaleX = scale; scaleY = scale }
+        .background(bg, shape), contentAlignment = Alignment.Center) {
+        Row(Modifier.graphicsLayer { rotationZ = if (left) -4f else 4f }, verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(5.dp))
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
             }
-            Text(label, color = fg, fontSize = 16.sp, lineHeight = (16 * 1.2f).sp, maxLines = 1)
+            Text(label, color = fg, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         }
     }
 }
 
-/** 居中音量波形：15 根圆头竖条，中部高、两端矮，主题强调色；高度跟随实时音量（没声时停在 30% 高，不用无限动画，免得测试里时钟等不到空闲）。 */
-private val VOICE_WAVE_BASE = listOf(10, 16, 24, 18, 30, 38, 28, 42, 34, 44, 32, 40, 26, 18, 12)
+private const val WAVE_BARS = 21
+// 波形颜色按豆包截图吸管取色：左青 #1ABCE2、中蓝 #2F9EFA、右靛 #4D7EFF。
+private val WAVE_CYAN = Color(0xFF1ABCE2)
+private val WAVE_BLUE = Color(0xFF2F9EFA)
+private val WAVE_INDIGO = Color(0xFF4D7EFF)
 
+/** 21 根圆头竖条，青→蓝→靛渐变，中间略高，高度跟随实时音量；没有无限动画。 */
 @Composable
-private fun VoiceHoldWaveform(accent: Color, modifier: Modifier = Modifier) {
+private fun VoiceHoldWaveform(modifier: Modifier = Modifier) {
     val levelSource = LocalKeyGapLightVoice.current
-    Box(modifier.then(Modifier.size(WAVE_WIDTH, WAVE_HEIGHT).drawBehind {
-        val barW = 5.dp.toPx()
-        val gap = 6.5.dp.toPx()
-        val count = VOICE_WAVE_BASE.size
-        val totalW = count * barW + (count - 1) * gap
-        val startX = (size.width - totalW) / 2f
+    Box(modifier.drawBehind {
+        val barW = size.width * 0.027f
+        val gap = (size.width - WAVE_BARS * barW) / (WAVE_BARS - 1)
+        val minH = size.height * 0.36f
+        val maxH = size.height * 0.8f
         val level = (levelSource?.invoke() ?: 0f).coerceIn(0f, 1f)
-        VOICE_WAVE_BASE.forEachIndexed { i, base ->
-            val barH = (base * (0.3f + 0.7f * level)).dp.toPx().coerceAtLeast(3.dp.toPx())
-            val x = startX + i * (barW + gap)
-            val y = (size.height - barH) / 2f
-            drawRoundRect(
-                color = accent,
-                topLeft = Offset(x, y), size = Size(barW, barH),
-                cornerRadius = CornerRadius(barW / 2f, barW / 2f))
+        val drive = 0.12f + 0.88f * level
+        for (i in 0 until WAVE_BARS) {
+            val t = i / (WAVE_BARS - 1f)
+            val d = (i - (WAVE_BARS - 1) / 2f) / 5f
+            val barH = minH + (maxH - minH) * (0.45f + 0.55f * exp(-d * d)) * drive
+            val color = if (t < 0.5f) lerp(WAVE_CYAN, WAVE_BLUE, t * 2f) else lerp(WAVE_BLUE, WAVE_INDIGO, (t - 0.5f) * 2f)
+            drawRoundRect(color, topLeft = Offset(i * (barW + gap), (size.height - barH) / 2f),
+                size = Size(barW, barH), cornerRadius = CornerRadius(barW / 2f, barW / 2f))
         }
-    }))
+    })
 }
