@@ -169,7 +169,7 @@ internal fun ReorderableToolbar(
         val count = displayedOrder.size.coerceAtLeast(1)
         val needsScroll = count * minSlotPx > constraints.maxWidth
         val fixedSlotWidth = when {
-            count * 44.dp <= maxWidth -> 44.dp
+            44.dp * count <= maxWidth -> 44.dp
             needsScroll -> 36.dp
             else -> maxWidth / count
         }
