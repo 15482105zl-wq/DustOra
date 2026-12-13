@@ -36,8 +36,6 @@ enum class TrainingBank(val id: String, val title: String, val inMenu: Boolean =
     ImportedFormula("formula", "导入公式", inMenu = false),
     /** 随机生成的公式，暂不在菜单里出现，代码保留以后可再开。 */
     RandomFormula("formula_random", "随机公式", inMenu = false),
-    /** 「贡献手写样本」的固定题目（见 HandwritingContribution）；自用包在题库菜单最后单独列出，样本另存。 */
-    Contribute("contribute", "贡献手写样本", inMenu = false),
 }
 
 /**

@@ -229,8 +229,6 @@ DustOra 电脑	DustOra computer
 还没同意	Not agreed yet
 样本太多，请先分享文件	Too many samples. Please share the file first
 上传未获确认（{0}）	Upload not confirmed ({0})
-分享或上传的是贡献页选定的手写样本，包括题目、笔迹与时间、画布、识别结果（如有）、随机书写人编号、机型和应用版本。上传由魔搭接收，日常输入不会随样本发送。	What you share or upload are the handwriting samples chosen on the contribute page: prompts, strokes and timing, canvas, recognition results (if any), a random writer ID, device model and app version. Uploads are received by ModelScope; your everyday typing is never sent with the samples.
-我有权贡献这些样本，同意按 CC0 1.0 将其贡献至公共领域。样本可公开，任何人可复制、修改、再发布或商用。已经授予的许可无法撤回。	I have the right to contribute these samples and agree to dedicate them to the public domain under CC0 1.0. Samples may be published, and anyone may copy, modify, redistribute or use them commercially. A license once granted can't be withdrawn.
 日语	Japanese
 英语	English
 中文汉字	Chinese characters
@@ -240,7 +238,6 @@ DustOra 电脑	DustOra computer
 认错的字	Misrecognized characters
 导入公式	Import formulas
 随机公式	Random formulas
-贡献手写样本	Contribute handwriting samples
 声纹模型 · 中文	Voiceprint model · Chinese
 字幕模式用来区分不同说话人。	Used by caption mode to tell speakers apart.
 Zipformer · 中文	Zipformer · Chinese
@@ -1476,7 +1473,6 @@ DustOra 源代码	DustOra source code
 设备型号	Device model
 DustOra隐私策略	DustOra privacy policy
 数据收集	Data collection
-DustOra 默认使用本地输入与识别。主动启用在线语音或其他联网服务时，相应音频或文本会发送给您选择的服务商。手写贡献和贡献滑行轨迹须同意 CC0 1.0 才能向魔搭上传。手写包含题目、笔迹、时间、识别结果（如有）、机型、版本及随机编号。滑行只在「贡献滑行轨迹」页开启贡献时发送题目、布局、轨迹及随机编号，平时打字不记录。贡献样本可公开使用。在「贡献词库」页分享或上传时，只有列表里勾选的词、拼音和次数，用于改进 DustOra 词库。平时手写和打字的原文不会上传。	DustOra uses on-device input and recognition by default. When you turn on online voice or other network services, the related audio or text is sent to the provider you choose. Handwriting and glide-path contributions require agreeing to CC0 1.0 before uploading to ModelScope. Handwriting includes prompts, strokes, timing, recognition results (if any), device model, version and a random ID. Glide data is only sent when contribution is turned on in “Contribute glide paths”, with prompts, layout, paths and a random ID; everyday typing isn't recorded. Contributed samples may be used publicly. When sharing or uploading from “Contribute dictionary”, only the ticked words, pinyin and counts in the list are sent, to improve DustOra's dictionary. What you normally handwrite and type is never uploaded.
 本地存储	Local storage
 DustOra 默认在本地存储设置、词库和剪贴板历史。主动启用剪贴板同步插件时，剪贴板内容会按插件配置传输；备份只导出到您选择的本地文件。您可以随时清除本地数据。	DustOra stores settings, dictionaries and clipboard history locally by default. When you turn on a clipboard sync plugin, clipboard content is transferred as that plugin is configured; backups are only exported to local files you choose. You can clear local data at any time.
 网络权限	Network permission
@@ -1877,10 +1873,7 @@ ing 放在 Shift 键上	ing on the Shift key
 正在下载释义词典…	Downloading glossary…
 释义词典下载失败：{0}	Glossary download failed: {0}
 已安装的手写模型	Installed handwriting models
-改进手写	Improve handwriting
 手写训练	Handwriting training
-按题写字，导出训练或贡献给作者	Write characters from prompts, then export for training or contribute to the author
-按题写字，分享或上传给作者训练手写模型	Write characters from prompts, then share or upload them to the author to train handwriting models
 换一段文字	New passage
 删除这个字的样本	Delete this character's samples
 导入公式题库(CSV)	Import formula set (CSV)
@@ -2763,10 +2756,7 @@ Rime 配置文件	Rime config files
 保存失败: {0}	Save failed: {0}
  · 未保存	 · unsaved
 预览	Preview
-贡献样本协议	Sample contribution agreement
-阅读 CC0 1.0 条款	Read the CC0 1.0 terms
 同意协议	Agree
-暂不贡献	Not now
 还没生效，稍等自动应用	Not applied yet; will apply automatically shortly
 没生效：{0}	Not applied: {0}
 正在应用…	Applying…
@@ -3591,7 +3581,6 @@ DeepSeek 单次最多识别 120 秒录音	DeepSeek recognizes at most 120 second
 讯飞听写连接提前结束	iFlytek dictation connection ended early
 讯飞已提前结束本段听写	iFlytek ended this dictation segment early
 启用开屏广告	Enable splash ad
-DustOra 默认使用本地输入与识别。主动启用在线语音或其他联网服务时，相应音频或文本会发送给您选择的服务商。手写贡献和贡献滑行轨迹须同意 CC0 1.0 才能向魔搭上传。手写包含题目、笔迹、时间、识别结果（如有）、机型、版本及随机编号。滑行只在「贡献滑行轨迹」页开启贡献时发送题目、布局、轨迹及随机编号，平时打字不记录。贡献样本可公开使用。在「贡献词库」页分享或上传时，只有列表里勾选的词、拼音和次数，用于改进 DustOra 词库。聊天语料页在本机列出学过的词句和最近的选词对照。分享或上传仅包含勾选的文字及该行显示的搭配次数或输入编码、当时的首选、方案和布局。上传至魔搭时另带独立随机贡献编号，用于改进词库、整句输入和联想。平时手写和打字的原文不会自动上传。	DustOra uses on-device input and recognition by default. When you turn on online voice or other network services, the related audio or text is sent to the provider you choose. Handwriting and glide-path contributions require agreeing to CC0 1.0 before uploading to ModelScope. Handwriting includes prompts, strokes, timing, recognition results (if any), device model, version and a random ID. Glide data is only sent when contribution is turned on in “Contribute glide paths”, with prompts, layout, paths and a random ID; everyday typing isn't recorded. Contributed samples may be used publicly. When sharing or uploading from “Contribute dictionary”, only the ticked words, pinyin and counts in the list are sent, to improve DustOra's dictionary. The chat corpus page lists words and sentences learned on this device and recent selections. Sharing or uploading includes only the ticked text plus the pair count or input code shown on that row, the first candidate at the time, the scheme and the layout. Uploads to ModelScope also carry a separate random contribution ID, used to improve the dictionary, sentence input and prediction. What you normally handwrite and type is never uploaded automatically.
 Gboard 个人词典(.zip)	Gboard personal dictionary (.zip)
 微软拼音(.dctx)	Microsoft Pinyin (.dctx)
 微软拼音导出的词库文件，声调去掉后导入。	Dictionary file exported from Microsoft Pinyin; tones are removed on import.
@@ -4296,7 +4285,6 @@ WebDAV 同步与备份	WebDAV sync and backup
 按钮不满一行时靠左，多到要滑动时照旧。	Few buttons sit on the left; a full, scrolling row is unchanged.
 按钮不满一行时居中，多到要滑动时照旧。	Few buttons sit in the middle; a full, scrolling row is unchanged.
 按钮不满一行时靠右，多到要滑动时照旧。	Few buttons sit on the right; a full, scrolling row is unchanged.
-DustOra 默认使用本地输入与识别。主动启用在线语音或其他联网服务时，相应音频或文本会发送给您选择的服务商。手写贡献和贡献滑行轨迹须同意 CC0 1.0 才能向魔搭上传。手写包含题目、笔迹、时间、识别结果（如有）、机型、版本及随机编号。滑行只在「贡献滑行轨迹」页开启贡献时发送题目、布局、轨迹及随机编号，平时打字不记录。贡献样本可公开使用。在「贡献词库」页分享或上传时，只有列表里勾选的词、拼音和次数，用于改进 DustOra 词库。在「错词反馈」页上传或分享时，只有勾选的那几条：按键、出来的句子、想打的句子、当时候选栏前几个、输入方式、日期、版本及随机编号，用于改进打字；「自动记录错词」默认关闭，记下的只存在本机。平时手写和打字的原文不会自动上传。	DustOra uses on-device input and recognition by default. When you turn on online voice or other network services, the related audio or text is sent to the provider you choose. Handwriting and glide-path contributions require agreeing to CC0 1.0 before uploading to ModelScope. Handwriting includes prompts, strokes, timing, recognition results (if any), device model, version and a random ID. Glide data is only sent when contribution is turned on in “Contribute glide paths”, with prompts, layout, paths and a random ID; everyday typing isn't recorded. Contributed samples may be used publicly. When sharing or uploading from “Contribute dictionary”, only the ticked words, pinyin and counts in the list are sent, to improve DustOra's dictionary. When uploading or sharing from “Typo reports”, only the ticked items are sent: the keys, the sentence that came out, the sentence you meant, the top candidates at the time, input method, date, version and a random ID, to improve typing; “Record wrong words automatically” is off by default and what it records stays on this device. What you normally handwrite and type is never uploaded automatically.
 打错的句子	Typos to report
 打错了	Typo
 记下	Record
@@ -4319,7 +4307,6 @@ DustOra 默认使用本地输入与识别。主动启用在线语音或其他联
 改想打的句子	Edit the sentence you meant
 删掉这条	Delete this item
 会把勾选的这几条发给作者，只用来改进打字：打的字母或数字、出来的句子、想打的句子、候选栏前几个、输入方式、哪一天、应用版本和一个随机编号。不发你在哪个应用里打的、前后文字和几点钟。	The ticked items are sent to the author only to improve typing: the letters or digits typed, the sentence that came out, the sentence you meant, the top candidates, input method, date, app version and a random ID. The app you typed in, surrounding text and time of day are not sent.
-DustOra 默认使用本地输入与识别。主动启用在线语音或其他联网服务时，相应音频或文本会发送给您选择的服务商。手写贡献和贡献滑行轨迹须同意 CC0 1.0 才能向魔搭上传。手写包含题目、笔迹、时间、识别结果（如有）、机型、版本及随机编号。滑行只在「贡献滑行轨迹」页开启贡献时发送题目、布局、轨迹及随机编号，平时打字不记录。贡献样本可公开使用。在「贡献词库」页分享或上传时，只有列表里勾选的词、拼音和次数，用于改进 DustOra 词库。在「错词反馈」页上传或分享时，只有勾选的那几条：按键、出来的句子、想打的句子、当时候选栏前几个、输入方式、日期、版本及随机编号，用于改进打字；「自动记录错词」默认关闭，记下的只存在本机。在「问题反馈」页上传或分享时，只有你写的问题、勾选的日志、机型、系统、键盘设置、用过键盘的应用名、版本及随机编号，用于查问题；录日志要自己点开始，日志里打的字在记下之前就换成记号，录下的只存在本机。平时手写和打字的原文不会自动上传。	DustOra uses on-device input and recognition by default. When you turn on online voice or other network services, the related audio or text is sent to the provider you choose. Handwriting and glide-path contributions require agreeing to CC0 1.0 before uploading to ModelScope. Handwriting includes prompts, strokes, timing, recognition results (if any), device model, version and a random ID. Glide data is only sent when contribution is turned on in “Contribute glide paths”, with prompts, layout, paths and a random ID; everyday typing isn't recorded. Contributed samples may be used publicly. When sharing or uploading from “Contribute dictionary”, only the ticked words, pinyin and counts in the list are sent, to improve DustOra's dictionary. When uploading or sharing from “Typo reports”, only the ticked items are sent: the keys, the sentence that came out, the sentence you meant, the top candidates at the time, input method, date, version and a random ID, to improve typing; “Record wrong words automatically” is off by default and what it records stays on this device. When uploading or sharing from “Report a problem”, only what you wrote, the ticked logs, device model, system, keyboard settings, names of the apps where you used the keyboard, version and a random ID are sent, to track down the problem; logging only starts when you tap Start, typed text is replaced by placeholders before it is written, and logs stay on this device. What you normally handwrite and type is never uploaded automatically.
 问题反馈	Report a problem
 录日志	Log
 开始记录了。把问题弄出来一次，再点菜单里的「记录日志」结束	Logging started. Make the problem happen once, then tap “Log” in the menu again to stop

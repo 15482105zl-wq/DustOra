@@ -55,7 +55,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,10 +103,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import com.kingzcheung.xime.BuildConfig
-import com.kingzcheung.xime.handwriting.training.ContributePromptDeck
 import com.kingzcheung.xime.handwriting.training.BuiltinTrainingPrompts
 import com.kingzcheung.xime.handwriting.training.FormulaGenerator
-import com.kingzcheung.xime.handwriting.training.HandwritingContribution
 import com.kingzcheung.xime.handwriting.training.PromptBankFile
 import com.kingzcheung.xime.handwriting.training.TrainingBank
 import com.kingzcheung.xime.handwriting.training.FormulaCsvParser
@@ -179,8 +176,6 @@ data class TrainingUiState(
     val checking: Boolean = false,
     /** 个人手写模型：null 没有，true 在用，false 已停用。 */
     val personalModel: Boolean? = null,
-    /** 贡献样本写什么：随机、只写某一类，或者自己输入的字词。 */
-    val choice: ContributePromptDeck.Choice = ContributePromptDeck.Choice.Random,
 ) {
     val current: TrainingPrompt? get() = custom ?: prompts.getOrNull(index)
     val totalSamples: Int get() = counts.values.sum()
@@ -199,20 +194,12 @@ sealed class TrainingEvent {
 
 /**
  * 训练模式：只做数据收集，按题库顺序出题，样本逐条写入 app 私有目录。
- * [contribute] 为 true 时是公开版的「贡献手写样本」：题目每人随机，也可以只写某一类或自己输入（[selectChoice]），样本另存一处，可分享。
  */
-class HandwritingTrainingViewModel @JvmOverloads constructor(
+class HandwritingTrainingViewModel(
     app: android.app.Application,
-    val contribute: Boolean = false,
 ) : AndroidViewModel(app) {
 
-    private val store = if (contribute) TrainingSampleStore(app, HandwritingContribution.STORE_NAME) else TrainingSampleStore(app)
-    /** 贡献页写什么，见 [selectChoice]。 */
-    private var choice = if (contribute) HandwritingContribution.choice(app) else ContributePromptDeck.Choice.Random
-    private val contributePrompts by lazy {
-        runCatching { HandwritingContribution.prompts(app) }
-            .getOrElse { e -> Log.w(TRAINING_TAG, "load contribute prompts failed", e); emptyList() }
-    }
+    private val store = TrainingSampleStore(app)
     private var formulaBank: List<TrainingPrompt> = emptyList()
     private val assetBanks = java.util.concurrent.ConcurrentHashMap<PromptBankFile, List<TrainingPrompt>>()
 
@@ -244,12 +231,7 @@ class HandwritingTrainingViewModel @JvmOverloads constructor(
             _state.update {
                 it.copy(counts = counts, personalModel = personalModelState())
             }
-            if (contribute) {
-                withContext(Dispatchers.IO) { contributePrompts }
-                selectBank(TrainingBank.Contribute)
-            } else {
-                selectBank(store.currentBank)
-            }
+            selectBank(store.currentBank)
         }
     }
 
@@ -272,31 +254,10 @@ class HandwritingTrainingViewModel @JvmOverloads constructor(
         TrainingBank.Missed -> misses.map { it.prompt.copy(hint = "认错 ${it.misses} 次，上次认成「${it.lastWrong}」") }
         TrainingBank.RandomFormula -> randomFormulas
         TrainingBank.ImportedFormula -> formulaBank
-        TrainingBank.Contribute -> contributeChoicePrompts()
         TrainingBank.Text -> textPrompts(store.textBank)
     }
 
     private val randomFormulas by lazy { FormulaGenerator.prompts() }
-
-    /** 贡献页按「写什么」出题：中文几类从这个人的随机题里挑，字母、假名等用内置题按这个人打乱，一段话和自己输入用填的内容。 */
-    private fun contributeChoicePrompts(): List<TrainingPrompt> {
-        val app = getApplication<android.app.Application>()
-        val seed by lazy { ContributePromptDeck.seedOf(HandwritingContribution.writerId(app), choice.name) }
-        return when (choice) {
-            ContributePromptDeck.Choice.Own -> ContributePromptDeck.ownHandwriting(HandwritingContribution.ownText(app)).prompts
-            ContributePromptDeck.Choice.Paragraph -> ContributePromptDeck.paragraph(HandwritingContribution.paragraphText(app))
-            ContributePromptDeck.Choice.Latin ->
-                ContributePromptDeck.fromBuiltin(BuiltinTrainingPrompts.prompts(TrainingPromptType.Latin), "latin", seed)
-            ContributePromptDeck.Choice.Kana ->
-                ContributePromptDeck.fromBuiltin(BuiltinTrainingPrompts.prompts(TrainingPromptType.Kana), "kana", seed)
-            ContributePromptDeck.Choice.Symbol ->
-                ContributePromptDeck.fromBuiltin(BuiltinTrainingPrompts.prompts(TrainingPromptType.Symbol), "symbol", seed)
-            ContributePromptDeck.Choice.Formula -> ContributePromptDeck.fromBuiltin(randomFormulas, "formula", seed)
-            ContributePromptDeck.Choice.Japanese ->
-                ContributePromptDeck.japanese(com.kingzcheung.xime.handwriting.JapaneseKanji.tableFor(app)?.rank.orEmpty(), seed)
-            else -> ContributePromptDeck.filter(contributePrompts, choice)
-        }
-    }
 
     /** 自己导入的公式穿插进真实公式里：每 4 题出 1 道导入题，导入题出完后全是题库里的。 */
     private fun mixImported(math: List<TrainingPrompt>, imported: List<TrainingPrompt>): List<TrainingPrompt> {
@@ -330,80 +291,16 @@ class HandwritingTrainingViewModel @JvmOverloads constructor(
             return
         }
         val prompts = promptsFor(bank)
-        val saved = positionOf(bank).coerceIn(0, (prompts.size - 1).coerceAtLeast(0))
-        // 贡献题每人随机、几千道：接着上次的位置，跳过已经写过的（自己输入的不跳）
-        val index = if (skipsWritten(bank)) {
-            val counts = _state.value.counts
-            ContributePromptDeck.firstUnwritten(prompts, saved) { (counts[it] ?: 0) > 0 }
-        } else saved
+        val index = store.position(bank).coerceIn(0, (prompts.size - 1).coerceAtLeast(0))
         _state.update {
-            it.copy(bank = bank, prompts = prompts, index = index, custom = null, loading = false, check = null, choice = choice)
+            it.copy(bank = bank, prompts = prompts, index = index, custom = null, loading = false, check = null)
         }
-    }
-
-    private fun skipsWritten(bank: TrainingBank) = bank == TrainingBank.Contribute && !choice.typed
-
-    /** 贡献题按「写什么」分开记位置；随机沿用原来那份。 */
-    private fun positionOf(bank: TrainingBank): Int =
-        if (bank == TrainingBank.Contribute && choice != ContributePromptDeck.Choice.Random)
-            HandwritingContribution.position(getApplication<android.app.Application>(), choice)
-        else store.position(bank)
-
-    private fun savePosition(bank: TrainingBank, index: Int) {
-        if (bank == TrainingBank.Contribute && choice != ContributePromptDeck.Choice.Random)
-            HandwritingContribution.setPosition(getApplication<android.app.Application>(), choice, index)
-        else store.setPosition(bank, index)
-    }
-
-    /** 贡献页换「写什么」：随机、常用字、少用字、词语、自己输入。 */
-    fun selectChoice(value: ContributePromptDeck.Choice) {
-        if (!contribute) return
-        choice = value
-        HandwritingContribution.setChoice(getApplication<android.app.Application>(), value)
-        selectBank(TrainingBank.Contribute)
-    }
-
-    /** 「自己输入」：换成这些字词，从第一个写起。 */
-    fun setOwn(text: String) {
-        val own = ContributePromptDeck.ownHandwriting(text)
-        if (own.prompts.isEmpty()) {
-            _events.tryEmit(TrainingEvent.Message(
-                if (own.tooLong > 0) "每个最多 ${ContributePromptDeck.MAX_OWN_CHARS} 个字，用空格分开" else "先输入想写的字或词"))
-            return
-        }
-        val app = getApplication<android.app.Application>()
-        HandwritingContribution.setOwnText(app, text.trim())
-        HandwritingContribution.setPosition(app, ContributePromptDeck.Choice.Own, 0)
-        selectBank(TrainingBank.Contribute)
-        if (own.tooLong > 0) _events.tryEmit(TrainingEvent.Message(
-            "${own.tooLong} 个超过 ${ContributePromptDeck.MAX_OWN_CHARS} 个字，没有出题"))
-    }
-
-    /** 「一段话」：换成这段话，从第一个字写起。 */
-    fun setParagraph(text: String) {
-        if (ContributePromptDeck.paragraph(text).isEmpty()) {
-            _events.tryEmit(TrainingEvent.Message("先粘贴或输入一段话"))
-            return
-        }
-        val app = getApplication<android.app.Application>()
-        HandwritingContribution.setParagraphText(app, text.trim())
-        HandwritingContribution.setPosition(app, ContributePromptDeck.Choice.Paragraph, 0)
-        selectBank(TrainingBank.Contribute)
-    }
-
-    /** 「自己输入」「一段话」：清掉，重新填（已写的样本不删）。 */
-    fun clearOwn() {
-        val app = getApplication<android.app.Application>()
-        if (choice == ContributePromptDeck.Choice.Paragraph) HandwritingContribution.setParagraphText(app, "")
-        else HandwritingContribution.setOwnText(app, "")
-        HandwritingContribution.setPosition(app, choice, 0)
-        selectBank(TrainingBank.Contribute)
     }
 
     /** 能做识别检查时返回内置模型的前 5 个候选；不是单个字、模型不认识这个字或模型不可用时返回 null。 */
     /** 只有汉字（内置模型真正认得的）才“认错就重写到认对”。 */
     private fun enforcesCheck(prompt: TrainingPrompt): Boolean =
-        !contribute && isHanzi(prompt.label) && (prompt.type == TrainingPromptType.Chinese || prompt.type == TrainingPromptType.Custom)
+        isHanzi(prompt.label) && (prompt.type == TrainingPromptType.Chinese || prompt.type == TrainingPromptType.Custom)
 
     private fun isHanzi(label: String): Boolean =
         label.codePointCount(0, label.length) == 1 &&
@@ -478,12 +375,6 @@ class HandwritingTrainingViewModel @JvmOverloads constructor(
                     recognized = recognized,
                 )
                 withContext(Dispatchers.IO) {
-                    if (contribute) {
-                        // 贡献的样本只存不学：不改本机的手写模板
-                        store.append(sample, BuildConfig.VERSION_NAME, AppInfo.deviceModel,
-                            HandwritingContribution.writerId(getApplication()))
-                        return@withContext
-                    }
                     store.append(sample, BuildConfig.VERSION_NAME, AppInfo.deviceModel)
                     // 假名、英文字母同时加成输入法手写的模板（边用边学，见 HandwritingTemplates）
                     runCatching {
@@ -570,7 +461,7 @@ class HandwritingTrainingViewModel @JvmOverloads constructor(
         }
         val s = _state.value
         if (s.index <= 0) return
-        savePosition(s.bank, s.index - 1)
+        store.setPosition(s.bank, s.index - 1)
         _state.update { it.copy(index = s.index - 1) }
     }
 
@@ -584,16 +475,10 @@ class HandwritingTrainingViewModel @JvmOverloads constructor(
         if (s.prompts.isEmpty()) return
         val next = s.index + 1
         val wrapped = next >= s.prompts.size
-        val index = if (skipsWritten(s.bank)) {
-            ContributePromptDeck.firstUnwritten(s.prompts, if (wrapped) 0 else next) { (s.counts[it] ?: 0) > 0 }
-        } else if (wrapped) 0 else next
-        savePosition(s.bank, index)
+        val index = if (wrapped) 0 else next
+        store.setPosition(s.bank, index)
         _state.update { it.copy(index = index) }
-        if (wrapped) _events.tryEmit(TrainingEvent.Message(when {
-            !contribute -> "这一组写完一轮了，从头再来"
-            choice.typed -> "填的内容写完一轮了，可以上传，或者点「换一批」"
-            else -> "全部写完了，点上方「上传」交给作者"
-        }))
+        if (wrapped) _events.tryEmit(TrainingEvent.Message("这一组写完一轮了，从头再来"))
     }
 
     fun importFormulaCsv(uri: Uri) {
@@ -711,7 +596,7 @@ class HandwritingTrainingViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 val app = getApplication<android.app.Application>()
-                val file = withContext(Dispatchers.IO) { store.snapshotForExport(licensedShare = contribute && share) }
+                val file = withContext(Dispatchers.IO) { store.snapshotForExport() }
                 if (file == null) {
                     _events.emit(TrainingEvent.Message("还没有样本"))
                     return@launch
@@ -755,67 +640,33 @@ class HandwritingTrainingViewModel @JvmOverloads constructor(
 
 /**
  * 手写训练（数据收集）：顶部出题，下方全屏画板，按“下一题”保存当前笔迹。
- *
- * 训练和贡献共用这一页（用户 11-05：两个一样的界面不要分两个入口）。公开包只有「贡献手写样本」；
- * 自用包和调试包的题库菜单里既有训练题库，也有「贡献手写样本」。两边样本仍分开存：
- * 贡献的另存一处、可上传、不改本机手写模板；训练的照旧边写边学、可导入题库和备份。
- * [devTools] 为 false 时不出题库菜单，只能写贡献题。
  */
 @Composable
 fun HandwritingTrainingScreen(
     onBack: () -> Unit,
-    contribute: Boolean = false,
     devTools: Boolean = BuildConfig.DEV_TOOLS || BuildConfig.DEBUG,
 ) {
-    val context = LocalContext.current
-    var contributeMode by rememberSaveable { mutableStateOf(contribute) }
-    // 从贡献切到某个训练题库时，训练那边进来先选这个题库
-    var requestedBank by remember { mutableStateOf<TrainingBank?>(null) }
-    // 切换时整页重建：画板清空，各用各的 ViewModel 和样本
-    key(contributeMode) {
-        HandwritingTrainingBody(
-            onBack = onBack,
-            contribute = contributeMode,
-            bankMenu = devTools || !contributeMode,
-            requestedBank = requestedBank,
-            onSwitch = { bank ->
-                val toContribute = bank == TrainingBank.Contribute
-                requestedBank = if (toContribute) null else bank
-                contributeMode = toContribute
-                HandwritingContribution.setLastOpened(context, toContribute)
-            },
-        )
-    }
+    HandwritingTrainingBody(onBack = onBack, bankMenu = devTools)
 }
 
 @Composable
 private fun HandwritingTrainingBody(
     onBack: () -> Unit,
-    contribute: Boolean,
     bankMenu: Boolean,
-    requestedBank: TrainingBank?,
-    onSwitch: (TrainingBank) -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as android.app.Application
     val viewModel: HandwritingTrainingViewModel = viewModel(
-        key = if (contribute) "contribute" else "training",
-        factory = viewModelFactory { initializer { HandwritingTrainingViewModel(app, contribute) } },
+        key = "training",
+        factory = viewModelFactory { initializer { HandwritingTrainingViewModel(app) } },
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(requestedBank) { if (!contribute) requestedBank?.let { viewModel.selectBank(it) } }
     val snackbarHostState = remember { SnackbarHostState() }
     var bankMenuOpen by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     // 「自己的文字」还没填时，题目区的输入框内容
     var textDraft by rememberSaveable { mutableStateOf("") }
-    // 贡献样本：第一次分享或上传前先同意用途；同意后接着做刚才点的那件事
-    var consentFor by remember { mutableStateOf<(() -> Unit)?>(null) }
-    LaunchedEffect(contribute) { if (contribute && !HandwritingContribution.consented(context)) consentFor = {} }
-    fun withConsent(action: () -> Unit) {
-        if (!contribute || HandwritingContribution.consented(context)) action() else consentFor = action
-    }
 
     val strokes = remember { mutableStateListOf<TrainingStroke>() }
     var currentStroke by remember { mutableStateOf<List<TrainingPoint>>(emptyList()) }
@@ -888,7 +739,7 @@ private fun HandwritingTrainingBody(
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         clipData = android.content.ClipData.newRawUri(null, event.uri)
                     }
-                    context.startActivity(Intent.createChooser(intent, if (contribute) "分享手写样本" else "分享训练样本"))
+                    context.startActivity(Intent.createChooser(intent, "分享训练样本"))
                 }
             }
         }
@@ -911,41 +762,29 @@ private fun HandwritingTrainingBody(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "退出")
                 }
-                if (!bankMenu) Text(TrainingBank.Contribute.title, fontSize = 16.sp)
+                if (!bankMenu) Text("手写训练", fontSize = 16.sp)
                 else Box {
                     TextButton(onClick = { bankMenuOpen = true }) {
-                        Text(if (contribute) TrainingBank.Contribute.title else state.bank.title, fontSize = 16.sp)
+                        Text(state.bank.title, fontSize = 16.sp)
                         Icon(Icons.Filled.ArrowDropDown, contentDescription = "切换题库")
                     }
                     CompactDropdownMenu(expanded = bankMenuOpen, onDismissRequest = { bankMenuOpen = false }) {
                         for (bank in TrainingBank.entries.filter { it.inMenu }) {
                             CompactMenuRow(
                                 label = bank.title,
-                                selected = !contribute && bank == state.bank,
+                                selected = bank == state.bank,
                                 supportingText = if (viewModel.bankMissing(bank)) "未安装题库" else null,
                                 onClick = {
                                     bankMenuOpen = false
-                                    if (contribute) onSwitch(bank) else viewModel.selectBank(bank)
+                                    viewModel.selectBank(bank)
                                 },
                             )
                         }
-                        // 贡献题放最后：样本另存，可分享或上传给作者
-                        CompactMenuRow(
-                            label = TrainingBank.Contribute.title,
-                            selected = contribute,
-                            supportingText = "分享或上传给作者",
-                            onClick = {
-                                bankMenuOpen = false
-                                if (!contribute) onSwitch(TrainingBank.Contribute)
-                            },
-                        )
                     }
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    // 贡献题的条数写在下面那一行，这里只留第几题
-                    text = if (contribute && state.prompts.isNotEmpty()) "第 ${state.index + 1} 题"
-                    else if (state.prompts.isEmpty()) "已存 ${state.totalSamples}"
+                    text = if (state.prompts.isEmpty()) "已存 ${state.totalSamples}"
                     else "${state.index + 1}/${state.prompts.size} · 已存 ${state.totalSamples}",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -954,22 +793,7 @@ private fun HandwritingTrainingBody(
                     IconButton(onClick = { moreMenu = true }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = "更多")
                     }
-                    if (contribute) CompactDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                        // 上传在顶栏下面那一行，这里只放分享、导出和清空
-                        CompactMenuRow(
-                            label = "分享样本文件", icon = Icons.Filled.IosShare,
-                            onClick = { moreMenu = false; withConsent { viewModel.export(share = true) } },
-                        )
-                        CompactMenuRow(
-                            label = "导出到下载目录", icon = Icons.Filled.SaveAlt,
-                            onClick = { moreMenu = false; viewModel.export(share = false) },
-                        )
-                        CompactMenuRow(
-                            label = "清空全部样本", icon = Icons.Filled.Delete,
-                            tint = MaterialTheme.colorScheme.error,
-                            onClick = { moreMenu = false; confirmClear = true },
-                        )
-                    } else CompactDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                    CompactDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                         if (state.bank == TrainingBank.Text && state.prompts.isNotEmpty()) {
                             CompactMenuRow(
                                 label = "换一段文字", icon = Icons.Filled.Edit,
@@ -1016,18 +840,6 @@ private fun HandwritingTrainingBody(
                 }
             }
 
-            // 贡献题：顶栏下面一行说清楚怎么写、写了多少、点哪里分享，不用翻右上角菜单
-            if (contribute) ContributeStatusRow(
-                total = state.totalSamples,
-                onShare = { withConsent { viewModel.export(share = true) } },
-            )
-            if (contribute) ContributeChoiceRow(
-                choice = state.choice,
-                canClearOwn = state.choice.typed && state.prompts.isNotEmpty(),
-                onChoose = viewModel::selectChoice,
-                onClearOwn = { textDraft = ""; viewModel.clearOwn() },
-            )
-
             // 题目区：长题（推导、长句）加高；提示在题目下方单独一行，不压到画板
             val prompt = state.current
             val long = prompt?.long == true
@@ -1065,28 +877,6 @@ private fun HandwritingTrainingBody(
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    prompt == null && contribute && state.choice.typed -> Row(
-                        verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        val paragraph = state.choice == ContributePromptDeck.Choice.Paragraph
-                        OutlinedTextField(
-                            value = textDraft,
-                            onValueChange = { textDraft = it },
-                            modifier = Modifier.weight(1f).testTag("contribute-own-input"),
-                            label = { Text(if (paragraph) "粘贴或输入一段话" else "想写的字或词，空格隔开") },
-                            singleLine = !paragraph,
-                            maxLines = if (paragraph) 3 else 1,
-                        )
-                        // 从剪贴板导入
-                        TextButton(onClick = {
-                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                            // 空剪贴板时 pasteCustom 只提示「剪贴板里没有文字」
-                            if (text.isNullOrBlank()) viewModel.pasteCustom(null) else textDraft = text
-                        }, modifier = Modifier.testTag("contribute-own-paste")) { Text("粘贴") }
-                        Button(onClick = { if (paragraph) viewModel.setParagraph(textDraft) else viewModel.setOwn(textDraft) },
-                            enabled = textDraft.isNotBlank()) { Text("开始") }
-                    }
                     prompt == null && state.bank == TrainingBank.Text -> Row(
                         verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1410,21 +1200,13 @@ private fun HandwritingTrainingBody(
                     modifier = noKeyFocus,
                 ) { Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "撤销") }
                 TextButton(onClick = { resetBoard() }, enabled = strokes.isNotEmpty(), modifier = noKeyFocus) { Text("重写") }
-                if (!contribute) TextButton(modifier = noKeyFocus, onClick = {
+                TextButton(modifier = noKeyFocus, onClick = {
                     val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
                     val clip = clipboard.primaryClip
                     val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(context)?.toString() else null
                     viewModel.pasteCustom(text)
                 }) { Text("粘贴") }
             }
-        }
-    }
-
-    consentFor?.let { pending ->
-        SampleLicenseDialog(HandwritingContribution.CONSENT_TEXT, onDismiss = { consentFor = null }) {
-            HandwritingContribution.setConsented(context)
-            consentFor = null
-            pending()
         }
     }
 
@@ -1507,64 +1289,3 @@ private fun katexHtml(latex: String, color: String): String {
     """.trimIndent()
 }
 
-/**
- * 贡献题「写什么」：随机（全部穿插）、常用字、少用字、词语、自己输入（用户 11-12：要能自己选写什么）。
- * 自己输入且已经出题时，右边有「换一批」重新填。
- */
-@Composable
-private fun ContributeChoiceRow(
-    choice: ContributePromptDeck.Choice,
-    canClearOwn: Boolean,
-    onChoose: (ContributePromptDeck.Choice) -> Unit,
-    onClearOwn: () -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 4.dp)) {
-        Text("写什么", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box {
-            TextButton(onClick = { open = true }, modifier = Modifier.testTag("contribute-choice")) {
-                Text(choice.title)
-                Icon(Icons.Filled.ArrowDropDown, contentDescription = "选择写什么")
-            }
-            CompactDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                for (c in ContributePromptDeck.Choice.entries) CompactMenuRow(
-                    label = c.title,
-                    selected = c == choice,
-                    supportingText = c.note,
-                    onClick = { open = false; if (c != choice) onChoose(c) },
-                )
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        if (canClearOwn) TextButton(onClick = onClearOwn, modifier = Modifier.testTag("contribute-own-clear")) { Text("换一批") }
-    }
-}
-
-/**
- * 贡献题顶栏下面的一行：没写时告诉人怎么写；写了以后显示写了几条，右边是「分享」（发文件给作者）。
- * 上传已移除。
- */
-@Composable
-private fun ContributeStatusRow(
-    total: Int,
-    onShare: () -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp).testTag("contribute-status"),
-    ) {
-        Text(
-            text = when {
-                total == 0 -> "请在框内书写上方显示的字，点击「下一题」保存。完成部分题目后即可分享。"
-                else -> "已写 $total 条"
-            },
-            fontSize = 13.sp,
-            lineHeight = 17.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        if (total > 0) OutlinedButton(onClick = onShare, modifier = Modifier.padding(start = 8.dp)) {
-            Text("分享")
-        }
-    }
-}

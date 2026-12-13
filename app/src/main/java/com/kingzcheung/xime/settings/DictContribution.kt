@@ -2,7 +2,6 @@ package com.kingzcheung.xime.settings
 
 import android.content.Context
 import androidx.annotation.WorkerThread
-import com.kingzcheung.xime.handwriting.training.HandwritingContribution
 import com.kingzcheung.xime.rime.RimeConfigHelper
 import com.kingzcheung.xime.rime.RimeEngine
 import okhttp3.MediaType.Companion.toMediaType
@@ -32,7 +31,7 @@ object DictContribution {
     private const val PREFS = "dict_contribute"
     private const val DIR = "dict_contribute"
 
-    /** 本机随机生成、只用来数「几个人用过这个词」的编号。和手写样本的编号分开，两份数据对不上同一个人。 */
+    /** 本机随机生成、只用来数「几个人用过这个词」的编号。不含账号或设备标识。 */
     fun contributorId(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.getString("contributor", null)?.let { return it }

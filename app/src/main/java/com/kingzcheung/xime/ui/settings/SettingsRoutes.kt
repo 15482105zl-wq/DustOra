@@ -37,7 +37,6 @@ object SettingsRoutes {
     const val LogViewer = "log_viewer"
     const val Feedback = "feedback"
     const val HandwritingTraining = "handwriting_training"
-    const val HandwritingContribute = "handwriting_contribute"
     const val Handwriting = "handwriting_settings"
     const val InputMode = "input_mode"
     const val MoreSettings = "more_settings"

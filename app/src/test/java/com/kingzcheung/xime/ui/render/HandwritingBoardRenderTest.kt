@@ -19,7 +19,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * 「贡献手写样本」页的画板：浅色主题下画板要跟页面分得开（11-03 平板上灰底灰页看不清）。
+ * 手写训练页的画板：浅色主题下画板要跟页面分得开（11-03 平板上灰底灰页看不清）。
  * 浅色、深色各一张 handwriting-board-<theme>.png。只在设置了 CYIME_RENDER_OUT 时出图。
  */
 @RunWith(AndroidJUnit4::class)
@@ -28,14 +28,14 @@ import java.io.File
 class HandwritingBoardRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
-    @Test fun renderContributionBoard() {
+    @Test fun renderTrainingBoard() {
         val out = System.getenv("CYIME_RENDER_OUT")
         assumeTrue(!out.isNullOrEmpty())
         val context = ApplicationProvider.getApplicationContext<Context>()
         KeyboardThemes.initFromConfig(context)
         val dark = mutableStateOf(false)
         rule.setContent {
-            XimeTheme(darkTheme = dark.value) { HandwritingTrainingScreen(onBack = {}, contribute = true) }
+            XimeTheme(darkTheme = dark.value) { HandwritingTrainingScreen(onBack = {}) }
         }
         File(out!!).mkdirs()
         for (theme in listOf("light", "dark")) {
