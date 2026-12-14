@@ -306,7 +306,7 @@ internal fun Modifier.inlineQuickActionGestures(editor: InlineQuickActionEditor)
                 if (!editor.active && !editor.menuArea.contains(editor.toRoot(down.position))) {
                     return@awaitEachGesture
                 }
-                val longPress = awaitLongPressOrCancellation(down) ?: return@awaitEachGesture
+                val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                 var point = editor.toRoot(longPress.position)
                 val direct = !editor.active
                 if (direct && editor.onDirectDragStart?.invoke(point) != true) return@awaitEachGesture
