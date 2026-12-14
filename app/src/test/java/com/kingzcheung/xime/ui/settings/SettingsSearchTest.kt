@@ -20,6 +20,17 @@ class SettingsSearchTest {
         }
     }
 
+    @Test fun inputRecommendationEmojiSwitchIsSearchable() {
+        // 输入推荐只加 Emoji 表情一个开关（颜文字/图片表情不加），搜「输入推荐」和「Emoji 表情」都要找到它。
+        for (query in listOf("输入推荐", "Emoji 表情", "表情推荐")) {
+            val entry = searchSettings(query).firstOrNull { it.title == "Emoji 表情" }
+            assertTrue(query, entry != null)
+            assertEquals(query, SettingsRoutes.SmartPrediction, entry!!.target)
+            assertEquals(query, "输入推荐", entry.section)
+        }
+        assertFalse(SettingsSearchIndex.any { it.title in listOf("颜文字", "图片表情") })
+    }
+
     @Test fun enterBehaviorAndPhoneShortcutFindTheSendSwitch() {
         for (query in listOf("换行变空格", "回车变空格", "发送不了", "发不出去", "Ctrl+Enter")) {
             assertTrue(query, "回车发送" in titles(query))

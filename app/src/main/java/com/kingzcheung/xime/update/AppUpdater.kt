@@ -173,30 +173,6 @@ object AppUpdater {
         _skipped.value = null
     }
 
-    /** 键盘当前开着没有、打开后打过字没有、是不是敏感框：检查结果回来时决定当次弹还是等下次。 */
-    @Volatile private var keyboardVisible = false
-    @Volatile private var typedSinceShown = false
-    @Volatile private var shownSensitiveEditor = false
-
-    /**
-     * 检查结果回来时该不该在当前这次打开里直接弹（boss 2026-12-14 定版）：
-     * 键盘开着且还没开始打字就当次弹；已经打上字了等下次打开，不打断。纯判定，单测覆盖。
-     */
-    internal fun shouldPromptImmediately(
-        keyboardVisible: Boolean,
-        typedSinceShown: Boolean,
-    ): Boolean = keyboardVisible && !typedSinceShown
-
-    /** 键盘打开后有按键输入：之后查到新版不再当次弹，等下次打开。 */
-    fun noteKeyboardInput() {
-        if (keyboardVisible) typedSinceShown = true
-    }
-
-    fun onKeyboardHidden() {
-        keyboardVisible = false
-        typedSinceShown = false
-    }
-
     private val _keyboardPrompt = MutableStateFlow<AppRelease?>(null)
     /**
      * 键盘上方要弹的更新提示。只在键盘弹出那一刻由 [onKeyboardShown] 置上：
@@ -228,15 +204,34 @@ object AppUpdater {
     }
 
     /**
-     * 键盘弹出时调用（输入法窗口显示）：先看手头有没有已查到的新版（内存或落盘的），有就把提示置上；
-     * 再按每天一次节流在后台查一次（不卡键盘弹出）。检查结果回来时还没开始打字就当次弹，
-     * 已经打上字了等下次打开（boss 2026-12-14 定版）。
+     * 打开键盘这一刻该弹哪一版（纯判定，单测覆盖）：只认打开之前就已查到并落盘的 [pending]；
+     * 打开后后台检查查到的新版不走这里，要等下次打开键盘再弹。
+     * [progressState] 为正在下载/已下好/下载失败时照常显示，不受稍后/不再提示限制。
+     */
+    internal fun promptForKeyboardOpen(
+        pending: AppRelease?,
+        progressState: Boolean,
+        sensitiveEditor: Boolean,
+        skipped: String?,
+        neverPrompt: String?,
+        snoozeVersion: String?,
+        snoozeUntilMs: Long,
+        nowMs: Long,
+    ): AppRelease? = pending?.takeIf {
+        progressState || shouldPromptOnKeyboard(
+            it, autoEnabled = true, sensitiveEditor = sensitiveEditor, skipped = skipped,
+            neverPrompt = neverPrompt, snoozeVersion = snoozeVersion,
+            snoozeUntilMs = snoozeUntilMs, nowMs = nowMs,
+        )
+    }
+
+    /**
+     * 键盘弹出时调用（输入法窗口显示）：先看手头有没有之前已查到并落盘的新版，有就把提示置上；
+     * 再按每天一次节流在后台查一次（不卡键盘弹出）。这次查到的新版不在当次弹，
+     * 等下次打开键盘才提示（boss 2026-12-14 改回），打字中途绝不蹦出来。
      * 自动检查关了就不查不弹；敏感输入框（密码/支付）不弹；检查失败不打扰。
      */
     fun onKeyboardShown(context: Context, sensitiveEditor: Boolean = false) {
-        keyboardVisible = true
-        typedSinceShown = false
-        shownSensitiveEditor = sensitiveEditor
         if (!supported) return
         val app = context.applicationContext
         if (!isAutoCheckEnabled(app)) {
@@ -251,16 +246,16 @@ object AppUpdater {
             else -> loadPersistedLatest(app)?.also { _state.value = AppUpdateState.Available(it) }
         }
         val p = prefs(app)
-        _keyboardPrompt.value = pending?.takeIf {
+        _keyboardPrompt.value = promptForKeyboardOpen(
+            pending = pending,
             // 正在下载/已下好/下载失败的是用户已经点了更新的，照常显示进度，不受稍后/不再提示限制。
-            _state.value !is AppUpdateState.Available || shouldPromptOnKeyboard(
-                it, autoEnabled = true, sensitiveEditor = sensitiveEditor, skipped = _skipped.value,
-                neverPrompt = p.getString(KEY_NEVER_PROMPT, null),
-                snoozeVersion = p.getString(KEY_SNOOZE_VERSION, null),
-                snoozeUntilMs = p.getLong(KEY_SNOOZE_UNTIL, 0L),
-                nowMs = System.currentTimeMillis(),
-            )
-        }
+            progressState = _state.value !is AppUpdateState.Available,
+            sensitiveEditor = sensitiveEditor, skipped = _skipped.value,
+            neverPrompt = p.getString(KEY_NEVER_PROMPT, null),
+            snoozeVersion = p.getString(KEY_SNOOZE_VERSION, null),
+            snoozeUntilMs = p.getLong(KEY_SNOOZE_UNTIL, 0L),
+            nowMs = System.currentTimeMillis(),
+        )
         checkIfDue(app)
     }
 
@@ -347,23 +342,8 @@ object AppUpdater {
                         else AppUpdateState.UpToDate(latest?.version)
                     // 已是最新（比如刚更新完）：键盘提示撤掉。
                     if (_state.value is AppUpdateState.UpToDate) _keyboardPrompt.value = null
-                    // 查到新版：键盘开着且还没打字，当次直接弹；已打字等下次打开。
-                    if (newer != null && shouldPromptImmediately(keyboardVisible, typedSinceShown) &&
-                        isAutoCheckEnabled(app)
-                    ) {
-                        val p = prefs(app)
-                        if (shouldPromptOnKeyboard(
-                                newer, autoEnabled = true, sensitiveEditor = shownSensitiveEditor,
-                                skipped = _skipped.value,
-                                neverPrompt = p.getString(KEY_NEVER_PROMPT, null),
-                                snoozeVersion = p.getString(KEY_SNOOZE_VERSION, null),
-                                snoozeUntilMs = p.getLong(KEY_SNOOZE_UNTIL, 0L),
-                                nowMs = System.currentTimeMillis(),
-                            )
-                        ) {
-                            _keyboardPrompt.value = newer
-                        }
-                    }
+                    // 查到新版只落盘（persistLatest 已存），不在当次打开里弹；
+                    // 下次打开键盘时 onKeyboardShown 读落盘的最新版再提示，打字中途绝不蹦。
                 }
             } catch (e: CancellationException) {
                 throw e

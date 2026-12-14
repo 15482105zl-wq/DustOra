@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.twotone.AutoAwesome
+import androidx.compose.material.icons.twotone.EmojiEmotions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.twotone.Backspace
@@ -111,6 +112,10 @@ fun SmartPredictionSettingsContent(
         ) {
             item {
                 PredictionSwitches(uiState.isEnabled, uiState.isLoading, viewModel::setEnabled)
+            }
+
+            item {
+                InputRecommendationSection()
             }
 
             if (uiState.isEnabled) {
@@ -211,6 +216,27 @@ fun SmartPredictionSettingsContent(
                 )
             }
         }
+    }
+}
+
+/**
+ * 输入推荐（boss 2026-12-14 照豆包截图定）：只加 Emoji 表情一个开关，颜文字、图片表情不加。
+ * 开关就是中文输入页「候选里显示表情」那一份状态（candidateEmoji），两处拨的是同一个开关，不造第二份。
+ */
+@Composable
+internal fun InputRecommendationSection() {
+    val context = LocalContext.current
+    val input = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences()
+    SettingsSection(title = "输入推荐") {
+        SettingsToggleItem(
+            icon = Icons.TwoTone.EmojiEmotions,
+            title = "Emoji 表情",
+            subtitle = "打字时在候选里给出对应的表情，如开心 😄",
+            checked = input.candidateEmoji,
+            onCheckedChange = { input.copy(candidateEmoji = it).save(context) },
+            costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.EMOJI,
+        )
+        CandidateExtraLegend("input-recommendation-emoji-legend", "kai'xin", listOf("开心", "凯欣"), "😄", input.candidateEmoji)
     }
 }
 

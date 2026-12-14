@@ -1,6 +1,8 @@
 package com.kingzcheung.xime.update
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,12 +67,44 @@ class AppUpdaterKeyboardPromptTest {
         assertTrue(AppUpdater.AUTO_INTERVAL_MS == 24L * 60 * 60 * 1000)
     }
 
+    private fun openPrompt(
+        pending: AppRelease?,
+        progressState: Boolean = false,
+        sensitiveEditor: Boolean = false,
+        neverPrompt: String? = null,
+        snoozeVersion: String? = null,
+        snoozeUntilMs: Long = 0L,
+        nowMs: Long = 1_000_000L,
+    ) = AppUpdater.promptForKeyboardOpen(
+        pending, progressState, sensitiveEditor, skipped = null, neverPrompt = neverPrompt,
+        snoozeVersion = snoozeVersion, snoozeUntilMs = snoozeUntilMs, nowMs = nowMs,
+    )
+
     @Test
-    fun immediatePromptOnlyBeforeTyping() {
-        // boss 定版：键盘开着还没打字，当次直接弹；已打字等下次打开；键盘没开不弹。
-        assertTrue(AppUpdater.shouldPromptImmediately(keyboardVisible = true, typedSinceShown = false))
-        assertFalse(AppUpdater.shouldPromptImmediately(keyboardVisible = true, typedSinceShown = true))
-        assertFalse(AppUpdater.shouldPromptImmediately(keyboardVisible = false, typedSinceShown = false))
+    fun checkResultWaitsForNextKeyboardOpen() {
+        // boss 2026-12-14 改回：打开键盘只后台查，当次查到不弹；下次打开才弹。
+        // 第一次打开时手头还没有已查到的新版，不弹，后台开始查。
+        var prompt = openPrompt(pending = null)
+        assertNull(prompt)
+        // 检查在当次打开期间（哪怕还没打字）查到新版并落盘：不重新走打开判定，提示保持为空，打字中途绝不蹦。
+        val foundDuringThisOpen = release("2.0.7")
+        assertNull(prompt)
+        // 下次打开键盘，读落盘的最新版，这才弹。
+        prompt = openPrompt(pending = foundDuringThisOpen)
+        assertEquals("2.0.7", prompt?.version)
+    }
+
+    @Test
+    fun nextOpenStillHonoursSnoozeNeverAndSensitive() {
+        val pending = release("2.0.7")
+        val now = 1_000_000L
+        // 稍后一天内下次打开也不弹，到期才弹；不再提示本版永不弹；敏感框不弹。
+        assertNull(openPrompt(pending, snoozeVersion = "2.0.7", snoozeUntilMs = now + AppUpdater.SNOOZE_MS, nowMs = now))
+        assertEquals(pending, openPrompt(pending, snoozeVersion = "2.0.7", snoozeUntilMs = now, nowMs = now))
+        assertNull(openPrompt(pending, neverPrompt = "2.0.7"))
+        assertNull(openPrompt(pending, sensitiveEditor = true))
+        // 正在下载/已下好是用户已点的更新，打开照常显示进度。
+        assertEquals(pending, openPrompt(pending, progressState = true, sensitiveEditor = true))
     }
 
     @Test
