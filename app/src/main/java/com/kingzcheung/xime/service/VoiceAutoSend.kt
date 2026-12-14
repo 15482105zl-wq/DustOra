@@ -14,6 +14,9 @@ package com.kingzcheung.xime.service
  */
 internal object VoiceAutoSend {
 
+    /** 倒计时期间振幅达到这个值算又开口说话了，取消倒计时（和静音判定的说话阈值同档）。 */
+    const val SPEAKING_AMPLITUDE = 0.03f
+
     const val MIN_WAIT_MS = 1_000L
     const val MAX_WAIT_MS = 5_000L
     const val DEFAULT_WAIT_MS = 2_000L
@@ -38,6 +41,15 @@ internal object VoiceAutoSend {
      * 倒计时走完时还能不能发：开关还开着、没换输入框（会话没变）、框还是能发送的那个动作、
      * 光标前文字和上屏那一刻一模一样（用户没打字、没删字、没挪光标改别处）。
      */
+    /**
+     * 倒计时期间又开口说话就取消：SenseVoice 说话中没有临时结果，光靠临时结果取消
+     * （onVoicePartialActivity）接不住——定稿上屏开始倒计时后用户接着说下一句，
+     * 倒计时照走就会把没说完的话发出去。振幅帧是说话中最早的信号，达到说话阈值就取消；
+     * 取消后下一句定稿上屏会重新开始倒计时（shouldStartCountdown 不受影响）。
+     */
+    fun shouldCancelCountdownOnAmplitude(amplitude: Float, countingDown: Boolean): Boolean =
+        amplitude >= SPEAKING_AMPLITUDE && countingDown
+
     fun shouldFire(
         enabled: Boolean,
         internalTarget: Boolean,

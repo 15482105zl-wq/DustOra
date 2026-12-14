@@ -114,8 +114,8 @@ internal fun SpaceVoiceHoldPanel(
     // 深色底色按豆包截图吸管取色微调：面板底约 #28292B、翼片约 #364147、圆顶约 #202932。
     val base = surface.compositeOver(if (isDark) Color(0xFF262C33) else Color.White)
     val panelBg = lerp(base, Color.Black, if (isDark) 0.18f else 0.04f)
-    val domeColor = lerp(panelBg, textColor, if (isDark) 0.05f else 0.05f)
-    val wingColor = lerp(panelBg, textColor, if (isDark) 0.10f else 0.10f)
+    val domeColor = lerp(panelBg, textColor, if (isDark) 0.05f else 0.07f)
+    val wingColor = lerp(panelBg, textColor, if (isDark) 0.10f else 0.14f)
     val rightLabel = when { internalTarget -> "结束"; rightIsSend -> "发送"; else -> "换行" }
     val rightIcon = when {
         internalTarget -> null
@@ -230,13 +230,16 @@ private val WAVE_INDIGO = Color(0xFF4D7EFF)
 @Composable
 private fun VoiceHoldWaveform(modifier: Modifier = Modifier) {
     val levelSource = LocalKeyGapLightVoice.current
+    // 音量在组合里读并平滑（90ms tween）：振幅帧约 80ms 一跳，直接画会抖；
+    // drawBehind 里只用平滑后的 level，不再读原始音量。
+    val rawLevel = (levelSource?.invoke() ?: 0f).coerceIn(0f, 1f)
+    val level by animateFloatAsState(rawLevel, tween(90), label = "voiceWaveLevel")
     Box(modifier.drawBehind {
         val barW = size.width * 0.027f
         val gap = (size.width - WAVE_BARS * barW) / (WAVE_BARS - 1)
         val minH = size.height * 0.36f
         val maxH = size.height * 0.8f
-        val level = (levelSource?.invoke() ?: 0f).coerceIn(0f, 1f)
-        val drive = 0.12f + 0.88f * level
+        val drive = 0.35f + 0.65f * level
         for (i in 0 until WAVE_BARS) {
             val t = i / (WAVE_BARS - 1f)
             val d = (i - (WAVE_BARS - 1) / 2f) / 5f

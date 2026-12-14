@@ -72,6 +72,25 @@ class VoiceFillerWordsTest {
         assertEquals("", normal(""))
     }
 
+    @Test fun `整句只有口水词原样保留`() {
+        // 删完只剩标点或空时不吞整句（2026-12-14 Cloud 检查）。
+        assertEquals("嗯", normal("嗯"))
+        assertEquals("嗯嗯。", normal("嗯嗯。"))
+        assertEquals("额", normal("额"))
+        assertEquals("就是。", aggressive("就是。"))
+        assertEquals("对吧？", aggressive("对吧？"))
+        assertEquals("好的", normal("嗯，好的"))
+    }
+
+    @Test fun `只整理删除处 别处标点串不动`() {
+        // 删除点左右标点只留一个（句末优先），但别处的「？！」「...」是原有语气，不动。
+        assertEquals("真的吗？！好", aggressive("真的吗？！嗯，好"))
+        assertEquals("好...我去", normal("好...嗯，我去"))
+        assertEquals("好。我们走", normal("好。嗯。我们走"))
+        assertEquals("好！！我们走", normal("好！！嗯，我们走"))
+        assertEquals("好。。。我们走", normal("好。。。嗯，我们走"))
+    }
+
     @Test fun `自定义词表按行拆`() {
         assertEquals(listOf("反正", "怎么说呢"), VoiceFillerWords.parseCustom("反正\n\n 怎么说呢 \n反正"))
     }

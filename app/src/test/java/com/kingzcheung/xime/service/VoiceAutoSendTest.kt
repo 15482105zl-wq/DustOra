@@ -59,4 +59,21 @@ class VoiceAutoSendTest {
             enabled = true, internalTarget = true, action = send,
             sessionUnchanged = true, textUnchanged = true))
     }
+
+    @Test fun speakingDuringCountdownCancelsThenNextFinalRestarts() {
+        // 定稿上屏开始倒计时后接着说话（SenseVoice 说话中没有临时结果）：
+        // 高音量帧取消倒计时，低音量帧不取消；下一句定稿再重新倒计时。
+        var countdownMs: Long? = 2_000L
+        assertFalse(VoiceAutoSend.shouldCancelCountdownOnAmplitude(0.01f, countdownMs != null))
+        assertTrue(VoiceAutoSend.shouldCancelCountdownOnAmplitude(0.2f, countdownMs != null))
+        if (VoiceAutoSend.shouldCancelCountdownOnAmplitude(0.2f, countdownMs != null)) countdownMs = null
+        assertEquals(null, countdownMs)
+        // 没在倒计时时高音量帧无事可取消。
+        assertFalse(VoiceAutoSend.shouldCancelCountdownOnAmplitude(0.2f, countdownMs != null))
+        // 下一句定稿上屏：重新开始倒计时。
+        assertTrue(VoiceAutoSend.shouldStartCountdown(
+            enabled = true, hasText = true, internalTarget = false, action = send, slideSendPending = false))
+        countdownMs = VoiceAutoSend.clampWaitMs(2_000L)
+        assertEquals(2_000L, countdownMs)
+    }
 }

@@ -364,7 +364,7 @@ data class PreeditEditCallbacks(
 
 /** 撤回、撤销（12-07 长按优化）。见 [KeyboardCallbacks]。 */
 /**
- * 语音上屏后的两条底部提示（2026-12-13 对照豆包补）：说完即发的倒计时条点一下取消；
+ * 语音上屏后的两条提示（2026-12-13 对照豆包补）：键盘最上方说完即发的倒计时条点一下取消；
  * 纠错自动记忆的「记住 错词→正词？」点记住才写进词表。见 [KeyboardCallbacks]。
  */
 data class VoicePostCallbacks(

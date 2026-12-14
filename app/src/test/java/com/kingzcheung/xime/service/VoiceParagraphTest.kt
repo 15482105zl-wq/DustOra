@@ -60,4 +60,16 @@ class VoiceParagraphTest {
         assertEquals(500L, tracker.onAmplitude(0.2f, 1500))
         assertEquals("", breakFor(pauseMs = 500))
     }
+
+    @Test fun `停顿估算 底噪0点02时自适应判出3秒停顿`() {
+        // 底噪 0.02：固定安静阈值 0.015 永远达不到；自适应 quiet=max(0.015, 0.02×1.5)=0.03、
+        // speech=0.06，0.02 的环境声算安静、0.2 算开口，3 秒停顿判得出来。
+        val tracker = VoiceSilenceTracker()
+        assertNull(tracker.onAmplitude(0.02f, 0))         // 环境底噪
+        assertNull(tracker.onAmplitude(0.02f, 500))       // 还是底噪，没说过话不算停顿
+        assertNull(tracker.onAmplitude(0.2f, 1000))       // 开口
+        assertNull(tracker.onAmplitude(0.02f, 2000))      // 回到底噪，安静开始
+        assertNull(tracker.onAmplitude(0.02f, 4000))      // 还安静着
+        assertEquals(3000L, tracker.onAmplitude(0.2f, 5000)) // 重新开口，停了 3 秒
+    }
 }

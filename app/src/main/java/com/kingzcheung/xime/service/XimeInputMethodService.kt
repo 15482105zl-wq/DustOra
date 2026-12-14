@@ -373,7 +373,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val voiceAmplitudeState = mutableFloatStateOf(0f)
     /** 松手后识别还没出结果：结束会话时置 true，最终结果上屏或出错（onVoiceComplete）时清掉。按住说话面板靠它显示“识别中…”收尾态。 */
     private val voiceRecognizingState = mutableStateOf(false)
-    /** 说完即发倒计时：非 null 时是这一轮倒计时的总时长（毫秒），键盘底部显示倒计时条，点一下取消。 */
+    /** 说完即发倒计时：非 null 时是这一轮倒计时的总时长（毫秒），键盘最上方显示倒计时条，点一下取消。 */
     private val voiceAutoSendCountdownState = mutableStateOf<Long?>(null)
     /** 语音纠错自动记忆的提示（错词 to 正词）：非 null 时键盘底部弹「记住 错词→正词？」。 */
     private val voiceCorrectionPromptState = mutableStateOf<Pair<String, String>?>(null)
@@ -1104,6 +1104,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         },
         onAmplitudeChanged = { amplitude ->
             voiceAmplitudeState.floatValue = amplitude
+            // 说完即发别在还在说话时发：SenseVoice 说话中没有临时结果，定稿上屏开始
+            // 倒计时后用户接着说下一句，临时结果取消接不住；振幅达到说话阈值就取消
+            // 倒计时，下一句定稿上屏再重新倒计时。回调经 SpeechRecognitionManager 的
+            // mainHandler.post 到主线程，这里改状态、撤 Handler 回调都安全。
+            if (VoiceAutoSend.shouldCancelCountdownOnAmplitude(
+                    amplitude, voiceAutoSendCountdownState.value != null)) {
+                cancelVoiceAutoSendCountdown()
+            }
         },
         onSpectrumChanged = { spectrum ->
             voiceSpectrumState.value = spectrum

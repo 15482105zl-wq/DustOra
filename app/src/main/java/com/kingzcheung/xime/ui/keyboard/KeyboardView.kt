@@ -4275,9 +4275,11 @@ internal fun androidx.compose.foundation.layout.BoxScope.KeyboardForgetUndoLayer
 }
 
 /**
- * 语音上屏后的底部提示（2026-12-13 对照豆包补），单独一个函数免得大 lambda 过寄存器：
- * 说完即发的倒计时条（点一下取消发送）和纠错自动记忆的「记住 错词→正词？」（点记住才写进词表，
- * 点关闭或超时消失）。只盖底部这一条，下面的键照常能按——打字本身也会取消倒计时。
+ * 语音上屏后的提示（2026-12-13 对照豆包补），单独一个函数免得大 lambda 过寄存器：
+ * 说完即发的倒计时条在键盘最上方（候选栏位置，点一下取消发送，不盖底部键——
+ * 2026-12-14 Cloud 检查，原来在底部会挡住空格一带）；纠错自动记忆的
+ * 「记住 错词→正词？」仍在底部（点记住才写进词表，点关闭或超时消失），
+ * 下面一行灰字说明记住之后的效果。两条都只盖自己那一条，其余键照常能按。
  */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoicePostLayer(
@@ -4288,49 +4290,51 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoicePostLayer(
     callbacks: KeyboardCallbacks,
 ) {
     if (countdownMs == null && correction == null) return
-    Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.BottomCenter) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (countdownMs != null) {
-                val progress = remember(countdownMs) { androidx.compose.animation.core.Animatable(1f) }
-                LaunchedEffect(countdownMs) {
-                    progress.snapTo(1f)
-                    progress.animateTo(0f, androidx.compose.animation.core.tween(countdownMs.toInt()))
-                }
-                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    .background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
-                    .clickable { callbacks.onCancelVoiceAutoSend?.invoke() }
-                    .padding(horizontal = 12.dp, vertical = 6.dp).testTag("voice-auto-send-countdown"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("即将发送，点一下取消", color = keyTextColor, fontSize = 13.sp)
-                    Spacer(Modifier.width(10.dp))
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { progress.value },
-                        modifier = Modifier.width(72.dp),
-                        color = keyTextColor,
-                        trackColor = keyTextColor.copy(alpha = 0.18f),
-                    )
-                }
+    Box(Modifier.matchParentSize().then(Modifier.zIndex(21f))) {
+        if (countdownMs != null) {
+            val progress = remember(countdownMs) { androidx.compose.animation.core.Animatable(1f) }
+            LaunchedEffect(countdownMs) {
+                progress.snapTo(1f)
+                progress.animateTo(0f, androidx.compose.animation.core.tween(countdownMs.toInt()))
             }
-            if (correction != null) {
-                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    .background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
-                    .padding(start = 12.dp).testTag("voice-correction-memory"),
-                    verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.TopCenter).padding(horizontal = 8.dp, vertical = 4.dp)
+                .background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
+                .clickable { callbacks.onCancelVoiceAutoSend?.invoke() }
+                .padding(horizontal = 12.dp, vertical = 6.dp).testTag("voice-auto-send-countdown"),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("即将发送，点一下取消", color = keyTextColor, fontSize = 13.sp)
+                Spacer(Modifier.width(10.dp))
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { progress.value },
+                    modifier = Modifier.width(72.dp),
+                    color = keyTextColor,
+                    trackColor = keyTextColor.copy(alpha = 0.18f),
+                )
+            }
+        }
+        if (correction != null) {
+            Row(Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 4.dp)
+                .padding(bottom = 8.dp)
+                .background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
+                .padding(start = 12.dp, top = 4.dp, bottom = 4.dp).testTag("voice-correction-memory"),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text("记住 ${correction.first}→${correction.second}？",
-                        color = keyTextColor, fontSize = 13.sp, maxLines = 1,
-                        modifier = Modifier.weight(1f, fill = false))
-                    TextButton(onClick = { callbacks.onConfirmVoiceCorrection?.invoke() },
-                        modifier = Modifier.testTag("voice-correction-memory-confirm")) {
-                        Text("记住", color = keyTextColor, fontSize = 13.sp,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                    }
-                    TextButton(onClick = { callbacks.onDismissVoiceCorrection?.invoke() },
-                        modifier = Modifier.testTag("voice-correction-memory-dismiss")) {
-                        Text("关闭", color = keyTextColor, fontSize = 13.sp)
-                    }
+                        color = keyTextColor, fontSize = 13.sp, maxLines = 1)
+                    Text("之后识别出『${correction.first}』都会换成『${correction.second}』",
+                        color = keyTextColor.copy(alpha = 0.55f), fontSize = 11.sp, maxLines = 1,
+                        modifier = Modifier.testTag("voice-correction-memory-hint"))
+                }
+                TextButton(onClick = { callbacks.onConfirmVoiceCorrection?.invoke() },
+                    modifier = Modifier.testTag("voice-correction-memory-confirm")) {
+                    Text("记住", color = keyTextColor, fontSize = 13.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                }
+                TextButton(onClick = { callbacks.onDismissVoiceCorrection?.invoke() },
+                    modifier = Modifier.testTag("voice-correction-memory-dismiss")) {
+                    Text("关闭", color = keyTextColor, fontSize = 13.sp)
                 }
             }
-            Spacer(Modifier.height(8.dp))
         }
     }
 }

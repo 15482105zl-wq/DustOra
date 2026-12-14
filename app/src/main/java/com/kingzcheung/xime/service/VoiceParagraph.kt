@@ -35,10 +35,16 @@ fun voiceParagraphBreak(
 }
 
 /**
- * 从录音振幅估停顿时长：振幅是每块音频的峰值（0～1）。高于 [speechLevel] 算在说话，
- * 低于 [quietLevel] 算安静，中间保持原状态（迟滞，免得一句话中间的轻音被当成停顿）。
+ * 从录音振幅估停顿时长：振幅是每块音频的峰值（0～1）。高于说话阈值算在说话，
+ * 低于安静阈值算安静，中间保持原状态（迟滞，免得一句话中间的轻音被当成停顿）。
  * 安静持续一段时间后重新开口时，返回这段安静的时长（毫秒）；其余时候返回 null。
  * 还没说过话之前的安静不算（段首不分段）。
+ *
+ * 阈值随环境底噪自适应（2026-12-14 Cloud 检查）：最近 5 秒已见帧的最低振幅当底噪，
+ * quiet = max([quietLevel]（默认 0.015）, 底噪×1.5)，speech = quiet×2。吵一点的环境
+ * （底噪 0.02）里固定 0.015 的安静阈值永远达不到、停顿判不出来，自适应后 quiet=0.03
+ * 就能判。当前帧不参与自身判定（先用已见帧估底噪再判这一帧），免得第一帧说话声
+ * 把自己当底噪、阈值抬到自己头上判不出开口。
  */
 class VoiceSilenceTracker(
     private val speechLevel: Float = 0.03f,
@@ -47,22 +53,39 @@ class VoiceSilenceTracker(
     private var heardSpeech = false
     private var silenceStartMs: Long? = null
 
+    /** 最近 5 秒已见帧（时刻 to 振幅），估底噪用；振幅约每 100ms 一帧，最多约 50 条。 */
+    private val recentLevels = ArrayDeque<Pair<Long, Float>>()
+
     fun reset() {
         heardSpeech = false
         silenceStartMs = null
+        recentLevels.clear()
     }
 
     fun onAmplitude(level: Float, nowMs: Long): Long? {
-        if (level >= speechLevel) {
+        while (recentLevels.isNotEmpty() && nowMs - recentLevels.first().first > NOISE_WINDOW_MS) {
+            recentLevels.removeFirst()
+        }
+        val noiseFloor = recentLevels.minOfOrNull { it.second }
+        val quiet = if (noiseFloor == null) quietLevel else maxOf(quietLevel, noiseFloor * 1.5f)
+        // 没估到底噪时用构造给的说话阈值（默认正好是 quietLevel×2）；估到了按 quiet×2，
+        // 但不低于构造阈值，免得底噪极低时把轻音误判成开口。
+        val speech = if (noiseFloor == null) speechLevel else maxOf(speechLevel, quiet * 2f)
+        recentLevels.addLast(nowMs to level)
+        if (level >= speech) {
             val start = silenceStartMs
             silenceStartMs = null
             val wasHeard = heardSpeech
             heardSpeech = true
             return if (wasHeard && start != null) nowMs - start else null
         }
-        if (level < quietLevel && heardSpeech && silenceStartMs == null) {
+        if (level < quiet && heardSpeech && silenceStartMs == null) {
             silenceStartMs = nowMs
         }
         return null
+    }
+
+    private companion object {
+        const val NOISE_WINDOW_MS = 5_000L
     }
 }

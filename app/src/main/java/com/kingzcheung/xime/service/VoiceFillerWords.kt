@@ -37,12 +37,17 @@ object VoiceFillerWords {
         var result = text
         var deleted = false
         // 删掉一个后前后文变了（「嗯，呃，我去」），从头再扫，直到没有可删的。
+        // 每删一个就只收拾删除位置 at 左右，别处原有的标点串（「？！」「...」）不动。
         while (true) {
             val hit = findIsolated(result, words, mode) ?: break
-            result = result.removeRange(hit.first, hit.second)
+            val at = hit.first
+            result = tidyAt(result.removeRange(hit.first, hit.second), at)
             deleted = true
         }
-        return if (deleted) tidy(result) else text
+        if (!deleted) return text
+        // 整句只有口水词（「嗯」「就是。」）：删完只剩标点或空，原样保留，别把整句吞掉。
+        val cleaned = result
+        return if (cleaned.none { it.isLetterOrDigit() }) text else cleaned
     }
 
     /** 自定义口水词文本（每行一个）拆成词表。 */
@@ -117,21 +122,68 @@ object VoiceFillerWords {
         }
     }
 
-    /** 删词后收拾标点与空格：不留双标点、句首逗号、标点前的空格。只在真删过词时跑。 */
-    private fun tidy(text: String): String {
+    private const val SENTENCE_END = "。！？.!?"
+    private const val COMMA_LIKE = "，、；：,;:"
+    private val TIDY_PUNCT = SENTENCE_END + COMMA_LIKE
+
+    /**
+     * 只收拾删除位置 [at] 左右各一字符：左右都是标点只留一个（句末。！？.!? 优先于逗号类，
+     * 两个逗号类（或两个句末）留左边）；删除点两侧空格合并一个、标点前空格去掉；
+     * 句首句末的逗号类只在整句头尾（删除点就在头尾）时去掉。句中别处原有的
+     * 「？！」「。。。」「...」「!!」一律不动——那是用户本来的语气，不是删词留下的。
+     */
+    private fun tidyAt(text: String, at: Int): String {
         var result = text
-        // 逗号类贴着句末标点时只留句末的（「好，嗯。」删完是「好，。」→「好。」）。
-        result = result.replace(Regex("([，。！？、；：,.!?;:])\\s*([。！？.!?])"), "$2")
-        // 同一种标点连着出现只留一个。
-        result = result.replace(Regex("([，。！？、；：,.!?;:])\\1+"), "$1")
-        // 标点前的空格去掉，连续空格并成一个（换行不动）。
-        result = result.replace(Regex("[ \\t]+(?=[，。！？、；：,.!?;:])"), "")
-        result = result.replace(Regex("[ \\t]{2,}"), " ")
-        // 句首、句末剩下的逗号类标点去掉（「嗯，我去」→「，我去」→「我去」）。
-        result = result.trimStart(' ', '\t')
-        result = result.trimStart('，', '。', '！', '？', '、', '；', '：', ',', '.', '!', '?', ';', ':')
-        result = result.trimEnd(' ', '\t')
-        result = result.trimEnd('，', '、', '；', '：', ',', ';', ':')
+        var a = at.coerceIn(0, result.length)
+
+        // 删除点两侧的空格（空格串算一处）：两侧都有空格时，贴着标点或整句头尾就全去掉，
+        // 夹在文字之间合并成一个；只有一侧有空格时，它若正好在标点前面就去掉。
+        val leftSpaces = result.substring(0, a).takeLastWhile { it == ' ' || it == '\t' }.length
+        val rightSpaces = result.substring(a).takeWhile { it == ' ' || it == '\t' }.length
+        if (leftSpaces > 0 && rightSpaces > 0) {
+            val leftChar = result.getOrNull(a - leftSpaces - 1)
+            val rightChar = result.getOrNull(a + rightSpaces)
+            val dropAll = leftChar == null || rightChar == null ||
+                leftChar in TIDY_PUNCT || rightChar in TIDY_PUNCT
+            result = result.removeRange(a - leftSpaces, a + rightSpaces)
+            a -= leftSpaces
+            if (!dropAll) {
+                result = result.substring(0, a) + " " + result.substring(a)
+                a += 1
+            }
+        } else if (leftSpaces > 0 && result.getOrNull(a)?.let { it in TIDY_PUNCT } == true) {
+            // 标点前空格去掉（「好， 嗯。」删完是「好， 。」→ 先去空格再比左右标点）。
+            result = result.removeRange(a - leftSpaces, a)
+            a -= leftSpaces
+        } else if (rightSpaces > 0 && result.getOrNull(a + rightSpaces)?.let { it in TIDY_PUNCT } == true) {
+            result = result.removeRange(a, a + rightSpaces)
+        } else if (leftSpaces > 0 && a == result.length) {
+            // 删除点在整句尾，前面那串空格成了句尾空格，去掉（「我去 嗯」→「我去」）。
+            result = result.removeRange(a - leftSpaces, a)
+            a -= leftSpaces
+        } else if (rightSpaces > 0 && a == 0) {
+            // 删除点在整句头，后面那串空格成了句首空格，去掉（「嗯 我去」→「我去」）。
+            result = result.removeRange(a, a + rightSpaces)
+        }
+
+        // 左右都是标点只留一个：句末优先于逗号类，其余留左边。
+        val left = result.getOrNull(a - 1)
+        val right = result.getOrNull(a)
+        if (left != null && right != null && left in TIDY_PUNCT && right in TIDY_PUNCT) {
+            val keepLeft = !(left in COMMA_LIKE && right in SENTENCE_END)
+            result = if (keepLeft) result.removeRange(a, a + 1) else result.removeRange(a - 1, a)
+            if (!keepLeft) a -= 1
+        }
+
+        // 句首句末逗号类只在整句头尾去：删除点就在头（a==0）或尾（a==长度）才动，
+        // 删除点在句中时，整句头尾原有的逗号类也不碰。
+        if (a == 0) {
+            while (result.isNotEmpty() && result.first() in COMMA_LIKE) result = result.drop(1)
+        }
+        if (a >= result.length) {
+            while (result.isNotEmpty() && result.last() in COMMA_LIKE) result = result.dropLast(1)
+        }
         return result
     }
+
 }
