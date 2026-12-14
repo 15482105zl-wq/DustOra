@@ -26,25 +26,25 @@ class NightMechThemeTest {
         assertEquals(Color.White, theme.keyBgLight)
         assertTrue("白键帽比灰机身亮，分得清",
             theme.keyBgLight.luminance() - theme.keyboardBgLight.luminance() > 0.15f)
-        assertTrue("功能键比机身深一档", theme.specialKeyLight.luminance() < theme.keyboardBgLight.luminance() - 0.1f)
-        assertTrue("确定键是青色", theme.enterKeyLight.green > theme.enterKeyLight.red + 0.2f &&
-            theme.enterKeyLight.blue > theme.enterKeyLight.green)
+        assertTrue("功能键比机身深一档", theme.specialKeyLight!!.luminance() < theme.keyboardBgLight.luminance() - 0.1f)
+        assertTrue("确定键是青色", theme.enterKeyLight!!.green > theme.enterKeyLight!!.red + 0.2f &&
+            theme.enterKeyLight!!.blue > theme.enterKeyLight!!.green)
         assertTrue(contrast(theme.keyTextColorLight, theme.keyBgLight) >= 4.5f)
-        assertTrue(contrast(theme.specialKeyTextColorLight, theme.specialKeyLight) >= 4.5f)
-        assertTrue(contrast(theme.specialKeyTextColorLight, theme.enterKeyLight) >= 4.5f)
-        assertTrue(contrast(theme.candidateTextColorLight, theme.candidateBarBgLight) >= 4.5f)
+        assertTrue(contrast(theme.specialKeyTextColorLight!!, theme.specialKeyLight!!) >= 4.5f)
+        assertTrue(contrast(theme.specialKeyTextColorLight!!, theme.enterKeyLight!!) >= 4.5f)
+        assertTrue(contrast(theme.candidateTextColorLight!!, theme.candidateBarBgLight) >= 4.5f)
     }
 
     @Test fun darkIsBlackBodyCapsOneNotchBrighter() {
         assertTrue("机身近黑", theme.keyboardBgDark.luminance() < 0.02f)
         assertTrue("键帽比底亮一档，不再全黑一片",
             theme.keyBgDark.luminance() > theme.keyboardBgDark.luminance() + 0.01f)
-        assertTrue("功能键再亮一档", theme.specialKeyDark.luminance() > theme.keyBgDark.luminance())
-        assertTrue("确定键是青色", theme.enterKeyDark.green > theme.enterKeyDark.red + 0.15f)
+        assertTrue("功能键再亮一档", theme.specialKeyDark!!.luminance() > theme.keyBgDark.luminance())
+        assertTrue("确定键是青色", theme.enterKeyDark!!.green > theme.enterKeyDark!!.red + 0.15f)
         assertTrue(contrast(theme.keyTextColorDark, theme.keyBgDark) >= 4.5f)
-        assertTrue(contrast(theme.specialKeyTextColorDark, theme.specialKeyDark) >= 4.5f)
-        assertTrue(contrast(theme.specialKeyTextColorDark, theme.enterKeyDark) >= 4.5f)
-        assertTrue(contrast(theme.candidateTextColorDark, theme.candidateBarBgDark) >= 4.5f)
+        assertTrue(contrast(theme.specialKeyTextColorDark!!, theme.specialKeyDark!!) >= 4.5f)
+        assertTrue(contrast(theme.specialKeyTextColorDark!!, theme.enterKeyDark!!) >= 4.5f)
+        assertTrue(contrast(theme.candidateTextColorDark!!, theme.candidateBarBgDark) >= 4.5f)
     }
 
     @Test fun keyCapSideWallAndNightGlow() {
@@ -52,8 +52,8 @@ class NightMechThemeTest {
         val dark = theme.keyCapShadowDark
         assertNotNull(light)
         assertNotNull(dark)
-        assertEquals(3f, light.elevationDp, 0f)
-        assertEquals(3f, dark.elevationDp, 0f)
+        assertEquals(3f, light!!.elevationDp, 0f)
+        assertEquals(3f, dark!!.elevationDp, 0f)
         val lightSide = crispShadowColor(theme.keyBgLight, light)
         assertTrue("浅色侧壁是灰的且比机身深",
             lightSide.luminance() < theme.keyboardBgLight.luminance() - 0.1f)
