@@ -36,6 +36,42 @@ class VoiceParagraphTest {
         assertEquals("", breakFor(hasPreviousText = false))
     }
 
+    @Test fun `拼段默认空格 长停顿段边界改换行`() {
+        assertEquals("第一段 第二段", joinVoiceSegments(listOf("第一段", "第二段"), emptyList()))
+        assertEquals("第一段\n第二段",
+            joinVoiceSegments(listOf("第一段", "第二段"), listOf(1 to "\n")))
+        assertEquals("第一段\n\n第二段",
+            joinVoiceSegments(listOf("第一段", "第二段"), listOf(1 to "\n\n")))
+        // 只在记下的那个边界换行，其余段间照旧空格。
+        assertEquals("一 二\n三",
+            joinVoiceSegments(listOf("一", "二", "三"), listOf(2 to "\n")))
+    }
+
+    @Test fun `定稿比临时结果短时换行仍落在段与段之间`() {
+        // 临时结果第一段很长，停顿记在第 1 段之后；定稿第一段改短了，
+        // 按字符位置插会落到第二段中间或超出范围，按段边界仍在两段之间。
+        val breaks = listOf(1 to "\n")
+        assertEquals("嗯嗯嗯嗯第一段说了很多很多话\n第二段",
+            joinVoiceSegments(listOf("嗯嗯嗯嗯第一段说了很多很多话", "第二段"), breaks))
+        assertEquals("第一段\n第二段",
+            joinVoiceSegments(listOf("第一段", "第二段"), breaks))
+    }
+
+    @Test fun `单段结果不插 边界超出段数不插`() {
+        assertEquals("只有一段", joinVoiceSegments(listOf("只有一段"), listOf(1 to "\n")))
+        assertEquals("一 二", joinVoiceSegments(listOf("一", "二"), listOf(5 to "\n")))
+        assertEquals("一 二", joinVoiceSegments(listOf("一", "二"), listOf(0 to "\n")))
+    }
+
+    @Test fun `空段跳过 边界落在空段前后照样插在相邻段间`() {
+        assertEquals("第一段\n第二段",
+            joinVoiceSegments(listOf("第一段", "", "第二段"), listOf(1 to "\n")))
+        assertEquals("第一段\n第二段",
+            joinVoiceSegments(listOf("第一段", "", "第二段"), listOf(2 to "\n")))
+        assertEquals("第一段 第二段",
+            joinVoiceSegments(listOf("第一段", "", "第二段"), emptyList()))
+    }
+
     @Test fun `停顿估算 重新开口时报安静时长`() {
         val tracker = VoiceSilenceTracker()
         assertNull(tracker.onAmplitude(0.001f, 0))       // 还没说过话，安静不算

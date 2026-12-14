@@ -165,7 +165,7 @@ class VoiceRecognitionHandler(
         toolbarSentencePrefix = null
         lastToolbarFinal = ""
         lastPartialText = ""
-        rawPartialLength = 0
+        lastSegmentCount = 0
         silenceTracker.reset()
         pendingParagraphBreak = ""
         paragraphBreakOffsets.clear()
@@ -270,13 +270,13 @@ class VoiceRecognitionHandler(
     private var lastToolbarFinal = ""
     private var toolbarSentencePrefix: String? = null
     private var lastPartialText = ""
-    /** 最近一次临时结果没插分段换行时的长度（分段位置按这个坐标记）。 */
-    private var rawPartialLength = 0
+    /** 最近一次临时结果的段数：长停顿结束时停顿前的段就是最后一段，分段换行记在它后面。 */
+    private var lastSegmentCount = 0
     /** 分段方式：从录音振幅估停顿（后端 VAD 的真实停顿没传到上屏层，见 VoiceParagraph）。 */
     private val silenceTracker = VoiceSilenceTracker()
     /** 工具栏听写：长停顿后下一句开头要插的换行（下一句定稿/预览时用掉）。 */
     private var pendingParagraphBreak = ""
-    /** 按住说话：分段换行插在临时结果的哪个位置（坐标是没插换行时的长度）。 */
+    /** 按住说话：分段换行插在哪两个段之间（坐标是停顿前已见的段数，见 joinVoiceSegments）。 */
     private val paragraphBreakOffsets = mutableListOf<Pair<Int, String>>()
     /** 这次会话实际提交过非空白文字（最终结果、超时兜底的部分结果）；临时预览不算。 */
     private var sessionCommittedText = false
@@ -306,6 +306,7 @@ class VoiceRecognitionHandler(
         toolbarSentencePrefix = null
         pendingParagraphBreak = ""
         paragraphBreakOffsets.clear()
+        lastSegmentCount = 0
         finishing = false
         finishDeadlineMs = 0L
         mainHandler.removeCallbacks(finishTimeoutRunnable)
@@ -513,8 +514,9 @@ class VoiceRecognitionHandler(
             return
         }
 
-        val cleanText = if (toolbarSession) normalizeResult(text, parts, isFinal = true)
-            else applyParagraphBreaks(normalizeResult(text, parts, isFinal = true))
+        if (!toolbarSession) noteSegmentCount(parts)
+        val cleanText = normalizeResult(text, parts, isFinal = true,
+            paragraphBreaks = if (toolbarSession) emptyList() else paragraphBreakOffsets)
         // 引擎把出错写成最终结果文字（"错误:..."）：不算识别成功，宿主挂在收尾后的发送动作不执行。
         val isErrorText = text.trimStart().startsWith("错误:") || text.trimStart().startsWith("错误：")
         if (toolbarSession) {
@@ -630,7 +632,12 @@ class VoiceRecognitionHandler(
         return true
     }
 
-    private fun normalizeResult(text: String, parts: List<SpeechSegment>?, isFinal: Boolean = false): String {
+    private fun normalizeResult(
+        text: String,
+        parts: List<SpeechSegment>?,
+        isFinal: Boolean = false,
+        paragraphBreaks: List<Pair<Int, String>> = emptyList(),
+    ): String {
         val language = normalizationLanguage ?: getState().inputProfile.language
         val segments = parts ?: listOf(SpeechSegment(text, inputLanguage ?: language, false))
         val automatic = SettingsPreferences.isSttAutoPunctuation(context)
@@ -657,7 +664,7 @@ class VoiceRecognitionHandler(
                 (part.language == InputLanguage.CHINESE || part.language == InputLanguage.UNSPECIFIED)))
             normalizeVoiceText(part.text, language, keep, if (index == segments.lastIndex) marks else marks.copy(trailing = true),
                 arabicNumbers)
-        }.filter(String::isNotEmpty).joinToString(" ")
+        }.let { joinVoiceSegments(it, paragraphBreaks) }
             .let { formatVoiceScript(it, SettingsPreferences.isSttPauseSpace(context), traditional) }
             // 口水词去除只在定稿上屏前做，预览照旧出原样；只处理中文（VoiceFillerWords 里判）。
             .let { if (isFinal) applyFillerRemoval(it) else it }
@@ -671,9 +678,9 @@ class VoiceRecognitionHandler(
     private fun handlePartialResult(text: String, parts: List<SpeechSegment>? = null) {
         if (!acceptsInputSession()) return
         if (sessionAbandoned || suppressDuplicateFinal) return
-        val rawText = normalizeResult(text, parts)
-        rawPartialLength = rawText.length
-        val cleanText = if (toolbarSession) rawText else applyParagraphBreaks(rawText)
+        val cleanText = normalizeResult(text, parts,
+            paragraphBreaks = if (toolbarSession) emptyList() else paragraphBreakOffsets)
+        if (!toolbarSession) noteSegmentCount(parts)
         if (cleanText == lastPartialText) return
         lastPartialText = cleanText
         if (cleanText.isNotBlank()) onVoicePartialActivity()
@@ -781,7 +788,8 @@ class VoiceRecognitionHandler(
 
     /**
      * 振幅里估出的长停顿结束、重新开口时调用：按分段方式决定下一段开头插不插换行。
-     * 工具栏听写记成下一句前缀；按住说话记下临时结果当前长度，之后预览和定稿都在那里插。
+     * 工具栏听写记成下一句前缀；按住说话记下此刻已见的段数，之后预览和定稿拼段时
+     * 在该段边界改用换行（定稿改短了也落在段与段之间；结果只有一段时不插）。
      */
     private fun onLongPauseEnded(pauseMs: Long) {
         val paragraphBreak = voiceParagraphBreak(
@@ -793,27 +801,16 @@ class VoiceRecognitionHandler(
         )
         if (paragraphBreak.isEmpty()) return
         if (toolbarSession) pendingParagraphBreak = paragraphBreak
-        else if (paragraphBreakOffsets.none { it.first == rawPartialLength }) {
-            paragraphBreakOffsets += rawPartialLength to paragraphBreak
+        else if (lastSegmentCount > 0 &&
+            paragraphBreakOffsets.none { it.first == lastSegmentCount }) {
+            paragraphBreakOffsets += lastSegmentCount to paragraphBreak
         }
     }
 
-    /** 把记下的分段换行插进按住说话的文字；位置超出文字范围（定稿改短了）就不插，段首不插。 */
-    private fun applyParagraphBreaks(text: String): String {
-        if (paragraphBreakOffsets.isEmpty() || text.isEmpty()) return text
-        var result = text
-        for ((offset, paragraphBreak) in paragraphBreakOffsets.sortedByDescending { it.first }) {
-            if (offset <= 0 || offset >= result.length) continue
-            if (result[offset - 1] == '\n' || result[offset] == '\n') continue
-            // 换行贴着的空格去掉，不留行尾/行首空格。
-            var start = offset
-            while (start > 0 && result[start - 1] == ' ') start--
-            var end = offset
-            while (end < result.length && result[end] == ' ') end++
-            if (start == 0 || end >= result.length) continue
-            result = result.substring(0, start) + paragraphBreak + result.substring(end)
-        }
-        return result
+    /** 记下最近一次结果的段数（无分段结果算一段，空段列表不覆盖已有计数）。 */
+    private fun noteSegmentCount(parts: List<SpeechSegment>?) {
+        val count = parts?.size ?: 1
+        if (count > 0) lastSegmentCount = count
     }
 
     private fun handleAmplitudeUpdate(amplitude: Float) {

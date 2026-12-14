@@ -287,7 +287,12 @@ object AppUpdater {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var job: Job? = null
+    // 检查和下载各用各的任务：自动检查在跑时用户点下载不能被挡下，
+    // 下载在跑时自动检查也不能被挡下，取消下载只取消下载那一个。
+    @androidx.annotation.VisibleForTesting
+    internal var checkJob: Job? = null
+    @androidx.annotation.VisibleForTesting
+    internal var downloadJob: Job? = null
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -310,16 +315,23 @@ object AppUpdater {
         scope.launch { cleanupInstalled(app) }
         if (!supported || !isAutoCheckEnabled(app)) return
         val last = prefs(app).getLong(KEY_LAST_CHECK, 0L)
-        val elapsed = System.currentTimeMillis() - last
-        if (elapsed in 0 until AUTO_INTERVAL_MS) return
+        if (!isAutoCheckDue(last, System.currentTimeMillis())) return
         check(app, manual = false)
     }
 
+    /**
+     * 自动检查到没到时间：离上次记录满 [AUTO_INTERVAL_MS] 才查。纯判定，单测覆盖。
+     * 自动检查失败时把上次记录往前挪到「失败时刻减去（一天减一小时）」（见 [check]），
+     * 于是失败后 1 小时再试，不用等满一天；时钟往回跳（间隔为负）照旧立即查。
+     */
+    internal fun isAutoCheckDue(lastCheckMs: Long, nowMs: Long): Boolean =
+        (nowMs - lastCheckMs) !in 0 until AUTO_INTERVAL_MS
+
     /** 自动检查失败时不打扰，保持原状态；手动检查把失败原因显示出来。 */
     fun check(context: Context, manual: Boolean = true) {
-        if (!supported || job?.isActive == true) return
+        if (!supported || checkJob?.isActive == true) return
         val app = context.applicationContext
-        job = scope.launch {
+        checkJob = scope.launch {
             if (manual) _state.value = AppUpdateState.Checking
             try {
                 val latest = fetchLatest()
@@ -358,7 +370,9 @@ object AppUpdater {
             } catch (e: Exception) {
                 FileLogger.w(TAG, "检查更新失败：${e.message}")
                 if (manual) _state.value = AppUpdateState.Failed(failureText(e), null)
-                else prefs(app).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+                // 自动检查失败不打扰，但别等满一天：把上次检查时间往前挪，
+                // 1 小时后下次打开键盘/设置就再试（isAutoCheckDue 按一天节流算）。
+                else prefs(app).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis() - (AUTO_INTERVAL_MS - 60L * 60 * 1000)).apply()
             }
         }
     }
@@ -427,9 +441,9 @@ object AppUpdater {
     /** 下载安装包；断了再点会接着上次的进度下。 */
     fun download(context: Context, release: AppRelease) {
         val asset = release.asset ?: return
-        if (job?.isActive == true) return
+        if (downloadJob?.isActive == true) return
         val app = context.applicationContext
-        job = scope.launch {
+        downloadJob = scope.launch {
             val dir = updatesDir(app).apply { mkdirs() }
             // 只留这一个版本的文件。
             dir.listFiles()?.filter { it.name != asset.name && it.name != asset.name + ".part" }?.forEach { it.delete() }
@@ -462,7 +476,7 @@ object AppUpdater {
 
     fun cancelDownload() {
         val current = _state.value
-        job?.cancel()
+        downloadJob?.cancel()
         if (current is AppUpdateState.Downloading) _state.value = AppUpdateState.Available(current.release)
     }
 
@@ -540,7 +554,7 @@ object AppUpdater {
         return digest.digest().joinToString("") { "%02x".format(it) } == sha256.lowercase()
     }
 
-    /** 装之前先自己看一遍：是 CyIME、比现在的新、签名一致；否则系统安装程序只会报一句看不懂的冲突。 */
+    /** 装之前先自己看一遍：是 DustOra、比现在的新、签名一致；否则系统安装程序只会报一句看不懂的冲突。 */
     private fun verifyApk(context: Context, apk: File): String? {
         val pm = context.packageManager
         val archive = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)

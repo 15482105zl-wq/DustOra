@@ -239,3 +239,8 @@ jobs:
             git commit -m "chore: update/latest.json 更新到 ${{ env.VERSION }} [skip ci]"
             git push origin HEAD:main
           fi
+
+      # jsDelivr 缓存最长能留 12 小时：发版写回 latest.json 后主动刷掉，
+      # 应用内更新的备用线路尽快读到新清单；刷失败不挡发版。
+      - name: Purge jsDelivr cache for latest.json
+        run: curl -fsS https://purge.jsdelivr.net/gh/15482105zl-wq/DustOra@main/update/latest.json || true

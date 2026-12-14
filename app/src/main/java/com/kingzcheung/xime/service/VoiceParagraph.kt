@@ -35,6 +35,32 @@ fun voiceParagraphBreak(
 }
 
 /**
+ * 把识别的各段文字拼成整句：段与段之间默认一个空格，长停顿记下的段边界改用换行。
+ *
+ * [paragraphBreaks] 的坐标是段序号（停顿前已见的段数）：坐标为 1 表示换行插在第 1 段
+ * 和第 2 段之间。按段边界记、不按字符位置记：定稿比临时结果短（口水词去除、纠错等）
+ * 时换行仍落在段与段之间，不会跑到某一段中间或超出文字范围被丢掉。
+ * 空段跳过，边界落在空段前后的照样插在相邻两段之间；单段结果没有段边界，不插。
+ */
+fun joinVoiceSegments(texts: List<String>, paragraphBreaks: List<Pair<Int, String>>): String {
+    val breakByBoundary = paragraphBreaks.toMap()
+    return buildString {
+        var previousIndex = -1
+        texts.forEachIndexed { index, text ->
+            if (text.isEmpty()) return@forEachIndexed
+            if (previousIndex >= 0) {
+                // 边界坐标在上一段之后、这一段之前（含被跳过的空段）都算这一处段间。
+                val paragraphBreak = (previousIndex + 1..index)
+                    .lastOrNull { it in breakByBoundary }?.let { breakByBoundary[it] }
+                append(paragraphBreak ?: " ")
+            }
+            append(text)
+            previousIndex = index
+        }
+    }
+}
+
+/**
  * 从录音振幅估停顿时长：振幅是每块音频的峰值（0～1）。高于说话阈值算在说话，
  * 低于安静阈值算安静，中间保持原状态（迟滞，免得一句话中间的轻音被当成停顿）。
  * 安静持续一段时间后重新开口时，返回这段安静的时长（毫秒）；其余时候返回 null。
