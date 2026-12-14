@@ -6,11 +6,13 @@ package com.kingzcheung.xime.service
  * the window hiding, the compact toolbar) leaves the same state behind.
  */
 internal object QuickSendTransitions {
-    fun open(state: InputUIState, itemId: Long? = null, text: String = "", code: String = "", ocr: Boolean = false) =
+    fun open(state: InputUIState, itemId: Long? = null, text: String = "", code: String = "", ocr: Boolean = false,
+             phrase: Boolean = false, phraseId: String? = null) =
         state.copy(
             showQuickSendForm = true, ocrDraft = ocr,
             quickSendFormFocused = true, quickSendCodeFocused = false,
             quickSendEditingItemId = itemId, quickSendEditingItemText = text, quickSendEditingItemCode = code,
+            quickSendPhraseMode = phrase, quickSendPhraseId = if (phrase) phraseId else null,
             enterKeyText = "换行",
         )
 
@@ -18,6 +20,7 @@ internal object QuickSendTransitions {
         showQuickSendForm = false, ocrDraft = false,
         quickSendFormFocused = false, quickSendCodeFocused = false,
         quickSendEditingItemId = null, quickSendEditingItemText = "", quickSendEditingItemCode = "",
+        quickSendPhraseMode = false, quickSendPhraseId = null,
         enterKeyText = enterKeyText,
     )
 
@@ -37,12 +40,21 @@ internal object QuickSendTransitions {
  * and the tool panel close, and an overlay (the clipboard board) is left, since its full-screen
  * layer would swallow the form's touches.
  */
-internal fun XimeInputMethodService.openQuickSend(itemId: Long? = null, text: String = "", code: String = "", ocr: Boolean = false) {
+internal fun XimeInputMethodService.openQuickSend(itemId: Long? = null, text: String = "", code: String = "", ocr: Boolean = false,
+                                                  phrase: Boolean = false, phraseId: String? = null) {
     closeClipboardSearch(openBoard = false)
     closeToolPanel()
     keyboardViewModel.closeOverlay()
-    uiState.value = QuickSendTransitions.open(uiState.value, itemId, text, code, ocr)
+    uiState.value = QuickSendTransitions.open(uiState.value, itemId, text, code, ocr, phrase, phraseId)
 }
+
+/**
+ * Opens the same floating form for a saved phrase: the text box holds the phrase and the second
+ * row its category. The old in-panel editor sat under the keys, so its category field and save
+ * button were clipped and typed text had nowhere to land.
+ */
+internal fun XimeInputMethodService.openPhraseForm(phraseId: String?, text: String, category: String) =
+    openQuickSend(text = text, code = category, phrase = true, phraseId = phraseId)
 
 /** Closes the quick-send form if it is open; its editors no longer take input. */
 internal fun XimeInputMethodService.closeQuickSend() {

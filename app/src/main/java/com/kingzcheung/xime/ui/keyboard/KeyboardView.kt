@@ -1580,6 +1580,48 @@ fun KeyboardView(
                     onCancel = { callbacks.onHideQuickSendForm?.invoke(); viewModel.closeOverlay() },
                     onRetake = { callbacks.onHideQuickSendForm?.invoke(); viewModel.showOverlay(OverlayRoute.Ocr) },
                 )
+            } else if (state.showQuickSendForm && state.quickSendPhraseMode) {
+                // 常用语复用悬浮表单：浮在键盘上方按键可用，第二框是分类（可打中文，
+                // 候选上屏按焦点路由进分类框，和正文框同一条路）。
+                val phraseStore = com.kingzcheung.xime.clipboard.CommonPhraseStore.getInstance(LocalContext.current)
+                var phraseError by remember(state.quickSendPhraseId) { mutableStateOf<String?>(null) }
+                QuickSendFormArea(
+                    title = if (state.quickSendPhraseId != null) "编辑常用语" else "新增常用语",
+                    backgroundColor = Color.Transparent,
+                    textColor = keyTextColor,
+                    accentColor = accentColor,
+                    isFocused = state.quickSendFormFocused,
+                    initialText = state.quickSendEditingItemText,
+                    initialCode = state.quickSendEditingItemCode,
+                    cardBgColor = keyBgColor,
+                    editingItemId = null,
+                    draftKey = "phrase:" + (state.quickSendPhraseId ?: "new"),
+                    showCode = true,
+                    textHint = "常用语",
+                    codeHint = "分类（可不填）",
+                    minEditorHeight = 96.dp,
+                    minEditorLines = 3,
+                    errorText = phraseError,
+                    onClose = { text: String, category: String ->
+                        val phraseId = state.quickSendPhraseId
+                        val ok = if (phraseId == null) phraseStore.add(text, category)
+                            else phraseStore.edit(phraseId, text, category)
+                        if (ok) {
+                            phraseError = null
+                            callbacks.onHideQuickSendForm?.invoke()
+                        } else {
+                            // 保存失败保留内容，卡内提示，不关表单。
+                            phraseError = "保存失败，请再试一次"
+                        }
+                    },
+                    onCancel = { callbacks.onHideQuickSendForm?.invoke() },
+                    onFocusChange = { focused: Boolean ->
+                        callbacks.onQuickSendFormFocusChange?.invoke(focused)
+                    },
+                    onCodeFocusChange = { focused: Boolean ->
+                        callbacks.onQuickSendCodeFocusChange?.invoke(focused)
+                    },
+                )
             } else if (state.showQuickSendForm) {
                 val clipboardGroups = com.kingzcheung.xime.clipboard.ClipboardGroupStore.getInstance(LocalContext.current)
                 // Keep the title tied to the destination selected when opening the form.
@@ -3283,6 +3325,10 @@ fun KeyboardView(
                         onQuickSendEditItem = { id, text, code ->
                             viewModel.closeOverlay()
                             callbacks.onQuickSendEditItem?.invoke(id, text, code)
+                        },
+                        onPhraseEdit = { id, text, category ->
+                            viewModel.closeOverlay()
+                            callbacks.onPhraseEdit?.invoke(id, text, category)
                         },
                         onPullRemote = callbacks.onClipboardPullRemote,
                         pullRemoteAvailable = state.clipboardSyncEnabled,

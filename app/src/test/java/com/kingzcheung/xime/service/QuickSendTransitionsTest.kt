@@ -28,11 +28,34 @@ class QuickSendTransitionsTest {
         val fromOcr = QuickSendTransitions.close(
             QuickSendTransitions.codeFocus(QuickSendTransitions.open(InputUIState(), text = "x", ocr = true), true), "搜索")
         val fromEdit = QuickSendTransitions.close(QuickSendTransitions.open(InputUIState(), 3, "a", "b"), "搜索")
+        val fromPhrase = QuickSendTransitions.close(
+            QuickSendTransitions.open(InputUIState(), text = "常用语", code = "工作", phrase = true, phraseId = "p1"), "搜索")
         assertEquals(fromOcr, fromEdit)
+        assertEquals(fromOcr, fromPhrase)
         assertEquals(InputTarget.Host, fromOcr.inputTarget)
         assertFalse(fromOcr.showQuickSendForm || fromOcr.ocrDraft)
         assertNull(fromOcr.quickSendEditingItemId)
         assertEquals("搜索", fromOcr.enterKeyText)
+    }
+
+    /** 常用语模式带 id（新增为空），正文/分类走同一对字段，不串剪贴板条目。 */
+    @Test fun phraseModeCarriesPhraseIdOnly() {
+        val add = QuickSendTransitions.open(InputUIState(), text = "", code = "工作", phrase = true)
+        assertTrue(add.quickSendPhraseMode)
+        assertNull(add.quickSendPhraseId)
+        assertNull(add.quickSendEditingItemId)
+        assertEquals("工作", add.quickSendEditingItemCode)
+        val edit = QuickSendTransitions.open(InputUIState(), text = "在路上了", code = "", phrase = true, phraseId = "p9")
+        assertEquals("p9", edit.quickSendPhraseId)
+        assertEquals(InputTarget.QuickSend(code = false), edit.inputTarget)
+        // 分类框聚焦后候选上屏进分类框（和编码框同一路由），回车回正文靠 textFocus。
+        val category = QuickSendTransitions.codeFocus(edit, true)
+        assertEquals(InputTarget.QuickSend(code = true), category.inputTarget)
+        assertEquals(InputTarget.QuickSend(code = false), QuickSendTransitions.textFocus(category, true).inputTarget)
+        // 剪贴板打开不带常用语状态。
+        val clipboard = QuickSendTransitions.open(InputUIState(), itemId = 7, text = "地址")
+        assertFalse(clipboard.quickSendPhraseMode)
+        assertNull(clipboard.quickSendPhraseId)
     }
 
     @Test fun focusMovesBetweenTextAndCode() {

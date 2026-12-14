@@ -68,6 +68,8 @@ internal fun ConnectedClipboardBoard(
     onImageSelect: (ClipboardImage) -> Unit, onImageShare: (ClipboardImage, String?) -> Unit,
     onSystemPaste: () -> Unit, onPullRemote: (() -> Unit)?, modifier: Modifier = Modifier,
     onAddPinned: (() -> Unit)? = null, onEditText: ((Long, String, String) -> Unit)? = null,
+    /** 新增/编辑常用语走悬浮表单（id 为空是新增）。 */
+    onEditPhrase: ((String?, String, String) -> Unit)? = null,
     onRecognizeDocument: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
     /** 长按菜单的「翻译」：交给 AI 改写的翻译；null（没装或没开 AI 改写）不显示这一项。 */
@@ -110,7 +112,6 @@ internal fun ConnectedClipboardBoard(
         mutableStateOf(if (phrases) ClipboardPhrasesPage.Phrases else ClipboardPhrasesPage.Clipboard)
     }
     var phrasesManaging by remember(phrases) { mutableStateOf(false) }
-    var phraseDraft by remember(phrases) { mutableStateOf<PhraseDraft?>(null) }
     // Back from the add / edit form: the board opens on the tab it was closed from.
     val returnTab = remember(groupStore) { if (showControls) groupStore.takeReturnTab() else null }
     val unpinnedTotal by manager.unpinnedCount.collectAsState()
@@ -165,12 +166,12 @@ internal fun ConnectedClipboardBoard(
         page = page, onBack = onBack,
         onPage = { page = it },
         onManagePhrases = { phrasesManaging = true },
-        onAddPhrase = { phraseDraft = PhraseDraft(null, "", "") },
+        onAddPhrase = { onEditPhrase?.invoke(null, "", "") },
     )
     if (showControls && liveQuery == null && page == ClipboardPhrasesPage.Phrases) {
         CommonPhrasesView(
             managing = phrasesManaging, onManaging = { phrasesManaging = it },
-            draft = phraseDraft, onDraft = { phraseDraft = it },
+            onEditPhrase = { id, text, category -> onEditPhrase?.invoke(id, text, category) },
             onSelectText = onSelectText, modifier = Modifier.weight(1f),
         )
     } else ClipboardBoardView(shownText, if (searchResults != null) emptyList() else images, initialImages, expanded, pins, photoAccess, failure,

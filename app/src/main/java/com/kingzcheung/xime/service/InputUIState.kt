@@ -90,6 +90,9 @@ data class InputUIState(
     val quickSendEditingItemId: Long? = null,
     val quickSendEditingItemText: String = "",
     val quickSendEditingItemCode: String = "",
+    /** 常用语模式：表单改的是常用语（正文 + 分类），不是剪贴板固定；id 为空是新增。 */
+    val quickSendPhraseMode: Boolean = false,
+    val quickSendPhraseId: String? = null,
     /** 通用工具面板是否显示（候选栏上方，与快捷发送同位置）。 */
     val toolPanelVisible: Boolean = false,
     /** 面板输入框是否聚焦（聚焦时按键路由注入面板 EditText）。 */

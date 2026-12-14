@@ -119,6 +119,9 @@ data class KeyboardUiState(
     val quickSendEditingItemId: Long? = null,
     val quickSendEditingItemText: String = "",
     val quickSendEditingItemCode: String = "",
+    /** See InputUIState.quickSendPhraseMode: the form edits a saved phrase, not a clipboard pin. */
+    val quickSendPhraseMode: Boolean = false,
+    val quickSendPhraseId: String? = null,
     val toolPanelVisible: Boolean = false,
     val toolPanelInputFocused: Boolean = false,
     val clipboardSearchVisible: Boolean = false,

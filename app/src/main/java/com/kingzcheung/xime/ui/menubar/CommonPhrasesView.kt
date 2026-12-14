@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,14 +33,11 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -160,9 +156,6 @@ private fun HeaderCircleButton(
     }
 }
 
-/** The editor the header's + opens: a phrase being added (null id) or edited. */
-internal data class PhraseDraft(val id: String?, val text: String, val category: String)
-
 /**
  * The phrases side: one card per phrase, tap to put it into the text. Categories (the old clipboard
  * groups, migrated) show as chips when there are any. Long-press drag reorders (boss 2026-12-14:
@@ -173,8 +166,8 @@ internal data class PhraseDraft(val id: String?, val text: String, val category:
 internal fun CommonPhrasesView(
     managing: Boolean,
     onManaging: (Boolean) -> Unit,
-    draft: PhraseDraft?,
-    onDraft: (PhraseDraft?) -> Unit,
+    /** 新增/编辑走悬浮表单（id 为空是新增）；面板内不再画编辑框。 */
+    onEditPhrase: (String?, String, String) -> Unit,
     onSelectText: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -270,7 +263,7 @@ internal fun CommonPhrasesView(
                     )
                     Spacer(Modifier.size(12.dp))
                     TextButton(
-                        onClick = { onDraft(PhraseDraft(null, "", shownCategory.orEmpty())) },
+                        onClick = { onEditPhrase(null, "", shownCategory.orEmpty()) },
                         modifier = Modifier.testTag("phrases-empty-add"),
                     ) { Text("新增常用语") }
                 }
@@ -357,7 +350,7 @@ internal fun CommonPhrasesView(
                                             leadingIcon = { Icon(Icons.Default.Edit, null) },
                                             onClick = {
                                                 menuFor = null
-                                                onDraft(PhraseDraft(phrase.id, phrase.text, phrase.category))
+                                                onEditPhrase(phrase.id, phrase.text, phrase.category)
                                             },
                                             modifier = Modifier.testTag("phrase-edit:${phrase.id}"),
                                         )
@@ -375,18 +368,6 @@ internal fun CommonPhrasesView(
                         }
                     }
                 }
-            }
-            draft?.let { editing ->
-                PhraseEditor(
-                    draft = editing,
-                    onDismiss = { onDraft(null) },
-                    onSave = { text, phraseCategory ->
-                        val ok = if (editing.id == null) store.add(text, phraseCategory)
-                        else store.edit(editing.id, text, phraseCategory)
-                        if (ok) onDraft(null)
-                        ok
-                    },
-                )
             }
             if (confirmingDeleteSelected) {
                 val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
@@ -478,59 +459,6 @@ private fun CategoryChip(label: String, selected: Boolean, tag: String, onClick:
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
         )
-    }
-}
-
-/** Add / edit form over the phrases list; the category is optional (empty = the plain list). */
-@Composable
-internal fun PhraseEditor(draft: PhraseDraft, onDismiss: () -> Unit, onSave: (String, String) -> Boolean) {
-    val colors = MaterialTheme.colorScheme
-    val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
-    var text by remember(draft) { mutableStateOf(draft.text) }
-    var category by remember(draft) { mutableStateOf(draft.category) }
-    var failed by remember(draft) { mutableStateOf(false) }
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = cardColors.text, unfocusedTextColor = cardColors.text,
-        cursorColor = cardColors.text,
-        focusedBorderColor = colors.primary, unfocusedBorderColor = cardColors.text.copy(alpha = 0.3f),
-        focusedLabelColor = colors.primary, unfocusedLabelColor = cardColors.text.copy(alpha = 0.6f),
-    )
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(cardColors.scrim)
-            .clickable { if (text == draft.text && category == draft.category) onDismiss() }
-            .testTag("phrase-editor"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier.padding(horizontal = 16.dp).heightIn(max = maxHeight - 24.dp)
-                .clip(RoundedCornerShape(16.dp)).background(cardColors.card)
-                .clickable(interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
-                    indication = null) {}.padding(16.dp),
-        ) {
-            Text(if (draft.id == null) "新增常用语" else "编辑常用语",
-                fontSize = 16.sp, fontWeight = FontWeight.Medium, color = cardColors.text)
-            Spacer(Modifier.size(12.dp))
-            // 输入框给足高度、边框完整（boss 真机：旧版套在滚动列里被压扁、缺底边）。
-            // 长文本在框内滚动，保存键固定在卡底。
-            OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("常用语") },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp, max = 96.dp).testTag("phrase-editor-text"),
-                minLines = 2, maxLines = 4, colors = fieldColors)
-            Spacer(Modifier.size(8.dp))
-            OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("分类（可不填）") },
-                modifier = Modifier.fillMaxWidth().testTag("phrase-editor-category"),
-                singleLine = true, colors = fieldColors)
-            if (failed) Text("保存失败，请再试一次", color = colors.error, fontSize = 13.sp,
-                modifier = Modifier.padding(top = 6.dp))
-            Spacer(Modifier.size(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss,
-                    colors = ButtonDefaults.textButtonColors(contentColor = cardColors.text)) { Text("取消") }
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { failed = !onSave(text, category) }, enabled = text.isNotBlank(),
-                    modifier = Modifier.testTag("phrase-editor-save")) { Text("保存") }
-            }
-        }
     }
 }
 

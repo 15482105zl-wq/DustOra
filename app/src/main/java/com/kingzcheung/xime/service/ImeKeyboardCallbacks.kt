@@ -683,11 +683,14 @@ internal fun rememberImeKeyboardCallbacks(
                 },
                 // 同 onShowQuickSendForm：编辑入口在剪贴板面板内，先退出 Overlay 防表单被盖
                 onQuickSendEditItem = { id, text, code -> service.openQuickSend(itemId = id, text = text, code = code) },
+                onPhraseEdit = { id, text, category -> service.openPhraseForm(id, text, category) },
                 onReviewOcrText = { text -> service.openQuickSend(text = text, ocr = true) },
                 onHideQuickSendForm = {
                     android.util.Log.d("QuickSendForm", "onHideQuickSendForm invoked")
+                    // 常用语表单关掉回常用语页，剪贴板表单回剪贴板页（保存/取消/右上角关闭都走这里）。
+                    val phrases = service.uiState.value.quickSendPhraseMode
                     service.closeQuickSend()
-                    service.keyboardViewModel.showOverlay(OverlayRoute.Clipboard(0))
+                    service.keyboardViewModel.showOverlay(OverlayRoute.Clipboard(0, phrases = phrases))
                 },
                 // 关闭表单时由 closeQuickSend 统一还原回车键。
                 onQuickSendFormFocusChange = { focused: Boolean ->

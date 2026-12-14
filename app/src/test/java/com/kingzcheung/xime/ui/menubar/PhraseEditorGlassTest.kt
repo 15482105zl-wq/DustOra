@@ -5,21 +5,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.FrostedGlassConfig
+import com.kingzcheung.xime.service.QuickSendFormCodeEditTextHolder
+import com.kingzcheung.xime.service.QuickSendFormEditTextHolder
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
+import com.kingzcheung.xime.ui.keyboard.QuickSendFormArea
 import com.kingzcheung.xime.ui.keyboard.LocalKeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.keyboardCardColorsFor
 import com.kingzcheung.xime.ui.theme.KeyboardPalette
@@ -32,11 +34,12 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 常用语编辑框在玻璃主题下白底白字、长文本把保存键顶出面板（boss 真机实测）。
- * 卡片色四种主题与文字的对比度都要 ≥ 4.5，编辑框里保存键永远可见。
+ * 常用语新增/编辑走剪贴板「新增固定」的悬浮表单（boss 真机：旧面板内编辑框分类框和
+ * 取消/保存被裁、按键被面板盖住打不了字）。卡片色四种主题与文字的对比度都要 ≥ 4.5，
+ * 新表单里分类框、取消、保存永远完整可见。
  */
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "zh-rCN-w440dp-h760dp-hdpi")
 class PhraseEditorGlassTest {
     @get:Rule val rule = createComposeRule()
 
@@ -99,63 +102,87 @@ class PhraseEditorGlassTest {
         }
     }
 
-    @Test fun saveStaysVisibleWithEightLinesOnGlassDark() {
-        val palette = KeyboardPalette(
+    /** 常用语模式的悬浮表单：标题/提示/最小高度照定版，长文本框内滚动、按钮固定卡底。 */
+    @androidx.compose.runtime.Composable
+    private fun phraseForm(dark: Boolean, initialText: String, initialCategory: String,
+                           errorText: String? = null, onSave: (String, String) -> Unit = { _, _ -> }) {
+        val palette = if (dark) KeyboardPalette(
             background = Color(0xFF191C22), key = Color.White.copy(alpha = .2f), text = Color.White,
             accent = Color(0xFFB4CAFA), function = Color(0xFF495A7D), functionText = Color.White,
             enter = Color(0xFF495A7D), candidateText = Color(0xFFB4CAFA), selectedText = Color.White,
+        ) else KeyboardPalette(
+            background = Color(0xFFEAEEF5), key = Color.White, text = Color(0xFF20242C),
+            accent = Color(0xFF2F6FED), function = Color(0xFFDCE2EC), functionText = Color(0xFF20242C),
+            enter = Color(0xFF2F6FED), candidateText = Color(0xFF2F6FED), selectedText = Color.White,
         )
-        val eightLines = (1..8).joinToString("\n") { "第 $it 行经常要发的话" }
-        rule.setContent {
-            MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF191C22))) {
-                CompositionLocalProvider(
-                    LocalKeyboardPalette provides palette,
-                    LocalKeyboardInputPreferences provides KeyboardInputPreferences(
-                        frostedGlass = FrostedGlassConfig(enabled = true),
-                    ),
-                ) {
-                    Box(Modifier.size(360.dp, 300.dp)) {
-                        PhraseEditor(
-                            draft = PhraseDraft(null, eightLines, ""),
-                            onDismiss = {}, onSave = { _, _ -> true },
-                        )
-                    }
+        MaterialTheme(colorScheme = if (dark) darkColorScheme(surface = Color(0xFF191C22))
+            else lightColorScheme(surface = Color(0xFFEAEEF5))) {
+            CompositionLocalProvider(
+                LocalKeyboardPalette provides palette,
+                LocalKeyboardInputPreferences provides KeyboardInputPreferences(
+                    frostedGlass = FrostedGlassConfig(enabled = true),
+                ),
+            ) {
+                Box(Modifier.size(360.dp, 300.dp)) {
+                    QuickSendFormArea(
+                        title = "新增常用语",
+                        backgroundColor = Color.Transparent,
+                        textColor = palette.text, accentColor = palette.accent,
+                        isFocused = true, initialText = initialText, initialCode = initialCategory,
+                        cardBgColor = palette.background, editingItemId = null,
+                        draftKey = "phrase:new", showCode = true,
+                        textHint = "常用语", codeHint = "分类（可不填）",
+                        minEditorHeight = 96.dp, minEditorLines = 3, errorText = errorText,
+                        onClose = onSave, onCancel = {}, onFocusChange = {}, onCodeFocusChange = {},
+                    )
                 }
             }
         }
-        rule.onNodeWithTag("phrase-editor-save").assertIsDisplayed()
-        rule.onNodeWithTag("phrase-editor-text").assertIsDisplayed()
     }
 
-    @Test fun scrimClickKeepsEditorWhenChanged() {
-        val palette = KeyboardPalette(
-            background = Color(0xFF191C22), key = Color.White.copy(alpha = .2f), text = Color.White,
-            accent = Color(0xFFB4CAFA), function = Color(0xFF495A7D), functionText = Color.White,
-            enter = Color(0xFF495A7D), candidateText = Color(0xFFB4CAFA), selectedText = Color.White,
-        )
-        var dismissed = false
+    @Test fun saveAndCategoryStayVisibleWithEightLinesOnGlassDark() {
+        val eightLines = (1..8).joinToString("\n") { "第 $it 行经常要发的话" }
+        rule.setContent { phraseForm(dark = true, initialText = eightLines, initialCategory = "") }
+        rule.onNodeWithText("新增常用语").assertIsDisplayed()
+        rule.onNodeWithTag("quick-send-text").assertIsDisplayed()
+        rule.onNodeWithTag("quick-send-code").assertIsDisplayed()
+        rule.onNodeWithTag("quick-send-cancel").assertIsDisplayed()
+        rule.onNodeWithTag("quick-send-save").assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals("常用语", QuickSendFormEditTextHolder.editText!!.hint.toString())
+            assertEquals("分类（可不填）", QuickSendFormCodeEditTextHolder.editText!!.hint.toString())
+            assertEquals(3, QuickSendFormEditTextHolder.editText!!.minLines)
+            assertTrue(QuickSendFormCodeEditTextHolder.editText!!.isSingleLine)
+        }
+    }
+
+    @Test fun categoryTakesChineseAndSaveReturnsBothFields() {
+        var saved: Pair<String, String>? = null
         rule.setContent {
-            MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF191C22))) {
-                CompositionLocalProvider(
-                    LocalKeyboardPalette provides palette,
-                    LocalKeyboardInputPreferences provides KeyboardInputPreferences(
-                        frostedGlass = FrostedGlassConfig(enabled = true),
-                    ),
-                ) {
-                    Box(Modifier.size(360.dp, 300.dp)) {
-                        PhraseEditor(
-                            draft = PhraseDraft(null, "原话", ""),
-                            onDismiss = { dismissed = true }, onSave = { _, _ -> true },
-                        )
-                    }
-                }
+            phraseForm(dark = false, initialText = "", initialCategory = "") { text, category ->
+                saved = text to category
             }
         }
-        rule.onNodeWithTag("phrase-editor-text").performTextInput("改")
-        // 点遮罩角落：有改动不关闭，保存键还在。
-        rule.onNodeWithTag("phrase-editor").performTouchInput { click(Offset(12f, 12f)) }
-        rule.waitForIdle()
-        assertTrue("有改动点遮罩不该关闭", !dismissed)
-        rule.onNodeWithTag("phrase-editor-save").assertIsDisplayed()
+        // 分类框和正文框一样收中文上屏（候选按焦点路由进第二框）。
+        rule.runOnIdle {
+            QuickSendFormEditTextHolder.editText!!.setText("在路上了，马上到")
+            QuickSendFormCodeEditTextHolder.editText!!.setText("工作")
+        }
+        rule.onNodeWithTag("quick-send-save").performClick()
+        rule.runOnIdle { assertEquals("在路上了，马上到" to "工作", saved) }
+    }
+
+    @Test fun saveFailureKeepsContentAndShowsError() {
+        rule.setContent {
+            phraseForm(dark = true, initialText = "保留这句话", initialCategory = "工作",
+                errorText = "保存失败，请再试一次")
+        }
+        rule.onNodeWithTag("quick-send-error").assertIsDisplayed()
+        rule.onNodeWithText("保存失败，请再试一次").assertIsDisplayed()
+        rule.onNodeWithTag("quick-send-save").assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals("保留这句话", QuickSendFormEditTextHolder.editText!!.text.toString())
+            assertEquals("工作", QuickSendFormCodeEditTextHolder.editText!!.text.toString())
+        }
     }
 }

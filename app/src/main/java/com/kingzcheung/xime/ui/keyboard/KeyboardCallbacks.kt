@@ -233,6 +233,7 @@ data class KeyboardCallbacks(
     val onReviewOcrText: ((String) -> Unit)? get() = toolPanel.onReviewOcrText
     val onHideQuickSendForm: (() -> Unit)? get() = toolPanel.onHideQuickSendForm
     val onQuickSendEditItem: ((Long, String, String) -> Unit)? get() = toolPanel.onQuickSendEditItem
+    val onPhraseEdit: ((String?, String, String) -> Unit)? get() = toolPanel.onPhraseEdit
     val onQuickSendFormFocusChange: ((Boolean) -> Unit)? get() = toolPanel.onQuickSendFormFocusChange
     val onQuickSendCodeFocusChange: ((Boolean) -> Unit)? get() = toolPanel.onQuickSendCodeFocusChange
     // FloatingCallbacks
@@ -493,6 +494,8 @@ data class ToolPanelCallbacks(
     val onReviewOcrText: ((String) -> Unit)? = null,
     val onHideQuickSendForm: (() -> Unit)? = null,
     val onQuickSendEditItem: ((Long, String, String) -> Unit)? = null,
+    /** 新增/编辑常用语（id 为空是新增）：走悬浮表单，第二框是分类。 */
+    val onPhraseEdit: ((String?, String, String) -> Unit)? = null,
     val onQuickSendFormFocusChange: ((Boolean) -> Unit)? = null,
     /** 快捷发送表单"触发编码"输入框焦点变化（决定按键输入路由到编码框）。 */
     val onQuickSendCodeFocusChange: ((Boolean) -> Unit)? = null,

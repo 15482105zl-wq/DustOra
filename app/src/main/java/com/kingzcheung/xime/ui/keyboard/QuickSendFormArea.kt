@@ -45,8 +45,20 @@ fun QuickSendFormArea(
     modifier: Modifier = Modifier,
     title: String? = if (editingItemId != null) "编辑剪贴板" else "新增固定",
     // Clipboard items no longer carry a trigger code; phrases with codes live in 自定义短语.
+    // The second row is reused as the phrase category in phrase mode (showCode + codeHint).
     showCode: Boolean = false,
     onRetake: (() -> Unit)? = null,
+    /** 正文框提示；null 用剪贴板那句。 */
+    textHint: String? = null,
+    /** 第二框提示（编码/分类）。 */
+    codeHint: String = "编码（选填，如 dh）",
+    /** 正文框最小高度与行数（常用语 96dp / 3 行起）。 */
+    minEditorHeight: Dp = 32.dp,
+    minEditorLines: Int = 1,
+    /** 换一条记录才换草稿；常用语 id 是字符串，剪贴板用 editingItemId。 */
+    draftKey: Any? = editingItemId,
+    /** 保存失败时卡内提示（内容保留）；null 不显示。 */
+    errorText: String? = null,
 ) {
     val glass = LocalKeyboardInputPreferences.current.frostedGlass.enabled
     // Drafts overlay other content, so they need their own opaque theme surface and matching text.
@@ -76,10 +88,11 @@ fun QuickSendFormArea(
     val maxHeight = if (availableHeight > 0) with(density) { availableHeight.toDp() }
         else (LocalConfiguration.current.screenHeightDp * .45f).dp
     // Short drafts wrap tightly; long drafts scroll only after using the free space above the IME.
-    val editorMaxHeight = (maxHeight - (if (title == null) 60.dp else 92.dp) - if (showCode) 44.dp else 0.dp).coerceAtLeast(24.dp)
+    val editorMaxHeight = (maxHeight - (if (title == null) 60.dp else 92.dp) - if (showCode) 44.dp else 0.dp -
+        if (errorText != null) 24.dp else 0.dp).coerceAtLeast(24.dp)
     // The popup is a sub-window where Android offers no text menu; the editor reports when the
     // footer should show selection actions instead.
-    var selectionActions by remember(editingItemId) { mutableStateOf(false) }
+    var selectionActions by remember(draftKey) { mutableStateOf(false) }
     val selectableEditor = remember { arrayOfNulls<PopupSelectableEditText>(1) }
     val save: () -> Unit = {
         val editor = QuickSendFormEditTextHolder.editText
@@ -110,7 +123,7 @@ fun QuickSendFormArea(
                 }
                 // Only a different record starts a new draft. Focus and theme recompositions must
                 // not replace text or move the cursor back to the initial saved content.
-                key(editingItemId) {
+                key(draftKey) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         AndroidView(
                             factory = { context ->
@@ -119,10 +132,10 @@ fun QuickSendFormArea(
                                     showSoftInputOnFocus = false
                                     onSelectionActionsChanged = { selectionActions = it }
                                     selectableEditor[0] = this
-                                    hint = if (onRetake == null) "输入剪贴板内容" else ""
+                                    hint = textHint ?: if (onRetake == null) "输入剪贴板内容" else ""
                                     textSize = 16f
                                     isSingleLine = false
-                                    minLines = 1
+                                    minLines = minEditorLines
                                     isVerticalScrollBarEnabled = true
                                     gravity = Gravity.TOP or Gravity.START
                                     setPadding(12, 8, 12, 8)
@@ -159,14 +172,15 @@ fun QuickSendFormArea(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = minOf(32.dp, editorMaxHeight), max = editorMaxHeight),
+                                .heightIn(min = minOf(minEditorHeight, editorMaxHeight), max = editorMaxHeight)
+                                .testTag("quick-send-text"),
                         )
                         if (showCode) AndroidView(
                             factory = { context ->
                                 android.widget.EditText(context).apply {
                                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                     showSoftInputOnFocus = false
-                                    hint = "编码（选填，如 dh）"
+                                    hint = codeHint
                                     textSize = 14f
                                     isSingleLine = true
                                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -198,10 +212,14 @@ fun QuickSendFormArea(
                                     QuickSendFormCodeEditTextHolder.editText = null
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            modifier = Modifier.fillMaxWidth().height(44.dp).testTag("quick-send-code"),
                         )
                     }
                 }
+                if (errorText != null) Text(errorText, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("quick-send-error"))
+                // 取消/保存固定卡底：正文再长也只在框内滚动，这一行永远完整可见。
                 Row(Modifier.fillMaxWidth().height(36.dp), horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically) {
                     if (selectionActions) {
@@ -215,8 +233,8 @@ fun QuickSendFormArea(
                             TextButton(onClick = retake) { Text("重拍", color = popupText) }
                             Spacer(Modifier.weight(1f))
                         }
-                        TextButton(onClick = onCancel) { Text("取消", color = popupText) }
-                        TextButton(onClick = save) { Text("保存", color = accentColor) }
+                        TextButton(onClick = onCancel, modifier = Modifier.testTag("quick-send-cancel")) { Text("取消", color = popupText) }
+                        TextButton(onClick = save, modifier = Modifier.testTag("quick-send-save")) { Text("保存", color = accentColor) }
                     }
                 }
             }
