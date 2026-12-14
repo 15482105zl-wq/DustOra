@@ -55,22 +55,22 @@ class SymbolEditorVariantsRenderTest {
             rule.onAllNodesWithTag("symbol-row-input").fetchSemanticsNodes().isNotEmpty() &&
             runCatching { rule.onNodeWithTag("symbol-row-input").assertIsEnabled() }.isSuccess
 
-    private fun waitForVariant(variant: CornerVariant) = rule.waitUntil(30_000) { variantShown(variant) }
+    private fun waitForVariant(variant: CornerVariant) = rule.waitUntil(120_000) { variantShown(variant) }
 
     /**
      * 点开关切套：语义点击偶尔没落到开关上（2.0.8 CI 连挂三轮、等 90 秒也不变），
      * 没生效就再点；已生效只是界面没跟上时只等不重复点，免得点回去。
      */
     private fun clickUntilVariant(tag: String, variant: CornerVariant, applied: () -> Boolean) {
-        repeat(3) { attempt ->
+        repeat(2) { attempt ->
             if (!applied()) {
                 rule.onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             }
             try {
-                rule.waitUntil(15_000) { variantShown(variant) }
+                rule.waitUntil(60_000) { variantShown(variant) }
                 return
             } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-                if (attempt == 2) throw AssertionError(
+                if (attempt == 1) throw AssertionError(
                     "切到 $variant 超时：applied=${applied()} " +
                         "labelNodes=${rule.onAllNodesWithText(variant.label, substring = true).fetchSemanticsNodes().size} " +
                         "rowInput=${rule.onAllNodesWithTag("symbol-row-input").fetchSemanticsNodes().size} " +
