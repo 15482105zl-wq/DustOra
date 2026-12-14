@@ -172,8 +172,6 @@ object SettingsPreferences {
     const val KEY_STT_FILLER = "stt_filler_words"
     const val KEY_STT_FILLER_MODE = "stt_filler_mode"
     const val KEY_STT_FILLER_CUSTOM = "stt_filler_custom"
-    const val KEY_STT_PARAGRAPH_MODE = "stt_paragraph_mode"
-    const val KEY_STT_PARAGRAPH_THRESHOLD_MS = "stt_paragraph_threshold_ms"
     const val KEY_STT_AUTO_SEND = "stt_auto_send"
     const val KEY_STT_AUTO_SEND_WAIT_MS = "stt_auto_send_wait_ms"
     const val KEY_STT_PILL_RESUME = "stt_pill_resume"
@@ -1541,20 +1539,6 @@ object SettingsPreferences {
         getPrefs(context).getString(KEY_STT_FILLER_CUSTOM, "").orEmpty()
     fun setSttFillerCustomText(context: Context, text: String) =
         getPrefs(context).edit().putString(KEY_STT_FILLER_CUSTOM, text).apply()
-
-    /**
-     * 分段方式（2026-12-13 对照豆包补）：一次连续语音里停顿够久，下一段另起一行（或空一行）。
-     * 默认不分段；阈值 1.5～4 秒、默认 2.5 秒。见 VoiceParagraph。
-     */
-    fun getSttParagraphMode(context: Context): com.kingzcheung.xime.service.VoiceParagraphMode =
-        com.kingzcheung.xime.service.VoiceParagraphMode.fromId(getPrefs(context).getString(KEY_STT_PARAGRAPH_MODE, null))
-    fun setSttParagraphMode(context: Context, mode: com.kingzcheung.xime.service.VoiceParagraphMode) =
-        getPrefs(context).edit().putString(KEY_STT_PARAGRAPH_MODE, mode.id).apply()
-    fun getSttParagraphThresholdMs(context: Context): Long =
-        getPrefs(context).getInt(KEY_STT_PARAGRAPH_THRESHOLD_MS, 2500).coerceIn(1500, 4000).toLong()
-    fun setSttParagraphThresholdMs(context: Context, thresholdMs: Long) =
-        getPrefs(context).edit().putInt(KEY_STT_PARAGRAPH_THRESHOLD_MS,
-            thresholdMs.coerceIn(1500L, 4000L).toInt()).apply()
 
     /**
      * 说完即发（本地版，2026-12-13 对照豆包补）：识别结果上屏后等一小会儿，没人接着说话/打字

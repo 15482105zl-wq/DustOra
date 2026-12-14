@@ -4,12 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.runtime.Composable
@@ -25,7 +22,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.service.VoiceFillerMode
 import com.kingzcheung.xime.service.VoiceFillerWords
-import com.kingzcheung.xime.service.VoiceParagraphMode
 import com.kingzcheung.xime.settings.SettingsPreferences
 
 /** 口水词去除（2026-12-13 对照豆包补）：开关默认关，打开后选正常/激进，可加自定义口水词。 */
@@ -70,44 +66,6 @@ internal fun SpeechFillerSettings() {
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
                     .testTag("speech-filler-custom"),
             )
-        }
-    }
-}
-
-/** 分段方式（2026-12-13 对照豆包补）：长停顿后下一段另起一行或空一行，阈值 1.5～4 秒。 */
-@Composable
-internal fun SpeechParagraphSettings() {
-    val context = LocalContext.current
-    var mode by remember { mutableStateOf(SettingsPreferences.getSttParagraphMode(context)) }
-    var thresholdMs by remember { mutableStateOf(SettingsPreferences.getSttParagraphThresholdMs(context)) }
-    Column(Modifier.fillMaxWidth().settingsSearchAnchor("分段方式").selectableGroup()) {
-        listOf(
-            VoiceParagraphMode.NONE to ("不分段" to "停顿多久都接着写在同一段"),
-            VoiceParagraphMode.NEWLINE to ("长停顿换行" to "停顿够久，下一段另起一行"),
-            VoiceParagraphMode.BLANK_LINE to ("长停顿换行并空一行" to "停顿够久，下一段空一行再写"),
-        ).forEach { (option, texts) ->
-            Row(Modifier.fillMaxWidth().testTag("speech-paragraph-mode:${option.id}")
-                .selectable(mode == option, role = Role.RadioButton) {
-                    mode = option; SettingsPreferences.setSttParagraphMode(context, option)
-                }
-                .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(mode == option, onClick = null)
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(texts.first, style = MaterialTheme.typography.bodyLarge)
-                    Text(texts.second, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        if (mode != VoiceParagraphMode.NONE) {
-            val options = listOf(1500L, 2000L, 2500L, 3000L, 3500L, 4000L)
-            SettingsChoiceRow("停顿多久算长停顿", "停顿超过这个时长，下一段才分段") {
-                SettingsStepSlider(options, thresholdMs,
-                    label = { "${it / 1000.0}秒" }, default = 2500L,
-                    tag = "speech-paragraph-threshold",
-                    onChange = { thresholdMs = it },
-                    onCommit = { SettingsPreferences.setSttParagraphThresholdMs(context, it) })
-            }
         }
     }
 }

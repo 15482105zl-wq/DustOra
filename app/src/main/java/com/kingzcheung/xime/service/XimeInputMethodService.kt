@@ -1128,12 +1128,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             voiceRecognizingState.value = false
             voiceTarget.begin()
         },
-        // 分段方式：目标框是多行才插换行；写进键盘自己的框时按宿主框算也不插（内部框不分段）。
-        isMultilineEditor = {
-            !voiceTarget.internal && currentInputEditorInfo?.inputType?.let {
-                it and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
-            } == true
-        },
         onVoiceTextCommitted = { text -> onVoiceTextCommitted(text) },
         onVoicePartialActivity = { cancelVoiceAutoSendCountdown() },
     )

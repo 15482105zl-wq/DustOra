@@ -49,8 +49,6 @@ class VoiceRecognitionHandler(
     private val onSessionStart: () -> Unit = {},
     /** 单调时钟（毫秒），供收尾预算扣减与测试推进。 */
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
-    /** 目标输入框是不是多行（分段方式的换行只在多行框里插，单行框不插）。 */
-    private val isMultilineEditor: () -> Boolean = { false },
     /**
      * 一段识别文字定稿上屏（工具栏听写的每一句、按住说话的整句）：宿主借此开始
      * 说完即发的倒计时、语音纠错自动记忆的盯守。临时预览不算，不回调。
@@ -165,10 +163,6 @@ class VoiceRecognitionHandler(
         toolbarSentencePrefix = null
         lastToolbarFinal = ""
         lastPartialText = ""
-        lastSegmentCount = 0
-        silenceTracker.reset()
-        pendingParagraphBreak = ""
-        paragraphBreakOffsets.clear()
         sessionCommittedText = false
         recentDictation = ""
         dictationCaret = null
@@ -270,14 +264,6 @@ class VoiceRecognitionHandler(
     private var lastToolbarFinal = ""
     private var toolbarSentencePrefix: String? = null
     private var lastPartialText = ""
-    /** 最近一次临时结果的段数：长停顿结束时停顿前的段就是最后一段，分段换行记在它后面。 */
-    private var lastSegmentCount = 0
-    /** 分段方式：从录音振幅估停顿（后端 VAD 的真实停顿没传到上屏层，见 VoiceParagraph）。 */
-    private val silenceTracker = VoiceSilenceTracker()
-    /** 工具栏听写：长停顿后下一句开头要插的换行（下一句定稿/预览时用掉）。 */
-    private var pendingParagraphBreak = ""
-    /** 按住说话：分段换行插在哪两个段之间（坐标是停顿前已见的段数，见 joinVoiceSegments）。 */
-    private val paragraphBreakOffsets = mutableListOf<Pair<Int, String>>()
     /** 这次会话实际提交过非空白文字（最终结果、超时兜底的部分结果）；临时预览不算。 */
     private var sessionCommittedText = false
     private var lastAmplitudeUpdate = 0L
@@ -304,9 +290,6 @@ class VoiceRecognitionHandler(
         sessionAbandoned = true
         toolbarText.reset()
         toolbarSentencePrefix = null
-        pendingParagraphBreak = ""
-        paragraphBreakOffsets.clear()
-        lastSegmentCount = 0
         finishing = false
         finishDeadlineMs = 0L
         mainHandler.removeCallbacks(finishTimeoutRunnable)
@@ -514,9 +497,7 @@ class VoiceRecognitionHandler(
             return
         }
 
-        if (!toolbarSession) noteSegmentCount(parts)
-        val cleanText = normalizeResult(text, parts, isFinal = true,
-            paragraphBreaks = if (toolbarSession) emptyList() else paragraphBreakOffsets)
+        val cleanText = normalizeResult(text, parts, isFinal = true)
         // 引擎把出错写成最终结果文字（"错误:..."）：不算识别成功，宿主挂在收尾后的发送动作不执行。
         val isErrorText = text.trimStart().startsWith("错误:") || text.trimStart().startsWith("错误：")
         if (toolbarSession) {
@@ -592,12 +573,8 @@ class VoiceRecognitionHandler(
         if (toolbarSentencePrefix == null) {
             val preceding = if (lastToolbarFinal.isNotEmpty())
                 ic.getTextBeforeCursor(lastToolbarFinal.length, 0)?.toString() else null
-            // 分段方式：长停顿后的下一句另起一行（或空一行），用 commitText 写换行，不触发发送。
-            // 段首（前面还没字）不插；pendingParagraphBreak 只在这一句开头用一次。
-            toolbarSentencePrefix = if (pendingParagraphBreak.isNotEmpty() &&
-                preceding == lastToolbarFinal && !preceding.isNullOrEmpty()) {
-                pendingParagraphBreak.also { pendingParagraphBreak = "" }
-            } else if (preceding == lastToolbarFinal && !preceding.isNullOrEmpty() &&
+            // 长停顿不再自动换行（boss 2026-12-14）：下一句接着写，只按「停顿处加空格」决定加不加空格。
+            toolbarSentencePrefix = if (preceding == lastToolbarFinal && !preceding.isNullOrEmpty() &&
                 // 「停顿处加空格」关掉时，挨着中文的两句之间也不加空格（英文两句之间照加）。
                 (SettingsPreferences.isSttPauseSpace(context) || !isCjkText(preceding.last()) && text.firstOrNull()?.let(::isCjkText) != true)) " " else ""
         }
@@ -636,7 +613,6 @@ class VoiceRecognitionHandler(
         text: String,
         parts: List<SpeechSegment>?,
         isFinal: Boolean = false,
-        paragraphBreaks: List<Pair<Int, String>> = emptyList(),
     ): String {
         val language = normalizationLanguage ?: getState().inputProfile.language
         val segments = parts ?: listOf(SpeechSegment(text, inputLanguage ?: language, false))
@@ -664,7 +640,7 @@ class VoiceRecognitionHandler(
                 (part.language == InputLanguage.CHINESE || part.language == InputLanguage.UNSPECIFIED)))
             normalizeVoiceText(part.text, language, keep, if (index == segments.lastIndex) marks else marks.copy(trailing = true),
                 arabicNumbers)
-        }.let { joinVoiceSegments(it, paragraphBreaks) }
+        }.let { it.filter(String::isNotEmpty).joinToString(" ") }
             .let { formatVoiceScript(it, SettingsPreferences.isSttPauseSpace(context), traditional) }
             // 口水词去除只在定稿上屏前做，预览照旧出原样；只处理中文（VoiceFillerWords 里判）。
             .let { if (isFinal) applyFillerRemoval(it) else it }
@@ -678,9 +654,7 @@ class VoiceRecognitionHandler(
     private fun handlePartialResult(text: String, parts: List<SpeechSegment>? = null) {
         if (!acceptsInputSession()) return
         if (sessionAbandoned || suppressDuplicateFinal) return
-        val cleanText = normalizeResult(text, parts,
-            paragraphBreaks = if (toolbarSession) emptyList() else paragraphBreakOffsets)
-        if (!toolbarSession) noteSegmentCount(parts)
+        val cleanText = normalizeResult(text, parts)
         if (cleanText == lastPartialText) return
         lastPartialText = cleanText
         if (cleanText.isNotBlank()) onVoicePartialActivity()
@@ -786,36 +760,7 @@ class VoiceRecognitionHandler(
         else VoiceFillerWords.remove(text, SettingsPreferences.getSttFillerMode(context),
             VoiceFillerWords.parseCustom(SettingsPreferences.getSttFillerCustomText(context)))
 
-    /**
-     * 振幅里估出的长停顿结束、重新开口时调用：按分段方式决定下一段开头插不插换行。
-     * 工具栏听写记成下一句前缀；按住说话记下此刻已见的段数，之后预览和定稿拼段时
-     * 在该段边界改用换行（定稿改短了也落在段与段之间；结果只有一段时不插）。
-     */
-    private fun onLongPauseEnded(pauseMs: Long) {
-        val paragraphBreak = voiceParagraphBreak(
-            mode = SettingsPreferences.getSttParagraphMode(context),
-            pauseMs = pauseMs,
-            thresholdMs = SettingsPreferences.getSttParagraphThresholdMs(context),
-            multiline = isMultilineEditor(),
-            hasPreviousText = lastToolbarFinal.isNotBlank() || lastPartialText.isNotBlank(),
-        )
-        if (paragraphBreak.isEmpty()) return
-        if (toolbarSession) pendingParagraphBreak = paragraphBreak
-        else if (lastSegmentCount > 0 &&
-            paragraphBreakOffsets.none { it.first == lastSegmentCount }) {
-            paragraphBreakOffsets += lastSegmentCount to paragraphBreak
-        }
-    }
-
-    /** 记下最近一次结果的段数（无分段结果算一段，空段列表不覆盖已有计数）。 */
-    private fun noteSegmentCount(parts: List<SpeechSegment>?) {
-        val count = parts?.size ?: 1
-        if (count > 0) lastSegmentCount = count
-    }
-
     private fun handleAmplitudeUpdate(amplitude: Float) {
-        // 分段方式的停顿估算用原始振幅，不等下面的节流和平滑。
-        silenceTracker.onAmplitude(amplitude, clockMs())?.let(::onLongPauseEnded)
         val now = System.currentTimeMillis()
         if (now - lastAmplitudeUpdate < 80) return
         lastAmplitudeUpdate = now
