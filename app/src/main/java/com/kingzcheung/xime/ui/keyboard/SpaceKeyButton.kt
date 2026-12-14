@@ -133,7 +133,7 @@ fun SpaceKeyButton(
     var swipeUpProgress by remember { mutableFloatStateOf(0f) }
     var swipeUpArmed by remember { mutableStateOf(false) }
     val frostedGlass = settings.frostedGlass
-    val shadow = remember(shadowEnabled, shadowElevation, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
+    val shadow = remember(shadowEnabled, shadowElevation, com.kingzcheung.xime.ui.theme.KeyCapShadows.current, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
         if (shadowEnabled && !frostedGlass.enabled) Modifier.drawBehind {
             drawRoundRect(crispShadowColor(backgroundColor), topLeft = Offset(0f, shadowElevation.toPx()),
                 size = size, cornerRadius = CornerRadius(KeyShapes.current.radius(shadowShapeRadius).toPx()))

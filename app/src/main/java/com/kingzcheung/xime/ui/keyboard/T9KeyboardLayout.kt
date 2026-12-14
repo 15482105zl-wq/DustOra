@@ -565,7 +565,7 @@ private fun T9KeyboardContent(
     val density = LocalDensity.current
     val dragSpace = LocalKeyDragSpace.current
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
-    val candidateShadowModifier = remember(shadowEnabled, shadowElevation, shadowShapeRadius, KeyShapes.current, density, keyBackgroundColor, frostedGlass.enabled) {
+    val candidateShadowModifier = remember(shadowEnabled, shadowElevation, com.kingzcheung.xime.ui.theme.KeyCapShadows.current, shadowShapeRadius, KeyShapes.current, density, keyBackgroundColor, frostedGlass.enabled) {
         if (shadowEnabled && !frostedGlass.enabled) {
             val offsetPx = with(density) { shadowElevation.toPx() }
             val cornerPx = with(density) { KeyShapes.current.radius(shadowShapeRadius).toPx() }
@@ -1461,7 +1461,7 @@ internal fun ResetKey(
     val density = LocalDensity.current
     val shape = RoundedCornerShape(KeyShapes.current.radius(shadowShapeRadius))
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
-    val shadowModifier = remember(shadowEnabled, shadowElevation, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
+    val shadowModifier = remember(shadowEnabled, shadowElevation, com.kingzcheung.xime.ui.theme.KeyCapShadows.current, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
         if (shadowEnabled && !frostedGlass.enabled) {
             val offsetPx = with(density) { shadowElevation.toPx() }
             val cornerPx = with(density) { KeyShapes.current.radius(shadowShapeRadius).toPx() }

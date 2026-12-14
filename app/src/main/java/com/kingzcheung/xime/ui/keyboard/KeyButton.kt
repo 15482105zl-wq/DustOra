@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.ui.theme.KeyCapShadow
+import com.kingzcheung.xime.ui.theme.KeyCapShadows
 import com.kingzcheung.xime.ui.theme.KeyShapes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -116,21 +118,31 @@ data class SwipeState(
     val longPressAnchorIndex: Int = 0,
 )
 
-private val shadowColorCache = HashMap<Color, Color>()
+private val shadowColorCache = HashMap<Pair<Color, KeyCapShadow?>, Color>()
 
-internal fun crispShadowColor(backgroundColor: Color): Color {
-    return shadowColorCache.getOrPut(backgroundColor) {
+/**
+ * 键影颜色。主题给了键帽侧壁（[shadow]，默认读当前主题的）时：键色压暗到七成二再往
+ * 侧壁色靠，浅色出灰侧壁、深色出青微光；没给的主题照旧从键色派生一层淡淡的影。
+ */
+internal fun crispShadowColor(backgroundColor: Color, shadow: KeyCapShadow? = KeyCapShadows.current): Color {
+    return shadowColorCache.getOrPut(backgroundColor to shadow) {
         val r = backgroundColor.red
         val g = backgroundColor.green
         val b = backgroundColor.blue
-        val maxChroma = maxOf(r, g, b) - minOf(r, g, b)
-        val luminance = 0.299f * r + 0.587f * g + 0.114f * b
-        if (maxChroma > 0.05f) {
-            Color(r * 0.95f, g * 0.95f, b * 0.95f, backgroundColor.alpha)
-        } else if (luminance > 0.5f) {
-            Color.Black.copy(alpha = 0.10f)
+        if (shadow != null && shadow.elevationDp > 0f) {
+            val darkened = Color(r * 0.72f, g * 0.72f, b * 0.72f)
+            androidx.compose.ui.graphics.lerp(darkened, shadow.tint, shadow.tintStrength)
+                .copy(alpha = shadow.alpha * backgroundColor.alpha)
         } else {
-            Color.White.copy(alpha = 0.12f)
+            val maxChroma = maxOf(r, g, b) - minOf(r, g, b)
+            val luminance = 0.299f * r + 0.587f * g + 0.114f * b
+            if (maxChroma > 0.05f) {
+                Color(r * 0.95f, g * 0.95f, b * 0.95f, backgroundColor.alpha)
+            } else if (luminance > 0.5f) {
+                Color.Black.copy(alpha = 0.10f)
+            } else {
+                Color.White.copy(alpha = 0.12f)
+            }
         }
     }
 }
@@ -190,7 +202,7 @@ fun KeyButton(
     val currentActions by rememberUpdatedState(keyActions)
 
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
-    val shadowModifier = remember(shadowEnabled, shadowElevation, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
+    val shadowModifier = remember(shadowEnabled, shadowElevation, com.kingzcheung.xime.ui.theme.KeyCapShadows.current, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
         if (shadowEnabled && !frostedGlass.enabled) {
             val offsetPx = with(density) { shadowElevation.toPx() }
             val cornerPx = with(density) { KeyShapes.current.radius(shadowShapeRadius).toPx() }
@@ -728,7 +740,7 @@ fun SwipeableKeyButton(
 
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
     val hexagonal = LocalHoneycombKeys.current && (letterGroup ?: text).let { it.length == 1 && it[0].lowercaseChar() in 'a'..'z' }
-    val shadowModifier = remember(shadowEnabled, shadowElevation, shadowShapeRadius, KeyShapes.current, density, resolvedBackground, frostedGlass.enabled, hexagonal) {
+    val shadowModifier = remember(shadowEnabled, shadowElevation, com.kingzcheung.xime.ui.theme.KeyCapShadows.current, shadowShapeRadius, KeyShapes.current, density, resolvedBackground, frostedGlass.enabled, hexagonal) {
         if (shadowEnabled && !frostedGlass.enabled && !hexagonal) {
             val offsetPx = with(density) { shadowElevation.toPx() }
             val cornerPx = with(density) { KeyShapes.current.radius(shadowShapeRadius).toPx() }
@@ -1095,7 +1107,7 @@ fun IconKeyButton(
     val density = LocalDensity.current
 
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
-    val shadowModifier = remember(shadowEnabled, shadowElevation, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
+    val shadowModifier = remember(shadowEnabled, shadowElevation, com.kingzcheung.xime.ui.theme.KeyCapShadows.current, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
         if (shadowEnabled && !frostedGlass.enabled) {
             val offsetPx = with(density) { shadowElevation.toPx() }
             val cornerPx = with(density) { KeyShapes.current.radius(shadowShapeRadius).toPx() }
@@ -1249,7 +1261,7 @@ fun SwipeableIconKeyButton(
     val density = LocalDensity.current
 
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
-    val shadowModifier = remember(shadowEnabled, shadowElevation, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
+    val shadowModifier = remember(shadowEnabled, shadowElevation, com.kingzcheung.xime.ui.theme.KeyCapShadows.current, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
         if (shadowEnabled && !frostedGlass.enabled) {
             val offsetPx = with(density) { shadowElevation.toPx() }
             val cornerPx = with(density) { KeyShapes.current.radius(shadowShapeRadius).toPx() }

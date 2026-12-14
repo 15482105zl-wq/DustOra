@@ -391,7 +391,7 @@ fun KeyboardLayout(
         else KeyboardThemes.getSpecialKeyTextColor(uiState.themeId, false)
     val bubbleBgColor = if (uiState.isDarkTheme) themeScheme.specialKeyDark
         else themeScheme.specialKeyLight
-    val kbShadow = KeysConfigHelper.getKeyboardShadow()
+    val kbShadow = com.kingzcheung.xime.ui.theme.effectiveKeyboardShadow()
     val kbKey = KeysConfigHelper.getKeyboardKeyConfig()
     val shadowEnabled = kbShadow.enabled
     val shadowElevation = kbShadow.elevation.dp
@@ -2014,7 +2014,7 @@ internal fun ShiftCapsKeyButton(
     var bounds by remember { mutableStateOf(Rect.Zero) }
 
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
-    val shadowModifier = remember(shadowEnabled, shadowElevation, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
+    val shadowModifier = remember(shadowEnabled, shadowElevation, com.kingzcheung.xime.ui.theme.KeyCapShadows.current, shadowShapeRadius, KeyShapes.current, density, backgroundColor, frostedGlass.enabled) {
         if (shadowEnabled && !frostedGlass.enabled) {
             val offsetPx = with(density) { shadowElevation.toPx() }
             val cornerPx = with(density) { KeyShapes.current.radius(shadowShapeRadius).toPx() }

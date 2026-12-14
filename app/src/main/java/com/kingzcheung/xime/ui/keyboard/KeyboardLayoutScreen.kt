@@ -65,7 +65,7 @@ fun KeyboardLayoutScreen(
     )
     val specialKeyTextColor = if (uiState.isDarkTheme) Color.White
     else KeyboardThemes.getSpecialKeyTextColor(uiState.themeId, false)
-    val kbShadow = KeysConfigHelper.getKeyboardShadow()
+    val kbShadow = com.kingzcheung.xime.ui.theme.effectiveKeyboardShadow()
     val kbKey = KeysConfigHelper.getKeyboardKeyConfig()
     val accentColor = KeyboardThemes.getAccentColor(uiState.themeId, uiState.isDarkTheme)
 

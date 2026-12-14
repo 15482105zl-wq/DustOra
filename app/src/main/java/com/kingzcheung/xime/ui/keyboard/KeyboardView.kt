@@ -374,7 +374,6 @@ fun KeyboardView(
         FileLogger.i("XimeKeyboard", "keyboardState switched: $keyboardState, vs=$viewState, page=$page, ascii=${state.isAsciiMode}")
     }
 
-    val kbShadow = KeysConfigHelper.getKeyboardShadow()
     val kbKey = KeysConfigHelper.getKeyboardKeyConfig()
     val palette = com.kingzcheung.xime.ui.theme.resolveKeyboardPalette(state.themeId, state.isDarkTheme)
     val keyboardBgColor = palette.background
@@ -382,6 +381,15 @@ fun KeyboardView(
     val keyTextColor = palette.text
     val accentColor = palette.accent
     val themeScheme = KeyboardThemes.getRenderingScheme(state.themeId)
+    // 键帽侧壁（夜光机械）：主题给了就用主题的侧壁高度和颜色，没给的主题照旧全局阴影配置。
+    val keyCapShadow = themeScheme.keyCapShadow(state.isDarkTheme)
+    // 组合时就写好，下面的按键这一帧就读到新主题的侧壁（同 overlayVisibility 的写法）。
+    com.kingzcheung.xime.ui.theme.KeyCapShadows.current = keyCapShadow
+    val kbShadow = KeysConfigHelper.getKeyboardShadow().let { config ->
+        if (keyCapShadow != null && keyCapShadow.elevationDp > 0f)
+            config.copy(elevation = kotlin.math.round(keyCapShadow.elevationDp).toInt())
+        else config
+    }
     val themeSpecialKeyColor = KeyboardThemes.getSpecialKeyColor(state.themeId, state.isDarkTheme)
     // 悬浮拖动条颜色：键盘背景（渐变取各色平均，纯色取本色）与按键文字色各半，始终不透明。
     val floatingDragIndicatorColor = remember(themeScheme, state.isDarkTheme, keyboardBgColor, keyTextColor) {

@@ -57,6 +57,33 @@ internal fun themeImageFile(context: Context, src: String): File? {
     return userFile.takeIf { it.isFile && withinBase }
 }
 
+/**
+ * 键帽侧壁（机械键盘的键脚）：阴影向下偏移 [elevationDp]，颜色是键色压暗后往 [tint] 靠
+ * [tintStrength]，整体不透明度 [alpha]。浅色是灰侧壁，深色是青色微光。elevationDp 为 0
+ * 表示不用主题侧壁、按旧办法从键色派生。
+ */
+data class KeyCapShadow(
+    val elevationDp: Float,
+    val tint: Color,
+    val tintStrength: Float,
+    val alpha: Float = 1f,
+)
+
+/** 当前键盘的键帽侧壁（主题定），按键画阴影时读；和 VisualStyles.current 同一套路。 */
+object KeyCapShadows {
+    var current by mutableStateOf<KeyCapShadow?>(null)
+        internal set
+}
+
+/** 全局阴影配置叠上主题键帽侧壁高度：主题给了侧壁就用侧壁高度，没给照旧。 */
+fun effectiveKeyboardShadow(): com.kingzcheung.xime.settings.KeyboardShadowConfig {
+    val config = KeysConfigHelper.getKeyboardShadow()
+    val shadow = KeyCapShadows.current
+    return if (shadow != null && shadow.elevationDp > 0f)
+        config.copy(elevation = kotlin.math.round(shadow.elevationDp).toInt())
+    else config
+}
+
 data class KeyboardColorScheme(
     val id: String,
     val name: String,
@@ -103,7 +130,12 @@ data class KeyboardColorScheme(
     val enterKeyDark: Color? = null,
     val specialKeyTextColorLight: Color? = null,
     val specialKeyTextColorDark: Color? = null,
-)
+    /** 键帽侧壁（夜光机械用）：不设的主题阴影照旧从键色派生、高度走全局配置。 */
+    val keyCapShadowLight: KeyCapShadow? = null,
+    val keyCapShadowDark: KeyCapShadow? = null,
+) {
+    fun keyCapShadow(isDark: Boolean): KeyCapShadow? = if (isDark) keyCapShadowDark else keyCapShadowLight
+}
 
 object KeyboardThemes {
     /** 从 xime.yaml 加载的配置覆盖项。 */

@@ -77,6 +77,9 @@ import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.ui.theme.keyboardBackground
 import kotlinx.coroutines.launch
 
+/** 预览的主题自带键帽侧壁（夜光机械）：预览画的是被看的主题，不是当前键盘的。 */
+private val LocalPreviewKeyCapShadow = androidx.compose.runtime.staticCompositionLocalOf<com.kingzcheung.xime.ui.theme.KeyCapShadow?> { null }
+
 private val QWERTY_ROW0 = listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P")
 private val QWERTY_ROW1 = listOf("A", "S", "D", "F", "G", "H", "J", "K", "L")
 private val QWERTY_ROW2 = listOf("Z", "X", "C", "V", "B", "N", "M")
@@ -315,6 +318,7 @@ internal fun ThemeKeyboardPreview(
 
     CompositionLocalProvider(
         LocalKeyCornerRadius provides cornerRadius,
+        LocalPreviewKeyCapShadow provides theme.keyCapShadow(isDark),
     ) {
         Box(
             modifier = modifier
@@ -509,14 +513,17 @@ private fun RowScope.PreviewKey(
 ) {
     val glass = LocalKeyboardInputPreferences.current.frostedGlass
     val shadow = KeysConfigHelper.getKeyboardShadow()
+    val keyCapShadow = LocalPreviewKeyCapShadow.current
     val density = LocalDensity.current
-    val shadowModifier = remember(shadow, KeyShapes.current, density, color, glass.enabled) {
+    val shadowModifier = remember(shadow, KeyShapes.current, density, color, glass.enabled, keyCapShadow) {
         if (shadow.enabled && !glass.enabled) {
-            val offsetPx = with(density) { shadow.elevation.dp.toPx() }
+            val elevation = keyCapShadow?.elevationDp?.takeIf { it > 0f } ?: shadow.elevation.toFloat()
+            val offsetPx = with(density) { elevation.dp.toPx() }
             val cornerPx = with(density) { KeyShapes.current.radius(shadow.shapeRadius).dp.toPx() }
             Modifier.drawBehind {
                 drawRoundRect(
-                    color = crispShadowColor(color),
+                    color = crispShadowColor(color,
+                        keyCapShadow ?: com.kingzcheung.xime.ui.theme.KeyCapShadow(0f, Color.Transparent, 0f)),
                     topLeft = Offset(0f, offsetPx),
                     size = size,
                     cornerRadius = CornerRadius(cornerPx),

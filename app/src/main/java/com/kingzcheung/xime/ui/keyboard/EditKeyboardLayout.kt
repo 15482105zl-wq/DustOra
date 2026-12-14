@@ -359,7 +359,7 @@ internal fun EditorActionKey(
     val shadow = LocalEditorKeyShadow.current
     val density = LocalDensity.current
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
-    val shadowModifier = remember(shadow, density, background, plain, frostedGlass.enabled) {
+    val shadowModifier = remember(shadow, density, background, plain, frostedGlass.enabled, com.kingzcheung.xime.ui.theme.KeyCapShadows.current) {
         if (shadow.enabled && !plain && !frostedGlass.enabled) {
             val offsetPx = with(density) { shadow.elevation.toPx() }
             val cornerPx = with(density) { shadow.shapeRadius.toPx() }
