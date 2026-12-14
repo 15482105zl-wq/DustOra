@@ -495,20 +495,18 @@ fun KeyboardView(
     }
     val inlineMotionScope = rememberCoroutineScope()
     val inlineEditor = remember(state.inputSessionId) { InlineQuickActionEditor(inlineMotionScope) }
-    var showInlineSaveHint by remember(state.inputSessionId) { mutableStateOf(false) }
-    LaunchedEffect(inlineEditor.active) {
-        showInlineSaveHint = inlineEditor.active
-        if (inlineEditor.active) {
-            kotlinx.coroutines.delay(2500)
-            showInlineSaveHint = false
-        }
-    }
     LaunchedEffect(page) {
         if ((page as? KeyboardPage.Overlay)?.route != OverlayRoute.Menu && inlineEditor.active) inlineEditor.cancel()
     }
-    // 设置里「在菜单里直接编辑」关着时，菜单右上角不出编辑按钮，和以前一样；编辑中被关掉就放弃这次编辑。
+    // 设置里「在菜单里直接编辑」开着且停在菜单页时，长按格子直接拖动排序（boss 2026-12-14 定，
+    // 不要先点铅笔那套）；关着时长按照常打开功能。编辑中被关掉就放弃这次编辑。
     val inlineEditingEnabled = rememberInlineQuickActionEditing()
     LaunchedEffect(inlineEditingEnabled) { if (!inlineEditingEnabled && inlineEditor.active) inlineEditor.cancel() }
+    SideEffect {
+        inlineEditor.directDrag = inlineEditingEnabled &&
+            (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Menu &&
+            callbacks.onUpdateQuickActions != null
+    }
     val punctuationFull = !state.isAsciiMode && !state.inputProfile.language.typesLettersDirectly && (state.schemaSwitches.firstOrNull { it.name == "full_shape" }?.currentIndex?.let { it == 1 }
         ?: SettingsPreferences.punctuationFullWidth(androidx.compose.ui.platform.LocalContext.current, true))
     // 打开了「跟随全角半角」的字母键角标按它换写法（KeysConfigHelper.getKeyGesture）；在画键之前更新。
@@ -1415,17 +1413,34 @@ fun KeyboardView(
         val menuQuickActions = (if (inlineEditor.active) inlineEditor.menu
             else if (state.bottomRowDp > 0) state.menuButtons
             else QuickActionLayout.menuWithBottom(state.menuButtons, state.bottomButtons)).mapNotNull(::quickAction)
-        val unusedQuickActions = if (inlineEditor.active) inlineEditor.unused.mapNotNull(::quickAction) else emptyList()
-        val startInlineEditing: (() -> Unit)? = callbacks.onUpdateQuickActions?.takeIf { inlineEditingEnabled }?.let { {
-            toolbarFeedback()
-            inlineEditor.start(QuickActionLayout(state.toolbarButtons, state.menuButtons, state.bottomButtons),
-                toolbarQuickActions.map { it.item.id }, state.menuButtons.mapNotNull(::quickAction).map { it.item.id },
-                (ToolbarButton.CUSTOMIZABLE.map { it.id } + state.toolbarPluginButtons.map { it.id })
-                    .distinct().filter { quickAction(it) != null } +
-                    // 「不使用」里放一个空位，可以加进菜单当占位。
-                    listOfNotNull(com.kingzcheung.xime.keyboard.ToolbarBlanks.nextFree(
-                        state.toolbarButtons + state.menuButtons + state.bottomButtons)))
-        } }
+        // 直拖时不摆「不使用」区：格子数一变整页重排，手指底下的格子就跳了。显隐去「排列」面板改。
+        val unusedQuickActions = if (inlineEditor.active && !inlineEditor.directSession)
+            inlineEditor.unused.mapNotNull(::quickAction) else emptyList()
+        // 长按直拖的起拖/结算。保存走 finish()，和以前点勾号保存同一套语义（隐藏项、底部按钮原样留）。
+        SideEffect {
+            inlineEditor.directDragIds = state.menuButtons.mapNotNull(::quickAction).map { it.item.id }.toSet()
+            inlineEditor.onDirectDragStart = { point ->
+                if (inlineEditor.cellAt(point, inlineEditor.directDragIds) == null) false else {
+                    toolbarFeedback()
+                    inlineEditor.start(QuickActionLayout(state.toolbarButtons, state.menuButtons, state.bottomButtons),
+                        toolbarQuickActions.map { it.item.id }, state.menuButtons.mapNotNull(::quickAction).map { it.item.id },
+                        (ToolbarButton.CUSTOMIZABLE.map { it.id } + state.toolbarPluginButtons.map { it.id })
+                            .distinct().filter { quickAction(it) != null },
+                        direct = true)
+                    true
+                }
+            }
+            inlineEditor.onDirectDragFinish = { accepted ->
+                inlineEditor.noteDirectDragEnded()
+                if (!inlineEditor.active) {
+                    // 拖的过程中离开了菜单页，编辑已被取消，不保存。
+                } else if (accepted) {
+                    callbacks.onUpdateQuickActions?.invoke(inlineEditor.finish())
+                } else {
+                    inlineEditor.cancel()
+                }
+            }
+        }
         // 面板高度包含工具栏/候选栏；按键区只分配剩余高度。
         // Service 以整张卡片顶部上报避让区域，不能只上报按键区。
         Column(
@@ -2182,11 +2197,6 @@ fun KeyboardView(
                         callbacks.onHideKeyboard?.invoke()
                         viewModel.resetKeyboard(state.isAsciiMode, state.currentSchemaId)
                     },
-                    onSaveQuickActions = {
-                        toolbarFeedback()
-                        callbacks.onUpdateQuickActions?.invoke(inlineEditor.finish())
-                    },
-                    onEditQuickActions = startInlineEditing,
                     onCollapseCandidates = {
                         toolbarFeedback()
                         viewModel.setCandidatePageExpanded(false)
@@ -3430,7 +3440,7 @@ fun KeyboardView(
             }
             }
         }
-        InlineQuickActionOverlay(inlineEditor, toolbarQuickActions + menuQuickActions, showInlineSaveHint,
+        InlineQuickActionOverlay(inlineEditor, toolbarQuickActions + menuQuickActions,
             keyBgColor, keyTextColor, accentColor)
     }
     } // FloatingKeyboardContainer: resize overlay must stay outside the floating card.

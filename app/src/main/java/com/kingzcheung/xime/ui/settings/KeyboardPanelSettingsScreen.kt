@@ -35,7 +35,7 @@ internal fun KeyboardPanelSettingsContent(panel: KeyboardPanelLaunch.Panel, onBa
         if (panel == KeyboardPanelLaunch.Panel.ARRANGE) {
             val context = LocalContext.current
             SettingsToggleItem(Icons.TwoTone.Edit, "在菜单里直接编辑",
-                "在展开的菜单里直接调整按钮顺序和显示",
+                "打开后在展开的菜单里长按格子拖动排序，松手保存；关着时长按照常打开功能",
                 checked = rememberInlineQuickActionEditing(),
                 onCheckedChange = { SettingsPreferences.setInlineQuickActionEditing(context, it) })
             // 键盘下方那排按钮（用户 12-01，默认关）：共用底部留白，放什么在「编辑排列」里拖。

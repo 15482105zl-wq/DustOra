@@ -20,7 +20,6 @@ import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -41,7 +40,7 @@ class InlineQuickActionEditingTest {
         SettingsPreferences.setInlineQuickActionEditing(ApplicationProvider.getApplicationContext<Application>(), previousInlineEditing)
     }
 
-    @Test fun menuEditMovesToolbarButtonAndSavesOnlyWhenConfirmed() {
+    @Test fun longPressMenuCellDragsAndSavesOnDrop() {
         val vm = KeyboardViewModel(ApplicationProvider.getApplicationContext<Application>())
         vm.showOverlay(OverlayRoute.Menu)
         var state by mutableStateOf(KeyboardUiState(toolbarButtons = listOf("emoji", "clipboard"),
@@ -54,16 +53,15 @@ class InlineQuickActionEditingTest {
                     Modifier.width(360.dp).height(300.dp))
             }
         }
-        rule.onNodeWithContentDescription("编辑排列").assertIsDisplayed().performClick()
-        rule.onNodeWithContentDescription("保存排列").assertIsDisplayed()
-        val source = rule.onNodeWithContentDescription("表情").fetchSemanticsNode().boundsInRoot.center
+        // 没有铅笔/勾号：长按菜单格子直接拖，松手保存（boss 2026-12-14 定）。
+        rule.onNodeWithContentDescription("编辑排列").assertDoesNotExist()
+        rule.onNodeWithContentDescription("保存排列").assertDoesNotExist()
+        val source = rule.onNodeWithTag("menu-item:sound").fetchSemanticsNode().boundsInRoot.center
         val target = rule.onNodeWithTag("menu-item:settings").fetchSemanticsNode().boundsInRoot.center
         rule.onRoot().performTouchInput { down(source); advanceEventTime(700); moveTo(target); up() }
-        rule.runOnIdle { assertNull(saved) }
-        rule.onNodeWithContentDescription("保存排列").performClick()
         rule.runOnIdle {
-            assertEquals(listOf("clipboard"), saved?.toolbar)
-            assertEquals(listOf("emoji", "settings", "sound"), saved?.menu)
+            assertEquals(listOf("emoji", "clipboard"), saved?.toolbar)
+            assertEquals(listOf("sound", "settings"), saved?.menu)
         }
         rule.onNodeWithContentDescription("返回").assertIsDisplayed()
     }

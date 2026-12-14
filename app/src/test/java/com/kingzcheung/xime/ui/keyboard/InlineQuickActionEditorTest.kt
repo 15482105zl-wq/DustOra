@@ -5,6 +5,8 @@ import androidx.compose.ui.geometry.Rect
 import com.kingzcheung.xime.keyboard.QuickActionLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InlineQuickActionEditorTest {
@@ -105,6 +107,54 @@ class InlineQuickActionEditorTest {
         assertEquals(listOf("emoji", "hidden"), saved.toolbar)
         assertEquals(listOf("settings", "voice", "clipboard"), saved.menu)
         assertFalse(editor.active)
+    }
+
+    @Test fun directDragStartsOnRegisteredCellAndDropSaves() {
+        // 长按直拖：格子待命时已登记，开编辑不清登记，begin 立刻命中；松手 accepted 保存。
+        val editor = InlineQuickActionEditor()
+        editor.directDrag = true
+        editor.register("settings", Rect(0f, 20f, 10f, 30f))
+        editor.register("voice", Rect(10f, 20f, 20f, 30f))
+        assertEquals("settings", editor.cellAt(Offset(5f, 25f), setOf("settings", "voice")))
+        assertNull(editor.cellAt(Offset(50f, 25f), setOf("settings", "voice")))
+        assertNull("不在可拖名单里的格子不归直拖", editor.cellAt(Offset(5f, 25f), setOf("voice")))
+        editor.start(QuickActionLayout(listOf("emoji"), listOf("settings", "voice"), listOf("clipboard")),
+            listOf("emoji"), listOf("settings", "voice"), direct = true)
+        assertTrue(editor.directSession)
+        assertTrue(editor.begin(Offset(5f, 25f)))
+        editor.move(Offset(15f, 25f))
+        assertEquals(listOf("voice", "settings"), editor.menu)
+        assertTrue(editor.drop(Offset(15f, 25f)))
+        val saved = editor.finish()
+        assertEquals(listOf("voice", "settings"), saved.menu)
+        assertEquals("底部按钮原样留", listOf("clipboard"), saved.bottom)
+        assertFalse(editor.active)
+        assertFalse(editor.directSession)
+    }
+
+    @Test fun directDragDroppedOutsideIsRejectedAndRestoresOrder() {
+        val editor = InlineQuickActionEditor()
+        editor.directDrag = true
+        editor.register("settings", Rect(0f, 20f, 10f, 30f))
+        editor.register("voice", Rect(10f, 20f, 20f, 30f))
+        editor.start(QuickActionLayout(emptyList(), listOf("settings", "voice")),
+            emptyList(), listOf("settings", "voice"), direct = true)
+        editor.menuArea = Rect(0f, 20f, 20f, 30f)
+        assertTrue(editor.begin(Offset(5f, 25f)))
+        editor.move(Offset(15f, 25f))
+        assertEquals(listOf("voice", "settings"), editor.menu)
+        assertFalse("拖到菜单区外松手不算数", editor.drop(Offset(15f, 90f)))
+        assertEquals(listOf("settings", "voice"), editor.menu)
+        editor.cancel()
+        assertFalse(editor.active)
+    }
+
+    @Test fun menuClickSuppressedOnlyRightAfterDirectDrag() {
+        val editor = InlineQuickActionEditor()
+        assertFalse(editor.shouldSuppressMenuClick(10_000L))
+        editor.noteDirectDragEnded(10_000L)
+        assertTrue(editor.shouldSuppressMenuClick(10_300L))
+        assertFalse(editor.shouldSuppressMenuClick(11_000L))
     }
 
     @Test fun emptyToolbarAcceptsDropAndCancelledDragDoesNotMove() {

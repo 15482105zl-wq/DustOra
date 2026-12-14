@@ -1,12 +1,9 @@
 package com.kingzcheung.xime.ui.keyboard
 
-import com.kingzcheung.xime.keyboard.QuickActionLayout
 import com.kingzcheung.xime.ui.theme.VisualStyles
 import com.kingzcheung.xime.ui.theme.visualMaterial
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,11 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.twotone.WidthFull
 import androidx.compose.material.icons.twotone.WidthNormal
@@ -38,8 +33,6 @@ import androidx.compose.material.icons.twotone.AutoAwesome
 import androidx.compose.material.icons.twotone.Mic
 import androidx.compose.material.icons.twotone.Storage
 import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
 import com.kingzcheung.xime.ui.settings.SettingsRoutes
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -51,7 +44,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.luminance
 import com.kingzcheung.xime.keyboard.ToolbarAction
 import com.kingzcheung.xime.keyboard.ToolbarButton
@@ -152,9 +144,11 @@ fun MenuItemButton(
     isLandscape: Boolean = false
 ) {
     val inlineEditor = LocalInlineQuickActionEditor.current
-    // 空位：平时是一个空格子（不画底、不能点、读屏跳过）；直接编辑时照普通格子画（虚线框 + 「空位」），才拖得动。
+    // 空位：平时是一个空格子（不画底、不能点、读屏跳过）；拖动时照普通格子画（虚线框 + 「空位」）。
+    // 直拖待命时也登记位置，长按空位能直接拖。
     if (item.toolbarItem is ToolbarButtonItem.Blank && inlineEditor?.active != true) {
         Box(modifier.onGloballyPositioned { inlineEditor?.registerMenuSize(it.boundsInRoot()) }
+            .then(if (!item.hidden) Modifier.inlineQuickActionTarget(item.id) else Modifier)
             .clearAndSetSemantics { })
         return
     }
@@ -168,9 +162,14 @@ fun MenuItemButton(
         else -> frostedKeyColor(bgColor, textColor, glass)
     }
     val content = if (on) (if (textColor.luminance() > .5f) Color.Black else Color.White) else textColor
+    // 直拖待命时这个格子的长按归拖动，不再打开对应功能；开关关着（directDrag 为假）长按照常。
+    val directDraggable = inlineEditor?.directDrag == true && item.id in (inlineEditor?.directDragIds ?: emptySet())
     Box(modifier.onGloballyPositioned { inlineEditor?.registerMenuSize(it.boundsInRoot()) }
         .then(if (item.toolbarItem != null && !item.hidden) Modifier.inlineQuickActionTarget(item.id) else Modifier)
-        .combinedClickable(enabled = inlineEditor?.active != true, onLongClick = item.onLongClick) { item.action() }
+        .combinedClickable(enabled = inlineEditor?.active != true,
+            onLongClick = if (directDraggable) null else item.onLongClick) {
+            if (inlineEditor?.shouldSuppressMenuClick() != true) item.action()
+        }
         .semantics {
             item.currentState?.let { stateDescription = it }
             item.selected?.let { selected = it }
@@ -223,21 +222,6 @@ fun MenuItemButton(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-    }
-    if (inlineEditor?.active == true && item.toolbarItem != null && (item.hidden || item.id != QuickActionLayout.PINNED)) {
-        val label = if (item.hidden) "添加${item.label}" else "隐藏${item.label}"
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-8).dp).size(40.dp)
-            .clickable(enabled = inlineEditor.dragging == null, onClickLabel = label) {
-                inlineEditor.toggleVisibility(item.id)
-            }.semantics { contentDescription = label }.testTag("quick-action-visibility:${item.id}"),
-            contentAlignment = Alignment.Center) {
-            Box(Modifier.size(15.dp).clip(CircleShape)
-                .background(if (item.hidden) Color(0xFF2478F8) else Color(0xFFF83C3C))
-                .border(1.25.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(if (item.hidden) Icons.Default.Add else Icons.Default.Remove,
-                    contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
-            }
-        }
     }
     }
     }

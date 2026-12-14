@@ -1,23 +1,22 @@
 package com.kingzcheung.xime.ui.keyboard
 
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -25,19 +24,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.kingzcheung.xime.keyboard.QuickActionLayout
 import com.kingzcheung.xime.keyboard.ToolbarAction
@@ -66,9 +62,20 @@ internal class InlineQuickActionEditor(private val motionScope: CoroutineScope? 
         private set
     var dragBounds by mutableStateOf(Rect.Zero)
         private set
-    var saveBounds by mutableStateOf(Rect.Zero)
     var dragFromToolbar by mutableStateOf(false)
         private set
+    /** 「在菜单里直接编辑」开着且正停在菜单页：长按格子直接拖，不再先点铅笔进编辑（boss 2026-12-14 定）。 */
+    var directDrag by mutableStateOf(false)
+    /** 这次拖动是长按直接起的：不使用区、显隐角标、勾号都不出现，松手就保存。 */
+    var directSession by mutableStateOf(false)
+        private set
+    /** 能长按直拖的菜单格子 id（底部按钮临时并进菜单的那几个不在内，长按照常打开功能）。 */
+    var directDragIds: Set<String> = emptySet()
+    /** 长按落点在可拖格子上时由宿主开编辑并返回 true；不在格子上返回 false，这次长按不归编辑器。 */
+    var onDirectDragStart: ((Offset) -> Boolean)? = null
+    /** 直拖松手结算：accepted 为 true 保存新顺序，false（拖出界/取消）不保存。 */
+    var onDirectDragFinish: ((Boolean) -> Unit)? = null
+    private var directDragEndedAtMs = 0L
     private var grabOffset = Offset.Zero
     private var original = QuickActionLayout(emptyList(), emptyList())
     private var hidden = emptySet<String>()
@@ -87,17 +94,20 @@ internal class InlineQuickActionEditor(private val motionScope: CoroutineScope? 
     var menuArea = Rect.Zero
 
     fun start(saved: QuickActionLayout, visibleToolbar: List<String>, visibleMenu: List<String>,
-        available: List<String> = emptyList()) {
+        available: List<String> = emptyList(), direct: Boolean = false) {
         original = saved
         toolbar = visibleToolbar
         menu = visibleMenu
+        directSession = direct
         // 底部按钮栏里的不在这里编辑（菜单里直接编辑只管工具栏和菜单），也不列进「不使用」，保存时原样留着。
         unused = available.distinct().filter { it !in saved.toolbar && it !in saved.menu && it !in saved.bottom }
         hidden = (saved.toolbar + saved.menu).toSet() - (toolbar + menu).toSet()
-        bounds.clear()
-        coordinates.clear()
-        owners.clear()
-        saveBounds = Rect.Zero
+        // 长按直拖是手指还按在格子上就开编辑，紧接着 begin 要用格子现成的登记位置，不能清。
+        if (!direct) {
+            bounds.clear()
+            coordinates.clear()
+            owners.clear()
+        }
         motions.values.forEach { it.job?.cancel() }
         motions.clear()
         orderRevision = 0
@@ -124,9 +134,22 @@ internal class InlineQuickActionEditor(private val motionScope: CoroutineScope? 
     }
 
     fun cancel() {
-        active = false; dragging = null; bounds.clear(); coordinates.clear(); owners.clear()
+        active = false; directSession = false; dragging = null
+        // 直拖待命时格子还要登记位置等下一次长按，不能清；离开菜单页时 directDrag 关掉，
+        // 格子卸载会自己注销。
+        if (!directDrag) { bounds.clear(); coordinates.clear(); owners.clear() }
         motions.values.forEach { it.job?.cancel() }; motions.clear()
     }
+
+    /** 落点压着的格子（只认 [ids] 里的），长按直拖开编辑前先拿它判断归不归编辑器。 */
+    fun cellAt(point: Offset, ids: Set<String>): String? =
+        bounds.entries.firstOrNull { it.key in ids && it.value.contains(point) }?.key
+
+    fun noteDirectDragEnded(nowMs: Long = System.currentTimeMillis()) { directDragEndedAtMs = nowMs }
+
+    /** 直拖刚松手那一下不算点格子，免得拖完顺手把功能打开。 */
+    fun shouldSuppressMenuClick(nowMs: Long = System.currentTimeMillis()): Boolean =
+        directDragEndedAtMs > 0L && nowMs - directDragEndedAtMs in 0..600L
     fun register(id: String, rect: Rect) {
         bounds[id] = rect
         if (id in toolbar) toolbarSize = rect.size else if (id in menu) menuSize = rect.size
@@ -153,7 +176,7 @@ internal class InlineQuickActionEditor(private val motionScope: CoroutineScope? 
     fun unregister(id: String, owner: Any) {
         if (owners[id] === owner) { bounds.remove(id); coordinates.remove(id); owners.remove(id) }
     }
-    fun begin(point: Offset) {
+    fun begin(point: Offset): Boolean {
         pointer = point
         val entry = bounds.entries.firstOrNull { it.value.contains(point) }
         dragging = entry?.key
@@ -172,6 +195,7 @@ internal class InlineQuickActionEditor(private val motionScope: CoroutineScope? 
                 dragBounds = Rect(Offset.Zero, androidx.compose.ui.geometry.Size(side, side))
             }
         }
+        return entry != null
     }
     fun move(point: Offset) { pointer = point; reorderAt(point) }
     fun refreshHover() { reorderAt(pointer) }
@@ -186,12 +210,15 @@ internal class InlineQuickActionEditor(private val motionScope: CoroutineScope? 
         dragging = null
         lastHover = null
     }
-    fun drop(point: Offset) {
+    /** 松手结算：落在格子/工具栏/菜单区里算数（返回 true），拖到外面恢复原顺序（false）。 */
+    fun drop(point: Offset): Boolean {
+        if (dragging == null) return false
         if (point != pointer) move(point)
         val onItem = bounds.values.any { it.inflate(minOf(it.width, it.height) * .3f).contains(point) }
-        if (!onItem && !toolbarArea.contains(point) && !menuArea.contains(point)) { cancelDrag(); return }
+        if (!onItem && !toolbarArea.contains(point) && !menuArea.contains(point)) { cancelDrag(); return false }
         dragging = null
         lastHover = null
+        return true
     }
     private fun reorderAt(point: Offset) {
         val source = dragging ?: return
@@ -246,7 +273,8 @@ internal class QuickActionMotion {
 @Composable
 internal fun Modifier.inlineQuickActionTarget(id: String): Modifier {
     val editor = LocalInlineQuickActionEditor.current ?: return this
-    if (!editor.active) return this
+    // 直拖待命时也登记：长按落点靠它判断压着哪个格子。
+    if (!editor.active && !editor.directDrag) return this
     val owner = remember(editor, id) { Any() }
     DisposableEffect(editor, id, owner) { onDispose { editor.unregister(id, owner) } }
     return onGloballyPositioned { editor.register(id, it, owner) }
@@ -256,7 +284,7 @@ internal fun Modifier.inlineQuickActionTarget(id: String): Modifier {
 @Composable
 internal fun Modifier.inlineQuickActionMotion(id: String): Modifier {
     val editor = LocalInlineQuickActionEditor.current ?: return this
-    if (!editor.active) return this
+    if (!editor.active && !editor.directDrag) return this
     val motion = remember(editor, id) { editor.motionFor(id) }
     return graphicsLayer {
         translationX = motion.offset.value.x
@@ -264,17 +292,40 @@ internal fun Modifier.inlineQuickActionMotion(id: String): Modifier {
     }
 }
 
+/**
+ * 长按拖动：编辑中（active）照旧整块键盘都能起拖；直拖待命（directDrag）时只认菜单区里
+ * 压着格子的长按，落点不在格子上就放行，工具栏长按排序、格子长按打开功能都不受影响。
+ * 手势常驻不随 active 重启：直拖是长按到点才开编辑，重启手势会把正在拖的这一把掐掉。
+ */
 internal fun Modifier.inlineQuickActionGestures(editor: InlineQuickActionEditor): Modifier =
     onGloballyPositioned { editor.rootCoordinates = it }
-        .pointerInput(editor.active) {
-            if (editor.active) {
-                var point = Offset.Zero
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { point = editor.toRoot(it); editor.begin(point) },
-                    onDrag = { change, _ -> point = editor.toRoot(change.position); editor.move(point); change.consume() },
-                    onDragEnd = { editor.drop(point) },
-                    onDragCancel = { editor.cancelDrag() },
-                )
+        .pointerInput(editor) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (!editor.active && !editor.directDrag) return@awaitEachGesture
+                if (!editor.active && !editor.menuArea.contains(editor.toRoot(down.position))) {
+                    return@awaitEachGesture
+                }
+                val longPress = awaitLongPressOrCancellation(down) ?: return@awaitEachGesture
+                var point = editor.toRoot(longPress.position)
+                val direct = !editor.active
+                if (direct && editor.onDirectDragStart?.invoke(point) != true) return@awaitEachGesture
+                if (!editor.begin(point)) {
+                    if (direct) editor.onDirectDragFinish?.invoke(false)
+                    return@awaitEachGesture
+                }
+                val completed = drag(down.id) { change ->
+                    point = editor.toRoot(change.position)
+                    editor.move(point)
+                    change.consume()
+                }
+                if (completed) {
+                    val accepted = editor.drop(point)
+                    if (direct) editor.onDirectDragFinish?.invoke(accepted)
+                } else {
+                    editor.cancelDrag()
+                    if (direct) editor.onDirectDragFinish?.invoke(false)
+                }
             }
         }
 
@@ -283,24 +334,11 @@ internal fun Modifier.inlineQuickActionGestures(editor: InlineQuickActionEditor)
 internal fun BoxScope.InlineQuickActionOverlay(
     editor: InlineQuickActionEditor,
     actions: List<ToolbarAction>,
-    showSaveHint: Boolean,
     keyColor: Color,
     textColor: Color,
     accentColor: Color,
 ) {
     val density = LocalDensity.current
-    if (editor.active && showSaveHint && editor.saveBounds != Rect.Zero && editor.dragging == null) {
-        val anchor = editor.toLocal(editor.saveBounds.bottomRight)
-        val rootWidth = editor.rootCoordinates?.size?.width ?: 0
-        Text("点此保存", color = if (textColor.luminance() > .5f) Color.Black else Color.White,
-            fontSize = 12.sp, modifier = Modifier
-                .align(AbsoluteAlignment.TopRight)
-                .absoluteOffset { IntOffset((anchor.x - rootWidth).roundToInt().coerceAtMost(-4),
-                    (anchor.y + with(density) { 4.dp.toPx() }).roundToInt()) }
-                .zIndex(20f).shadow(4.dp, RoundedCornerShape(8.dp))
-                .clip(RoundedCornerShape(8.dp)).background(textColor.copy(alpha = .95f))
-                .padding(horizontal = 10.dp, vertical = 5.dp).testTag("quick-actions-save-hint"))
-    }
     val id = editor.dragging ?: return
     val action = actions.firstOrNull { it.item.id == id } ?: return
     val bounds = editor.dragBounds

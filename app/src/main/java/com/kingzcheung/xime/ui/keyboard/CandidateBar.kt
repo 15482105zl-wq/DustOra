@@ -64,9 +64,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -243,8 +241,6 @@ data class CandidateBarCallbacks(
     val onCandidateStripScrolled: (() -> Unit)? = null,
     /** 打字候选滑到最后几个了。 */
     val onCandidateStripNearEnd: (() -> Unit)? = null,
-    val onSaveQuickActions: (() -> Unit)? = null,
-    val onEditQuickActions: (() -> Unit)? = null,
     val allowSingleCharacterEdit: Boolean = false,
 )
 
@@ -992,25 +988,9 @@ fun CandidateBar(
                         }
                     }
 
-                    val editor = LocalInlineQuickActionEditor.current
-                    if (editor?.active == true && callbacks.onSaveQuickActions != null) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        KeyboardToolbarButton(callbacks.onSaveQuickActions, iconButtonContainer,
-                            modifier = Modifier.testTag("toolbar-save").onGloballyPositioned {
-                                editor.saveBounds = it.boundsInRoot()
-                            }, slotWidth = toolbarSlot) {
-                            Icon(Icons.Default.Check, contentDescription = "保存排列", tint = protectedVisuals.textColor,
-                                modifier = Modifier.size(24.dp))
-                        }
-                    } else if (page is KeyboardPage.Overlay && page.route is OverlayRoute.Menu &&
-                        callbacks.onEditQuickActions != null) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        KeyboardToolbarButton(callbacks.onEditQuickActions, iconButtonContainer,
-                            modifier = Modifier.testTag("toolbar-edit"), slotWidth = toolbarSlot) {
-                            Icon(Icons.Default.Edit, contentDescription = "编辑排列", tint = protectedVisuals.textColor,
-                                modifier = Modifier.size(22.dp))
-                        }
-                    } else if (callbacks.onHideKeyboard != null) {
+                    // 菜单排序改长按格子直接拖（boss 2026-12-14 定），右上角不再放铅笔/勾号，
+                    // 这一格始终是收起键盘，菜单页和平时同一个位置。
+                    if (callbacks.onHideKeyboard != null) {
                         Spacer(modifier = Modifier.width(4.dp))
                         HideKeyboardButton(callbacks.onHideKeyboard, iconButtonContainer, isVoiceSticky,
                             protectedVisuals.textColor, toolbarSlot)
