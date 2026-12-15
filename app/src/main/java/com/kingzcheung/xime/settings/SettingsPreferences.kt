@@ -135,7 +135,6 @@ object SettingsPreferences {
     private const val KEY_SETUP_COMPLETED = "setup_completed"
     private const val KEY_DARK_MODE = "dark_mode"
     private const val KEY_VERBOSE_LOGGING = "verbose_logging"
-    private const val KEY_LAUNCH_AD_EGG = "launch_ad_easter_egg"
     
     private const val KEY_SOUND_ENABLED = "sound_enabled"
     private const val KEY_SOUND_VOLUME = "sound_volume"
@@ -654,6 +653,26 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_CLIPBOARD_SENSITIVE_CAPTURE, enabled).apply()
     }
 
+    /** 记录剪贴板（2.0.9 剪贴板页开关，默认开）：关掉后复制的内容不再记进剪贴板历史，已有记录不动。 */
+    private const val KEY_CLIPBOARD_RECORD = "clipboard_record_enabled"
+
+    fun isClipboardRecordEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_CLIPBOARD_RECORD, true)
+
+    fun setClipboardRecordEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_CLIPBOARD_RECORD, enabled).apply()
+    }
+
+    /** 常说的词（2.0.9 语音页）：每行一个，识别时优先参考，写进现有 VoiceWords 用户词文件最前面。 */
+    private const val KEY_STT_MANUAL_WORDS = "stt_manual_words"
+
+    fun getSttManualWords(context: Context): String =
+        getPrefs(context).getString(KEY_STT_MANUAL_WORDS, "") ?: ""
+
+    fun setSttManualWords(context: Context, text: String) {
+        getPrefs(context).edit().putString(KEY_STT_MANUAL_WORDS, text).apply()
+    }
+
     /** 剪贴板历史最多保存几条（0 = 不限）；没存过时由剪贴板按已有条数定一次，见 ClipboardRetention.initialCount。 */
     private const val KEY_CLIPBOARD_MAX_COUNT = "clipboard_max_count"
     /** 剪贴板历史保存几天后自动删除（0 = 不过期，默认）。 */
@@ -1074,15 +1093,6 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_VERBOSE_LOGGING, enabled).apply()
     }
 
-    /** 启动广告彩蛋（「关于 CyIME」）：开着时每次打开设置先放一页假广告。默认关。 */
-    fun isLaunchAdEggEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_LAUNCH_AD_EGG, false)
-    }
-
-    fun setLaunchAdEggEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_LAUNCH_AD_EGG, enabled).apply()
-    }
-
     fun isSetupCompleted(context: Context): Boolean {
         return getPrefs(context).getBoolean(KEY_SETUP_COMPLETED, false)
     }
@@ -1469,6 +1479,10 @@ object SettingsPreferences {
             com.kingzcheung.xime.speech.SpeechModelSelection.wholeFinalizer(model)).apply()
     }
 
+    /** 用户自己选过说完后用哪种识别没有（高准确模式默认启用只对没选过的人生效，不改用户自己的选择）。 */
+    fun hasSttWholeFinalizerChoice(context: Context): Boolean =
+        getPrefs(context).contains(KEY_STT_WHOLE_FINALIZER)
+
     /**
      * 语音自动加标点：保留识别结果自带的标点（本地整句定稿的模型标点，以及内置在线接口返回的原文标点）。
      * 默认关，和 1.15.0 以前一样：标点变成空格，只有口述「逗号」「句号」「问号」「感叹号」出标点。
@@ -1582,7 +1596,25 @@ object SettingsPreferences {
         com.kingzcheung.xime.speech.VoiceOtherAudio.fromId(getPrefs(context).getString(KEY_STT_OTHER_AUDIO, null))
 
     fun setSttOtherAudio(context: Context, mode: com.kingzcheung.xime.speech.VoiceOtherAudio) {
-        getPrefs(context).edit().putString(KEY_STT_OTHER_AUDIO, mode.id).apply()
+        val editor = getPrefs(context).edit().putString(KEY_STT_OTHER_AUDIO, mode.id)
+        // 语音页只开关：关之前选的压低/暂停记下来，再打开时恢复，老选择保持（2.0.9）。
+        if (mode != com.kingzcheung.xime.speech.VoiceOtherAudio.OFF)
+            editor.putString(KEY_STT_OTHER_AUDIO_BEFORE_OFF, mode.id)
+        editor.apply()
+    }
+
+    private const val KEY_STT_OTHER_AUDIO_BEFORE_OFF = "stt_other_audio_before_off"
+
+    /** 关掉屏蔽外放音之前选的是压低还是暂停；没选过默认压低音量。 */
+    fun getSttOtherAudioBeforeOff(context: Context): com.kingzcheung.xime.speech.VoiceOtherAudio {
+        val saved = com.kingzcheung.xime.speech.VoiceOtherAudio.fromId(
+            getPrefs(context).getString(KEY_STT_OTHER_AUDIO_BEFORE_OFF, null))
+        val current = getSttOtherAudio(context)
+        return when {
+            saved != com.kingzcheung.xime.speech.VoiceOtherAudio.OFF -> saved
+            current != com.kingzcheung.xime.speech.VoiceOtherAudio.OFF -> current
+            else -> com.kingzcheung.xime.speech.VoiceOtherAudio.DUCK
+        }
     }
 
     /** VoiceAudioFocus 退回静音媒体音量时记下，进程中途结束也能在下次补回声音。 */

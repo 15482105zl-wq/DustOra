@@ -35,8 +35,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 每种语言一组：「说话时」用哪个模型出字，「说完后」怎么定稿（2026-11-09 重排）。
- * 原来的「中文定稿 X-ASR」「语言 → 主模型」「二次校正」三组互相牵连，看不出谁在用、怎么切；
+ * 每种语言一组：「说话时」用哪个模型出字，「说完后」怎么出结果（2026-11-09 重排）。
+ * 原来的「中文出结果 X-ASR」「语言 → 主模型」「再认一遍」三组互相牵连，看不出谁在用、怎么切；
  * 现在一条语言一条流程，选项只是原有存储值的组合，能做的事和默认值都不变。
  */
 @Composable
@@ -99,7 +99,7 @@ internal fun OfflineModelCard() {
     }
 }
 
-/** 一种语言的完整流程：说话时（点开换模型）→ 说完后（单选定稿方式）。 */
+/** 一种语言的完整流程：说话时（点开换模型）→ 说完后（单选出结果方式）。 */
 @Composable
 private fun SpeechPipeline(language: InputLanguage, mode: String, ready: Set<String>, senseReady: Boolean,
     xasrReady: Boolean, wholeSentence: Boolean, wholeFinalizer: String, downloads: Map<String, ModelDownloadState>,
@@ -124,7 +124,7 @@ private fun SpeechPipeline(language: InputLanguage, mode: String, ready: Set<Str
         // 没得选时也写出来，整条流程一眼看全。
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("说完后：不再校正", style = MaterialTheme.typography.bodyLarge)
-            Text(if (senseVoiceAlone) "停顿时出的字就是结果" else "${language.displayName}没有二次校正",
+            Text(if (senseVoiceAlone) "停顿时出的字就是结果" else "${language.displayName}没有再认一遍",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
@@ -132,7 +132,7 @@ private fun SpeechPipeline(language: InputLanguage, mode: String, ready: Set<Str
     val current = SpeechModelSelection.finish(mode, chinese, wholeSentence)
     Text("说完后", style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
-    // 整句定稿：X-ASR 下载了就分成两项（SenseVoice / X-ASR），各人按自己实际说话的效果选（2026-11-22）。
+    // 说完后再认一遍：X-ASR 下载了就分成两项（SenseVoice / X-ASR），各人按自己实际说话的效果选（2026-11-22）。
     val wholeModels = if (xasrReady) listOf(SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.XASR) else listOf(SpeechModelCatalog.SENSEVOICE)
     val rows = options.flatMap { finish ->
         if (finish == SpeechModelSelection.Finish.WHOLE) wholeModels.map { finish to it } else listOf(finish to null)
@@ -146,8 +146,8 @@ private fun SpeechPipeline(language: InputLanguage, mode: String, ready: Set<Str
                 SpeechModelSelection.Finish.SENSEVOICE -> "SenseVoice 校正" to
                     ("每次停顿时再认一遍" + if (senseReady) "" else " (需下载 SenseVoice)")
                 SpeechModelSelection.Finish.WHOLE -> if (finalizer == SpeechModelCatalog.XASR)
-                    "整句定稿 · X-ASR" to "说完后用 X-ASR 整句再认一遍" else
-                    "整句定稿 · SenseVoice" to ("说完后整句再认一遍，更准但稍慢" +
+                    "说完后再认一遍 · X-ASR" to "说完后用 X-ASR 整句再认一遍" else
+                    "说完后再认一遍 · SenseVoice" to ("说完后整句再认一遍，更准但稍慢" +
                         if (xasrReady) "" else "; 也可下载 X-ASR 对比")
             }
             val checked = finish == current && (finalizer == null || finalizer == usedFinalizer)
@@ -157,7 +157,7 @@ private fun SpeechPipeline(language: InputLanguage, mode: String, ready: Set<Str
                 SpeechModelSelection.Finish.WHOLE -> senseVoiceAlone || senseReady
             }
             val anchor = if (finish == SpeechModelSelection.Finish.WHOLE && finalizer == SpeechModelCatalog.SENSEVOICE)
-                Modifier.settingsSearchAnchor("整句定稿") else Modifier
+                Modifier.settingsSearchAnchor("说完后再认一遍") else Modifier
             val tag = "speech-finish:${language.id}:${finish.name.lowercase()}" +
                 if (finalizer == SpeechModelCatalog.XASR) "-xasr" else ""
             Row(Modifier.fillMaxWidth().then(anchor).testTag(tag)
@@ -260,7 +260,7 @@ internal fun speechModelFacts(id: String): String = when (id) {
     SpeechModelCatalog.ZIPFORMER -> "中文 · 边说边出字 · 133 MB"
     SpeechModelCatalog.ZIPFORMER_JA_INT8 -> "日语 · 说话中先出预览 · 153 MB"
     SpeechModelCatalog.ZIPFORMER_JA -> "日语 · 说话中先出预览 · 586 MB"
-    SpeechModelCatalog.XASR -> "中英 · 说完整句定稿 · 136 MB"
+    SpeechModelCatalog.XASR -> "中英 · 说完说完后再认一遍 · 136 MB"
     else -> ""
 }
 
@@ -348,7 +348,7 @@ internal fun SpeechPunctuationSettings() {
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("自动加标点", style = MaterialTheme.typography.bodyLarge)
-            Text("按意思自动加标点。想要标点更准，下面「说完后」选整句定稿",
+            Text("按意思自动加标点。想要标点更准，下面「说完后」选说完后再认一遍",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = switches.autoPunctuation, onCheckedChange = null,

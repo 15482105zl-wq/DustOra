@@ -464,3 +464,23 @@ internal fun Modifier.liquidGlassEdge(radius: Dp, alpha: () -> Float = { 1f }): 
         }
     }
 }
+
+/**
+ * 设置页液态玻璃卡片（2.0.9）：首页与所有子页的卡片、搜索框、提示条共用这一套。
+ * Android 13 以上、没开省电时画透镜高光（折射）；13 以下或省电时只留半透明底加细亮边，
+ * 不崩、不空白。路径和渐变按尺寸缓存（[liquidGlassEdge] / [liquidLensSample]），滚动不重算。
+ * 底色由调用方给（半透明），这里只叠边和高光，保证深浅对比。
+ */
+internal fun Modifier.settingsLiquidGlass(radius: Dp): Modifier = composed {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < .5f
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val powerSave = remember(context) {
+        runCatching {
+            (context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)
+                ?.isPowerSaveMode == true
+        }.getOrDefault(false)
+    }
+    val lens = if (!powerSave) liquidLensSample(radius, dark, LiquidGlassStrength.STRONG) else null
+    if (lens != null) then(lens).then(liquidGlassEdge(radius)) else then(liquidGlassEdge(radius))
+}

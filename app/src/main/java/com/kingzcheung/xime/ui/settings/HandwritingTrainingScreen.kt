@@ -748,7 +748,7 @@ private fun HandwritingTrainingBody(
     LaunchedEffect(state.bank, state.index, state.custom) { resetBoard() }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(

@@ -72,12 +72,12 @@ internal fun SpeechFillerSettings() {
 
 /** 说完即发（本地版，2026-12-13 对照豆包补）：开关默认关，打开后选等待时长。 */
 @Composable
-internal fun SpeechAutoSendSettings() {
+internal fun SpeechAutoSendSettings(showSwitch: Boolean = true) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(SettingsPreferences.isSttAutoSend(context)) }
     var waitMs by remember { mutableStateOf(SettingsPreferences.getSttAutoSendWaitMs(context)) }
-    Column(Modifier.fillMaxWidth().settingsSearchAnchor("说完即发")) {
-        Row(Modifier.fillMaxWidth().testTag("speech-auto-send")
+    Column(Modifier.fillMaxWidth().settingsSearchAnchor(if (showSwitch) "说完即发" else "等待时长")) {
+        if (showSwitch) Row(Modifier.fillMaxWidth().testTag("speech-auto-send")
             .toggleable(value = enabled, role = Role.Switch,
                 onValueChange = { enabled = it; SettingsPreferences.setSttAutoSend(context, it) })
             .padding(16.dp),
@@ -89,7 +89,7 @@ internal fun SpeechAutoSendSettings() {
             }
             Switch(checked = enabled, onCheckedChange = null, colors = settingsSwitchColors())
         }
-        if (enabled) {
+        if (enabled || !showSwitch) {
             val options = listOf(1000L, 2000L, 3000L, 4000L, 5000L)
             SettingsChoiceRow("等待时长", "停顿超过这个时长、结果已上屏才发送") {
                 SettingsStepSlider(options, waitMs,

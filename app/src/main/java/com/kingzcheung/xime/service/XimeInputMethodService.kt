@@ -377,6 +377,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val voiceAutoSendCountdownState = mutableStateOf<Long?>(null)
     /** 语音纠错自动记忆的提示（错词 to 正词）：非 null 时键盘底部弹「记住 错词→正词？」。 */
     private val voiceCorrectionPromptState = mutableStateOf<Pair<String, String>?>(null)
+    /** 语音上屏后的整理入口：0=不显示，1=可整理，2=已整理可撤回（2.0.9，纯本地规则）。 */
+    private val voiceCleanupState = mutableStateOf(0)
     private val voiceSpectrumState = mutableStateOf(FloatArray(16))
     /** 实体键盘 Caps Lock 状态，按键事件到达即更新，供收起栏显示 ⇪。 */
     private val hardwareCapsLockState = mutableStateOf(false)
@@ -1221,6 +1223,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             committedLength = minOf(text.length + 2, before.length),
             deadlineMs = System.currentTimeMillis() + VoiceCorrectionMemory.WATCH_WINDOW_MS,
         )
+        // 整理入口：本地规则整理后和原文不一样才给，8 秒没点就收起。
+        voiceCleanupOriginal = text
+        voiceCleanupTidied = com.kingzcheung.xime.speech.VoiceTextTidy.tidy(text)
+        if (voiceCleanupTidied != text) {
+            voiceCleanupState.value = 1
+            mainHandler.removeCallbacks(clearVoiceCleanup)
+            mainHandler.postDelayed(clearVoiceCleanup, 8_000L)
+        } else voiceCleanupState.value = 0
         val action = currentInputEditorInfo?.imeOptions?.let { EnterKeyAction.voiceHoldAction(it) }
         if (!VoiceAutoSend.shouldStartCountdown(
                 enabled = SettingsPreferences.isSttAutoSend(this),
@@ -1308,6 +1318,45 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal fun dismissVoiceCorrectionMemory() {
         voiceCorrectionPromptState.value = null
         mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
+    }
+
+    private var voiceCleanupOriginal: String? = null
+    private var voiceCleanupTidied: String? = null
+    private val clearVoiceCleanup = Runnable { voiceCleanupState.value = 0 }
+
+    /** 点整理：光标前正好是刚上屏的原文才换成整理版，对不上不动原文。 */
+    internal fun applyVoiceCleanup() {
+        val original = voiceCleanupOriginal ?: return
+        val tidied = voiceCleanupTidied ?: return
+        val ic = currentInputConnection ?: return
+        val before = runCatching { ic.getTextBeforeCursor(original.length, 0)?.toString() }.getOrNull()
+        if (before != original) { dismissVoiceCleanup(); return }
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(original.length, 0)
+        ic.commitText(tidied, 1)
+        ic.endBatchEdit()
+        voiceCleanupState.value = 2
+        mainHandler.removeCallbacks(clearVoiceCleanup)
+        mainHandler.postDelayed(clearVoiceCleanup, 8_000L)
+    }
+
+    /** 撤回整理：光标前正好是整理版才换回原文。 */
+    internal fun undoVoiceCleanup() {
+        val original = voiceCleanupOriginal ?: return
+        val tidied = voiceCleanupTidied ?: return
+        val ic = currentInputConnection ?: return
+        val before = runCatching { ic.getTextBeforeCursor(tidied.length, 0)?.toString() }.getOrNull()
+        if (before != tidied) { dismissVoiceCleanup(); return }
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(tidied.length, 0)
+        ic.commitText(original, 1)
+        ic.endBatchEdit()
+        dismissVoiceCleanup()
+    }
+
+    internal fun dismissVoiceCleanup() {
+        voiceCleanupState.value = 0
+        mainHandler.removeCallbacks(clearVoiceCleanup)
     }
 
     /** 语音会话结束（松手/最终结果已提交/超时兜底/出错）后恢复键盘状态。幂等，不含发送动作。 */
@@ -3758,6 +3807,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 voiceRecognizingState = this@XimeInputMethodService.voiceRecognizingState,
                                 voiceAutoSendCountdownState = this@XimeInputMethodService.voiceAutoSendCountdownState,
                                 voiceCorrectionPromptState = this@XimeInputMethodService.voiceCorrectionPromptState,
+                                voiceCleanupState = this@XimeInputMethodService.voiceCleanupState,
                                 voiceSpectrumState = this@XimeInputMethodService.voiceSpectrumState,
                                 callbacks = callbacks,
                                 inlineSuggestions = if (settingsPreviewEditor) emptyList() else inlineSuggestionManager?.suggestions.orEmpty(),

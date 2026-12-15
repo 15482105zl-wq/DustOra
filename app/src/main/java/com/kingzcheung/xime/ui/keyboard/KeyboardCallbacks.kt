@@ -104,6 +104,9 @@ data class KeyboardCallbacks(
     val onCancelVoiceAutoSend: (() -> Unit)? get() = voicePost.onCancelVoiceAutoSend
     val onConfirmVoiceCorrection: (() -> Unit)? get() = voicePost.onConfirmVoiceCorrection
     val onDismissVoiceCorrection: (() -> Unit)? get() = voicePost.onDismissVoiceCorrection
+    val onVoiceCleanup: (() -> Unit)? get() = voicePost.onVoiceCleanup
+    val onUndoVoiceCleanup: (() -> Unit)? get() = voicePost.onUndoVoiceCleanup
+    val onDismissVoiceCleanup: (() -> Unit)? get() = voicePost.onDismissVoiceCleanup
     // UndoCallbacks
     val startDeleteHold: (() -> DeleteHoldSession)? get() = undo.startDeleteHold
     val onUndoForget: (() -> Unit)? get() = undo.onUndoForget
@@ -372,6 +375,9 @@ data class VoicePostCallbacks(
     val onCancelVoiceAutoSend: (() -> Unit)? = null,
     val onConfirmVoiceCorrection: (() -> Unit)? = null,
     val onDismissVoiceCorrection: (() -> Unit)? = null,
+    val onVoiceCleanup: (() -> Unit)? = null,
+    val onUndoVoiceCleanup: (() -> Unit)? = null,
+    val onDismissVoiceCleanup: (() -> Unit)? = null,
 )
 
 data class UndoCallbacks(

@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlin.math.exp
+import kotlin.math.sin
 
 /**
  * 按住说话的面板（2026-12-13 照豆包重做，Cloud 逐行方案）：实底盖住工具栏加按键区（只留底部地球键
@@ -163,8 +166,8 @@ internal fun SpaceVoiceHoldPanel(
                     }
                 } else {
                     Box(Modifier.fillMaxSize()) {
-                        VoiceHoldWaveform(Modifier.offset(x = w * 0.33f, y = h * 0.19f - h * 0.035f)
-                            .size(w * 0.34f, h * 0.07f).testTag("space-voice-hold-waveform"))
+                        VoiceHoldWaveform(Modifier.offset(x = w * 0.33f, y = h * 0.19f - h * 0.07f)
+                            .size(w * 0.34f, h * 0.14f).testTag("space-voice-hold-waveform"))
                         VoiceWing("撤回输入", null, left = true, armed = state.holdAction == -1, retract = true,
                             idleColor = wingColor, accent = accent, textColor = textColor, isDark = isDark,
                             modifier = Modifier.offset(x = -w * 0.06f, y = wingY).size(wingW, wingH)
@@ -226,27 +229,40 @@ private val WAVE_CYAN = Color(0xFF1ABCE2)
 private val WAVE_BLUE = Color(0xFF2F9EFA)
 private val WAVE_INDIGO = Color(0xFF4D7EFF)
 
-/** 21 根圆头竖条，青→蓝→靛渐变，中间略高，高度跟随实时音量；没有无限动画。 */
+/** 21 根圆头竖条，青→蓝→靛渐变（颜色位置不变）：画布约面板高 14%，静音约 12%，
+ * 正常说话 70–100%；每根错开起伏，升得快、落得慢。只在按住面板显示时走帧。 */
 @Composable
 private fun VoiceHoldWaveform(modifier: Modifier = Modifier) {
     val levelSource = LocalKeyGapLightVoice.current
-    // 音量在组合里读并平滑（90ms tween）：振幅帧约 80ms 一跳，直接画会抖；
-    // drawBehind 里只用平滑后的 level，不再读原始音量。
     val rawLevel = (levelSource?.invoke() ?: 0f).coerceIn(0f, 1f)
-    val level by animateFloatAsState(rawLevel, tween(90), label = "voiceWaveLevel")
+    // 升快落慢：变大 60ms 跟上，变小 300ms 慢慢落。
+    var shown by remember { mutableFloatStateOf(0f) }
+    val rising = rawLevel > shown
+    val level by animateFloatAsState(
+        rawLevel, tween(if (rising) 60 else 300), label = "voiceWaveLevel",
+    )
+    LaunchedEffect(level) { shown = level }
+    var tick by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameMillis { tick = it / 1000f }
+        }
+    }
     Box(modifier.drawBehind {
         val barW = size.width * 0.027f
         val gap = (size.width - WAVE_BARS * barW) / (WAVE_BARS - 1)
-        val minH = size.height * 0.36f
-        val maxH = size.height * 0.8f
-        val drive = 0.35f + 0.65f * level
         for (i in 0 until WAVE_BARS) {
             val t = i / (WAVE_BARS - 1f)
             val d = (i - (WAVE_BARS - 1) / 2f) / 5f
-            val barH = minH + (maxH - minH) * (0.45f + 0.55f * exp(-d * d)) * drive
+            // 每根错开：相位随位置走，形状 0.7–1.0，中间略高。
+            val stagger = 0.82f + 0.18f * sin(tick * 9f + i * 0.9f)
+            val shape = (0.7f + 0.3f * exp(-d * d)) * stagger
+            val fraction = (0.12f + level * 0.88f * shape).coerceIn(0.12f, 1f)
+            val barH = size.height * fraction
             val color = if (t < 0.5f) lerp(WAVE_CYAN, WAVE_BLUE, t * 2f) else lerp(WAVE_BLUE, WAVE_INDIGO, (t - 0.5f) * 2f)
             drawRoundRect(color, topLeft = Offset(i * (barW + gap), (size.height - barH) / 2f),
                 size = Size(barW, barH), cornerRadius = CornerRadius(barW / 2f, barW / 2f))
         }
     })
 }
+

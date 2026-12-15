@@ -79,11 +79,11 @@ class SettingsSearchTest {
             "打 @ 时给邮箱后缀")
         for (title in chinese) SettingsSearchIndex.single { it.title == title }.let {
             assertEquals(title, SettingsRoutes.ChineseInput, it.target)
-            assertEquals(title, "更多设置 › 语言与方案 › 中文输入", it.path)
+            assertEquals(title, "高级设置 › 键盘 › 中文输入", it.path)
         }
         for (title in english) SettingsSearchIndex.single { it.title == title }.let {
             assertEquals(title, SettingsRoutes.EnglishInput, it.target)
-            assertEquals(title, "更多设置 › 语言与方案 › 英文输入", it.path)
+            assertEquals(title, "高级设置 › 键盘 › 英文输入", it.path)
         }
         assertEquals(SettingsRoutes.ChineseInput, settingsJumpEntry("语言与方案 › 中文输入")?.target)
     }
@@ -135,7 +135,7 @@ class SettingsSearchTest {
     @Test fun everySettingLivesInOnePlaceUnderTheNewGroups() {
         val dup = SettingsSearchIndex.groupBy { it.title }.filterValues { it.size > 1 }.keys
         assertTrue("重复：$dup", dup.isEmpty())
-        val groups = setOf("设置", "更多设置")
+        val groups = setOf("设置", "高级设置")
         val stray = SettingsSearchIndex.filter { it.path.substringBefore(" › ") !in groups }.map { it.title }
         assertTrue("不在新分组下：$stray", stray.isEmpty())
     }

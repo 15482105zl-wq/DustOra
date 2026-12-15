@@ -59,18 +59,18 @@ import com.kingzcheung.xime.settings.SettingsPreferences
 
 /** 「屏蔽外放音」一行：右边写当前选的，点开单选框（样式同首页「界面语言」）。 */
 @Composable
-private fun VoiceOtherAudioItem() {
+internal fun VoiceOtherAudioItem() {
     val context = LocalContext.current
     var current by remember { mutableStateOf(SettingsPreferences.getSttOtherAudio(context)) }
     var picking by remember { mutableStateOf(false) }
-    SettingsItem(icon = Icons.AutoMirrored.TwoTone.VolumeOff, title = "屏蔽外放音",
-        subtitle = "说话时压低或暂停正在放的音乐、视频", status = current.label, onClick = { picking = true })
+    SettingsItem(icon = Icons.AutoMirrored.TwoTone.VolumeOff, title = "屏蔽外放音方式",
+        subtitle = "说话时压低或暂停正在放的音乐、视频", status = (if (current == VoiceOtherAudio.OFF) SettingsPreferences.getSttOtherAudioBeforeOff(context) else current).label, onClick = { picking = true })
     if (picking) AlertDialog(
         onDismissRequest = { picking = false },
-        title = { Text("屏蔽外放音") },
+        title = { Text("屏蔽外放音方式") },
         text = {
             Column {
-                VoiceOtherAudio.entries.forEach { mode ->
+                VoiceOtherAudio.entries.filter { it != VoiceOtherAudio.OFF }.forEach { mode ->
                     val choose = {
                         picking = false
                         if (mode != current) { current = mode; SettingsPreferences.setSttOtherAudio(context, mode) }
@@ -108,7 +108,7 @@ fun SpeechToTextSettingsContent(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("语音转文本", style = MaterialTheme.typography.titleMedium,
@@ -122,7 +122,7 @@ fun SpeechToTextSettingsContent(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
                 ),
             )
@@ -150,16 +150,10 @@ fun SpeechToTextSettingsContent(
                 // 原名「开车连续语音」：开车只是用户举的例子（11-12），改叫连续语音、换掉汽车图标；设置键名不变。
                 if (sttEnabled) {
                     // 屏蔽外放音：用户 11-04 要的，选项照他的截图，默认不屏蔽（VoiceAudioFocus）。
-                    VoiceOtherAudioItem()
                     var pillResume by remember { mutableStateOf(SettingsPreferences.isSttPillResume(context)) }
                     SettingsToggleItem(icon = Icons.TwoTone.RecordVoiceOver, title = "连续语音",
                         subtitle = "发完消息后在同一个输入框里接着听",
                         checked = pillResume, onCheckedChange = { pillResume = it; SettingsPreferences.setSttPillResume(context, it) })
-                    // #309：骑车等手不方便时戴蓝牙耳机说话。默认关，用手机麦克风。
-                    var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
-                    SettingsToggleItem(icon = Icons.TwoTone.RecordVoiceOver, title = "用蓝牙耳机的麦克风",
-                        subtitle = "连着蓝牙耳机时用耳机收音；说话时耳机里的音乐会暂时变成通话音质",
-                        checked = bluetoothMic, onCheckedChange = { bluetoothMic = it; SettingsPreferences.setSttBluetoothMic(context, it) })
                     // 方言（2026-12-10 精简改版第三轮，豆包有）：中文语音识别按方言解码；粤语走 SenseVoice 的 yue，
                     // 普通话仍是 zh。只影响中文语音，其他语言不变。
                     var dialect by remember { mutableStateOf(SettingsPreferences.getVoiceDialect(context)) }
@@ -179,15 +173,13 @@ fun SpeechToTextSettingsContent(
                     onClick = onNavigateToSetupGuide, showArrow = true)
             }
 
-            SettingsSection(title = "语音标点") { SpeechPunctuationSettings() }
-
             SettingsSection(title = "口水词去除") { SpeechFillerSettings() }
 
             SettingsSection(title = "数字") { SpeechNumberSettings() }
 
             SettingsSection(title = "纠错") { SpeechCorrectionSettings() }
 
-            SettingsSection(title = "说完即发") { SpeechAutoSendSettings() }
+            SettingsSection(title = "说完即发等待") { SpeechAutoSendSettings(showSwitch = false) }
 
             if (OfflineAsrSettings.isSupported()) {
                 // 一律用本地模型，不再有在线语音选项。

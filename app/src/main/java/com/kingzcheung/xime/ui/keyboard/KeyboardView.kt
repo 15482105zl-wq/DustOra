@@ -252,6 +252,8 @@ fun KeyboardView(
     voiceAutoSendCountdownState: State<Long?> = remember { mutableStateOf(null) },
     /** 语音纠错自动记忆提示（错词 to 正词）；null 时不显示。 */
     voiceCorrectionPromptState: State<Pair<String, String>?> = remember { mutableStateOf(null) },
+    /** 语音整理入口：0 不显示，1 可整理，2 已整理可撤回。 */
+    voiceCleanupState: State<Int> = remember { mutableStateOf(0) },
     voiceSpectrumState: State<FloatArray> = remember { mutableStateOf(FloatArray(16)) },
     /**
      * 非按键交互（符号/表情面板、菜单栏、候选栏按钮等）的振动钩子。
@@ -498,8 +500,18 @@ fun KeyboardView(
     // 键缝动效的语音音量条：只交给光层一个取音量的函数，音量在光层里读，变了不重组键盘。没在听时是 0。
     val gapLightListening = androidx.compose.runtime.rememberUpdatedState(
         state.voiceRecognitionState == com.kingzcheung.xime.speech.RecognitionState.LISTENING)
+    val gapLightBusy = androidx.compose.runtime.rememberUpdatedState(
+        state.voiceRecognitionState == com.kingzcheung.xime.speech.RecognitionState.PROCESSING)
     val gapLightVoice: () -> Float = remember(voiceAmplitudeState) {
-        { if (gapLightListening.value) microphoneLevel(voiceAmplitudeState.value) else 0f }
+        {
+            when {
+                gapLightListening.value -> microphoneLevel(voiceAmplitudeState.value)
+                // 模型加载中按住也动：给一个呼吸的非 0 音量，只影响波纹显示。
+                gapLightBusy.value -> 0.3f + 0.15f * kotlin.math.sin(
+                    System.currentTimeMillis() / 180.0).toFloat()
+                else -> 0f
+            }
+        }
     }
     val inlineMotionScope = rememberCoroutineScope()
     val inlineEditor = remember(state.inputSessionId) { InlineQuickActionEditor(inlineMotionScope) }
@@ -3176,7 +3188,7 @@ fun KeyboardView(
             KeyboardForgetUndoLayer(message, keyTextColor, keyboardBgColor, callbacks.onUndoForget, callbacks.onDismissForgetUndo)
         }
         KeyboardVoicePostLayer(voiceAutoSendCountdownState.value, voiceCorrectionPromptState.value,
-            keyTextColor, keyboardBgColor, callbacks)
+            voiceCleanupState.value, keyTextColor, keyboardBgColor, callbacks)
 
         // 点了还在部署的方案：这块键盘就是那个方案在加载，和「正在加载词库」同一个样子，好了自动换上。
         // 不再在别的键盘上方挂一行一直转的提示：翻到数字、符号、手写、语音、英文时不显示；点「先不换」留在原来的键盘
@@ -4349,11 +4361,12 @@ internal fun androidx.compose.foundation.layout.BoxScope.KeyboardForgetUndoLayer
 private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoicePostLayer(
     countdownMs: Long?,
     correction: Pair<String, String>?,
+    cleanup: Int,
     keyTextColor: Color,
     keyboardBgColor: Color,
     callbacks: KeyboardCallbacks,
 ) {
-    if (countdownMs == null && correction == null) return
+    if (countdownMs == null && correction == null && cleanup == 0) return
     Box(Modifier.matchParentSize().then(Modifier.zIndex(21f))) {
         if (countdownMs != null) {
             val progress = remember(countdownMs) { androidx.compose.animation.core.Animatable(1f) }
@@ -4376,27 +4389,85 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoicePostLayer(
                 )
             }
         }
-        if (correction != null) {
-            Row(Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 4.dp)
-                .padding(bottom = 8.dp)
-                .background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
-                .padding(start = 12.dp, top = 4.dp, bottom = 4.dp).testTag("voice-correction-memory"),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text("记住 ${correction.first}→${correction.second}？",
-                        color = keyTextColor, fontSize = 13.sp, maxLines = 1)
-                    Text("之后识别出『${correction.first}』都会换成『${correction.second}』",
-                        color = keyTextColor.copy(alpha = 0.55f), fontSize = 11.sp, maxLines = 1,
-                        modifier = Modifier.testTag("voice-correction-memory-hint"))
-                }
-                TextButton(onClick = { callbacks.onConfirmVoiceCorrection?.invoke() },
-                    modifier = Modifier.testTag("voice-correction-memory-confirm")) {
-                    Text("记住", color = keyTextColor, fontSize = 13.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                }
-                TextButton(onClick = { callbacks.onDismissVoiceCorrection?.invoke() },
-                    modifier = Modifier.testTag("voice-correction-memory-dismiss")) {
-                    Text("关闭", color = keyTextColor, fontSize = 13.sp)
+        // 纠错记忆和整理入口浮在键盘上方（参照 QuickSendFormArea 的 Popup，不抢焦点、
+        // 不盖键；竖屏、横屏、悬浮都完整可见，键盘收起随组合消失）。倒计时条不动。
+        if (correction != null || cleanup != 0) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val gap = with(density) { 8.dp.roundToPx() }
+            val position = remember(gap) { object : androidx.compose.ui.window.PopupPositionProvider {
+                override fun calculatePosition(
+                    anchorBounds: androidx.compose.ui.unit.IntRect,
+                    windowSize: androidx.compose.ui.unit.IntSize,
+                    layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                    popupContentSize: androidx.compose.ui.unit.IntSize,
+                ): androidx.compose.ui.unit.IntOffset = androidx.compose.ui.unit.IntOffset(
+                    (anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2)
+                        .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+                    (anchorBounds.top - popupContentSize.height - gap)
+                        .coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)),
+                )
+            } }
+            androidx.compose.ui.window.Popup(
+                popupPositionProvider = position,
+                properties = androidx.compose.ui.window.PopupProperties(
+                    focusable = false, dismissOnBackPress = false,
+                    dismissOnClickOutside = false, clippingEnabled = false,
+                ),
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 8.dp)
+                        .widthIn(max = 640.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (correction != null) Row(
+                        Modifier.background(keyboardBgColor.copy(alpha = 0.97f), RoundedCornerShape(12.dp))
+                            .padding(start = 14.dp, top = 4.dp, bottom = 4.dp, end = 4.dp)
+                            .testTag("voice-correction-memory"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                            Text("记住 ${correction.first}→${correction.second}？",
+                                color = keyTextColor, fontSize = 13.sp, maxLines = 1)
+                            Text("之后识别出『${correction.first}』都会换成『${correction.second}』",
+                                color = keyTextColor.copy(alpha = 0.55f), fontSize = 11.sp, maxLines = 1,
+                                modifier = Modifier.testTag("voice-correction-memory-hint"))
+                        }
+                        TextButton(onClick = { callbacks.onConfirmVoiceCorrection?.invoke() },
+                            modifier = Modifier.testTag("voice-correction-memory-confirm")) {
+                            Text("记住", color = keyTextColor, fontSize = 13.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        }
+                        TextButton(onClick = { callbacks.onDismissVoiceCorrection?.invoke() },
+                            modifier = Modifier.testTag("voice-correction-memory-dismiss")) {
+                            Text("关闭", color = keyTextColor, fontSize = 13.sp)
+                        }
+                    }
+                    if (cleanup != 0) Row(
+                        Modifier.background(keyboardBgColor.copy(alpha = 0.97f), RoundedCornerShape(12.dp))
+                            .padding(start = 14.dp, top = 4.dp, bottom = 4.dp, end = 4.dp)
+                            .testTag("voice-cleanup"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (cleanup == 1) "整理一下这句话？" else "已整理",
+                            color = keyTextColor, fontSize = 13.sp, maxLines = 1)
+                        if (cleanup == 1) TextButton(
+                            onClick = { callbacks.onVoiceCleanup?.invoke() },
+                            modifier = Modifier.testTag("voice-cleanup-apply"),
+                        ) {
+                            Text("整理", color = keyTextColor, fontSize = 13.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        } else TextButton(
+                            onClick = { callbacks.onUndoVoiceCleanup?.invoke() },
+                            modifier = Modifier.testTag("voice-cleanup-undo"),
+                        ) {
+                            Text("撤回", color = keyTextColor, fontSize = 13.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        }
+                        TextButton(onClick = { callbacks.onDismissVoiceCleanup?.invoke() },
+                            modifier = Modifier.testTag("voice-cleanup-dismiss")) {
+                            Text("关闭", color = keyTextColor, fontSize = 13.sp)
+                        }
+                    }
                 }
             }
         }

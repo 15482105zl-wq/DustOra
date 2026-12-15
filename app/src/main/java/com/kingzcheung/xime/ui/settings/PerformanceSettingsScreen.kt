@@ -173,7 +173,7 @@ fun PerformanceSettingsContent(onBack: () -> Unit, onOpenSetupGuide: (() -> Unit
     var cpuRetested by remember { mutableStateOf(false) }
     // 语音关着时不开麦，模型不加载：两个语音滑条不显示，常驻的语音模型也不算开销（存的值不变）。
     val speech = remember { SettingsPreferences.isSttEnabled(context) }
-    // 二次校正只有「两遍识别」的语音模型才有（SherpaSpeechEngine.hasRefinement）；所有语言都只用一个模型时
+    // 再认一遍只有「两遍识别」的语音模型才有（SherpaSpeechEngine.hasRefinement）；所有语言都只用一个模型时
     // 这一项不起作用，就不显示（用户 11-01），存的值不变。读不出来时照常显示。
     val hasSecondPass = speech && remember {
         runCatching {
@@ -255,14 +255,14 @@ fun PerformanceSettingsContent(onBack: () -> Unit, onOpenSetupGuide: (() -> Unit
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("性能与省电") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface,
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onSurface),
             )
         },
@@ -320,7 +320,7 @@ fun PerformanceSettingsContent(onBack: () -> Unit, onOpenSetupGuide: (() -> Unit
                     // 分档横条，与「输入体验」里长按时长等设置同一样式：标题写当前值，下面一行说明，再是分档滑块。
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (hasSecondPass) {
-                            IdleLevelSlider("语音二次校正空闲后释放", settings.speechRefinerIdleMinutes,
+                            IdleLevelSlider("语音再认一遍空闲后释放", settings.speechRefinerIdleMinutes,
                                 "释放后再用时稍慢",
                                 "speech-refiner-idle-slider") { custom(settings.copy(speechRefinerIdleMinutes = it)) }
                             HorizontalDivider(Modifier.padding(vertical = 8.dp))

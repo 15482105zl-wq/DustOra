@@ -1,0 +1,572 @@
+package com.kingzcheung.xime.ui.settings
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.kingzcheung.xime.model.ModelDownloadState
+import com.kingzcheung.xime.model.ModelManager
+import com.kingzcheung.xime.settings.SettingsPreferences
+import com.kingzcheung.xime.speech.AsrModelManager
+import com.kingzcheung.xime.speech.SpeechModelCatalog
+import com.kingzcheung.xime.speech.SpeechModelSelection
+import com.kingzcheung.xime.speech.VoiceOtherAudio
+import com.kingzcheung.xime.ui.i18n.Text
+import com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences
+import com.kingzcheung.xime.ui.theme.settingsLiquidGlass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * 2.0.9 设置最简版：首页一屏，语音/键盘/皮肤/剪贴板四页只留常用项，其余全进高级设置。
+ * 首页和所有子页同一套液态玻璃卡片（[settingsLiquidGlass]）加柔和渐变底；
+ * Android 13 以下半透明降级，省电时关折射。功能不删、用户设置不变，搜索可达每一项。
+ */
+
+/** 柔和渐变底：深浅都从主题色派生，对比够、滚动只画一次背景。 */
+@Composable
+internal fun Modifier.settingsGlassBackground(): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val top = if (dark) scheme.surface else Color(0xFFF2F6FA)
+    val bottom = if (dark) scheme.surfaceContainerLow else Color(0xFFE3EEF6)
+    val glow = scheme.primary.copy(alpha = if (dark) 0.10f else 0.08f)
+    return background(Brush.verticalGradient(listOf(top, bottom)))
+        .background(Brush.radialGradient(listOf(glow, Color.Transparent)))
+}
+
+/** 一张液态玻璃卡片：半透明底加亮边，内容在里面。 */
+@Composable
+internal fun SettingsGlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val fill = if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.72f)
+        else Color.White.copy(alpha = 0.78f)
+    Box(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(fill)
+            .settingsLiquidGlass(20.dp)
+    ) { Column { content() } }
+}
+
+@Composable
+internal fun SimpleDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    )
+}
+
+/** 一行：左边短名，右边状态字和箭头。说明只给删数据、联网下载、权限三类。 */
+@Composable
+internal fun SimpleRow(
+    title: String,
+    subtitle: String? = null,
+    status: String? = null,
+    arrow: Boolean = true,
+    anchor: String = title,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.settingsSearchAnchor(anchor).fillMaxWidth().clickable(onClick = onClick)
+            .heightIn(min = 58.dp).padding(horizontal = 20.dp, vertical = 12.dp)
+            .testTag("simple-row:$anchor"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            if (subtitle != null) Text(
+                subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (status != null) Text(
+            status, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (arrow) {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SimpleToggleRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    anchor: String = title,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.settingsSearchAnchor(anchor).fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .heightIn(min = 58.dp).padding(horizontal = 20.dp, vertical = 12.dp)
+            .testTag("simple-toggle:$anchor"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            if (subtitle != null) Text(
+                subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange, colors = settingsSwitchColors())
+    }
+}
+
+/** 子页外壳：渐变底加标题栏，内容滚动。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SimpleSettingsScaffold(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Scaffold(
+        containerColor = Color.Transparent,
+        modifier = Modifier.fillMaxSize().settingsGlassBackground(),
+        topBar = {
+            TopAppBar(
+                title = { Text(title, fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) { content() }
+    }
+}
+
+/** 单选弹框：选项短名，选中打点。 */
+@Composable
+internal fun <T> SimpleChoiceDialog(
+    title: String,
+    options: List<Pair<T, String>>,
+    current: T,
+    onPick: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { (value, label) ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .clickable { onPick(value) }
+                            .testTag("simple-choice:$label"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = value == current, onClick = { onPick(value) })
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            label, style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (value == current) FontWeight.Medium else FontWeight.Normal,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+/** 键盘页：九键/全键/手写一个选项，加简繁、模糊音。 */
+@Composable
+fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
+    val context = LocalContext.current
+    val input = rememberKeyboardInputPreferences()
+    var schema by remember { mutableStateOf(SettingsPreferences.getCurrentSchema(context)) }
+    var pickingLayout by remember { mutableStateOf(false) }
+    var pickingScript by remember { mutableStateOf(false) }
+    val layoutLabel = when (schema) {
+        "t9_pinyin" -> "九键"
+        "handwriting" -> "手写"
+        else -> "全键"
+    }
+    SimpleSettingsScaffold("键盘", onBack) {
+        SettingsGlassCard {
+            SimpleRow("键盘", status = layoutLabel, anchor = "九键全键手写") { pickingLayout = true }
+            SimpleDivider()
+            SimpleRow(
+                "简繁", status = if (input.traditionalOutput) "繁体" else "简体", anchor = "简繁",
+            ) { pickingScript = true }
+            SimpleDivider()
+            SimpleRow("模糊音", anchor = "模糊音") { onNavigateToRoute(SettingsRoutes.ChineseInput) }
+        }
+    }
+    if (pickingLayout) SimpleChoiceDialog(
+        title = "键盘",
+        options = listOf("t9_pinyin" to "九键", "rime_ice" to "全键", "handwriting" to "手写"),
+        current = when (schema) { "t9_pinyin" -> "t9_pinyin"; "handwriting" -> "handwriting"; else -> "rime_ice" },
+        onPick = { picked ->
+            pickingLayout = false
+            if (picked != schema) {
+                schema = picked
+                SettingsPreferences.setCurrentSchema(context, picked)
+            }
+        },
+        onDismiss = { pickingLayout = false },
+    )
+    if (pickingScript) SimpleChoiceDialog(
+        title = "简繁",
+        options = listOf(false to "简体", true to "繁体"),
+        current = input.traditionalOutput,
+        onPick = { traditional ->
+            pickingScript = false
+            input.copy(traditionalOutput = traditional).save(context)
+        },
+        onDismiss = { pickingScript = false },
+    )
+}
+
+/** 皮肤页：主题颜色、深浅色、按键字号、候选字号，点开到对应处。 */
+@Composable
+fun SimpleSkinContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
+    val context = LocalContext.current
+    val jump = LocalSettingsJump.current
+    val darkMode = SettingsPreferences.getDarkMode(context)
+    val darkLabel = when (darkMode) { 0 -> "浅色"; 1 -> "深色"; else -> "跟随系统" }
+    fun go(entry: SettingsSearchEntry) {
+        if (jump != null) jump(entry) else onNavigateToRoute(entry.target)
+    }
+    SimpleSettingsScaffold("皮肤", onBack) {
+        SettingsGlassCard {
+            SimpleRow("主题颜色", anchor = "主题颜色") {
+                go(SettingsSearchEntry("配色方案", "皮肤", SettingsRoutes.Theme, anchor = "配色方案"))
+            }
+            SimpleDivider()
+            SimpleRow("深浅色", status = darkLabel, anchor = "深浅色") {
+                go(SettingsSearchEntry("显示模式", "皮肤", SettingsRoutes.Theme, anchor = "显示模式"))
+            }
+            SimpleDivider()
+            SimpleRow("按键字号", anchor = "按键字号") {
+                go(SettingsSearchEntry("按键字号", "皮肤", SettingsRoutes.Theme, anchor = "按键字号"))
+            }
+            SimpleDivider()
+            SimpleRow("候选字号", anchor = "候选字号") {
+                go(
+                    SettingsSearchEntry(
+                        "候选字大小", "皮肤", "${SettingsRoutes.LayoutDisplay}?page=candidates",
+                        anchor = "候选字大小",
+                    )
+                )
+            }
+        }
+    }
+}
+
+/** 剪贴板页：记录开关、验证码自动复制、清空记录。 */
+@Composable
+fun SimpleClipboardContent(onBack: () -> Unit) {
+    val context = LocalContext.current
+    var record by remember { mutableStateOf(SettingsPreferences.isClipboardRecordEnabled(context)) }
+    var confirmingClear by remember { mutableStateOf(false) }
+    SimpleSettingsScaffold("剪贴板", onBack) {
+        SettingsGlassCard {
+            SimpleToggleRow("记录剪贴板", checked = record, anchor = "记录剪贴板") {
+                record = it
+                SettingsPreferences.setClipboardRecordEnabled(context, it)
+            }
+            SimpleDivider()
+            VerificationCodeSimpleRow()
+            SimpleDivider()
+            SimpleRow("清空记录", subtitle = "清空后不能恢复", anchor = "清空记录") {
+                confirmingClear = true
+            }
+        }
+    }
+    if (confirmingClear) AlertDialog(
+        onDismissRequest = { confirmingClear = false },
+        title = { Text("清空记录") },
+        text = { Text("清空后不能恢复。") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmingClear = false
+                com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(context).clearAll()
+            }) { Text("清空") }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmingClear = false }) { Text("取消") }
+        },
+    )
+}
+
+/** 验证码自动复制：打开才申请短信权限，下面写明需要短信权限。 */
+@Composable
+private fun VerificationCodeSimpleRow() {
+    val context = LocalContext.current
+    fun hasPermission() = ContextCompat.checkSelfPermission(
+        context, Manifest.permission.RECEIVE_SMS,
+    ) == PackageManager.PERMISSION_GRANTED
+    var enabled by remember {
+        mutableStateOf(SettingsPreferences.isSmsCodeEnabled(context) && hasPermission())
+    }
+    var denied by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        denied = !granted
+        enabled = granted
+        SettingsPreferences.setSmsCodeEnabled(context, granted)
+    }
+    Column {
+        SimpleToggleRow(
+            "验证码自动复制", subtitle = "需要短信权限", checked = enabled, anchor = "验证码自动复制",
+        ) { checked ->
+            denied = false
+            if (checked && !hasPermission()) launcher.launch(Manifest.permission.RECEIVE_SMS)
+            else {
+                enabled = checked
+                SettingsPreferences.setSmsCodeEnabled(context, checked)
+            }
+        }
+        if (denied) Text(
+            "未获得短信权限。请在系统设置里允许 DustOra 接收短信，再回到这里。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+    }
+}
+
+/**
+ * 语音页：高准确模式、常说的词、标点、说完即发、屏蔽外放音、蓝牙耳机麦克风。
+ * 高准确 = 中文说完后用 X-ASR 再认一遍；没下载时开开关先提示下载约 136MB，
+ * 下载好默认启用，用户自己选过识别方式的不改。屏蔽外放音这里只开关，
+ * 压低还是暂停在高级设置里选，老选择保持。
+ */
+@Composable
+fun SimpleVoiceContent(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val manager = remember { AsrModelManager(context) }
+    val downloads by ModelManager.downloadStates.collectAsState()
+    var xasrReady by remember { mutableStateOf<Boolean?>(null) }
+    var finalizer by remember { mutableStateOf(SettingsPreferences.getSttWholeFinalizer(context)) }
+    var wholeSentence by remember { mutableStateOf(SettingsPreferences.isSttWholeSentence(context)) }
+    var confirmingDownload by remember { mutableStateOf(false) }
+    var editingWords by remember { mutableStateOf(false) }
+    var punctuationOpen by remember { mutableStateOf(false) }
+    var autoSend by remember { mutableStateOf(SettingsPreferences.isSttAutoSend(context)) }
+    var otherAudio by remember { mutableStateOf(SettingsPreferences.getSttOtherAudio(context)) }
+    var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
+
+    fun applyHighAccuracy(on: Boolean) {
+        if (on) {
+            finalizer = SpeechModelCatalog.XASR
+            SettingsPreferences.setSttWholeFinalizer(context, SpeechModelCatalog.XASR)
+            val mode = manager.getSelectedModelId(com.kingzcheung.xime.settings.InputLanguage.CHINESE)
+            val (nextMode, whole) = SpeechModelSelection.applyFinish(
+                mode, chinese = true, finish = SpeechModelSelection.Finish.WHOLE,
+            )
+            manager.setModel(nextMode, com.kingzcheung.xime.settings.InputLanguage.CHINESE)
+            whole?.let {
+                wholeSentence = it
+                SettingsPreferences.setSttWholeSentence(context, it)
+            }
+        } else {
+            finalizer = SpeechModelCatalog.SENSEVOICE
+            SettingsPreferences.setSttWholeFinalizer(context, SpeechModelCatalog.SENSEVOICE)
+        }
+    }
+
+    LaunchedEffect(downloads) {
+        val ready = withContext(Dispatchers.IO) {
+            runCatching { manager.isXasrReady() }.getOrDefault(false)
+        }
+        xasrReady = ready
+        // 下载好默认启用：没选过识别方式、且说完后再认一遍本来就开着的人才自动开，
+        // 用户自己选过的不动。
+        if (ready && !SettingsPreferences.hasSttWholeFinalizerChoice(context) &&
+            finalizer != SpeechModelCatalog.XASR && wholeSentence
+        ) applyHighAccuracy(true)
+    }
+    val downloadState = downloads[SpeechModelCatalog.XASR]
+    val downloading = downloadState is ModelDownloadState.Downloading
+    val highAccuracyOn = xasrReady == true && finalizer == SpeechModelCatalog.XASR && wholeSentence
+    val highAccuracySubtitle = when {
+        downloading -> {
+            val percent = ((downloadState as ModelDownloadState.Downloading).progress * 100).toInt()
+            "正在下载 $percent%"
+        }
+        xasrReady == false -> "需下载约 136MB，建议 Wi-Fi"
+        else -> null
+    }
+
+    SimpleSettingsScaffold("语音", onBack) {
+        SettingsGlassCard {
+            SimpleToggleRow(
+                "高准确模式", subtitle = highAccuracySubtitle,
+                checked = highAccuracyOn, anchor = "高准确模式",
+            ) { checked ->
+                if (!checked) applyHighAccuracy(false)
+                else if (xasrReady == true) applyHighAccuracy(true)
+                else confirmingDownload = true
+            }
+            SimpleDivider()
+            SimpleRow("常说的词", anchor = "常说的词") { editingWords = true }
+            SimpleDivider()
+            Row(
+                Modifier.settingsSearchAnchor("标点").fillMaxWidth()
+                    .clickable { punctuationOpen = !punctuationOpen }
+                    .heightIn(min = 58.dp).padding(horizontal = 20.dp, vertical = 12.dp)
+                    .testTag("simple-row:标点"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "标点", style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    if (punctuationOpen) Icons.Filled.KeyboardArrowUp
+                    else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = if (punctuationOpen) "收起" else "展开",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (punctuationOpen) SpeechPunctuationSettings()
+            SimpleDivider()
+            SimpleToggleRow("说完即发", checked = autoSend, anchor = "说完即发") {
+                autoSend = it
+                SettingsPreferences.setSttAutoSend(context, it)
+            }
+            SimpleDivider()
+            SimpleToggleRow(
+                "屏蔽外放音", checked = otherAudio != VoiceOtherAudio.OFF, anchor = "屏蔽外放音",
+            ) { checked ->
+                // 开：恢复老选择（压低/暂停在高级设置里选，没选过默认压低）；关：不屏蔽。
+                val next = if (!checked) VoiceOtherAudio.OFF
+                    else SettingsPreferences.getSttOtherAudioBeforeOff(context)
+                otherAudio = next
+                SettingsPreferences.setSttOtherAudio(context, next)
+            }
+            SimpleDivider()
+            SimpleToggleRow("蓝牙耳机麦克风", checked = bluetoothMic, anchor = "蓝牙耳机麦克风") {
+                bluetoothMic = it
+                SettingsPreferences.setSttBluetoothMic(context, it)
+            }
+        }
+    }
+
+    if (confirmingDownload) AlertDialog(
+        onDismissRequest = { confirmingDownload = false },
+        title = { Text("高准确模式") },
+        text = { Text("需下载约 136MB，建议 Wi-Fi。") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmingDownload = false
+                ModelManager.getModel(SpeechModelCatalog.XASR)?.let {
+                    ModelManager.downloadModelInBackground(context, it)
+                }
+            }) { Text("下载") }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmingDownload = false }) { Text("取消") }
+        },
+    )
+    if (editingWords) ManualVoiceWordsDialog(onDismiss = { editingWords = false })
+}
+
+/** 常说的词：每行一个，写进现有 VoiceWords 用户词，识别时优先参考。 */
+@Composable
+private fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var text by remember { mutableStateOf(SettingsPreferences.getSttManualWords(context)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("常说的词") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("每行一个词") },
+                minLines = 4,
+                maxLines = 10,
+                modifier = Modifier.fillMaxWidth().testTag("manual-voice-words"),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                SettingsPreferences.setSttManualWords(context, text)
+                com.kingzcheung.xime.service.VoiceUserWords.refreshNow(context)
+                onDismiss()
+            }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}

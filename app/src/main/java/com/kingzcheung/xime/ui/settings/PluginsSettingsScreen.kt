@@ -105,7 +105,7 @@ fun PluginsSettingsContent(
     onNavigateToSpeechToText: () -> Unit = {},
 ) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("插件管理") },
@@ -124,7 +124,7 @@ fun PluginsSettingsContent(
                     InstalledPluginActions()
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
                 ),
             )

@@ -77,14 +77,17 @@ fun SettingsSection(
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(bottom = 8.dp)
         )
+        // 2.0.9：所有子页卡片和首页同一套液态玻璃（半透明底加亮边，13 以下降级）。
+        val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
+                .com.kingzcheung.xime.ui.theme.settingsLiquidGlass(20.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f),
             shadowElevation = 0.dp
         ) {
-            Column(Modifier.settingsSearchAnchor(searchKey)
-                .visualMaterial(VisualStyles.current, 12.dp, level = com.kingzcheung.xime.ui.theme.MaterialLevel.RAISED), content = content)
+            Column(Modifier.settingsSearchAnchor(searchKey), content = content)
         }
     }
 }

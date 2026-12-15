@@ -98,7 +98,7 @@ fun SettingsScreen(
     NavHost(
         navController = navController,
         startDestination = startDestination,
-        modifier = Modifier.menuSwipeBack(entry, if (back != null && entry != null && entry?.destination?.route != SettingsRoutes.Main) {
+        modifier = Modifier.settingsGlassBackground().menuSwipeBack(entry, if (back != null && entry != null && entry?.destination?.route != SettingsRoutes.Main) {
             { if (back.hasEnabledCallbacks()) back.onBackPressed() }
         } else null),
         enterTransition = { if (motion) SettingsPageMotion.enter else EnterTransition.None },
@@ -316,8 +316,28 @@ fun SettingsScreen(
         composable(SettingsRoutes.Other) {
             OtherSettingsContent(onBack = { navController.popBackStack() }, onNavigateToRoute = { navController.navigate(it) })
         }
+        composable(SettingsRoutes.SimpleKeyboard) {
+            SimpleKeyboardContent(onBack = { navController.popBackStack() },
+                onNavigateToRoute = { navController.navigate(it) })
+        }
+        composable(SettingsRoutes.SimpleVoice) {
+            SimpleVoiceContent(onBack = { navController.popBackStack() })
+        }
+        composable(SettingsRoutes.SimpleSkin) {
+            SimpleSkinContent(onBack = { navController.popBackStack() },
+                onNavigateToRoute = { navController.navigate(it) })
+        }
+        composable(SettingsRoutes.SimpleClipboard) {
+            SimpleClipboardContent(onBack = { navController.popBackStack() })
+        }
+        composable(SettingsRoutes.Advanced) {
+            AdvancedSettingsContent(onBack = { navController.popBackStack() },
+                onNavigateToRoute = { navController.navigate(it) })
+        }
+        // 旧「更多设置」深链落到高级设置，入口已取消。
         composable(SettingsRoutes.MoreSettings) {
-            MoreSettingsContent(onBack = { navController.popBackStack() }, onNavigateToRoute = { navController.navigate(it) })
+            AdvancedSettingsContent(onBack = { navController.popBackStack() },
+                onNavigateToRoute = { navController.navigate(it) })
         }
         composable(SettingsRoutes.Backup) {
             BackupSettingsContent(onBack = { navController.popBackStack() },

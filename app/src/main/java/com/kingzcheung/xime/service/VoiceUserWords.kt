@@ -18,6 +18,15 @@ internal object VoiceUserWords {
     private const val REFRESH_MS = 6 * 60 * 60 * 1000L
     private val running = AtomicBoolean(false)
 
+    /** 常说的词改了就马上重写（不等 6 小时）。 */
+    fun refreshNow(context: Context) {
+        val app = context.applicationContext ?: return
+        if (!running.compareAndSet(false, true)) return
+        Thread({
+            try { refresh(app) } catch (_: Throwable) { } finally { running.set(false) }
+        }, "VoiceUserWords").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
     fun refreshIfStale(context: Context) {
         val app = context.applicationContext ?: return
         val file = File(app.filesDir ?: return, VoiceWords.USER_FILE)
@@ -45,7 +54,10 @@ internal object VoiceUserWords {
         } finally { raw.delete() }
         // 用户词库暂时读不到（引擎在部署）时不覆盖已有文件，下次再试。
         if (learned == null && File(context.filesDir, VoiceWords.USER_FILE).isFile) return
-        val words = (own.filter(VoiceWords::eligible) + learned.orEmpty()).distinct()
+        // 常说的词（2.0.9 语音页手填）排最前面，识别时最先参考。
+        val manual = com.kingzcheung.xime.settings.SettingsPreferences.getSttManualWords(context)
+            .lineSequence().map { it.trim() }.filter(VoiceWords::eligible).toList()
+        val words = (manual + own.filter(VoiceWords::eligible) + learned.orEmpty()).distinct()
         val file = File(context.filesDir, VoiceWords.USER_FILE)
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, "${file.name}.tmp")

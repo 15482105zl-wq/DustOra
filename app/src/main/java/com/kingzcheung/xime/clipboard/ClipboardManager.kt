@@ -217,7 +217,11 @@ class ClipboardManager private constructor(private val context: Context) {
                 val clipKey = PrivateClipMemory.key(clipData.description.timestamp,
                     item.text ?: item.uri?.toString() ?: item.intent?.toUri(0))
                 val sensitive = clipData.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
-                val manualIncognito = com.kingzcheung.xime.settings.SettingsPreferences.isIncognito(context)
+                // 记录剪贴板关着（2.0.9）：和无痕一样不记进历史，系统复制粘贴照常；验证码自动复制不受影响。
+                val recordOff = !com.kingzcheung.xime.settings.SettingsPreferences.isClipboardRecordEnabled(context) &&
+                    clipData.description.label != VerificationCodeSmsReceiver.CLIP_LABEL
+                val manualIncognito = recordOff ||
+                    com.kingzcheung.xime.settings.SettingsPreferences.isIncognito(context)
                 val privacy = clipPrivacy(sensitive, live && com.kingzcheung.xime.settings.IncognitoState.passwordField,
                     manualIncognito || com.kingzcheung.xime.settings.IncognitoState.manual ||
                         com.kingzcheung.xime.settings.IncognitoState.clipboardSearch,

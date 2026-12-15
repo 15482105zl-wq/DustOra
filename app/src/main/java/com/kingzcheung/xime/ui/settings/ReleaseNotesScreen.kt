@@ -73,7 +73,7 @@ fun ReleaseNotesContent(onBack: () -> Unit) {
     val releasesPage = AppUpdateCatalog.releasesPage()
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("更新内容") },
@@ -83,7 +83,7 @@ fun ReleaseNotesContent(onBack: () -> Unit) {
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
                 ),
             )

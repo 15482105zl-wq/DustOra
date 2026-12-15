@@ -232,7 +232,7 @@ fun PluginConfigFormScreen(
         }
     } else {
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {
                 TopAppBar(
                     title = { Text(pluginName) },
@@ -245,7 +245,7 @@ fun PluginConfigFormScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
                         titleContentColor = MaterialTheme.colorScheme.onSurface
                     ),
                 )

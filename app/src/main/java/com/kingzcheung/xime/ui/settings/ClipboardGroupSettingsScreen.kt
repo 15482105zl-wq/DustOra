@@ -94,7 +94,7 @@ fun ClipboardGroupSettingsContent(onBack: () -> Unit) {
     val dragOrder = rememberDragOrder(tabs.keys.toList(), store::setTabOrder)
     val rows = dragOrder.order.mapNotNull(tabs::get)
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("剪贴板分组") },
@@ -104,7 +104,7 @@ fun ClipboardGroupSettingsContent(onBack: () -> Unit) {
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
                 ),
             )

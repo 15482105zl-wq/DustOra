@@ -73,7 +73,7 @@ import com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste
 @Composable
 fun ClipboardPanelSettingsContent(onBack: () -> Unit) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("剪贴板") },
@@ -83,7 +83,7 @@ fun ClipboardPanelSettingsContent(onBack: () -> Unit) {
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
                 ),
             )
@@ -97,8 +97,6 @@ fun ClipboardPanelSettingsContent(onBack: () -> Unit) {
             ClipboardPasteSettings()
             ClipboardHistoryLimitsSetting()
             SettingsSection(title = "隐私", content = {
-                VerificationCodeSettings(inSection = false)
-                SettingsRowDivider()
                 ClipboardSensitiveSetting(inSection = false)
             })
             SettingsSection(title = "备份", content = {

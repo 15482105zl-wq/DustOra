@@ -241,7 +241,7 @@ internal fun SetupGuideContent(
     scroll: ScrollState = rememberScrollState(),
 ) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("按设备推荐配置", style = GuideText.heading()) },
@@ -252,7 +252,7 @@ internal fun SetupGuideContent(
                 },
                 actions = { if (firstRun && result == null) TextButton(onClick = onSkip) { Text("以后再说", style = GuideText.body()) } },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onSurface,
                 ),
             )
@@ -726,7 +726,7 @@ internal fun SetupMoreContent(
     scroll: ScrollState = rememberScrollState(),
 ) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("更多配置", style = GuideText.heading()) },
@@ -738,7 +738,7 @@ internal fun SetupMoreContent(
                     Text("跳过", style = GuideText.body())
                 } },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onSurface,
                 ),
             )
