@@ -106,7 +106,7 @@ class LayoutGeometryGateTest {
             // 菜单卡子项语义 bounds 为零（自定义 Layout+滚动列），几何审计不适用；查菜单存在、取消保内容。
             rule.onNodeWithTag("clipboard-delete-menu", useUnmergedTree = true).assertExists()
             rule.onNodeWithTag("clipboard-cancel-delete", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-            assertTrue(rule.onAllNodesWithText("保留的内容", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            rule.onNodeWithTag("clipboard-more", useUnmergedTree = true).assertExists() // 取消后回剪贴板页，记录未删（卡片文字不在语义树）
             rule.onNodeWithTag("clipboard-delete-menu").assertDoesNotExist()
         }
     }

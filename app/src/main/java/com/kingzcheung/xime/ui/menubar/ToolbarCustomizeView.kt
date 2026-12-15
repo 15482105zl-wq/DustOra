@@ -263,7 +263,7 @@ private fun CustomizeTopRow(
                             ToolbarButtonIcon(item, tint = keyTextColor.copy(alpha = .85f),
                                 modifier = Modifier.size(22.dp), active = isActive(id))
                         }
-                        Box(Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape)
+                        Box(Modifier.align(Alignment.TopEnd).size(22.dp).clip(CircleShape)
                             .background(lerp(circleBg, keyTextColor, .35f))
                             .clickable { onRemove(id) }
                             .testTag("quick-action-remove:$id"),
