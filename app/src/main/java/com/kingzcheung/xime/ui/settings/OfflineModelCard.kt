@@ -299,6 +299,13 @@ internal fun SpeechPunctuationSettings() {
         pauseSpace = SettingsPreferences.isSttPauseSpace(context),
     )) }
     var advancedOpen by remember { mutableStateOf(false) }
+    // 搜索直达标点子项时自动展开「高级」（2.0.10）。
+    val punctFocus = SettingsSearchFocus.request
+    androidx.compose.runtime.LaunchedEffect(punctFocus) {
+        if (punctFocus != null && punctFocus.keys.any {
+                it in setOf("自动加标点", "停顿处加空格", "逗号、顿号、分号", "句号", "问号、感叹号", "末尾的标点")
+            }) advancedOpen = true
+    }
     fun apply(next: VoicePunctuationSwitches) {
         switches = next
         SettingsPreferences.setSttAutoPunctuation(context, next.autoPunctuation)
@@ -363,7 +370,7 @@ internal fun SpeechPunctuationSettings() {
     ).forEach { (title, kept, change) ->
         HorizontalDivider(modifier = Modifier.padding(start = 32.dp),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Row(Modifier.fillMaxWidth().testTag("speech-auto-punctuation:$title")
+        Row(Modifier.fillMaxWidth().settingsSearchAnchor(title).testTag("speech-auto-punctuation:$title")
             .toggleable(value = kept, role = Role.Switch, onValueChange = { apply(change(it)) })
             .padding(start = 32.dp, top = 12.dp, end = 16.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {

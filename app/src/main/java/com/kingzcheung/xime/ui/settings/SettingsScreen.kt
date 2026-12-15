@@ -287,9 +287,11 @@ fun SettingsScreen(
         composable(SettingsRoutes.InputMode) {
             InputModeSettingsContent(onBack = { navController.popBackStack() })
         }
-        composable(SettingsRoutes.Dictionary) {
+        composable("${SettingsRoutes.Dictionary}?tab={tab}",
+            arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = 0 })) { entry ->
             DictionarySettingsContent(
                 onBack = { navController.popBackStack() },
+                initialTab = entry.arguments?.getInt("tab")?.coerceIn(0, 3) ?: 0,
             )
         }
         composable(SettingsRoutes.TypoReport) {
@@ -301,6 +303,9 @@ fun SettingsScreen(
                 onNavigateToPlugins = { navController.navigate(SettingsRoutes.Plugins) },
                 onOpenWebDav = { navController.navigate(SettingsRoutes.WebDav) },
             )
+        }
+        composable(SettingsRoutes.ClipboardGroups) {
+            ClipboardGroupSettingsContent(onBack = { navController.popBackStack() })
         }
         composable(SettingsRoutes.ClipboardPanel) {
             ClipboardPanelSettingsContent(

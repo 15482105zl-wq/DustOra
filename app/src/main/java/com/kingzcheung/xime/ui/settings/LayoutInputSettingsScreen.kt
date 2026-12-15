@@ -224,6 +224,7 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                                 ?.takeIf { settings.t9FlickLetters }?.message)
                         HorizontalDivider()
                         KeyEditorJumpRow(
+                            modifier = Modifier.settingsSearchAnchor("九键滑动动作与左栏符号"),
                             title = "九键滑动动作与左栏符号",
                             detail = "1–9 键上下滑动作、左栏符号与反转上下滑方向，都在「$KEY_EDITOR_TITLE」里",
                             tag = "t9-key-editor-jump",

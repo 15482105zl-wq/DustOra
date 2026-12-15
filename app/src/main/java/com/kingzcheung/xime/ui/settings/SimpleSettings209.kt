@@ -264,10 +264,10 @@ fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Uni
             SimpleRow("键盘", status = layoutLabel, anchor = "键盘") { pickingLayout = true }
             SimpleDivider()
             SimpleRow(
-                "简繁", status = if (input.traditionalOutput) "繁体" else "简体", anchor = "简繁",
+                "简繁", subtitle = "打出来是简体还是繁体", status = if (input.traditionalOutput) "繁体" else "简体", anchor = "简繁",
             ) { pickingScript = true }
             SimpleDivider()
-            SimpleRow("模糊音", anchor = "模糊音") { onNavigateToRoute(SettingsRoutes.ChineseInput) }
+            SimpleRow("模糊音", subtitle = "平翘舌、前后鼻音分不清时打开", anchor = "模糊音") { onNavigateToRoute(SettingsRoutes.ChineseInput) }
         }
     }
     if (pickingLayout) SimpleChoiceDialog(
@@ -307,19 +307,19 @@ fun SimpleSkinContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
     }
     SimpleSettingsScaffold("皮肤", onBack) {
         SettingsGlassCard {
-            SimpleRow("主题颜色", anchor = "主题颜色") {
-                go(SettingsSearchEntry("配色方案", "皮肤", SettingsRoutes.Theme, anchor = "配色方案"))
+            SimpleRow("主题颜色", subtitle = "选一套键盘颜色", anchor = "主题颜色") {
+                go(SettingsSearchEntry("主题颜色", "皮肤", SettingsRoutes.Theme, anchor = "主题颜色"))
             }
             SimpleDivider()
-            SimpleRow("深浅色", status = darkLabel, anchor = "深浅色") {
-                go(SettingsSearchEntry("显示模式", "皮肤", SettingsRoutes.Theme, anchor = "显示模式"))
+            SimpleRow("深浅色", subtitle = "浅色、深色或跟随系统", status = darkLabel, anchor = "深浅色") {
+                go(SettingsSearchEntry("深浅色", "皮肤", SettingsRoutes.Theme, anchor = "深浅色"))
             }
             SimpleDivider()
-            SimpleRow("按键字号", anchor = "按键字号") {
+            SimpleRow("按键字号", subtitle = "按键上字母的大小", anchor = "按键字号") {
                 go(SettingsSearchEntry("按键字号", "皮肤", SettingsRoutes.Theme, anchor = "按键字号"))
             }
             SimpleDivider()
-            SimpleRow("候选字号", anchor = "候选字号") {
+            SimpleRow("候选字号", subtitle = "候选栏里字的大小", anchor = "候选字号") {
                 go(
                     SettingsSearchEntry(
                         "候选字大小", "皮肤", "${SettingsRoutes.LayoutDisplay}?page=candidates",
@@ -422,7 +422,15 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
     var confirmingDownload by remember { mutableStateOf(false) }
     var editingWords by remember { mutableStateOf(false) }
     var punctuationOpen by remember { mutableStateOf(false) }
+    val voiceFocus = SettingsSearchFocus.request
+    LaunchedEffect(voiceFocus) {
+        if (voiceFocus != null && voiceFocus.keys.any {
+                it in setOf("标点", "标点方式", "自动加标点", "停顿处加空格",
+                    "逗号、顿号、分号", "句号", "问号、感叹号", "末尾的标点")
+            }) punctuationOpen = true
+    }
     var autoSend by remember { mutableStateOf(SettingsPreferences.isSttAutoSend(context)) }
+    var tidy by remember { mutableStateOf(SettingsPreferences.isSttTidyEnabled(context)) }
     var otherAudio by remember { mutableStateOf(SettingsPreferences.getSttOtherAudio(context)) }
     var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
 
@@ -504,6 +512,14 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             SimpleToggleRow("说完即发", checked = autoSend, anchor = "说完即发") {
                 autoSend = it
                 SettingsPreferences.setSttAutoSend(context, it)
+            }
+            SimpleDivider()
+            SimpleToggleRow(
+                "整理", subtitle = "说完后在键盘顶部给出整理前后的对比，可撤回",
+                checked = tidy, anchor = "整理",
+            ) {
+                tidy = it
+                SettingsPreferences.setSttTidyEnabled(context, it)
             }
             SimpleDivider()
             SimpleToggleRow(

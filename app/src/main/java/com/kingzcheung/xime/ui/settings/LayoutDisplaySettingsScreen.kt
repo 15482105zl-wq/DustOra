@@ -1108,7 +1108,7 @@ internal fun KeyboardAppearanceSettings() {
                             com.kingzcheung.xime.ui.keyboard.KeyboardTopStyle.SOFT -> "固定键盘上沿渐变过渡。"
                         } + "悬浮键盘不受影响。", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (!glassOn) SettingsNote("「柔化」要先打开「材质效果 › 玻璃效果」", jumps = listOf("材质效果 › 玻璃效果"))
+                        if (!glassOn) SettingsNote("「柔化」要先打开「玻璃和透明度 › 玻璃效果」", jumps = listOf("玻璃和透明度 › 玻璃效果"))
                     }
                 })
                 SettingsSection(title = "键盘底部样式", content = {

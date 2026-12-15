@@ -172,6 +172,7 @@ object SettingsPreferences {
     const val KEY_STT_FILLER_MODE = "stt_filler_mode"
     const val KEY_STT_FILLER_CUSTOM = "stt_filler_custom"
     const val KEY_STT_AUTO_SEND = "stt_auto_send"
+    const val KEY_STT_TIDY = "stt_tidy"
     const val KEY_STT_AUTO_SEND_WAIT_MS = "stt_auto_send_wait_ms"
     const val KEY_STT_PILL_RESUME = "stt_pill_resume"
     const val KEY_STT_OTHER_AUDIO = "stt_other_audio"
@@ -1559,6 +1560,14 @@ object SettingsPreferences {
      * 就按输入框的发送动作发出去；不能发送的框什么都不做。默认关，等待 1～5 秒、默认 2 秒。
      * 见 VoiceAutoSend。
      */
+    /**
+     * 语音上屏后的「整理」入口（2.0.10 boss 令可关）：默认开，保持 2.0.9 现状；
+     * 关掉后上屏不再出整理条。纯本地规则，见 VoiceTextTidy。
+     */
+    fun isSttTidyEnabled(context: Context) = getPrefs(context).getBoolean(KEY_STT_TIDY, true)
+    fun setSttTidyEnabled(context: Context, enabled: Boolean) =
+        getPrefs(context).edit().putBoolean(KEY_STT_TIDY, enabled).apply()
+
     fun isSttAutoSend(context: Context) = getPrefs(context).getBoolean(KEY_STT_AUTO_SEND, false)
     fun setSttAutoSend(context: Context, enabled: Boolean) =
         getPrefs(context).edit().putBoolean(KEY_STT_AUTO_SEND, enabled).apply()

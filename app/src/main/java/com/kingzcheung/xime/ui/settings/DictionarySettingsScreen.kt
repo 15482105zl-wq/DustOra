@@ -77,8 +77,10 @@ import com.kingzcheung.xime.viewmodel.phrasePlace
 @Composable
 fun DictionarySettingsContent(
     onBack: () -> Unit,
+    initialTab: Int = 0,
 ) {
-    var selectedDictTab by remember { mutableIntStateOf(0) }
+    // 搜索「查词」「删掉的候选」直达对应页签（2.0.10）；页签切换后以用户点的为准。
+    var selectedDictTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     val customPhraseVM: CustomPhraseViewModel = viewModel(key = "dict_custom_phrase")
     val customPhraseState by customPhraseVM.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { customPhraseVM.loadShared() }

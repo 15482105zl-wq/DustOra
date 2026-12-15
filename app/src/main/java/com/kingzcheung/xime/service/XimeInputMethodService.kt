@@ -377,8 +377,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val voiceAutoSendCountdownState = mutableStateOf<Long?>(null)
     /** 语音纠错自动记忆的提示（错词 to 正词）：非 null 时键盘底部弹「记住 错词→正词？」。 */
     private val voiceCorrectionPromptState = mutableStateOf<Pair<String, String>?>(null)
-    /** 语音上屏后的整理入口：0=不显示，1=可整理，2=已整理可撤回（2.0.9，纯本地规则）。 */
-    private val voiceCleanupState = mutableStateOf(0)
+    /** 语音上屏后的整理条：null 不显示；带改前、改后文字，条上直接对比（2.0.10）。 */
+    private val voiceCleanupState =
+        mutableStateOf<com.kingzcheung.xime.speech.VoiceCleanupUi?>(null)
     private val voiceSpectrumState = mutableStateOf(FloatArray(16))
     /** 实体键盘 Caps Lock 状态，按键事件到达即更新，供收起栏显示 ⇪。 */
     private val hardwareCapsLockState = mutableStateOf(false)
@@ -1223,14 +1224,19 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             committedLength = minOf(text.length + 2, before.length),
             deadlineMs = System.currentTimeMillis() + VoiceCorrectionMemory.WATCH_WINDOW_MS,
         )
-        // 整理入口：本地规则整理后和原文不一样才给，8 秒没点就收起。
+        // 整理条：语音页「整理」开关关着就不出；开着时改前、改后都给条上对比，
+        // 没变化也明说「不用整理」，不假装整理了。8 秒没点就收起。
         voiceCleanupOriginal = text
         voiceCleanupTidied = com.kingzcheung.xime.speech.VoiceTextTidy.tidy(text)
-        if (voiceCleanupTidied != text) {
-            voiceCleanupState.value = 1
+        if (!SettingsPreferences.isSttTidyEnabled(this) || text.isBlank()) {
+            voiceCleanupState.value = null
+        } else {
+            voiceCleanupState.value = com.kingzcheung.xime.speech.VoiceCleanupUi(
+                phase = if (voiceCleanupTidied != text) 1 else 3,
+                original = text, tidied = voiceCleanupTidied ?: text)
             mainHandler.removeCallbacks(clearVoiceCleanup)
             mainHandler.postDelayed(clearVoiceCleanup, 8_000L)
-        } else voiceCleanupState.value = 0
+        }
         val action = currentInputEditorInfo?.imeOptions?.let { EnterKeyAction.voiceHoldAction(it) }
         if (!VoiceAutoSend.shouldStartCountdown(
                 enabled = SettingsPreferences.isSttAutoSend(this),
@@ -1322,7 +1328,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     private var voiceCleanupOriginal: String? = null
     private var voiceCleanupTidied: String? = null
-    private val clearVoiceCleanup = Runnable { voiceCleanupState.value = 0 }
+    private val clearVoiceCleanup = Runnable { voiceCleanupState.value = null }
 
     /** 点整理：光标前正好是刚上屏的原文才换成整理版，对不上不动原文。 */
     internal fun applyVoiceCleanup() {
@@ -1335,7 +1341,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         ic.deleteSurroundingText(original.length, 0)
         ic.commitText(tidied, 1)
         ic.endBatchEdit()
-        voiceCleanupState.value = 2
+        voiceCleanupState.value = com.kingzcheung.xime.speech.VoiceCleanupUi(2, original, tidied)
         mainHandler.removeCallbacks(clearVoiceCleanup)
         mainHandler.postDelayed(clearVoiceCleanup, 8_000L)
     }
@@ -1355,7 +1361,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     internal fun dismissVoiceCleanup() {
-        voiceCleanupState.value = 0
+        voiceCleanupState.value = null
         mainHandler.removeCallbacks(clearVoiceCleanup)
     }
 

@@ -39,8 +39,8 @@ import kotlin.math.roundToInt
 internal fun VisualStylePicker(selected: VisualStyle, onSelect: (VisualStyle) -> Unit) {
     val keyboard = LocalKeyboardPalette.current
     val keyRadius = KeysConfigHelper.getKeyboardKeyConfig().cornerRadius.dp
-    Column(Modifier.settingsSearchAnchor("视觉样式", bleed = 6.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("视觉样式", style = MaterialTheme.typography.labelLarge,
+    Column(Modifier.settingsSearchAnchor("键盘材质", bleed = 6.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("键盘材质", style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary)
         Text("只改材质，颜色跟随主题。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

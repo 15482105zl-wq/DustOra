@@ -52,7 +52,44 @@ private fun hslOf(color: Color): FloatArray {
     return h
 }
 
+/** 两色的 WCAG 对比度。 */
+internal fun contrastRatio(a: Color, b: Color): Float {
+    val la = a.luminance(); val lb = b.luminance()
+    val hi = maxOf(la, lb); val lo = minOf(la, lb)
+    return (hi + 0.05f) / (lo + 0.05f)
+}
+
+private fun blendToward(color: Color, target: Color, fraction: Float): Color = Color(
+    red = color.red + (target.red - color.red) * fraction,
+    green = color.green + (target.green - color.green) * fraction,
+    blue = color.blue + (target.blue - color.blue) * fraction,
+)
+
+/**
+ * 设置里小字、图标用的主题色（2.0.10 玻璃对比审计：iOS 蓝 007AFF 在浅底只有约 4.0，
+ * 60 处小字不过 4.5）：浅色往黑加深、深色往白提亮，直到对设置卡片底色够 4.6。
+ * 只改 Material primary（设置页用），键盘按键的强调色不走这里、不变。
+ */
+internal fun readablePrimary(seed: Color, dark: Boolean): Color {
+    val background = if (dark) Color(0xFF2E2E33) else Color(0xFFE3EEF6)
+    if (contrastRatio(seed, background) >= 4.6f) return seed
+    val target = if (dark) Color.White else Color.Black
+    var fraction = 0.05f
+    while (fraction < 1f) {
+        val candidate = blendToward(seed, target, fraction)
+        if (contrastRatio(candidate, background) >= 4.6f) return candidate
+        fraction += 0.05f
+    }
+    return target
+}
+
+/** 主题色底上（首页提示条、按钮）的字：黑白哪个对比高用哪个。 */
+internal fun readableOnPrimary(primary: Color): Color =
+    if (contrastRatio(Color.White, primary) >= contrastRatio(Color.Black, primary)) Color.White
+    else Color.Black
+
 private fun generateColorScheme(seed: Color, seedContainer: Color, dark: Boolean): ColorScheme {
+    val primary = readablePrimary(seed, dark)
     val hsl = hslOf(seed)
     val hue = hsl[0]
     val sat = hsl[1]
@@ -60,8 +97,8 @@ private fun generateColorScheme(seed: Color, seedContainer: Color, dark: Boolean
 
     if (dark) {
         return darkColorScheme(
-            primary = seed,
-            onPrimary = hclColor(hue, 0f, 20f),
+            primary = primary,
+            onPrimary = readableOnPrimary(primary),
             primaryContainer = seedContainer,
             onPrimaryContainer = hclColor(hue, p * 20f, 90f),
             secondary = hclColor(deriveSecondaryHue(hue), p * 40f, 80f),
@@ -94,8 +131,8 @@ private fun generateColorScheme(seed: Color, seedContainer: Color, dark: Boolean
         )
     } else {
         return lightColorScheme(
-            primary = seed,
-            onPrimary = hclColor(hue, 0f, 100f),
+            primary = primary,
+            onPrimary = readableOnPrimary(primary),
             primaryContainer = seedContainer,
             onPrimaryContainer = hclColor(hue, p * 20f, 10f),
             secondary = hclColor(deriveSecondaryHue(hue), p * 40f, 40f),

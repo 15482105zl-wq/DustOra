@@ -104,7 +104,7 @@ private fun ThemeSettingsPage(
         ) {
             item {
                 Text(
-                    text = "显示模式",
+                    text = "深浅色",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(bottom = 8.dp)
@@ -115,7 +115,7 @@ private fun ThemeSettingsPage(
                 val currentTheme = uiState.colorThemes.firstOrNull { it.id == uiState.colorTheme }
                     ?: com.kingzcheung.xime.ui.theme.KeyboardThemes.getThemeById(uiState.colorTheme)
                 Row(
-                    modifier = Modifier.settingsSearchAnchor("显示模式", bleed = 6.dp, bleedVertical = 6.dp).fillMaxWidth(),
+                    modifier = Modifier.settingsSearchAnchor("深浅色", bleed = 6.dp, bleedVertical = 6.dp).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     KeyboardThemeCard(
@@ -157,7 +157,7 @@ private fun ThemeSettingsPage(
             }
             
             item {
-                SettingsSection(title = "材质效果") {
+                SettingsSection(title = "玻璃和透明度") {
                     // 开着玻璃却看不出模糊的两种情况直接写在这里（11-26 OPPO 用户：「玻璃效果不生效」）：
                     // 背景是「我的图片」时图本来就不模糊；系统不给窗口模糊时只剩半透明。
                     val blurAvailable = rememberCrossWindowBlurAvailable()
@@ -204,10 +204,10 @@ private fun ThemeSettingsPage(
             item {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "配色方案",
+                    text = "主题颜色",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.settingsSearchAnchor("配色方案", bleed = 6.dp, bleedVertical = 4.dp).fillMaxWidth().padding(bottom = 6.dp)
+                    modifier = Modifier.settingsSearchAnchor("主题颜色", bleed = 6.dp, bleedVertical = 4.dp).fillMaxWidth().padding(bottom = 6.dp)
                 )
             }
             

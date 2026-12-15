@@ -475,12 +475,31 @@ internal fun Modifier.settingsLiquidGlass(radius: Dp): Modifier = composed {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
     val context = androidx.compose.ui.platform.LocalContext.current
-    val powerSave = remember(context) {
-        runCatching {
+    // 2.0.10：设置玻璃读用户开关与档位（以前恒加强档）：细亮边是设置卡片本身的样子、一直有；
+    // 透镜高光只在液态玻璃开着且档位带透镜时画，省电状态跟随系统广播。
+    val liquidOn = LiquidGlass.enabled(context)
+    val strength = LiquidGlass.strength(context)
+    var powerSave by remember(context) {
+        mutableStateOf(runCatching {
             (context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)
                 ?.isPowerSaveMode == true
-        }.getOrDefault(false)
+        }.getOrDefault(false))
     }
-    val lens = if (!powerSave) liquidLensSample(radius, dark, LiquidGlassStrength.STRONG) else null
+    androidx.compose.runtime.DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, intent: android.content.Intent?) {
+                powerSave = runCatching {
+                    (context.getSystemService(android.content.Context.POWER_SERVICE)
+                        as? android.os.PowerManager)?.isPowerSaveMode == true
+                }.getOrDefault(false)
+            }
+        }
+        runCatching {
+            context.registerReceiver(receiver,
+                android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+        }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+    val lens = if (liquidOn && !powerSave && strength.lens != null) liquidLensSample(radius, dark, strength) else null
     if (lens != null) then(lens).then(liquidGlassEdge(radius)) else then(liquidGlassEdge(radius))
 }

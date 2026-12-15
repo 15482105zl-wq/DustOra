@@ -63,29 +63,25 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Spacer(Modifier.height(2.dp))
-            AdvancedGroup("语音") {
-                SimpleRow("语音转文本", anchor = "语音转文本") {
+            AdvancedGroup("语音", anchors = setOf("语音转文本", "屏蔽外放音方式", "本地模型")) {
+                SimpleRow("语音转文本", subtitle = "识别方式、纠错词表、口水词都在里面", anchor = "语音转文本") {
                     onNavigateToRoute(SettingsRoutes.SpeechToText)
                 }
                 SimpleDivider()
                 VoiceOtherAudioItem()
                 SimpleDivider()
-                SimpleRow("语音纠错词表", anchor = "语音纠错词表") {
-                    onNavigateToRoute(SettingsRoutes.SpeechToText)
-                }
-                SimpleDivider()
-                SimpleRow("本地模型", anchor = "本地模型") {
+                SimpleRow("本地模型", subtitle = "下载和管理语音、手写等模型", anchor = "本地模型") {
                     onNavigateToRoute(SettingsRoutes.ModelLocal)
                 }
             }
-            AdvancedGroup("键盘") {
-                SimpleRow("输入方式", anchor = "输入方式") { onNavigateToRoute(SettingsRoutes.InputMode) }
+            AdvancedGroup("键盘", anchors = setOf("输入模式", "中文输入", "英文输入", "按键反馈", "键盘大小", "工具栏", "手写设置", "实体键盘")) {
+                SimpleRow("输入模式", subtitle = "本地还是智能、要不要联网", anchor = "输入模式") { onNavigateToRoute(SettingsRoutes.InputMode) }
                 SimpleDivider()
-                SimpleRow("中文输入", anchor = "中文输入") { onNavigateToRoute(SettingsRoutes.ChineseInput) }
+                SimpleRow("中文输入", subtitle = "简繁、模糊音、纠错、候选", anchor = "中文输入") { onNavigateToRoute(SettingsRoutes.ChineseInput) }
                 SimpleDivider()
-                SimpleRow("英文输入", anchor = "英文输入") { onNavigateToRoute(SettingsRoutes.EnglishInput) }
+                SimpleRow("英文输入", subtitle = "自动空格、拼写纠正、邮箱后缀", anchor = "英文输入") { onNavigateToRoute(SettingsRoutes.EnglishInput) }
                 SimpleDivider()
-                SimpleRow("按键与手势", anchor = "按键与手势") { onNavigateToRoute(SettingsRoutes.KeyEffect) }
+                SimpleRow("按键声音、振动和光效", subtitle = "按键音、振动强度、按下亮起", anchor = "按键反馈") { onNavigateToRoute(SettingsRoutes.KeyEffect) }
                 SimpleDivider()
                 SimpleRow("键盘大小", anchor = "键盘大小") { onNavigateToRoute(SettingsRoutes.KeyboardResize) }
                 SimpleDivider()
@@ -97,14 +93,14 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                     onNavigateToRoute(SettingsRoutes.HardwareKeyboard)
                 }
             }
-            AdvancedGroup("皮肤") {
-                SimpleRow("主题与外观", anchor = "主题与外观") { onNavigateToRoute(SettingsRoutes.Theme) }
+            AdvancedGroup("皮肤", anchors = setOf("主题与外观", "布局与显示")) {
+                SimpleRow("主题颜色、深浅色和玻璃", subtitle = "全部外观设置都在这一页", anchor = "主题与外观") { onNavigateToRoute(SettingsRoutes.Theme) }
                 SimpleDivider()
-                SimpleRow("布局与显示", anchor = "布局与显示") {
+                SimpleRow("布局与显示", subtitle = "候选词、按键与手势、底部留白", anchor = "布局与显示") {
                     onNavigateToRoute(SettingsRoutes.LayoutDisplay)
                 }
             }
-            AdvancedGroup("剪贴板") {
+            AdvancedGroup("剪贴板", anchors = setOf("剪贴板面板", "剪贴板分组", "剪贴板同步")) {
                 SimpleRow("剪贴板面板", anchor = "剪贴板面板") {
                     onNavigateToRoute(SettingsRoutes.ClipboardPanel)
                 }
@@ -117,7 +113,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                     onNavigateToRoute(SettingsRoutes.ClipboardSync)
                 }
             }
-            AdvancedGroup("词库与同步") {
+            AdvancedGroup("词库与同步", anchors = setOf("词库", "联想推荐", "备份与恢复", "网盘同步")) {
                 SimpleRow("词库", anchor = "词库") { onNavigateToRoute(SettingsRoutes.Dictionary) }
                 SimpleDivider()
                 SimpleRow("联想推荐", anchor = "联想推荐") {
@@ -128,18 +124,20 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                 SimpleDivider()
                 SimpleRow("网盘同步", anchor = "网盘同步") { onNavigateToRoute(SettingsRoutes.WebDav) }
             }
-            AdvancedGroup("其他") {
-                SimpleRow("AI 改写", anchor = "AI 改写") { onNavigateToRoute(SettingsRoutes.Plugins) }
+            AdvancedGroup("其他", anchors = setOf("AI 改写", "翻译", "扩展", "性能与省电", "其他设置", "关于")) {
+                SimpleRow("AI 改写", subtitle = "润色、改错字、翻译，点开直接设置", anchor = "AI 改写") {
+                    onNavigateToRoute(pluginPageRoute("com.kingzcheung.xime.plugin.ai_rewrite"))
+                }
                 SimpleDivider()
-                SimpleRow("离线翻译", anchor = "离线翻译") { onNavigateToRoute(SettingsRoutes.Plugins) }
+                SimpleRow("翻译", subtitle = "离线和在线翻译，点开直接设置", anchor = "翻译") {
+                    onNavigateToRoute(pluginPageRoute("com.kingzcheung.xime.plugin.translate"))
+                }
                 SimpleDivider()
-                SimpleRow("扩展", anchor = "扩展") { onNavigateToRoute(SettingsRoutes.Plugins) }
+                SimpleRow("扩展", subtitle = "全部插件，安装、启用、卸载", anchor = "扩展") { onNavigateToRoute(SettingsRoutes.Plugins) }
                 SimpleDivider()
                 SimpleRow("性能与省电", anchor = "性能与省电") {
                     onNavigateToRoute(SettingsRoutes.Performance)
                 }
-                SimpleDivider()
-                SimpleRow("打字统计", anchor = "打字统计") { onNavigateToRoute(SettingsRoutes.TypingStats) }
                 SimpleDivider()
                 SimpleRow("其他设置", anchor = "其他设置") { onNavigateToRoute(SettingsRoutes.Other) }
                 SimpleDivider()
@@ -152,8 +150,13 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
 
 /** 一组：标题行点开原地展开，箭头上下。 */
 @Composable
-private fun AdvancedGroup(title: String, content: @Composable () -> Unit) {
+private fun AdvancedGroup(title: String, anchors: Set<String> = emptySet(), content: @Composable () -> Unit) {
     var open by rememberSaveable(title) { mutableStateOf(false) }
+    // 搜索点开组里的某一项时自动展开这一组（2.0.10：以前折叠着，点进来什么都看不见）。
+    val focusRequest = SettingsSearchFocus.request
+    androidx.compose.runtime.LaunchedEffect(focusRequest) {
+        if (focusRequest != null && focusRequest.keys.any { it in anchors }) open = true
+    }
     SettingsGlassCard {
         Row(
             Modifier.settingsSearchAnchor("高级设置：$title").fillMaxWidth()

@@ -149,7 +149,11 @@ class SettingsSearchTest {
         assertTrue("空格两侧的标点" in titles("拳角"))
         assertTrue("空格两侧的标点" in titles("板角"))
         // 精简改版：物理键盘页入口已砍，「靠边停靠」已从索引里清掉（豁免表 SettingsSearchExempt.kt），搜“扶窗”不再有它。
-        assertTrue("显示模式" in titles("夜间模式"))
+        assertTrue("深浅色" in titles("夜间模式"))
+        assertTrue("深浅色" in titles("显示模式"))
+        assertTrue("主题颜色" in titles("配色方案"))
+        assertTrue("整理" in titles("整理"))
+        assertTrue("跟随全角半角" in titles("全角半角"))
         assertTrue("玻璃效果" in titles("毛玻璃"))
         assertTrue("剪贴板排列" in titles("剪切板"))
         // 12-07 去掉的旧选项名照样搜得到，指到「外观」那组。
