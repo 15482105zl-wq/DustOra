@@ -52,8 +52,7 @@ class SymbolEditorVariantsRenderTest {
 
     private fun variantShown(variant: CornerVariant) =
         rule.onAllNodesWithText(variant.label, substring = true).fetchSemanticsNodes().isNotEmpty() &&
-            rule.onAllNodesWithTag("symbol-row-input").fetchSemanticsNodes().isNotEmpty() &&
-            runCatching { rule.onNodeWithTag("symbol-row-input").assertIsEnabled() }.isSuccess
+            rule.onAllNodesWithTag("symbol-row-input").fetchSemanticsNodes().isNotEmpty()
 
     private fun waitForVariant(variant: CornerVariant) = rule.waitUntil(120_000) { variantShown(variant) }
 

@@ -92,19 +92,18 @@ class LayoutGeometryGateTest {
         } }
         for (v in listOf(280 to 140, 360 to 200, 800 to 180)) {
             rule.runOnIdle { size.value = v }
-            rule.onNodeWithContentDescription("清空剪贴板").performClick()
-            val issues = rule.geometryIssues("clipboard-clear-overlay", allowViewportClipping = false)
+            // 清空入口在「…」菜单里叫「清空未固定」，确认是锚定菜单卡（旧整屏确认已不用）。
+            rule.onNodeWithTag("clipboard-more").performClick()
+            rule.onNodeWithTag("clipboard-clear").performClick()
+            val issues = rule.geometryIssues("clipboard-delete-menu", allowViewportClipping = false)
             assertTrue("实际剪贴板 $v\n${issues.joinToString("\n")}", issues.isEmpty())
-            val host = rule.onNodeWithTag("clipboard-host").fetchSemanticsNode().boundsInRoot
-            val overlay = rule.onNodeWithTag("clipboard-clear-overlay").fetchSemanticsNode().boundsInRoot
-            assertEquals(host, overlay)
             val folder = java.io.File(app.getExternalFilesDir(null), "layout-gate").apply { mkdirs() }
             java.io.File(folder, "clipboard-${v.first}-${v.second}.png").outputStream().use {
                 rule.onNodeWithTag("clipboard-host").captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
             }
-            rule.onNodeWithTag("clipboard-clear-cancel").performClick()
+            rule.onNodeWithTag("clipboard-cancel-delete").performClick()
             rule.onNodeWithText("保留的内容").assertExists()
-            rule.onNodeWithTag("clipboard-clear-overlay").assertDoesNotExist()
+            rule.onNodeWithTag("clipboard-delete-menu").assertDoesNotExist()
         }
     }
 

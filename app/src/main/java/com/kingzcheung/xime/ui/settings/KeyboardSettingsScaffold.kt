@@ -199,14 +199,13 @@ internal fun KeyboardSettingsScaffold(
         else if (imeBottom == 0) previewOwnsIme = false
     }
     Box(modifier) {
-    // 键盘预览页保持实底（2.0.9）：预览键盘本身是玻璃，页面底不再叠渐变，滚动和预览不抢帧。
-    Scaffold(modifier = Modifier.fillMaxSize(), containerColor = MaterialTheme.colorScheme.surface, topBar = {
+    Scaffold(modifier = Modifier.fillMaxSize().settingsGlassBackground(), containerColor = androidx.compose.ui.graphics.Color.Transparent, topBar = {
         TopAppBar(title = { Text(title) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
         }, actions = {
             actions()
             if (visible) TextButton(onClick = { autoShow = false; editor?.hidePreview() }) { Text("收起键盘") }
-        }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface))
+        }, colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent))
     }) { padding ->
         // 预览键盘显示时页面不再整体顶到键盘上方（原来两侧镂空处只剩一块纯色底，11-01 平板截图）：
         // 列表铺到键盘后面，末尾留出键盘那段。真实输入框弹出的键盘照旧把页面顶上去。

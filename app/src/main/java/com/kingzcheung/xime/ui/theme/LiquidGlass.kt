@@ -481,6 +481,6 @@ internal fun Modifier.settingsLiquidGlass(radius: Dp): Modifier = composed {
                 ?.isPowerSaveMode == true
         }.getOrDefault(false)
     }
-    val lens = if (!powerSave) liquidLensSample(radius, dark, LiquidGlassStrength.STANDARD) else null
+    val lens = if (!powerSave) liquidLensSample(radius, dark, LiquidGlassStrength.STRONG) else null
     if (lens != null) then(lens).then(liquidGlassEdge(radius)) else then(liquidGlassEdge(radius))
 }

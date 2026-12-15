@@ -85,8 +85,14 @@ class PanelLayoutAuditTest {
                 if (delete.top - panel.top > 3f || panel.right - delete.right > 5f) issues += "编辑回格未贴右上角"
             }
             if (route == OverlayRoute.SchemaList) {
-                val apply = rule.onNodeWithTag("apply-input-profile").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                if (apply.top < panel.top || apply.bottom > panel.bottom) issues += "组合确认按钮超出面板"
+                // 一点即切换，没有组合确认按钮（SchemaGridLayoutTest 钉死 apply-input-profile 不存在）：
+                // 改查布局/方案两行都在面板内。
+                if (rule.onAllNodesWithTag("apply-input-profile").fetchSemanticsNodes().isNotEmpty())
+                    issues += "不应再有组合确认按钮"
+                for (tag in listOf("profile-layout-list", "profile-scheme-list")) {
+                    val row = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+                    if (row.top < panel.top - 1f || row.bottom > panel.bottom + 1f) issues += "$tag 超出面板"
+                }
             }
             save("panel-$width-$index")
             issues += rule.geometryIssues("audit-keyboard").map { "$route $width x $height font=$font: $it" }
@@ -166,16 +172,16 @@ class PanelLayoutAuditTest {
             if (scenario.width >= 600) {
                 assertTrue("$case 平板滑条不应仍停留在手机宽度", slider.width >= 480f)
             }
-            assertTrue("$case 进度条应在透明度面板内", slider.left >= panel.left - 1f &&
+            // 现行设计（12-08）：轨道两端各探出半个滑块，文字在滑条右边，不再叠在进度条上。
+            assertTrue("$case 进度条应在透明度面板内（容半个滑块探出）", slider.left >= panel.left - 16f &&
                 slider.right <= panel.right + 1f && slider.top >= panel.top - 1f && slider.bottom <= panel.bottom + 1f)
-            assertTrue("$case 透明度文字应完整叠在进度条中", label.left >= slider.left - 1f &&
-                label.right <= slider.right + 1f && label.top >= slider.top - 1f && label.bottom <= slider.bottom + 1f)
-            assertEquals("$case 透明度文字应水平居中", slider.center.x, label.center.x, 2f)
-            assertEquals("$case 透明度文字应垂直居中", slider.center.y, label.center.y, 2f)
+            assertTrue("$case 透明度文字应在面板内、滑条右边", label.left >= slider.right - 1f &&
+                label.right <= panel.right + 1f && label.top >= panel.top - 1f && label.bottom <= panel.bottom + 1f)
+            assertEquals("$case 透明度文字应垂直居中", panel.center.y, label.center.y, 2f)
             val layouts = mutableListOf<TextLayoutResult>()
             labelNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val text = layouts.single()
-            assertEquals("$case 透明度和百分比应显示完整", "70%", text.layoutInput.text.text)
+            assertEquals("$case 透明度和百分比应显示完整", "透明度 70%", text.layoutInput.text.text)
             assertEquals("$case 透明度文字应仅占一行", 1, text.lineCount)
             assertFalse("$case 透明度文字被裁切: size=${text.size}, width=${text.didOverflowWidth}, height=${text.didOverflowHeight}, paragraphWidth=${text.multiParagraph.width}, maxWidth=${text.layoutInput.constraints.maxWidth}, lineRight=${text.getLineRight(0)}, lineEnd=${text.getLineEnd(0, true)}/${text.layoutInput.text.length}, lineBottom=${text.getLineBottom(0)}", text.hasVisualOverflow)
             assertTrue("$case 文字真实行高超过分配高度", text.getLineBottom(0) <= text.size.height + 1f)

@@ -81,7 +81,8 @@ class OfflineEditionTest {
             // 设备默认不改用户存的选择（是否真用在线还要看在线接口是否测试通过）。
             assertFalse(prefs.getBoolean(SettingsPreferences.KEY_STT_USE_LOCAL, true))
             assertEquals(!glow, prefs.getBoolean("key_glow_enabled", glow))
-            assertEquals(setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH), LanguagePreferences.enabled(fresh))
+            // 未标注语言恒在启用集里：导入的无语言元数据方案也要能用（LanguagePreferences.enabled 注释）。
+            assertEquals(setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH, InputLanguage.UNSPECIFIED), LanguagePreferences.enabled(fresh))
             val choices = InputModes.languageChoices(listOf(SchemaInfo("rime_ice", "中文26键", "", "", "")), "rime_ice",
                 emptyMap(), InputModes.languageOrder(fresh))
             assertEquals(listOf(InputLanguage.CHINESE, InputLanguage.ENGLISH), choices.map { it.language })

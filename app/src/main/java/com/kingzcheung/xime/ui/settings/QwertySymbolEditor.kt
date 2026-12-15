@@ -99,6 +99,7 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
     fun back() { if (!busy) onBack() }
     BackHandler { back() }
     LaunchedEffect(english, merged, variant, reload) {
+      try {
         swipes = if (merged == null) LetterSwipeBindings.load(context, english) else emptyMap()
         loaded = false
         val layouts = withContext(Dispatchers.IO) {
@@ -124,7 +125,14 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
         if (editing !in boardKeys) editing = null
         versions = withContext(Dispatchers.IO) { QwertySwipeSymbols.versions(context, english) }
         originalValues = values
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        message = "读取符号失败，请返回重试"
+      } finally {
+        // IO 失败也不能让整排输入/复制永远禁用（CI 超时根因之一）。
         loaded = true
+      }
     }
     fun changeTab(nextEnglish: Boolean, nextSide: String?, nextMerged: String? = null) {
         if (nextEnglish == english && nextSide == sideTarget && nextMerged == merged) return

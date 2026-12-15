@@ -39,7 +39,7 @@ internal fun ComposeTestRule.chooseModeThroughLanguageAndPanel(id: String) {
         val profile = com.kingzcheung.xime.settings.InputProfiles.current(id)
         onNodeWithTag("panel-layout:${profile.layout.id}").performScrollTo().performClick()
         onNodeWithTag("panel-scheme:$id").performScrollTo().performClick()
-        onNodeWithTag("apply-input-profile").performClick()
+        // 一点即切换，没有确认按钮。
         waitUntil(10_000) { engine.getCurrentSchema() == id && !engine.isAsciiMode() }
     }
     waitForIdle()
