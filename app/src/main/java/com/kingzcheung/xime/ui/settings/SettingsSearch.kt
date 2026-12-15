@@ -54,6 +54,7 @@ import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.kingzcheung.xime.ui.theme.settingsLiquidGlass
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -686,7 +687,7 @@ internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit,
                 if (dark) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
                 else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f)
             )
-            .com.kingzcheung.xime.ui.theme.settingsLiquidGlass(28.dp)
+            .settingsLiquidGlass(28.dp)
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.kingzcheung.xime.ui.theme.settingsLiquidGlass
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
@@ -81,7 +82,7 @@ fun SettingsSection(
         val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         Surface(
             modifier = Modifier.fillMaxWidth()
-                .com.kingzcheung.xime.ui.theme.settingsLiquidGlass(20.dp),
+                .settingsLiquidGlass(20.dp),
             shape = RoundedCornerShape(20.dp),
             color = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
                 else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f),
