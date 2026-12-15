@@ -103,6 +103,10 @@ class LayoutGeometryGateTest {
             rule.waitUntil(5000) {
                 rule.onAllNodesWithTag("clipboard-delete-menu", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
+            rule.waitUntil(5000) {
+                val b = rule.onNodeWithTag("clipboard-cancel-delete", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                b.width > 0f && b.height > 0f
+            }
             val issues = rule.geometryIssues("clipboard-delete-menu", allowViewportClipping = false)
             assertTrue("实际剪贴板 $v\n${issues.joinToString("\n")}", issues.isEmpty())
             val folder = java.io.File(app.getExternalFilesDir(null), "layout-gate").apply { mkdirs() }

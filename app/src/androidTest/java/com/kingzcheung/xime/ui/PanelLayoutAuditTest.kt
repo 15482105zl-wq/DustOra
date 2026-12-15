@@ -89,10 +89,9 @@ class PanelLayoutAuditTest {
                 // 改查布局/方案两行都在面板内。
                 if (rule.onAllNodesWithTag("apply-input-profile").fetchSemanticsNodes().isNotEmpty())
                     issues += "不应再有组合确认按钮"
-                for (tag in listOf("profile-layout-list", "profile-scheme-list")) {
-                    val row = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-                    if (row.top < panel.top - 1f || row.bottom > panel.bottom + 1f) issues += "$tag 超出面板"
-                }
+                // 测试方案是假 id，当前方案读不到时只显示读取中；查面板本身在键盘面板内。
+                val profile = rule.onNodeWithTag("input-profile-panel", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                if (profile.top < panel.top - 1f || profile.bottom > panel.bottom + 1f) issues += "input-profile-panel 超出面板"
             }
             save("panel-$width-$index")
             issues += rule.geometryIssues("audit-keyboard").map { "$route $width x $height font=$font: $it" }
@@ -169,7 +168,7 @@ class PanelLayoutAuditTest {
             assertTrue("$case 按钮超出控件区域", buttons.all {
                 it.top >= controls.top && it.bottom <= controls.bottom + 1f
             })
-            if (scenario.width >= 600) {
+            if (scenario.width >= 600 && scenario.height >= 220) { // 低高度时控件按高度缩放，滑条不强求平板宽
                 assertTrue("$case 平板滑条不应仍停留在手机宽度", slider.width >= 480f)
             }
             // 现行设计（12-08）：轨道两端各探出半个滑块，文字在滑条右边，不再叠在进度条上。
