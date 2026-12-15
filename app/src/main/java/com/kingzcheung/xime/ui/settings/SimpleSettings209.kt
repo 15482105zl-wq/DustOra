@@ -261,7 +261,7 @@ fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Uni
     }
     SimpleSettingsScaffold("键盘", onBack) {
         SettingsGlassCard {
-            SimpleRow("键盘", status = layoutLabel, anchor = "九键全键手写") { pickingLayout = true }
+            SimpleRow("键盘", status = layoutLabel, anchor = "键盘") { pickingLayout = true }
             SimpleDivider()
             SimpleRow(
                 "简繁", status = if (input.traditionalOutput) "繁体" else "简体", anchor = "简繁",
