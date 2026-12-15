@@ -50,7 +50,7 @@ class PairingQrScannerTest {
         val ocr = mutableStateOf(false)
         var connections = 0
         rule.setContent { MaterialTheme {
-            if (visible.value) WindowsPairingScanner(onDismiss = { visible.value = false }) { connections++ }
+            if (visible.value) WindowsPairingScanner(onDismiss = { visible.value = false }, onCode = { connections++ })
             if (ocr.value) Box(Modifier.requiredSize(500.dp, 260.dp)) {
                 OcrCameraPanel(true, Color.Black, Color.White, Color.Cyan, { ocr.value = false }, {})
             }
