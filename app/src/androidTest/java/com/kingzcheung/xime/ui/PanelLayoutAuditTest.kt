@@ -94,7 +94,7 @@ class PanelLayoutAuditTest {
                 if (profile.top < panel.top - 1f || profile.bottom > panel.bottom + 1f) issues += "input-profile-panel 超出面板"
             }
             save("panel-$width-$index")
-            issues += rule.geometryIssues("audit-keyboard").map { "$route $width x $height font=$font: $it" }
+            issues += rule.geometryIssues("keyboard-overlay").map { "$route $width x $height font=$font: $it" }
         }
         assertTrue(issues.joinToString("\n"), issues.isEmpty())
     }

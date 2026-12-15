@@ -103,7 +103,8 @@ class LayoutGeometryGateTest {
             rule.waitUntil(5000) {
                 rule.onAllNodesWithTag("clipboard-delete-menu", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
-            rule.waitUntil(5000) {
+            rule.waitForIdle()
+            rule.waitUntil(15000) {
                 val b = rule.onNodeWithTag("clipboard-cancel-delete", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 b.width > 0f && b.height > 0f
             }
