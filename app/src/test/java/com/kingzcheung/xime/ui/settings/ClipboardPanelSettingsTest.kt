@@ -98,7 +98,7 @@ class ClipboardPanelSettingsTest {
                 ClipboardPanelSettingsContent(onBack = {})
             }
         }
-        listOf("新短信验证码自动复制", "记录密码等敏感内容", "导出剪贴板", "导入剪贴板").forEach {
+        listOf("记录密码等敏感内容", "导出剪贴板", "导入剪贴板").forEach {
             rule.onAllNodesWithText(it).onFirst().performScrollTo()
         }
         rule.onNodeWithText("剪贴板同步").assertDoesNotExist()

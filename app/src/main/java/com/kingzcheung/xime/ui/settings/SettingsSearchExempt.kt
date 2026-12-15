@@ -48,7 +48,6 @@ internal object SettingsSearchExempt {
         "设置按钮" to "入口已砍（精简改版）：物理键盘页保留，暂不进搜索",
         "自定义符号" to "入口已砍（精简改版）：物理键盘页保留，暂不进搜索",
         "收起时保留自定义符号" to "入口已砍（精简改版）：物理键盘页保留，暂不进搜索",
-        "剪贴板" to "入口已砍（精简改版）：物理键盘页里工具栏按钮下的子开关，暂不进搜索",
         "记录打字统计" to "入口已砍（精简改版）：打字统计页保留，暂不进搜索",
         "包含词库和学习记录" to "入口已砍（精简改版）：备份页与 WebDAV 页保留，暂不进搜索",
         "包含剪贴板历史" to "入口已砍（精简改版）：备份页与 WebDAV 页保留，暂不进搜索",
@@ -104,6 +103,7 @@ internal object SettingsSearchExempt {
         "AppUpdateSettings.kt: \"DustOra \${release.version} 可以更新\"" to "有新版本时才出现的提示",
         "LanguageSettingsScreen.kt: \"导入方案的语言:\${schema.schemaId}\"" to "每个导入的方案一行，名字是用户自己的方案；搜「导入方案的语言」到语言与方案页",
         "ClipboardGroupSettingsScreen.kt: tab.label" to "用户自己建的剪贴板分组，名字是用户起的",
+        "MoreSettingsScreen.kt: \"高级设置：$title\"" to "高级设置六组标题，组里的行都能搜到",
         "ExternalGlideSettings.kt: \"导入方案滑行 \$id\"" to "每个导入方案一行，名字来自方案",
     )
 }

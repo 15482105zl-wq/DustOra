@@ -35,7 +35,7 @@ object VoiceTextTidy {
         if (last !in "。！？；：，、.!?;:…）)\"'") {
             text += when {
                 text.endsWith("吗") || text.endsWith("呢") || text.endsWith("么") -> "？"
-                text.length >= 6 -> "。"
+                text.length >= 5 -> "。"
                 else -> ""
             }
         }

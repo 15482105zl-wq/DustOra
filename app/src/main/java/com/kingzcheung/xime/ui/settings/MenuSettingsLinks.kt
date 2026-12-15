@@ -10,13 +10,13 @@ import com.kingzcheung.xime.keyboard.ToolbarButtonItem
  */
 internal val MenuSettingsTitles: Map<ToolbarButton, String> = mapOf(
     ToolbarButton.SCHEMA to "语言与方案",
-    ToolbarButton.CLIPBOARD to "剪贴板设置",
-    ToolbarButton.PHRASES to "剪贴板设置",
+    ToolbarButton.CLIPBOARD to "剪贴板面板",
+    ToolbarButton.PHRASES to "剪贴板面板",
     ToolbarButton.FLOAT to "键盘尺寸与位置",
     ToolbarButton.FLOATING to "键盘尺寸与位置",
     ToolbarButton.ARRANGE to "工具栏与菜单排列",
     ToolbarButton.HANDWRITING_LOOKUP to "手写",
-    ToolbarButton.VOICE to "语音设置",
+    ToolbarButton.VOICE to "语音",
     ToolbarButton.SUPER_PREDICTION to "联想推荐",
     ToolbarButton.TRADITIONAL to "繁体输出",
     ToolbarButton.T9_FLICK to "拂动选字母",
