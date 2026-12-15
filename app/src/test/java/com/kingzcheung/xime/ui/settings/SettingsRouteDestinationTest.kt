@@ -26,7 +26,11 @@ class SettingsRouteDestinationTest {
             .findAll(screen).forEach { m ->
                 val literal = m.groupValues[1]
                 val constName = m.groupValues[2].ifEmpty { m.groupValues[3] }
-                val value = if (literal.isNotEmpty()) literal else routes[constName].orEmpty()
+                var value = if (literal.isNotEmpty()) literal else routes[constName].orEmpty()
+                // composable("${SettingsRoutes.Market}?tab={tab}") 这种拼出来的注册。
+                Regex("\\$\\{SettingsRoutes\\.(\\w+)\\}").find(value)?.let {
+                    value = routes[it.groupValues[1]].orEmpty()
+                }
                 if (value.isNotEmpty()) out += value.substringBefore('?').substringBefore('/')
             }
         // 布局分类页（26 键 / 九键与 14 键）按 category.route 注册。
