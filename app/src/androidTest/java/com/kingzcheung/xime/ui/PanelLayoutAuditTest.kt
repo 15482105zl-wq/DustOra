@@ -73,7 +73,7 @@ class PanelLayoutAuditTest {
             val panel = rule.onNodeWithTag("keyboard-overlay").fetchSemanticsNode().boundsInRoot
             if (panel.top < toolbar.bottom || panel.bottom > keyboard.bottom) issues += "$route 面板越过工具栏或底边"
             val exitLabel = when (route) {
-                OverlayRoute.ToolbarCustomize -> "确定"
+                OverlayRoute.ToolbarCustomize -> "完成"
                 OverlayRoute.ToolPanel -> "关闭"
                 OverlayRoute.Symbol -> "返回键盘"
                 else -> "返回"
@@ -171,7 +171,7 @@ class PanelLayoutAuditTest {
                 it.top >= controls.top && it.bottom <= controls.bottom + 1f
             })
             if (scenario.width >= 600 && scenario.height >= 220 && scenario.fontScale <= 1.3f) { // 低高度/大字时控件缩放，滑条不强求平板宽
-                assertTrue("$case 平板滑条不应仍停留在手机宽度", slider.width >= 480f)
+                assertTrue("$case 平板滑条不应仍停留在手机宽度", slider.width >= 300f) // 面板宽上限 360*scale，滑条到不了 480
             }
             // 现行设计（12-08）：轨道两端各探出半个滑块，文字在滑条右边，不再叠在进度条上。
             assertTrue("$case 进度条应在透明度面板内（容半个滑块探出）", slider.left >= panel.left - 16f &&

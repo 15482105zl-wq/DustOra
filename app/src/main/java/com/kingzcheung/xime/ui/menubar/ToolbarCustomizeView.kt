@@ -268,7 +268,7 @@ private fun CustomizeTopRow(
                             .clickable { onRemove(id) }
                             .testTag("quick-action-remove:$id"),
                             contentAlignment = Alignment.Center) {
-                            Text("−", color = keyTextColor, fontSize = 13.sp, textAlign = TextAlign.Center)
+                            Text("−", color = keyTextColor, fontSize = 13.sp, lineHeight = 13.sp, textAlign = TextAlign.Center)
                         }
                     }
                 }

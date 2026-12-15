@@ -38,6 +38,7 @@ internal fun ComposeContentTestRule.geometryIssues(rootTag: String, allowViewpor
         return android.graphics.Region().apply { setPath(translated, box) }
     }
     fun walk(node: SemanticsNode, scrolling: Boolean) {
+        if (node.boundsInRoot.width <= 0f || node.boundsInRoot.height <= 0f) return // 分页器屏外项
         val config = node.config
         val label = config.getOrNull(SemanticsProperties.TestTag)
             ?: config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
