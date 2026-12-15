@@ -93,15 +93,23 @@ class LayoutGeometryGateTest {
         for (v in listOf(280 to 140, 360 to 200, 800 to 180)) {
             rule.runOnIdle { size.value = v }
             // 清空入口在「…」菜单里叫「清空未固定」，确认是锚定菜单卡（旧整屏确认已不用）。
-            rule.onNodeWithTag("clipboard-more").performClick()
-            rule.onNodeWithTag("clipboard-clear").performClick()
+            rule.onNodeWithTag("clipboard-more", useUnmergedTree = true)
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            rule.waitUntil(5000) {
+                rule.onAllNodesWithTag("clipboard-clear", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("clipboard-clear", useUnmergedTree = true)
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            rule.waitUntil(5000) {
+                rule.onAllNodesWithTag("clipboard-delete-menu", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
             val issues = rule.geometryIssues("clipboard-delete-menu", allowViewportClipping = false)
             assertTrue("实际剪贴板 $v\n${issues.joinToString("\n")}", issues.isEmpty())
             val folder = java.io.File(app.getExternalFilesDir(null), "layout-gate").apply { mkdirs() }
             java.io.File(folder, "clipboard-${v.first}-${v.second}.png").outputStream().use {
                 rule.onNodeWithTag("clipboard-host").captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
             }
-            rule.onNodeWithTag("clipboard-cancel-delete").performClick()
+            rule.onNodeWithTag("clipboard-cancel-delete", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             rule.onNodeWithText("保留的内容").assertExists()
             rule.onNodeWithTag("clipboard-delete-menu").assertDoesNotExist()
         }
