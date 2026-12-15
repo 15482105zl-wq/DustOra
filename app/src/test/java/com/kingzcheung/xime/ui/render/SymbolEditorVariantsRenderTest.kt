@@ -96,7 +96,10 @@ class SymbolEditorVariantsRenderTest {
             SettingsPreferences.isNumberRowEnabled(app)
         }
         assertTrue(SettingsPreferences.isNumberRowEnabled(app))
-        assertTrue(rule.onAllNodesWithText("“", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        // values 是 IO 异步读的，等它上屏再断言，不抢跑。
+        rule.waitUntil(60_000) {
+            rule.onAllNodesWithText("“", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         shot("symbol-editor-number-row-both")
 
         // 关掉下方角标：又是另一套（12-07 合并为「键上显示的角标」四选一）。
