@@ -242,12 +242,6 @@ private fun VoiceHoldWaveform(modifier: Modifier = Modifier) {
         rawLevel, tween(if (rising) 60 else 300), label = "voiceWaveLevel",
     )
     LaunchedEffect(level) { shown = level }
-    var tick by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameMillis { tick = it / 1000f }
-        }
-    }
     Box(modifier.drawBehind {
         val barW = size.width * 0.027f
         val gap = (size.width - WAVE_BARS * barW) / (WAVE_BARS - 1)
@@ -255,7 +249,7 @@ private fun VoiceHoldWaveform(modifier: Modifier = Modifier) {
             val t = i / (WAVE_BARS - 1f)
             val d = (i - (WAVE_BARS - 1) / 2f) / 5f
             // 每根错开：相位随位置走，形状 0.7–1.0，中间略高。
-            val stagger = 0.82f + 0.18f * sin(tick * 9f + i * 0.9f)
+            val stagger = 0.82f + 0.18f * sin(i * 0.9f + level * 6f)
             val shape = (0.7f + 0.3f * exp(-d * d)) * stagger
             val fraction = (0.12f + level * 0.88f * shape).coerceIn(0.12f, 1f)
             val barH = size.height * fraction
