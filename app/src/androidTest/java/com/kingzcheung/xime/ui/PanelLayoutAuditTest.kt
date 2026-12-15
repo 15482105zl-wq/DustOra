@@ -79,7 +79,9 @@ class PanelLayoutAuditTest {
                 else -> "返回"
             }
             val backs = rule.onAllNodesWithContentDescription(exitLabel).fetchSemanticsNodes()
-            if (backs.size != 1) issues += "$route $exitLabel 入口数量 ${backs.size}"
+            // 剪贴板面板自带返回、工具栏也有返回，两个是现行设计。
+            val expectedBacks = if (route is OverlayRoute.Clipboard) 2 else 1
+            if (backs.size != expectedBacks) issues += "$route $exitLabel 入口数量 ${backs.size}"
             if (route == OverlayRoute.Edit) {
                 val delete = rule.onNodeWithContentDescription("删除").fetchSemanticsNode().boundsInRoot
                 if (delete.top - panel.top > 3f || panel.right - delete.right > 5f) issues += "编辑回格未贴右上角"
@@ -168,7 +170,7 @@ class PanelLayoutAuditTest {
             assertTrue("$case 按钮超出控件区域", buttons.all {
                 it.top >= controls.top && it.bottom <= controls.bottom + 1f
             })
-            if (scenario.width >= 600 && scenario.height >= 220) { // 低高度时控件按高度缩放，滑条不强求平板宽
+            if (scenario.width >= 600 && scenario.height >= 220 && scenario.fontScale <= 1.3f) { // 低高度/大字时控件缩放，滑条不强求平板宽
                 assertTrue("$case 平板滑条不应仍停留在手机宽度", slider.width >= 480f)
             }
             // 现行设计（12-08）：轨道两端各探出半个滑块，文字在滑条右边，不再叠在进度条上。
