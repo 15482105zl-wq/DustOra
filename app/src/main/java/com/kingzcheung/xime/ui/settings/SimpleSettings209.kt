@@ -30,6 +30,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -58,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.kingzcheung.xime.model.BuiltinModelCatalog
 import com.kingzcheung.xime.model.ModelDownloadState
 import com.kingzcheung.xime.model.ModelManager
 import com.kingzcheung.xime.settings.SettingsPreferences
@@ -77,25 +79,35 @@ import kotlinx.coroutines.withContext
  * Android 13 以下半透明降级，省电时关折射。功能不删、用户设置不变，搜索可达每一项。
  */
 
-/** 柔和渐变底：深浅都从主题色派生，对比够、滚动只画一次背景。 */
+/** 清新薄荷渐变底：浅色薄荷底、深色深绿底，亮薄荷光晕；滚动只画一次背景。 */
 @Composable
 internal fun Modifier.settingsGlassBackground(): Modifier {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
-    val top = if (dark) scheme.surface else Color(0xFFF2F6FA)
-    val bottom = if (dark) scheme.surfaceContainerLow else Color(0xFFE3EEF6)
-    val glow = scheme.primary.copy(alpha = if (dark) 0.10f else 0.08f)
+    val top = scheme.background
+    val bottom = if (dark) Color(0xFF081711) else Color(0xFFDCEFE3)
+    val glow = scheme.tertiary.copy(alpha = if (dark) 0.10f else 0.12f)
     return background(Brush.verticalGradient(listOf(top, bottom)))
         .background(Brush.radialGradient(listOf(glow, Color.Transparent)))
+}
+
+/**
+ * 液态玻璃卡片底色，首页卡片、子页分组卡、搜索框共用一份：
+ * 浅色白卡（0.85 白压薄荷底），深色深绿卡 #123128（surfaceContainerHigh，0.92 压深绿底，
+ * 接近模板实底，深色白字对比约 14）。
+ */
+@Composable
+internal fun settingsGlassCardColor(): Color {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    return if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.92f)
+        else Color.White.copy(alpha = 0.85f)
 }
 
 /** 一张液态玻璃卡片：半透明底加亮边，内容在里面。 */
 @Composable
 internal fun SettingsGlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    val fill = if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.72f)
-        else Color.White.copy(alpha = 0.78f)
+    val fill = settingsGlassCardColor()
     Box(
         modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(fill)
@@ -129,7 +141,8 @@ internal fun SimpleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface)
             if (subtitle != null) Text(
                 subtitle, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -165,7 +178,8 @@ internal fun SimpleToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface)
             if (subtitle != null) Text(
                 subtitle, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -189,7 +203,7 @@ internal fun SimpleSettingsScaffold(
         modifier = Modifier.fillMaxSize().settingsGlassBackground(),
         topBar = {
             TopAppBar(
-                title = { Text(title, fontWeight = FontWeight.Bold) },
+                title = { Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -237,6 +251,7 @@ internal fun <T> SimpleChoiceDialog(
                         Text(
                             label, style = MaterialTheme.typography.bodyLarge,
                             fontWeight = if (value == current) FontWeight.Medium else FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
@@ -406,10 +421,11 @@ private fun VerificationCodeSimpleRow() {
 }
 
 /**
- * 语音页：高准确模式、常说的词、标点、说完即发、屏蔽外放音、蓝牙耳机麦克风。
+ * 语音页：高准确模式、常说的词、标点、说完即发、整理、屏蔽外放音、蓝牙耳机麦克风。
  * 高准确 = 中文说完后用 X-ASR 再认一遍；没下载时开开关先提示下载约 136MB，
- * 下载好默认启用，用户自己选过识别方式的不改。屏蔽外放音这里只开关，
- * 压低还是暂停在高级设置里选，老选择保持。
+ * 下载好默认启用，用户自己选过识别方式的不改。整理默认关，行下可直接下载
+ * Qwen2.5-0.5B 整理语言模型（约491MB）；本地 GGUF 推理还没接，整理仍走现有规则。
+ * 屏蔽外放音这里只开关，压低还是暂停在高级设置里选，老选择保持。
  */
 @Composable
 fun SimpleVoiceContent(onBack: () -> Unit) {
@@ -431,6 +447,8 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
     }
     var autoSend by remember { mutableStateOf(SettingsPreferences.isSttAutoSend(context)) }
     var tidy by remember { mutableStateOf(SettingsPreferences.isSttTidyEnabled(context)) }
+    var tidyModelReady by remember { mutableStateOf<Boolean?>(null) }
+    var confirmingTidyDownload by remember { mutableStateOf(false) }
     var otherAudio by remember { mutableStateOf(SettingsPreferences.getSttOtherAudio(context)) }
     var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
 
@@ -464,6 +482,15 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             finalizer != SpeechModelCatalog.XASR && wholeSentence
         ) applyHighAccuracy(true)
     }
+    // 整理模型下没下好：下载状态一变就重查（只查文件大小，不哈希整文件）。
+    // 只负责下载和显示状态，本地 GGUF 推理还没接，整理仍走现有规则。
+    LaunchedEffect(downloads) {
+        tidyModelReady = withContext(Dispatchers.IO) {
+            runCatching { ModelManager.isModelDownloaded(context, BuiltinModelCatalog.TIDY_MODEL) }
+                .getOrDefault(false)
+        }
+    }
+    val tidyDownloadState = downloads[BuiltinModelCatalog.TIDY_MODEL]
     val downloadState = downloads[SpeechModelCatalog.XASR]
     val downloading = downloadState is ModelDownloadState.Downloading
     val highAccuracyOn = xasrReady == true && finalizer == SpeechModelCatalog.XASR && wholeSentence
@@ -499,6 +526,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                 Text(
                     "标点", style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Icon(
                     if (punctuationOpen) Icons.Filled.KeyboardArrowUp
@@ -515,11 +543,57 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             }
             SimpleDivider()
             SimpleToggleRow(
-                "整理", subtitle = "说完后在键盘顶部给出整理前后的对比，可撤回",
+                "整理",
+                subtitle = "说完后在键盘顶部给出整理前后的对比，可撤回。" +
+                    "需下载 Qwen2.5-0.5B 语言模型（约491MB），下载后本地整理，不联网",
                 checked = tidy, anchor = "整理",
             ) {
                 tidy = it
                 SettingsPreferences.setSttTidyEnabled(context, it)
+            }
+            // 整理模型直接下载入口：走模型库同一套后台下载（ModelManager），
+            // 进度、失败重试、已下载状态都在这一行看；模型库「其他」里也能看到它。
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                    .testTag("tidy-model-download"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                when {
+                    tidyDownloadState is ModelDownloadState.Downloading -> {
+                        Column(Modifier.weight(1f)) {
+                            LinearProgressIndicator(
+                                progress = { tidyDownloadState.progress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                "正在下载整理模型 ${(tidyDownloadState.progress * 100).toInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    tidyModelReady == true -> Text(
+                        "整理模型已下载",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    else -> {
+                        Column(Modifier.weight(1f)) {
+                            if (tidyDownloadState is ModelDownloadState.Error) Text(
+                                tidyDownloadState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        TextButton(onClick = { confirmingTidyDownload = true }) {
+                            Text(
+                                if (tidyDownloadState is ModelDownloadState.Error) "重试下载整理模型"
+                                else "下载整理模型（约491MB）"
+                            )
+                        }
+                    }
+                }
             }
             SimpleDivider()
             SimpleToggleRow(
@@ -553,6 +627,24 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
         },
         dismissButton = {
             TextButton(onClick = { confirmingDownload = false }) { Text("取消") }
+        },
+    )
+    if (confirmingTidyDownload) AlertDialog(
+        onDismissRequest = { confirmingTidyDownload = false },
+        title = { Text("整理语言模型") },
+        text = {
+            Text("需下载 Qwen2.5-0.5B 语言模型（约491MB），建议 Wi-Fi。下载后本地整理，不联网。")
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmingTidyDownload = false
+                ModelManager.getModel(BuiltinModelCatalog.TIDY_MODEL)?.let {
+                    ModelManager.downloadModelInBackground(context, it)
+                }
+            }) { Text("下载") }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmingTidyDownload = false }) { Text("取消") }
         },
     )
     if (editingWords) ManualVoiceWordsDialog(onDismiss = { editingWords = false })

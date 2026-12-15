@@ -116,7 +116,8 @@ fun SettingsMainContent(
         containerColor = Color.Transparent,
         topBar = {
             MediumTopAppBar(
-                title = { Text(stringResource(R.string.settings_title), fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.settings_title), fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface) },
                 actions = { TypingStatsTitleEntry { onNavigateToRoute(SettingsRoutes.TypingStats) } },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
@@ -294,6 +295,7 @@ private fun HomeFeedbackCard() {
                 Text(
                     "键盘高度", style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     "${height.toInt()}",

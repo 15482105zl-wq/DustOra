@@ -79,12 +79,10 @@ fun SettingsSection(
             modifier = Modifier.padding(bottom = 8.dp)
         )
         // 2.0.9：所有子页卡片和首页同一套液态玻璃（半透明底加亮边，13 以下降级）。
-        val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         Surface(
             modifier = Modifier.fillMaxWidth().settingsLiquidGlass(20.dp),
             shape = RoundedCornerShape(20.dp),
-            color = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-                else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f),
+            color = settingsGlassCardColor(),
             shadowElevation = 0.dp
         ) {
             Column(Modifier.settingsSearchAnchor(searchKey), content = content)
@@ -139,7 +137,8 @@ internal fun SettingsListRow(title: String, detail: String, modifier: Modifier =
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface)
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall,
                 color = detailColor.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant })
         }
@@ -188,7 +187,8 @@ fun SettingsItem(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = subtitle,

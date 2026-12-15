@@ -19,6 +19,9 @@ object BuiltinModelCatalog {
     /** 日语词库（azooKey 词典 zip）和日语转换引擎（libCyAzooKey.so）。轻量版不带，装「日语」插件时下载（settings/JapanesePack.kt）。 */
     const val JAPANESE_DICTIONARY = "japanese-dictionary"
     const val JAPANESE_ENGINE = "japanese-engine"
+    /** 语音「整理」语言模型（Qwen2.5-0.5B-Instruct GGUF Q4_K_M）。只登记下载，推理还没接，见下方条目注释。 */
+    const val TIDY_MODEL = "tidy-qwen2.5-0.5b"
+    const val TIDY_MODEL_FILE = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
 
     val models = com.kingzcheung.xime.speech.SpeechModelCatalog.models + CandidateModelCatalog.models + listOf(
         ModelInfo("ochwpro", "手写模型", "本地手写识别模型。", ModelCategory.HANDWRITING,
@@ -190,6 +193,21 @@ object BuiltinModelCatalog {
                 ModelFile("vocab.jaen.spm", FIREFOX + "ja-en/vocab.jaen.spm", "5cb217758bae05877bb3f0c2f612e4e7c1e4cb03c10db11f4a47098d7ae62919", 1443222L),
                 ModelFile("lex.50.50.jaen.s2t.bin", FIREFOX + "ja-en/lex.50.50.jaen.s2t.bin", "525f412f0d210536c2933c78ae395fa0bf2b5ee6cc5dda61ebc2e79410ebaee4", 9348172L),
             )))),
+        // 语音「整理」语言模型：Qwen 官方 Qwen2.5-0.5B-Instruct-GGUF 的 Q4_K_M 量化文件
+        // （Apache-2.0，未改动；大小和 sha256 已按官方文件核实）。原地址在 HuggingFace，
+        // DownloadMirrors 会自动补 hf-mirror.com 同路径作国内线路，下载后按 sha256 校验。
+        // 注意：应用里还没有本地 GGUF 推理运行时，这里只把模型下载到 filesDir/models/tidy-qwen2.5-0.5b/，
+        // 整理仍走现有本地规则（speech/VoiceTextTidy.kt），不要当成已接模型推理。
+        ModelInfo(TIDY_MODEL, "整理语言模型 · Qwen2.5-0.5B",
+            "语音整理用的本地语言模型。需下载 Qwen2.5-0.5B 语言模型（约491MB），下载后本地整理，不联网。",
+            ModelCategory.OTHER,
+            versions = listOf(ModelVersion(version = "q4_k_m", size = "468.6 MB",
+                files = listOf(
+                    ModelFile(TIDY_MODEL_FILE,
+                        "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                        "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db", 491400032L),
+                ))),
+            size = "468.6 MB"),
         // 字母逐字上屏的语言（LetterLanguage）的补全词表：不进安装包，开启语言时下载。
         // 源文件在 tools/wordlists（build_words.py 生成，来源见 NOTICE），原样传到 Release `models` 和魔搭。
         ModelInfo("words-es", "西班牙语补全词表", "西班牙语键盘的单词补全，约 4 万个常用词。不打重音也能补全：cancion → canción、ano → año。", ModelCategory.OTHER,

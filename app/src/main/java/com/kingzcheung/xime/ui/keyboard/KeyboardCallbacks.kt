@@ -99,7 +99,10 @@ data class KeyboardCallbacks(
     val floating: FloatingCallbacks = FloatingCallbacks(),
     val undo: UndoCallbacks = UndoCallbacks(),
     val voicePost: VoicePostCallbacks = VoicePostCallbacks(),
+    val prediction: PredictionCallbacks = PredictionCallbacks(),
 ) {
+    // PredictionCallbacks
+    val onSuperPrediction: (() -> Boolean)? get() = prediction.onSuperPrediction
     // VoicePostCallbacks
     val onCancelVoiceAutoSend: (() -> Unit)? get() = voicePost.onCancelVoiceAutoSend
     val onConfirmVoiceCorrection: (() -> Unit)? get() = voicePost.onConfirmVoiceCorrection
@@ -518,4 +521,13 @@ data class FloatingCallbacks(
     val onFloatingKeyboardResize: ((widthDp: Int, heightDp: Int, offsetXDp: Int, bottomOffsetDp: Int) -> Unit)? = null,
     val onOneHandedSwitchSide: (() -> Unit)? = null,
     val onOneHandedExpand: (() -> Unit)? = null,
+)
+
+/** 工具栏「超级联想」手动触发联想候选。见 [KeyboardCallbacks]。 */
+data class PredictionCallbacks(
+    /**
+     * 点「超级联想」：智能联想开着时服务层按光标前文字触发联想候选（出不了时弹提示说明），返回 true；
+     * 关着返回 false，键盘层改跳联想设置页引导开启。
+     */
+    val onSuperPrediction: (() -> Boolean)? = null,
 )

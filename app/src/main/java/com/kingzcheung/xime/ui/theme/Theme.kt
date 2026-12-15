@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -166,10 +167,93 @@ private fun generateColorScheme(seed: Color, seedContainer: Color, dark: Boolean
     }
 }
 
+/**
+ * 设置页清新薄荷配色（boss 批准模板）：浅色薄荷底、白卡、深绿字；
+ * 深色深绿底、深绿卡、白字。只给设置页用，不跟键盘皮肤走，键盘配色不变。
+ * 浅色 primary 用加深的薄荷绿 #117350：模板亮薄荷 #2FBF8F 当小字在浅底只有约 2.1，
+ * 过不了 4.5；亮薄荷留给 tertiary 和深色 primary（深底上约 6.0，够用）。
+ */
+internal fun settingsMintColorScheme(dark: Boolean): ColorScheme =
+    if (dark) darkColorScheme(
+        primary = Color(0xFF2FBF8F),
+        onPrimary = Color(0xFF0B1F18),
+        primaryContainer = Color(0xFF17493A),
+        onPrimaryContainer = Color(0xFFCFF3E2),
+        secondary = Color(0xFF8FD8BB),
+        onSecondary = Color(0xFF0B1F18),
+        secondaryContainer = Color(0xFF1D4A3A),
+        onSecondaryContainer = Color(0xFFD8EDE2),
+        tertiary = Color(0xFF2FBF8F),
+        onTertiary = Color(0xFF0B1F18),
+        tertiaryContainer = Color(0xFF17493A),
+        onTertiaryContainer = Color(0xFFCFF3E2),
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
+        background = Color(0xFF0B1F18),
+        onBackground = Color.White,
+        surface = Color(0xFF0B1F18),
+        onSurface = Color.White,
+        surfaceVariant = Color(0xFF1A3A2E),
+        onSurfaceVariant = Color(0xFFB9D6C6),
+        surfaceDim = Color(0xFF081711),
+        surfaceBright = Color(0xFF1D4839),
+        surfaceContainerLowest = Color(0xFF071511),
+        surfaceContainerLow = Color(0xFF0D261D),
+        surfaceContainer = Color(0xFF102B21),
+        surfaceContainerHigh = Color(0xFF123128),
+        surfaceContainerHighest = Color(0xFF1A4033),
+        outline = Color(0xFF5E8572),
+        outlineVariant = Color(0xFF2A4A3C),
+        inverseSurface = Color(0xFFE6F4EC),
+        inverseOnSurface = Color(0xFF123B2A),
+        inversePrimary = Color(0xFF117350),
+        surfaceTint = Color(0xFF2FBF8F),
+    ) else lightColorScheme(
+        primary = Color(0xFF117350),
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFFCDEEDD),
+        onPrimaryContainer = Color(0xFF123B2A),
+        secondary = Color(0xFF3E7A63),
+        onSecondary = Color.White,
+        secondaryContainer = Color(0xFFD8EDE2),
+        onSecondaryContainer = Color(0xFF123B2A),
+        tertiary = Color(0xFF2FBF8F),
+        onTertiary = Color(0xFF123B2A),
+        tertiaryContainer = Color(0xFFD2F2E3),
+        onTertiaryContainer = Color(0xFF123B2A),
+        error = Color(0xFFB3261E),
+        onError = Color.White,
+        errorContainer = Color(0xFFF9DEDC),
+        onErrorContainer = Color(0xFF410E0B),
+        background = Color(0xFFE6F4EC),
+        onBackground = Color(0xFF123B2A),
+        surface = Color.White,
+        onSurface = Color(0xFF123B2A),
+        surfaceVariant = Color(0xFFDCEFE4),
+        onSurfaceVariant = Color(0xFF47685A),
+        surfaceDim = Color(0xFFD9EBE0),
+        surfaceBright = Color.White,
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = Color(0xFFF2F9F4),
+        surfaceContainer = Color(0xFFEAF5EE),
+        surfaceContainerHigh = Color(0xFFE2F1E8),
+        surfaceContainerHighest = Color(0xFFD6E9DC),
+        outline = Color(0xFF6E8F7E),
+        outlineVariant = Color(0xFFC2DCCB),
+        inverseSurface = Color(0xFF123B2A),
+        inverseOnSurface = Color(0xFFE6F4EC),
+        inversePrimary = Color(0xFF2FBF8F),
+        surfaceTint = Color(0xFF2FBF8F),
+    )
+
 @Composable
 fun XimeTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     themeId: String? = null,
+    /** 设置页专用：Material 配色固定清新薄荷，不跟键盘皮肤走；键盘调色板照常给预览用。 */
+    settingsMint: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -200,7 +284,7 @@ fun XimeTheme(
     }
     val scheme = KeyboardThemes.getRenderingScheme(effectiveThemeId)
     // 莫奈取色也走完整主题这条路：设置页颜色和键盘取自同一组壁纸色，不再另用系统 Material 动态色。
-    val colorScheme = run {
+    val colorScheme = if (settingsMint) settingsMintColorScheme(darkTheme) else run {
         val surface = if (darkTheme) scheme.surfaceDark else scheme.surfaceLight
         // Complete palettes own their surface colors; material effects do not override them.
         // Derive Material contrast from that actual surface, not the system appearance flag.
@@ -209,14 +293,20 @@ fun XimeTheme(
         val container = if (materialDark) scheme.primaryContainerDark else scheme.primaryContainerLight
         val generated = generateColorScheme(seed, container, materialDark)
         if (scheme.useThemeColors) {
-            val foreground = if (darkTheme) scheme.keyTextColorDark else scheme.keyTextColorLight
-            val mutedForeground = if (darkTheme) scheme.candidateTextColorDark else scheme.candidateTextColorLight
+            // 前景跟实际底色深浅走，不跟 darkTheme 标记走：完整配色底是深色但标记是浅色时，
+            // 以前取浅色字色（深字）压深底，深色下黑字看不清就是这么来的。
+            val foreground = if (materialDark) scheme.keyTextColorDark else scheme.keyTextColorLight
+            val mutedForeground = if (materialDark) scheme.candidateTextColorDark else scheme.candidateTextColorLight
             generated.copy(background = surface, surface = surface,
                 onBackground = foreground, onSurface = foreground, onSurfaceVariant = mutedForeground)
         } else generated
     }
 
     CompositionLocalProvider(
+        // 设置页里没写颜色的文字和图标一律跟 onSurface：深色白字、浅色深绿字，
+        // 不再落回默认黑字压在深绿卡上。键盘不走 settingsMint，不受影响。
+        LocalContentColor provides
+            if (settingsMint) colorScheme.onSurface else LocalContentColor.current,
         LocalSelectedCandidateWeight provides (if (emphasizeCandidate) FontWeight.Medium else FontWeight.Normal),
         LocalKeyboardPalette provides resolveKeyboardPalette(effectiveThemeId, darkTheme),
         LocalDensity provides Density(

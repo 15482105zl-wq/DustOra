@@ -1838,6 +1838,53 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         predictionManager.getPrediction(contextText, afterWholeWord, chained)
     }
 
+    /**
+     * 工具栏「超级联想」手动触发：智能联想开着时按光标前文字出联想候选，关着返回 false，
+     * 键盘层改跳联想设置页引导开启（以前无条件跳设置，开着点它也不出联想词）。
+     *
+     * 走和上屏后自动联想同一条路（[getPredictionFromPlugin] → [PredictionManager.getPrediction] →
+     * [applyPredictionResult] 写 associationCandidates）。上文现读宿主光标前文字，不只用
+     * [PredictionManager.lastCommittedText]：换输入框、重开键盘时它已被 onStartInput 清空，
+     * 草稿里现成的字也要能联想。读到的文字只作显示上下文（[PredictionManager.replaceCommittedText]
+     * 会切断学习接续），不拿宿主原文学习。设置页预览键盘返回 false，保持原来跳设置页。
+     * 开着但出不了联想（英文键盘、还在组词、光标前没字等）弹一句提示，不静默没反应，返回 true。
+     */
+    internal fun requestSuperPrediction(): Boolean {
+        if (!SettingsPreferences.isSmartPredictionEnabled(this) || settingsPreviewEditor) return false
+        fun toast(text: String) =
+            android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+        val composing = candidateState.value.let { it.isComposing || it.inputText.isNotEmpty() }
+        when {
+            uiState.value.inputTarget.isInternal -> toast("先回到输入框，再点超级联想")
+            isSecretEditor() || editorInputPolicy.directInput -> toast("这个输入框里不能用超级联想")
+            !isChineseMode -> toast("切到中文键盘后，再点超级联想")
+            composing -> toast("先把正在打的字上屏，再点超级联想")
+            else -> {
+                val before = runCatching {
+                    currentInputConnection?.getTextBeforeCursor(25, 0)?.toString()
+                }.getOrNull().orEmpty()
+                if (!canPredictAfter(before)) {
+                    toast("先输入几个字，再点超级联想")
+                } else {
+                    predictionManager.replaceCommittedText(before)
+                    // 剪贴板胶囊占着候选栏时先让开，不然联想词回来也被它盖住
+                    // （CandidateBarState.from 里剪贴板优先于联想）；和打字时收起胶囊同一口径，不停放恢复。
+                    val current = candidateState.value
+                    if (current.isShowingRecentClipboard) {
+                        candidateState.value = current.copy(
+                            candidates = emptyList(), candidateComments = emptyList(),
+                            candidateActions = emptyList(), clipboardImage = null,
+                            clipboardExtractedCount = 0, isShowingRecentClipboard = false,
+                        )
+                    }
+                    // 不知道最后一段是怎么上屏的（整词还是单字），按普通联想给：补词和接词都出，出词面更宽。
+                    getPredictionFromPlugin(before, afterWholeWord = false)
+                }
+            }
+        }
+        return true
+    }
+
     /** 中文输出字形：拼音、双拼、仓颉、注音都跟「繁体输出」这一个开关。 */
     internal fun traditionalChineseOutput(): Boolean =
         SettingsPreferences.getPrefsPublic(this)

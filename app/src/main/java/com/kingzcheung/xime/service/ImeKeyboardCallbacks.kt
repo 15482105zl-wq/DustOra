@@ -15,6 +15,7 @@ import com.kingzcheung.xime.ui.keyboard.ClipboardCallbacks
 import com.kingzcheung.xime.ui.keyboard.FloatingCallbacks
 import com.kingzcheung.xime.ui.keyboard.GlideCallbacks
 import com.kingzcheung.xime.ui.keyboard.PreeditEditCallbacks
+import com.kingzcheung.xime.ui.keyboard.PredictionCallbacks
 import com.kingzcheung.xime.ui.keyboard.T9Callbacks
 import com.kingzcheung.xime.ui.keyboard.ToolPanelCallbacks
 import com.kingzcheung.xime.ui.keyboard.DeleteDragSession
@@ -102,6 +103,9 @@ internal fun rememberImeKeyboardCallbacks(
                 onVoiceCleanup = { service.applyVoiceCleanup() },
                 onUndoVoiceCleanup = { service.undoVoiceCleanup() },
                 onDismissVoiceCleanup = { service.dismissVoiceCleanup() },
+            ),
+            prediction = PredictionCallbacks(
+                onSuperPrediction = { service.requestSuperPrediction() },
             ),
             isDeleteDragging = { service.deleteDragActive.value },
             onLetterNeighbors = { schema, encoded -> service.keyRouter.letterNeighbors = schema to encoded },

@@ -57,7 +57,6 @@ import androidx.compose.ui.Modifier
 import com.kingzcheung.xime.ui.theme.settingsLiquidGlass
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
@@ -148,7 +147,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("高准确模式", speech, SettingsRoutes.SimpleVoice, "高准确 准确 识别 X-ASR 下载 136MB"),
         SettingsSearchEntry("常说的词", speech, SettingsRoutes.SimpleVoice, "常说的词 热词 人名 地名 专有名词"),
         SettingsSearchEntry("标点", speech, SettingsRoutes.SimpleVoice, "标点 逗号 句号 语音标点"),
-        SettingsSearchEntry("整理", speech, SettingsRoutes.SimpleVoice, "整理 整理一下 口水词 改前 改后 撤回 语音整理"),
+        SettingsSearchEntry("整理", speech, SettingsRoutes.SimpleVoice, "整理 整理一下 口水词 改前 改后 撤回 语音整理 整理模型 Qwen Qwen2.5 语言模型 下载"),
         SettingsSearchEntry("屏蔽外放音方式", "$more › 语音", SettingsRoutes.Advanced, "压低音量 暂停播放 屏蔽外放音"),
         SettingsSearchEntry("蓝牙耳机麦克风", speech, SettingsRoutes.SimpleVoice, "蓝牙 耳机 麦克风 收音"),
         SettingsSearchEntry("记录剪贴板", clipboard, SettingsRoutes.SimpleClipboard, "记录 剪贴板 历史"),
@@ -693,13 +692,9 @@ internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit,
     LaunchedEffect(query) {
         if (searchTextFor(field.text, field.composition, english) != query) field = TextFieldValue(query, TextRange(query.length))
     }
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-            .background(
-                if (dark) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-                else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f)
-            )
+            .background(settingsGlassCardColor())
             .settingsLiquidGlass(28.dp)
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -739,7 +734,8 @@ internal fun SettingsSearchResults(query: String, onOpen: (SettingsSearchEntry) 
             if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             Column(Modifier.fillMaxWidth().clickable { SettingsSearchFocus.open(entry); onOpen(entry) }.testTag("settings-search-result:${entry.title}")
                 .padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.bodyLarge)
+                Text(entry.title, style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface)
                 Text(entry.path, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
