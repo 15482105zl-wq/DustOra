@@ -102,6 +102,7 @@ internal fun rememberImeKeyboardCallbacks(
                 onVoiceCleanup = { service.applyVoiceCleanup() },
                 onUndoVoiceCleanup = { service.undoVoiceCleanup() },
                 onDismissVoiceCleanup = { service.dismissVoiceCleanup() },
+                onSmartTidy = { service.smartTidyCurrentText() },
             ),
             isDeleteDragging = { service.deleteDragActive.value },
             onLetterNeighbors = { schema, encoded -> service.keyRouter.letterNeighbors = schema to encoded },

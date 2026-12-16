@@ -173,6 +173,7 @@ object SettingsPreferences {
     const val KEY_STT_FILLER_CUSTOM = "stt_filler_custom"
     const val KEY_STT_AUTO_SEND = "stt_auto_send"
     const val KEY_STT_TIDY = "stt_tidy"
+    const val KEY_TIDY_UNDO_SECONDS = "tidy_undo_seconds"
     const val KEY_STT_AUTO_SEND_WAIT_MS = "stt_auto_send_wait_ms"
     const val KEY_STT_PILL_RESUME = "stt_pill_resume"
     const val KEY_STT_OTHER_AUDIO = "stt_other_audio"
@@ -1569,6 +1570,12 @@ object SettingsPreferences {
     fun isSttTidyEnabled(context: Context) = getPrefs(context).getBoolean(KEY_STT_TIDY, false)
     fun setSttTidyEnabled(context: Context, enabled: Boolean) =
         getPrefs(context).edit().putBoolean(KEY_STT_TIDY, enabled).apply()
+
+    /** 撤回修改条显示时长（秒）：拖动条 2~10，默认 5（boss 2026-12-16 定）。 */
+    fun getTidyUndoSeconds(context: Context): Int =
+        getPrefs(context).getInt(KEY_TIDY_UNDO_SECONDS, 5).coerceIn(2, 10)
+    fun setTidyUndoSeconds(context: Context, seconds: Int) =
+        getPrefs(context).edit().putInt(KEY_TIDY_UNDO_SECONDS, seconds.coerceIn(2, 10)).apply()
 
     fun isSttAutoSend(context: Context) = getPrefs(context).getBoolean(KEY_STT_AUTO_SEND, false)
     fun setSttAutoSend(context: Context, enabled: Boolean) =

@@ -301,7 +301,7 @@ internal fun ThemeKeyboardPreview(
     val specialKeyColor = com.kingzcheung.xime.ui.theme.resolvedSpecialKeyColor(theme, isDark,
         (if (isDark) kbColors.specialKeyBgColorDark else kbColors.specialKeyBgColor)?.let(longToColor))
     val enterKeyColor = KeyboardThemes.getEnterKeyColor(colorThemeId, isDark)
-    val specialTextColor = if (isDark) Color.White else KeyboardThemes.getSpecialKeyTextColor(colorThemeId, false)
+    val specialTextColor = KeyboardThemes.getSpecialKeyTextColor(colorThemeId, isDark)
     val textColor = KeyboardThemes.getKeyTextColorOverride(colorThemeId, isDark)
         ?: if (isDark) longToColor(kbColors.keyTextColorDark) else longToColor(kbColors.keyTextColor)
     val keyColor = KeyboardThemes.getKeyBgColorOverride(colorThemeId, isDark)

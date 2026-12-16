@@ -62,6 +62,9 @@ enum class ToolbarButton(
     // 常用语：自己存的短语，与剪贴板历史分开存（CommonPhraseStore）。点开落在常用语页签，
     // 面板顶部可切回剪贴板。清空剪贴板不影响常用语。
     PHRASES("phrases", "常用语", Icons.TwoTone.Bookmarks),
+    // 智能整理（boss 2026-12-16 照豆包）：扩展栏里叫智能整理，拖到顶部菜单栏只显示羽毛图标；
+    // 开关没开点它跳智能整理设置页，开了打完字点它直接整理。
+    SMART_TIDY("smart_tidy", "智能整理", SmartTidyIcon),
     ARRANGE("arrange", "定制工具栏", Icons.TwoTone.Padding);
 
     companion object {
@@ -71,7 +74,7 @@ enum class ToolbarButton(
 
         /** 豆包式面板默认两页 4×2、共 13 项，按豆包顺序；「定制工具栏」排第 7（第一页末尾）。 */
         val DEFAULT_MENU = listOf(
-            VOICE, EMOJI, SCHEMA, PHRASES, CLIPBOARD, ARRANGE, HANDWRITING_LOOKUP,
+            VOICE, EMOJI, SCHEMA, SMART_TIDY, PHRASES, CLIPBOARD, ARRANGE, HANDWRITING_LOOKUP,
             TRANSLATE, TRADITIONAL, FLOAT, SETTINGS, HELP,
         )
         /** 布局手势开关：默认排在菜单的“排列”之前（见 QuickActionLayout.defaultMenu），每个布局只显示适用的一两个。 */

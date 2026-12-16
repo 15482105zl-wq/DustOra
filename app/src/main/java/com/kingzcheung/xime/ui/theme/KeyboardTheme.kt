@@ -130,6 +130,8 @@ data class KeyboardColorScheme(
     val enterKeyDark: Color? = null,
     val specialKeyTextColorLight: Color? = null,
     val specialKeyTextColorDark: Color? = null,
+    val enterKeyTextColorLight: Color? = null,
+    val enterKeyTextColorDark: Color? = null,
     /** 键帽侧壁（夜光机械用）：不设的主题阴影照旧从键色派生、高度走全局配置。 */
     val keyCapShadowLight: KeyCapShadow? = null,
     val keyCapShadowDark: KeyCapShadow? = null,
@@ -529,9 +531,15 @@ object KeyboardThemes {
         val theme = getRenderingScheme(themeId)
         (if (isDark) theme.specialKeyTextColorDark else theme.specialKeyTextColorLight)?.let { return it }
         val accent = getAccentColor(themeId, isDark)
-        return if (isDark) accent else Color(
+        return if (isDark) Color.White else Color(
             red = accent.red * 0.6f, green = accent.green * 0.6f, blue = accent.blue * 0.6f
         )
+    }
+
+    fun getEnterKeyTextColor(themeId: String, isDark: Boolean): Color {
+        val theme = getRenderingScheme(themeId)
+        return (if (isDark) theme.enterKeyTextColorDark else theme.enterKeyTextColorLight)
+            ?: getSpecialKeyTextColor(themeId, isDark)
     }
 
     fun getPrimaryColor(themeId: String, isDark: Boolean): Color {

@@ -152,7 +152,7 @@ class SettingsSearchTest {
         assertTrue("深浅色" in titles("夜间模式"))
         assertTrue("深浅色" in titles("显示模式"))
         assertTrue("主题颜色" in titles("配色方案"))
-        assertTrue("整理" in titles("整理"))
+        assertTrue("智能整理" in titles("整理"))
         assertTrue("跟随全角半角" in titles("全角半角"))
         assertTrue("玻璃效果" in titles("毛玻璃"))
         assertTrue("剪贴板排列" in titles("剪切板"))

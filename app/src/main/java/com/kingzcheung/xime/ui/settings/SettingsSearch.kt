@@ -147,7 +147,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("高准确模式", speech, SettingsRoutes.SimpleVoice, "高准确 准确 识别 X-ASR 下载 136MB"),
         SettingsSearchEntry("常说的词", speech, SettingsRoutes.SimpleVoice, "常说的词 热词 人名 地名 专有名词"),
         SettingsSearchEntry("标点", speech, SettingsRoutes.SimpleVoice, "标点 逗号 句号 语音标点"),
-        SettingsSearchEntry("整理", speech, SettingsRoutes.SimpleVoice, "整理 整理一下 口水词 改前 改后 撤回 语音整理 整理模型 Qwen Qwen2.5 语言模型 下载"),
+        SettingsSearchEntry("智能整理", speech, SettingsRoutes.SimpleVoice, "智能整理 整理 整理一下 口水词 撤回修改 语音整理 整理模型 Qwen Qwen3 语言模型 下载"),
         SettingsSearchEntry("屏蔽外放音方式", "$more › 语音", SettingsRoutes.Advanced, "压低音量 暂停播放 屏蔽外放音"),
         SettingsSearchEntry("蓝牙耳机麦克风", speech, SettingsRoutes.SimpleVoice, "蓝牙 耳机 麦克风 收音"),
         SettingsSearchEntry("记录剪贴板", clipboard, SettingsRoutes.SimpleClipboard, "记录 剪贴板 历史"),

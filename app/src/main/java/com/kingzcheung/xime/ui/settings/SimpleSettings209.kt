@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -425,7 +426,7 @@ private fun VerificationCodeSimpleRow() {
  * 语音页：高准确模式、常说的词、标点、说完即发、整理、屏蔽外放音、蓝牙耳机麦克风。
  * 高准确 = 中文说完后用 X-ASR 再认一遍；没下载时开开关先提示下载约 136MB，
  * 下载好默认启用，用户自己选过识别方式的不改。整理默认关，行下可直接下载
- * Qwen2.5-0.5B 整理语言模型（约491MB）；下载后本地模型整理，超时回退规则版。
+ * Qwen3-0.6B 智能整理语言模型（约484MB）；下载后本地模型整理，超时回退规则版。
  * 屏蔽外放音这里只开关，压低还是暂停在高级设置里选，老选择保持。
  */
 @Composable
@@ -448,6 +449,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
     }
     var autoSend by remember { mutableStateOf(SettingsPreferences.isSttAutoSend(context)) }
     var tidy by remember { mutableStateOf(SettingsPreferences.isSttTidyEnabled(context)) }
+    var tidyUndoSeconds by remember { mutableStateOf(SettingsPreferences.getTidyUndoSeconds(context).toFloat()) }
     var tidyModelReady by remember { mutableStateOf<Boolean?>(null) }
     var confirmingTidyDownload by remember { mutableStateOf(false) }
     var otherAudio by remember { mutableStateOf(SettingsPreferences.getSttOtherAudio(context)) }
@@ -550,10 +552,10 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             }
             SimpleDivider()
             SimpleToggleRow(
-                "整理",
-                subtitle = "说完后在键盘顶部给出整理前后的对比，可撤回。" +
-                    "需下载 Qwen2.5-0.5B 语言模型（约491MB），下载后本地整理，不联网",
-                checked = tidy, anchor = "整理",
+                "智能整理",
+                subtitle = "打完字点扩展栏或菜单栏的羽毛图标，删口水词、补标点，可撤回修改。" +
+                    "需下载 Qwen3-0.6B 语言模型（约484MB），下载后本地整理，不联网",
+                checked = tidy, anchor = "智能整理",
             ) {
                 tidy = it
                 SettingsPreferences.setSttTidyEnabled(context, it)
@@ -596,12 +598,36 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                         TextButton(onClick = { confirmingTidyDownload = true }) {
                             Text(
                                 if (tidyDownloadState is ModelDownloadState.Error) "重试下载整理模型"
-                                else "下载整理模型（约491MB）"
+                                else "下载整理模型（约484MB）"
                             )
                         }
                     }
                 }
             }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                    .testTag("tidy-undo-seconds"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("撤回修改显示时长", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface)
+                    Text("整理完「撤回修改」停多久，拖动调整",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("${tidyUndoSeconds.toInt()} 秒", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Slider(
+                value = tidyUndoSeconds,
+                onValueChange = {
+                    tidyUndoSeconds = it
+                    SettingsPreferences.setTidyUndoSeconds(context, it.toInt())
+                },
+                valueRange = 2f..10f, steps = 7,
+                modifier = Modifier.padding(horizontal = 20.dp).testTag("tidy-undo-slider"),
+            )
             SimpleDivider()
             SimpleToggleRow(
                 "屏蔽外放音", subtitle = "说话时把音乐视频的声音压低或暂停，免得吵着识别",
@@ -641,7 +667,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
         onDismissRequest = { confirmingTidyDownload = false },
         title = { Text("整理语言模型") },
         text = {
-            Text("需下载 Qwen2.5-0.5B 语言模型（约491MB），建议 Wi-Fi。下载后本地整理，不联网。")
+            Text("需下载 Qwen3-0.6B 语言模型（约484MB），建议 Wi-Fi。下载后本地整理，不联网。")
         },
         confirmButton = {
             TextButton(onClick = {

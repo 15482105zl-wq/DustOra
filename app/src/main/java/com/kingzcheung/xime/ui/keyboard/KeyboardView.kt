@@ -581,7 +581,7 @@ fun KeyboardView(
         LocalDeleteDrag provides callbacks.startDeleteDrag.takeUnless {
             page.textMainType() == MainType.HANDWRITING || !inputPreferences.swipeDistanceDelete },
         LocalDeleteHold provides callbacks.startDeleteHold,
-        LocalEnterKeyColors provides KeyboardKeyColors(KeyboardThemes.getEnterKeyColor(state.themeId, state.isDarkTheme), specialKeyTextColor),
+        LocalEnterKeyColors provides KeyboardKeyColors(KeyboardThemes.getEnterKeyColor(state.themeId, state.isDarkTheme), KeyboardThemes.getEnterKeyTextColor(state.themeId, state.isDarkTheme)),
         LocalFunctionKeyColors provides KeyboardKeyColors(specialKeyBgColor, specialKeyTextColor),
         LocalKeyboardInputActions provides KeyboardInputActions(
             englishLetters = state.isAsciiMode,
@@ -1347,6 +1347,19 @@ fun KeyboardView(
                         viewModel.closeOverlay()
                     })
                     // 通用扫码（2026-12-10 精简改版第三轮）：开扫码页，复用配对扫码的相机链路。
+                    ToolbarButton.SMART_TIDY -> ({
+                        // 开关没开：跳智能整理设置页；开了：整理当前输入框文字（服务层做）。
+                        if (!com.kingzcheung.xime.settings.SettingsPreferences.isSttTidyEnabled(quickContext)) {
+                            com.kingzcheung.xime.ui.settings.menuSettingsEntry(item)?.let {
+                                com.kingzcheung.xime.ui.settings.SettingsSearchFocus.open(it)
+                            }
+                            callbacks.onSettingsPage?.invoke(com.kingzcheung.xime.ui.settings.SettingsRoutes.SimpleVoice)
+                            viewModel.closeOverlay()
+                        } else {
+                            viewModel.closeOverlay()
+                            callbacks.onSmartTidy?.invoke()
+                        }
+                    })
                     ToolbarButton.SCAN -> ({
                         com.kingzcheung.xime.ui.settings.QrScanActivity.open(quickContext)
                         viewModel.closeOverlay()
@@ -4366,7 +4379,7 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoicePostLayer(
     Column(
         Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(21f)
             .background(keyboardBgColor.copy(alpha = 0.98f))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 0.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (countdownMs != null) {
@@ -4412,51 +4425,35 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoicePostLayer(
             }
         }
         if (cleanup != null) Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp).testTag("voice-cleanup"),
+            Modifier.align(Alignment.CenterHorizontally).height(40.dp)
+                .background(keyTextColor.copy(alpha = 0.08f),
+                    androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                .padding(horizontal = 6.dp).testTag("voice-cleanup"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                when (cleanup.phase) {
-                    1 -> {
-                        Text("改前：${cleanup.original}", color = keyTextColor.copy(alpha = 0.75f),
-                            fontSize = 12.sp, maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("voice-cleanup-before"))
-                        Text("改后：${cleanup.tidied}", color = keyTextColor,
-                            fontSize = 13.sp, maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("voice-cleanup-after"))
-                    }
-                    2 -> {
-                        Text("已整理：${cleanup.tidied}", color = keyTextColor,
-                            fontSize = 13.sp, maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("voice-cleanup-after"))
-                        Text("原来：${cleanup.original}", color = keyTextColor.copy(alpha = 0.75f),
-                            fontSize = 12.sp, maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("voice-cleanup-before"))
-                    }
-                    else -> Text("这句不用整理，没有变化", color = keyTextColor,
-                        fontSize = 13.sp, maxLines = 1,
-                        modifier = Modifier.testTag("voice-cleanup-unchanged"))
+            when (cleanup.phase) {
+                1 -> TextButton(
+                    onClick = { callbacks.onVoiceCleanup?.invoke() },
+                    modifier = Modifier.testTag("voice-cleanup-apply"),
+                ) {
+                    Text("智能整理", color = keyTextColor, fontSize = 13.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 }
+                2 -> TextButton(
+                    onClick = { callbacks.onUndoVoiceCleanup?.invoke() },
+                    modifier = Modifier.testTag("voice-cleanup-undo"),
+                ) {
+                    Text("撤回修改", color = keyTextColor, fontSize = 13.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                }
+                else -> Text("表达很清楚，无需修改", color = keyTextColor,
+                    fontSize = 13.sp, maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp).testTag("voice-cleanup-unchanged"))
             }
-            if (cleanup.phase == 1) TextButton(
-                onClick = { callbacks.onVoiceCleanup?.invoke() },
-                modifier = Modifier.testTag("voice-cleanup-apply"),
+            if (cleanup.phase != 3) TextButton(
+                onClick = { callbacks.onDismissVoiceCleanup?.invoke() },
+                modifier = Modifier.testTag("voice-cleanup-dismiss"),
             ) {
-                Text("整理", color = keyTextColor, fontSize = 13.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-            } else if (cleanup.phase == 2) TextButton(
-                onClick = { callbacks.onUndoVoiceCleanup?.invoke() },
-                modifier = Modifier.testTag("voice-cleanup-undo"),
-            ) {
-                Text("撤回", color = keyTextColor, fontSize = 13.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-            }
-            TextButton(onClick = { callbacks.onDismissVoiceCleanup?.invoke() },
-                modifier = Modifier.testTag("voice-cleanup-dismiss")) {
                 Text("关闭", color = keyTextColor, fontSize = 13.sp)
             }
         }

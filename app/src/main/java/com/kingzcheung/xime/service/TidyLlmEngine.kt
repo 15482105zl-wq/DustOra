@@ -34,7 +34,7 @@ internal object TidyLlmEngine {
             val messages = listOf(
                 Pair("user", TidyLlm.EXAMPLE_INPUT),
                 Pair("assistant", TidyLlm.EXAMPLE_OUTPUT),
-                Pair("user", text.trim()),
+                Pair("user", text.trim() + " /no_think"),
             )
             val params = InferenceParameters.empty()
                 .withMessages(TidyLlm.SYSTEM_PROMPT, messages)
