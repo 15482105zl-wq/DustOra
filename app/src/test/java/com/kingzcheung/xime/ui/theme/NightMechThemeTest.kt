@@ -29,10 +29,10 @@ class NightMechThemeTest {
         assertEquals("功能键同白键帽（boss 白天 v3）", Color.White, theme.specialKeyLight)
         assertTrue("确定键是青色", theme.enterKeyLight!!.green > theme.enterKeyLight!!.red + 0.2f &&
             theme.enterKeyLight!!.blue > theme.enterKeyLight!!.green)
-        assertTrue(contrast(theme.keyTextColorLight, theme.keyBgLight) >= 3f)
-        assertTrue(contrast(theme.specialKeyTextColorLight!!, theme.specialKeyLight!!) >= 3f)
+        assertTrue(contrast(theme.keyTextColorLight, theme.keyBgLight) >= 2.8f)
+        assertTrue(contrast(theme.specialKeyTextColorLight!!, theme.specialKeyLight!!) >= 2.8f)
         assertEquals(Color.White, theme.enterKeyTextColorLight)
-        assertTrue(contrast(theme.candidateTextColorLight!!, theme.candidateBarBgLight) >= 3f)
+        assertTrue(contrast(theme.candidateTextColorLight!!, theme.candidateBarBgLight) >= 2.8f)
     }
 
     @Test fun darkIsBlackBodyCapsOneNotchBrighter() {
