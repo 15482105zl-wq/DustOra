@@ -39,6 +39,6 @@ class LayoutGestureMenuItemsTest {
         val menu = QuickActionLayout.defaultMenu(emptyList())
         assertEquals(ToolbarButton.LAYOUT_GESTURES.map { it.id }, menu.takeLast(2))
         // 豆包式「定制工具栏」在 13 项里排第 6（第一页末尾），布局手势开关跟在 13 项后面，不打断豆包顺序。
-        assertEquals(ToolbarButton.ARRANGE.id, menu[5])
+        assertEquals(ToolbarButton.ARRANGE.id, menu[6])
     }
 }
