@@ -1228,14 +1228,22 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 没变化也明说「不用整理」，不假装整理了。8 秒没点就收起。
         voiceCleanupOriginal = text
         voiceCleanupTidied = com.kingzcheung.xime.speech.VoiceTextTidy.tidy(text)
+        val tidyGeneration = ++voiceCleanupGeneration
         if (!SettingsPreferences.isSttTidyEnabled(this) || text.isBlank()) {
             voiceCleanupState.value = null
         } else {
+            // 规则版立刻上条，零延迟；本地语言模型（下好了才跑）异步整理，
+            // 结果回来用户还没点整理、没换一句，就地把条上的改后换成模型版。
+            // 超时/失败/校验不过都保持规则版。说完即发开着不走模型，不拖发送。
             voiceCleanupState.value = com.kingzcheung.xime.speech.VoiceCleanupUi(
                 phase = if (voiceCleanupTidied != text) 1 else 3,
                 original = text, tidied = voiceCleanupTidied ?: text)
             mainHandler.removeCallbacks(clearVoiceCleanup)
-            mainHandler.postDelayed(clearVoiceCleanup, 8_000L)
+            mainHandler.postDelayed(clearVoiceCleanup, 15_000L)
+            if (!SettingsPreferences.isSttAutoSend(this) &&
+                com.kingzcheung.xime.speech.TidyLlm.shouldUseModel(text)) {
+                requestModelTidy(text, tidyGeneration)
+            }
         }
         val action = currentInputEditorInfo?.imeOptions?.let { EnterKeyAction.voiceHoldAction(it) }
         if (!VoiceAutoSend.shouldStartCountdown(
@@ -1328,7 +1336,36 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     private var voiceCleanupOriginal: String? = null
     private var voiceCleanupTidied: String? = null
+    private var voiceCleanupGeneration = 0
+    private val tidyInferenceClient by lazy { InferenceClient(this) }
     private val clearVoiceCleanup = Runnable { voiceCleanupState.value = null }
+
+    /** 本地语言模型异步整理：模型没下载直接跳过（规则版已在条上）。 */
+    private fun requestModelTidy(text: String, generation: Int) {
+        serviceScope.launch {
+            val modelPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val catalog = com.kingzcheung.xime.model.BuiltinModelCatalog
+                if (!com.kingzcheung.xime.model.ModelManager.isModelDownloaded(
+                        this@XimeInputMethodService, catalog.TIDY_MODEL)) null
+                else com.kingzcheung.xime.model.ModelManager
+                    .getModelStorageDir(this@XimeInputMethodService, catalog.TIDY_MODEL)
+                    ?.let { java.io.File(it, catalog.TIDY_MODEL_FILE).absolutePath }
+            } ?: return@launch
+            val tidied = tidyInferenceClient.tidyText(
+                modelPath, text, com.kingzcheung.xime.speech.TidyLlm.timeoutMs(text))
+                ?: return@launch
+            // 过期结果丢弃：已换一句、已点整理/撤回/关闭，都不再换条上文字。
+            if (generation != voiceCleanupGeneration) return@launch
+            if (voiceCleanupOriginal != text) return@launch
+            val current = voiceCleanupState.value ?: return@launch
+            if (current.phase == 2) return@launch
+            voiceCleanupTidied = tidied
+            voiceCleanupState.value = com.kingzcheung.xime.speech.VoiceCleanupUi(
+                phase = if (tidied != text) 1 else 3, original = text, tidied = tidied)
+            mainHandler.removeCallbacks(clearVoiceCleanup)
+            mainHandler.postDelayed(clearVoiceCleanup, 8_000L)
+        }
+    }
 
     /** 点整理：光标前正好是刚上屏的原文才换成整理版，对不上不动原文。 */
     internal fun applyVoiceCleanup() {
@@ -1361,6 +1398,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     internal fun dismissVoiceCleanup() {
+        voiceCleanupGeneration++
         voiceCleanupState.value = null
         mainHandler.removeCallbacks(clearVoiceCleanup)
     }
@@ -1836,53 +1874,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private fun getPredictionFromPlugin(contextText: String, afterWholeWord: Boolean, chained: Boolean = false) {
         if (!isChineseMode || !canPredictAfter(contextText)) return
         predictionManager.getPrediction(contextText, afterWholeWord, chained)
-    }
-
-    /**
-     * 工具栏「超级联想」手动触发：智能联想开着时按光标前文字出联想候选，关着返回 false，
-     * 键盘层改跳联想设置页引导开启（以前无条件跳设置，开着点它也不出联想词）。
-     *
-     * 走和上屏后自动联想同一条路（[getPredictionFromPlugin] → [PredictionManager.getPrediction] →
-     * [applyPredictionResult] 写 associationCandidates）。上文现读宿主光标前文字，不只用
-     * [PredictionManager.lastCommittedText]：换输入框、重开键盘时它已被 onStartInput 清空，
-     * 草稿里现成的字也要能联想。读到的文字只作显示上下文（[PredictionManager.replaceCommittedText]
-     * 会切断学习接续），不拿宿主原文学习。设置页预览键盘返回 false，保持原来跳设置页。
-     * 开着但出不了联想（英文键盘、还在组词、光标前没字等）弹一句提示，不静默没反应，返回 true。
-     */
-    internal fun requestSuperPrediction(): Boolean {
-        if (!SettingsPreferences.isSmartPredictionEnabled(this) || settingsPreviewEditor) return false
-        fun toast(text: String) =
-            android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
-        val composing = candidateState.value.let { it.isComposing || it.inputText.isNotEmpty() }
-        when {
-            uiState.value.inputTarget.isInternal -> toast("先回到输入框，再点超级联想")
-            isSecretEditor() || editorInputPolicy.directInput -> toast("这个输入框里不能用超级联想")
-            !isChineseMode -> toast("切到中文键盘后，再点超级联想")
-            composing -> toast("先把正在打的字上屏，再点超级联想")
-            else -> {
-                val before = runCatching {
-                    currentInputConnection?.getTextBeforeCursor(25, 0)?.toString()
-                }.getOrNull().orEmpty()
-                if (!canPredictAfter(before)) {
-                    toast("先输入几个字，再点超级联想")
-                } else {
-                    predictionManager.replaceCommittedText(before)
-                    // 剪贴板胶囊占着候选栏时先让开，不然联想词回来也被它盖住
-                    // （CandidateBarState.from 里剪贴板优先于联想）；和打字时收起胶囊同一口径，不停放恢复。
-                    val current = candidateState.value
-                    if (current.isShowingRecentClipboard) {
-                        candidateState.value = current.copy(
-                            candidates = emptyList(), candidateComments = emptyList(),
-                            candidateActions = emptyList(), clipboardImage = null,
-                            clipboardExtractedCount = 0, isShowingRecentClipboard = false,
-                        )
-                    }
-                    // 不知道最后一段是怎么上屏的（整词还是单字），按普通联想给：补词和接词都出，出词面更宽。
-                    getPredictionFromPlugin(before, afterWholeWord = false)
-                }
-            }
-        }
-        return true
     }
 
     /** 中文输出字形：拼音、双拼、仓颉、注音都跟「繁体输出」这一个开关。 */

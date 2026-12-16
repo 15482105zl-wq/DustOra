@@ -5,13 +5,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuickActionLayoutTest {
-    @Test fun existingToolbarIsKeptAndDefaultMenuIsDoubaoThirteen() {
+    @Test fun existingToolbarIsKeptAndDefaultMenuIsDoubaoTwelve() {
         val toolbar = listOf("schema", "emoji", "ocr", "clipboard")
         val layout = QuickActionLayout.normalize(toolbar, QuickActionLayout.defaultMenu(toolbar))
         assertEquals(toolbar, layout.toolbar)
-        // 豆包式 13 项原样排，不再因为已在工具栏上就从菜单里拿掉（快览行和面板两处都放）。
+        // 豆包式 12 项原样排（超级联想已删），不再因为已在工具栏上就从菜单里拿掉（快览行和面板两处都放）。
         assertEquals(listOf("voice", "emoji", "schema", "phrases", "clipboard", "arrange", "handwriting_lookup",
-            "super_prediction", "translate", "traditional", "float", "settings", "help"),
+            "translate", "traditional", "float", "settings", "help"),
             layout.menu.filter { it !in ToolbarButton.LAYOUT_GESTURES.map { g -> g.id } })
         // 字幕是插件的按钮：新装的默认菜单里没有，装了字幕插件才放进去。
         assertTrue("caption" !in QuickActionLayout.defaultMenu(emptyList()))

@@ -1335,13 +1335,6 @@ fun KeyboardView(
                             PermissionHelper.requestRecordAudioPermission(quickContext)
                         }
                     })
-                    // 「超级联想」：智能联想开着时按光标前文字出联想候选（服务层触发，见 requestSuperPrediction）；
-                    // 关着才跳联想设置页引导开启。长按仍是设置入口（openSettings）。
-                    ToolbarButton.SUPER_PREDICTION -> ({
-                        if (callbacks.onSuperPrediction?.invoke() != true)
-                            callbacks.onSettingsPage?.invoke(com.kingzcheung.xime.ui.settings.SettingsRoutes.SmartPrediction)
-                        viewModel.closeOverlay()
-                    })
                     ToolbarButton.TRANSLATE -> ({
                         // 翻译栏原来是翻译插件的按钮：点开离线翻译插件；开着时再点一次是关上。
                         val pluginId = com.kingzcheung.xime.ui.settings.TRANSLATE_PLUGIN_ID

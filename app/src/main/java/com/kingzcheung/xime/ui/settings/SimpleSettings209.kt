@@ -124,7 +124,7 @@ internal fun SimpleDivider() {
     )
 }
 
-/** 一行：左边短名，右边状态字和箭头。说明只给删数据、联网下载、权限三类。 */
+/** 一行：左边标题加简单说明，右边状态字和箭头。标题下说明说清是干什么的。 */
 @Composable
 internal fun SimpleRow(
     title: String,
@@ -265,6 +265,7 @@ internal fun <T> SimpleChoiceDialog(
 @Composable
 fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
     val context = LocalContext.current
+    val jump = LocalSettingsJump.current
     val input = rememberKeyboardInputPreferences()
     var schema by remember { mutableStateOf(SettingsPreferences.getCurrentSchema(context)) }
     var pickingLayout by remember { mutableStateOf(false) }
@@ -276,13 +277,16 @@ fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Uni
     }
     SimpleSettingsScaffold("键盘", onBack) {
         SettingsGlassCard {
-            SimpleRow("键盘", status = layoutLabel, anchor = "键盘") { pickingLayout = true }
+            SimpleRow("键盘", subtitle = "九键、全键还是手写，选一种打字方式", status = layoutLabel, anchor = "键盘") { pickingLayout = true }
             SimpleDivider()
             SimpleRow(
                 "简繁", subtitle = "打出来是简体还是繁体", status = if (input.traditionalOutput) "繁体" else "简体", anchor = "简繁",
             ) { pickingScript = true }
             SimpleDivider()
-            SimpleRow("模糊音", subtitle = "平翘舌、前后鼻音分不清时打开", anchor = "模糊音") { onNavigateToRoute(SettingsRoutes.ChineseInput) }
+            SimpleRow("模糊音", subtitle = "平翘舌、前后鼻音分不清时打开", anchor = "模糊音") {
+                val entry = SettingsSearchEntry("模糊音", "键盘", SettingsRoutes.ChineseInput, anchor = "模糊音")
+                if (jump != null) jump(entry) else onNavigateToRoute(entry.target)
+            }
         }
     }
     if (pickingLayout) SimpleChoiceDialog(
@@ -310,7 +314,7 @@ fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Uni
     )
 }
 
-/** 皮肤页：主题颜色、深浅色、按键字号、候选字号，点开到对应处。 */
+/** 皮肤页：颜色深浅按键字号同页合成一个入口，候选字号单独一行。 */
 @Composable
 fun SimpleSkinContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
     val context = LocalContext.current
@@ -322,19 +326,16 @@ fun SimpleSkinContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
     }
     SimpleSettingsScaffold("皮肤", onBack) {
         SettingsGlassCard {
-            SimpleRow("主题颜色", subtitle = "选一套键盘颜色", anchor = "主题颜色") {
+            // 主题颜色、深浅色、按键字号都在同一页，合成一个入口，不再分三个标题点进去同页。
+            SimpleRow(
+                "键盘颜色、深浅和按键字号",
+                subtitle = "选一套键盘颜色，浅色深色，按键上字母的大小都在里面",
+                status = darkLabel, anchor = "主题颜色",
+            ) {
                 go(SettingsSearchEntry("主题颜色", "皮肤", SettingsRoutes.Theme, anchor = "主题颜色"))
             }
             SimpleDivider()
-            SimpleRow("深浅色", subtitle = "浅色、深色或跟随系统", status = darkLabel, anchor = "深浅色") {
-                go(SettingsSearchEntry("深浅色", "皮肤", SettingsRoutes.Theme, anchor = "深浅色"))
-            }
-            SimpleDivider()
-            SimpleRow("按键字号", subtitle = "按键上字母的大小", anchor = "按键字号") {
-                go(SettingsSearchEntry("按键字号", "皮肤", SettingsRoutes.Theme, anchor = "按键字号"))
-            }
-            SimpleDivider()
-            SimpleRow("候选字号", subtitle = "候选栏里字的大小", anchor = "候选字号") {
+            SimpleRow("候选字号", subtitle = "候选栏里字的大小，太小看不清就调大", anchor = "候选字号") {
                 go(
                     SettingsSearchEntry(
                         "候选字大小", "皮肤", "${SettingsRoutes.LayoutDisplay}?page=candidates",
@@ -354,7 +355,7 @@ fun SimpleClipboardContent(onBack: () -> Unit) {
     var confirmingClear by remember { mutableStateOf(false) }
     SimpleSettingsScaffold("剪贴板", onBack) {
         SettingsGlassCard {
-            SimpleToggleRow("记录剪贴板", checked = record, anchor = "记录剪贴板") {
+            SimpleToggleRow("记录剪贴板", subtitle = "复制过的内容留着，之后能翻出来再粘贴", checked = record, anchor = "记录剪贴板") {
                 record = it
                 SettingsPreferences.setClipboardRecordEnabled(context, it)
             }
@@ -402,7 +403,7 @@ private fun VerificationCodeSimpleRow() {
     }
     Column {
         SimpleToggleRow(
-            "验证码自动复制", subtitle = "需要短信权限", checked = enabled, anchor = "验证码自动复制",
+            "验证码自动复制", subtitle = "收到验证码短信自动复制，粘贴时直接用。需要短信权限", checked = enabled, anchor = "验证码自动复制",
         ) { checked ->
             denied = false
             if (checked && !hasPermission()) launcher.launch(Manifest.permission.RECEIVE_SMS)
@@ -424,7 +425,7 @@ private fun VerificationCodeSimpleRow() {
  * 语音页：高准确模式、常说的词、标点、说完即发、整理、屏蔽外放音、蓝牙耳机麦克风。
  * 高准确 = 中文说完后用 X-ASR 再认一遍；没下载时开开关先提示下载约 136MB，
  * 下载好默认启用，用户自己选过识别方式的不改。整理默认关，行下可直接下载
- * Qwen2.5-0.5B 整理语言模型（约491MB）；本地 GGUF 推理还没接，整理仍走现有规则。
+ * Qwen2.5-0.5B 整理语言模型（约491MB）；下载后本地模型整理，超时回退规则版。
  * 屏蔽外放音这里只开关，压低还是暂停在高级设置里选，老选择保持。
  */
 @Composable
@@ -483,7 +484,6 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
         ) applyHighAccuracy(true)
     }
     // 整理模型下没下好：下载状态一变就重查（只查文件大小，不哈希整文件）。
-    // 只负责下载和显示状态，本地 GGUF 推理还没接，整理仍走现有规则。
     LaunchedEffect(downloads) {
         tidyModelReady = withContext(Dispatchers.IO) {
             runCatching { ModelManager.isModelDownloaded(context, BuiltinModelCatalog.TIDY_MODEL) }
@@ -499,8 +499,8 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             val percent = ((downloadState as ModelDownloadState.Downloading).progress * 100).toInt()
             "正在下载 $percent%"
         }
-        xasrReady == false -> "需下载约 136MB，建议 Wi-Fi"
-        else -> null
+        xasrReady == false -> "说完再认一遍，更准。需下载约 136MB，建议 Wi-Fi"
+        else -> "说完再认一遍，中文更准，就是慢一点"
     }
 
     SimpleSettingsScaffold("语音", onBack) {
@@ -514,7 +514,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                 else confirmingDownload = true
             }
             SimpleDivider()
-            SimpleRow("常说的词", anchor = "常说的词") { editingWords = true }
+            SimpleRow("常说的词", subtitle = "人名、店名、英文词写进去，说的时候更容易认对", anchor = "常说的词") { editingWords = true }
             SimpleDivider()
             Row(
                 Modifier.settingsSearchAnchor("标点").fillMaxWidth()
@@ -523,11 +523,18 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                     .testTag("simple-row:标点"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "标点", style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "标点", style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "说话时标点怎么加，自动加还是不加",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Icon(
                     if (punctuationOpen) Icons.Filled.KeyboardArrowUp
                     else Icons.Filled.KeyboardArrowDown,
@@ -537,7 +544,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             }
             if (punctuationOpen) SpeechPunctuationSettings()
             SimpleDivider()
-            SimpleToggleRow("说完即发", checked = autoSend, anchor = "说完即发") {
+            SimpleToggleRow("说完即发", subtitle = "说完倒数几秒自动发送，不用再点发送", checked = autoSend, anchor = "说完即发") {
                 autoSend = it
                 SettingsPreferences.setSttAutoSend(context, it)
             }
@@ -597,7 +604,8 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             }
             SimpleDivider()
             SimpleToggleRow(
-                "屏蔽外放音", checked = otherAudio != VoiceOtherAudio.OFF, anchor = "屏蔽外放音",
+                "屏蔽外放音", subtitle = "说话时把音乐视频的声音压低或暂停，免得吵着识别",
+                checked = otherAudio != VoiceOtherAudio.OFF, anchor = "屏蔽外放音",
             ) { checked ->
                 // 开：恢复老选择（压低/暂停在高级设置里选，没选过默认压低）；关：不屏蔽。
                 val next = if (!checked) VoiceOtherAudio.OFF
@@ -606,7 +614,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                 SettingsPreferences.setSttOtherAudio(context, next)
             }
             SimpleDivider()
-            SimpleToggleRow("蓝牙耳机麦克风", checked = bluetoothMic, anchor = "蓝牙耳机麦克风") {
+            SimpleToggleRow("蓝牙耳机麦克风", subtitle = "连着蓝牙耳机时，用耳机上的麦克风说话", checked = bluetoothMic, anchor = "蓝牙耳机麦克风") {
                 bluetoothMic = it
                 SettingsPreferences.setSttBluetoothMic(context, it)
             }

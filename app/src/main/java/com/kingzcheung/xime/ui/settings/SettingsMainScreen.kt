@@ -230,30 +230,30 @@ fun SettingsMainContent(
             item { HomeFeedbackCard() }
             item {
                 SettingsGlassCard {
-                    SimpleRow("语音", anchor = "语音") { onNavigateToRoute(SettingsRoutes.SimpleVoice) }
+                    SimpleRow("语音", subtitle = "说话打字、高准确、标点都在里面", anchor = "语音") { onNavigateToRoute(SettingsRoutes.SimpleVoice) }
                     SimpleDivider()
-                    SimpleRow("键盘", anchor = "键盘") { onNavigateToRoute(SettingsRoutes.SimpleKeyboard) }
+                    SimpleRow("键盘", subtitle = "九键全键手写、简繁、模糊音", anchor = "键盘") { onNavigateToRoute(SettingsRoutes.SimpleKeyboard) }
                     SimpleDivider()
-                    SimpleRow("皮肤", anchor = "皮肤") { onNavigateToRoute(SettingsRoutes.SimpleSkin) }
+                    SimpleRow("皮肤", subtitle = "键盘颜色、深浅和字号", anchor = "皮肤") { onNavigateToRoute(SettingsRoutes.SimpleSkin) }
                     SimpleDivider()
-                    SimpleRow("剪贴板", anchor = "剪贴板") {
+                    SimpleRow("剪贴板", subtitle = "复制记录、验证码自动复制", anchor = "剪贴板") {
                         onNavigateToRoute(SettingsRoutes.SimpleClipboard)
                     }
                 }
             }
             item {
                 SettingsGlassCard {
-                    SimpleRow("版本更新", status = BuildConfig.VERSION_NAME, anchor = "版本更新") {
+                    SimpleRow("版本更新", subtitle = "看当前版本，有新版在这里更新", status = BuildConfig.VERSION_NAME, anchor = "版本更新") {
                         onNavigateToAbout()
                     }
                     SimpleDivider()
-                    SimpleRow("官方网站", anchor = "官方网站") {
+                    SimpleRow("官方网站", subtitle = "打开 Dustan 数字站", anchor = "官方网站") {
                         context.startActivity(
                             Intent(Intent.ACTION_VIEW, Uri.parse("https://dustan.lovable.app"))
                         )
                     }
                     SimpleDivider()
-                    SimpleRow("高级设置", anchor = "高级设置") {
+                    SimpleRow("高级设置", subtitle = "不常用的设置都在里面，找不到先用上面搜索", anchor = "高级设置") {
                         onNavigateToRoute(SettingsRoutes.Advanced)
                     }
                 }
@@ -276,12 +276,12 @@ private fun HomeFeedbackCard() {
         )
     }
     SettingsGlassCard {
-        SimpleToggleRow("按键震动", checked = vibration, anchor = "按键震动") {
+        SimpleToggleRow("按键震动", subtitle = "点按键时手机轻轻震一下", checked = vibration, anchor = "按键震动") {
             vibration = it
             SettingsPreferences.setVibrationEnabled(context, it)
         }
         SimpleDivider()
-        SimpleToggleRow("按键声音", checked = sound, anchor = "按键声音") {
+        SimpleToggleRow("按键声音", subtitle = "点按键时出按键声", checked = sound, anchor = "按键声音") {
             sound = it
             SettingsPreferences.setSoundEnabled(context, it)
         }
@@ -292,11 +292,18 @@ private fun HomeFeedbackCard() {
                 .testTag("simple-slider:键盘高度"),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "键盘高度", style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "键盘高度", style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "拖动调整键盘占屏幕多高",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     "${height.toInt()}",
                     style = MaterialTheme.typography.bodyMedium,

@@ -17,7 +17,6 @@ internal val MenuSettingsTitles: Map<ToolbarButton, String> = mapOf(
     ToolbarButton.ARRANGE to "工具栏与菜单排列",
     ToolbarButton.HANDWRITING_LOOKUP to "手写",
     ToolbarButton.VOICE to "语音",
-    ToolbarButton.SUPER_PREDICTION to "联想推荐",
     ToolbarButton.TRADITIONAL to "繁体输出",
     ToolbarButton.T9_FLICK to "拂动选字母",
     ToolbarButton.FLICK_DISC to "拂动时显示方向圆盘",

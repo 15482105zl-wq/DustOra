@@ -168,3 +168,15 @@ Built-in character decomposition data for plugin-core (chaizi_data.tsv.gz) combi
 - Supplemental Ideographic Description Sequences from BabelStone IDS by Andrew West
   (https://www.babelstone.co.uk/CJK/IDS.TXT), permitted for personal or commercial use
   without restriction.
+
+================================================================================
+Voice tidy local language model (llama.cpp + Qwen2.5-0.5B)
+================================================================================
+
+The optional voice "tidy" feature runs Qwen2.5-0.5B-Instruct (GGUF Q4_K_M,
+downloaded on demand, not bundled) locally via llama.cpp through the
+net.ladenthin:llama-android library. llama.cpp and java-llama.cpp are
+MIT License: https://github.com/ggml-org/llama.cpp ,
+https://github.com/bernardladenthin/java-llama.cpp
+Qwen2.5-0.5B-Instruct is Apache License 2.0 (Alibaba Cloud):
+https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF

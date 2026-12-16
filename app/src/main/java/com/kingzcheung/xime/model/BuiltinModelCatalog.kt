@@ -19,7 +19,7 @@ object BuiltinModelCatalog {
     /** 日语词库（azooKey 词典 zip）和日语转换引擎（libCyAzooKey.so）。轻量版不带，装「日语」插件时下载（settings/JapanesePack.kt）。 */
     const val JAPANESE_DICTIONARY = "japanese-dictionary"
     const val JAPANESE_ENGINE = "japanese-engine"
-    /** 语音「整理」语言模型（Qwen2.5-0.5B-Instruct GGUF Q4_K_M）。只登记下载，推理还没接，见下方条目注释。 */
+    /** 语音「整理」语言模型（Qwen2.5-0.5B-Instruct GGUF Q4_K_M）。推理在 :inference 进程跑，见 TidyLlmEngine。 */
     const val TIDY_MODEL = "tidy-qwen2.5-0.5b"
     const val TIDY_MODEL_FILE = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
 
@@ -196,8 +196,8 @@ object BuiltinModelCatalog {
         // 语音「整理」语言模型：Qwen 官方 Qwen2.5-0.5B-Instruct-GGUF 的 Q4_K_M 量化文件
         // （Apache-2.0，未改动；大小和 sha256 已按官方文件核实）。原地址在 HuggingFace，
         // DownloadMirrors 会自动补 hf-mirror.com 同路径作国内线路，下载后按 sha256 校验。
-        // 注意：应用里还没有本地 GGUF 推理运行时，这里只把模型下载到 filesDir/models/tidy-qwen2.5-0.5b/，
-        // 整理仍走现有本地规则（speech/VoiceTextTidy.kt），不要当成已接模型推理。
+        // 模型下载到 filesDir/models/tidy-qwen2.5-0.5b/，整理时在 :inference 进程本地推理
+        // （service/TidyLlmEngine.kt），超时/校验不过回退规则版（speech/VoiceTextTidy.kt）。
         ModelInfo(TIDY_MODEL, "整理语言模型 · Qwen2.5-0.5B",
             "语音整理用的本地语言模型。需下载 Qwen2.5-0.5B 语言模型（约491MB），下载后本地整理，不联网。",
             ModelCategory.OTHER,

@@ -19,4 +19,11 @@ interface IInferenceService {
     /** 手写模型的原始输出：概率最高的 n 类，不按汉字过滤，返回交替 [字, 类序号, 概率, …]。
         英文从中取字母，日语假名把它当特征比对模板。 */
     List<String> recognizeHandwritingRaw(String modelId, in float[] points, in int[] strokePointCounts, int n);
+
+    /** 语音整理：本地语言模型（Qwen2.5-0.5B GGUF）整理一句，阻塞 binder 线程。
+        返回整理后文字；模型没下好/加载失败/校验不过返回 null，调用方回退规则版。 */
+    String tidyText(String modelPath, String text);
+
+    /** 放弃当前整理：native 卡住不返回时推理进程自杀自愈，键盘不受影响。 */
+    oneway void tidyCancel();
 }

@@ -92,6 +92,11 @@ class InferenceService : Service() {
             return result
         }
 
+        override fun tidyText(modelPath: String, text: String): String? =
+            TidyLlmEngine.tidy(modelPath, text)
+
+        override fun tidyCancel() = TidyLlmEngine.cancel()
+
         override fun processAudioBytes(input: ByteArray, sampleRate: Int): ByteArray {
             var maxSample = 0
             for (i in input.indices step 2) {
@@ -130,6 +135,7 @@ class InferenceService : Service() {
     override fun onBind(intent: Intent): IBinder = binder
 
     override fun onDestroy() {
+        TidyLlmEngine.unload()
         NativeOnnxEngine.releaseSharedEnv()
         super.onDestroy()
     }

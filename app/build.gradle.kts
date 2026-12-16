@@ -133,8 +133,8 @@ android {
         // 按发布批次定号：兼容修复升 PATCH，兼容功能升 MINOR 并归零 PATCH。
         // 不兼容变更升 MAJOR；日常编辑不逐次升号。完整规则见 docs/packaging.md。
         // versionCode 是独立递增的交付序号；同批普通版与内置版共用。
-        versionCode = 20271100
-        versionName = "2.0.11"
+        versionCode = 20271200
+        versionName = "2.0.12"
 
 
         // Isolated Compose rendering on a local x86 emulator; ordinary device tests keep the full app.
@@ -412,6 +412,9 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     // Bundled OCR works without Play Services or a first-use model download.
     implementation(libs.onnxruntime.android)
+    // 语音整理本地语言模型运行时（llama.cpp，MIT）：只在 :inference 进程跑 Qwen2.5-0.5B GGUF，
+    // 模型按需下载不进包；arm64+x86_64，minSdk 28 对齐。
+    implementation("net.ladenthin:llama-android:6.0.0")
     implementation("org.opencv:opencv:4.12.0")
     implementation("androidx.camera:camera-camera2:1.6.2")
     implementation("androidx.camera:camera-lifecycle:1.6.2")

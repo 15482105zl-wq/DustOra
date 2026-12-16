@@ -165,6 +165,28 @@ class InferenceClient(context: Context) {
         }
     }
 
+    /**
+     * 语音整理走本地语言模型：绑定推理进程、限时等结果，超时就取消并返回 null
+     * （调用方回退规则版整理，不卡打字）。模型文件路径由调用方给（已下载校验过）。
+     */
+    suspend fun tidyText(modelPath: String, text: String, timeoutMs: Int): String? {
+        if (!ensureBound()) return null
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMs.toLong()) {
+                withContext(Dispatchers.IO) { requireService().tidyText(modelPath, text) }
+            } ?: run {
+                runCatching { requireService().tidyCancel() }
+                null
+            }
+        } catch (e: DeadObjectException) {
+            invalidateBinding()
+            null
+        } catch (e: Exception) {
+            FileLogger.w(TAG, "tidyText failed, fallback to rules", e)
+            null
+        }
+    }
+
     suspend fun processAudioBytes(input: ByteArray, sampleRate: Int = 16000): ByteArray = withContext(Dispatchers.IO) {
         try {
             requireService().processAudioBytes(input, sampleRate)

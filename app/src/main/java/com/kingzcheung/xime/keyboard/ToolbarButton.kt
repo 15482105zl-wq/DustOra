@@ -22,7 +22,6 @@ import androidx.compose.material.icons.twotone.Translate
 import androidx.compose.material.icons.twotone.BugReport
 import androidx.compose.material.icons.twotone.Bookmarks
 import androidx.compose.material.icons.twotone.AutoAwesome
-import androidx.compose.material.icons.twotone.EmojiObjects
 import androidx.compose.material.icons.twotone.Send
 import androidx.compose.material.icons.twotone.HelpOutline
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -45,7 +44,6 @@ enum class ToolbarButton(
     SETTINGS("settings", "更多设置", Icons.TwoTone.Settings),
     // 豆包式面板新增的内置入口（2026-12-10 精简改版）：翻译原来是插件按钮，
     // 改内置后点开离线翻译插件（com.kingzcheung.xime.plugin.translate，离线模型）；在线的 AI 改写翻译另走剪贴板长按。
-    SUPER_PREDICTION("super_prediction", "超级联想", Icons.TwoTone.EmojiObjects),
     TRANSLATE("translate", "翻译", Icons.TwoTone.Translate),
     HELP("help", "帮助与反馈", Icons.TwoTone.HelpOutline),
     // 通用扫码（2026-12-10 精简改版第三轮）：复用配对扫码的相机链路，链接用浏览器打开、其余复制。
@@ -74,7 +72,7 @@ enum class ToolbarButton(
         /** 豆包式面板默认两页 4×2、共 13 项，按豆包顺序；「定制工具栏」排第 7（第一页末尾）。 */
         val DEFAULT_MENU = listOf(
             VOICE, EMOJI, SCHEMA, PHRASES, CLIPBOARD, ARRANGE, HANDWRITING_LOOKUP,
-            SUPER_PREDICTION, TRANSLATE, TRADITIONAL, FLOAT, SETTINGS, HELP,
+            TRANSLATE, TRADITIONAL, FLOAT, SETTINGS, HELP,
         )
         /** 布局手势开关：默认排在菜单的“排列”之前（见 QuickActionLayout.defaultMenu），每个布局只显示适用的一两个。 */
         val LAYOUT_GESTURES = listOf(T9_FLICK, FLICK_DISC)
@@ -95,8 +93,12 @@ enum class ToolbarButton(
         /** 单手模式改为尺寸/位置自适应触发，移除手动入口；旧配置里的 "one_handed" 自动忽略。 */
         private const val LEGACY_ONE_HANDED = "one_handed"
 
+        /** 超级联想按钮已删（boss 2026-12-16）：智能联想开着候选栏本就出联想词，
+         *  扩展栏按钮只剩跳设置；设置里联想开关保留，旧配置里的 id 自动丢弃。 */
+        private const val LEGACY_SUPER_PREDICTION = "super_prediction"
+
         fun normalizeIds(ids: List<String>): List<String> =
-            ids.filter { it != LEGACY_ONE_HANDED }
+            ids.filter { it != LEGACY_ONE_HANDED && it != LEGACY_SUPER_PREDICTION }
                 .mapNotNull { when (it) { LEGACY_QUICK_PHRASE -> CLIPBOARD.id; in LEGACY_EDITING -> null; else -> it } }.distinct()
 
         fun fromId(id: String): ToolbarButton? =
