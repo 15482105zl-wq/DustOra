@@ -452,11 +452,6 @@ object SettingsPreferences {
         com.kingzcheung.xime.keyboard.QuickActionLayout.MENU_TOGGLES_1031.forEach {
             editor.putBoolean("quick_actions_${it.id}_inserted", true)
         }
-        // 智能整理（boss 2026-12-16）：老用户菜单里插一次，放在键盘选择后面；移走不回插。
-        insertMenuItemOnce(context, toolbar,
-            com.kingzcheung.xime.keyboard.ToolbarButton.SMART_TIDY.id,
-            "quick_actions_smart_tidy_inserted",
-            com.kingzcheung.xime.keyboard.ToolbarButton.SCHEMA.id)
         com.kingzcheung.xime.keyboard.ToolbarButton.LAYOUT_GESTURES.forEach {
             editor.putBoolean("quick_actions_${it.id}_inserted", true)
         }
