@@ -1379,7 +1379,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 original = text, tidied = tidied)
             mainHandler.removeCallbacks(clearVoiceCleanup)
             mainHandler.postDelayed(clearVoiceCleanup,
-                if (tidied != text) SettingsPreferences.getTidyUndoSeconds(this) * 1000L else 2_000L)
+                if (tidied != text) SettingsPreferences.getTidyUndoSeconds(this@XimeInputMethodService) * 1000L else 2_000L)
         }
     }
 
