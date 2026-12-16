@@ -54,7 +54,8 @@ object TidyLlm {
                 neg in original && neg !in text) return null
         }
         // 相似度：整理不许改写句式，差太多就是在编。
-        if (similarity(original.trim(), text) < 0.62) return null
+        // 口水词多的原句整理后相似度本就低（示例句 0.55），门槛 0.5 挡改写不挡真整理。
+        if (similarity(original.trim(), text) < 0.5) return null
         return VoiceTextTidy.tidy(text)
     }
 
