@@ -34,10 +34,11 @@ internal object TidyLlmEngine {
             val messages = listOf(
                 Pair("user", TidyLlm.EXAMPLE_INPUT),
                 Pair("assistant", TidyLlm.EXAMPLE_OUTPUT),
-                Pair("user", text.trim() + " /no_think"),
+                Pair("user", text.trim()),
             )
             val params = InferenceParameters.empty()
                 .withMessages(TidyLlm.SYSTEM_PROMPT, messages)
+                .withChatTemplateKwargs(mapOf("enable_thinking" to "false"))
                 .withTemperature(0f)
                 .withNPredict((text.length * 2 + 32).coerceIn(48, 512))
                 .withStopStrings("<|im_end|>", "<|endoftext|>")
@@ -61,6 +62,8 @@ internal object TidyLlmEngine {
             .setCtxSize(1024)
             .setThreads(4)
             .setGpuLayers(0)
+            .enableJinja()
+            .setChatTemplateKwargs(mapOf("enable_thinking" to "false"))
         val loaded = LlamaModel(params)
         model = loaded; loadedPath = modelPath
         Log.i(TAG, "tidy model loaded")

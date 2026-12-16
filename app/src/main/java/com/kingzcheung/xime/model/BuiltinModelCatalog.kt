@@ -21,7 +21,7 @@ object BuiltinModelCatalog {
     const val JAPANESE_ENGINE = "japanese-engine"
     /** 智能整理语言模型（Qwen3-0.6B GGUF Q4_K_M）。推理在 :inference 进程跑，见 TidyLlmEngine。 */
     const val TIDY_MODEL = "tidy-qwen3-0.6b"
-    const val TIDY_MODEL_FILE = "Qwen_Qwen3-0.6B-Q4_K_M.gguf"
+    const val TIDY_MODEL_FILE = "Qwen3-0.6B-Q4_K_M.gguf"
 
     val models = com.kingzcheung.xime.speech.SpeechModelCatalog.models + CandidateModelCatalog.models + listOf(
         ModelInfo("ochwpro", "手写模型", "本地手写识别模型。", ModelCategory.HANDWRITING,
@@ -194,21 +194,21 @@ object BuiltinModelCatalog {
                 ModelFile("lex.50.50.jaen.s2t.bin", FIREFOX + "ja-en/lex.50.50.jaen.s2t.bin", "525f412f0d210536c2933c78ae395fa0bf2b5ee6cc5dda61ebc2e79410ebaee4", 9348172L),
             )))),
         // 智能整理语言模型：Qwen3-0.6B 的 Q4_K_M 量化文件（Apache-2.0；官方 GGUF 仓只有
-        // 639MB 的 Q8_0，boss 嫌大，改用 bartowski 同模型 Q4_K_M 约484MB，大小和 sha256
+        // 639MB 的 Q8_0，boss 嫌大，改用 unsloth 同模型 Q4_K_M 约397MB，大小和 sha256
         // 已按 HuggingFace 文件清单核实）。DownloadMirrors 自动补 hf-mirror.com 国内线路，
         // 下载后按 sha256 校验。旧 Qwen2.5-0.5B 模型目录启动时删除（见服务 onCreate）。
         // 模型下载到 filesDir/models/tidy-qwen3-0.6b/，整理时在 :inference 进程本地推理
         // （service/TidyLlmEngine.kt），超时/校验不过回退规则版（speech/VoiceTextTidy.kt）。
         ModelInfo(TIDY_MODEL, "智能整理语言模型 · Qwen3-0.6B",
-            "智能整理用的本地语言模型。需下载 Qwen3-0.6B 语言模型（约484MB），下载后本地整理，不联网。",
+            "智能整理用的本地语言模型。需下载 Qwen3-0.6B 语言模型（约397MB），下载后本地整理，不联网。",
             ModelCategory.OTHER,
-            versions = listOf(ModelVersion(version = "q4_k_m", size = "461.8 MB",
+            versions = listOf(ModelVersion(version = "q4_k_m", size = "378.3 MB",
                 files = listOf(
                     ModelFile(TIDY_MODEL_FILE,
-                        "https://huggingface.co/bartowski/Qwen_Qwen3-0.6B-GGUF/resolve/main/Qwen_Qwen3-0.6B-Q4_K_M.gguf",
-                        "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14", 484220320L),
+                        "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-Q4_K_M.gguf",
+                        "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a", 396705472L),
                 ))),
-            size = "461.8 MB"),
+            size = "378.3 MB"),
         // 字母逐字上屏的语言（LetterLanguage）的补全词表：不进安装包，开启语言时下载。
         // 源文件在 tools/wordlists（build_words.py 生成，来源见 NOTICE），原样传到 Release `models` 和魔搭。
         ModelInfo("words-es", "西班牙语补全词表", "西班牙语键盘的单词补全，约 4 万个常用词。不打重音也能补全：cancion → canción、ano → año。", ModelCategory.OTHER,

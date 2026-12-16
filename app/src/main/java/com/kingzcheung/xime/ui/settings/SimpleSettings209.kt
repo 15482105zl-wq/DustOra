@@ -426,7 +426,7 @@ private fun VerificationCodeSimpleRow() {
  * 语音页：高准确模式、常说的词、标点、说完即发、整理、屏蔽外放音、蓝牙耳机麦克风。
  * 高准确 = 中文说完后用 X-ASR 再认一遍；没下载时开开关先提示下载约 136MB，
  * 下载好默认启用，用户自己选过识别方式的不改。整理默认关，行下可直接下载
- * Qwen3-0.6B 智能整理语言模型（约484MB）；下载后本地模型整理，超时回退规则版。
+ * Qwen3-0.6B 智能整理语言模型（约397MB）；下载后本地模型整理，超时回退规则版。
  * 屏蔽外放音这里只开关，压低还是暂停在高级设置里选，老选择保持。
  */
 @Composable
@@ -554,7 +554,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             SimpleToggleRow(
                 "智能整理",
                 subtitle = "打完字点扩展栏或菜单栏的羽毛图标，删口水词、补标点，可撤回修改。" +
-                    "需下载 Qwen3-0.6B 语言模型（约484MB），下载后本地整理，不联网",
+                    "需下载 Qwen3-0.6B 语言模型（约397MB），下载后本地整理，不联网",
                 checked = tidy, anchor = "智能整理",
             ) {
                 tidy = it
@@ -598,7 +598,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                         TextButton(onClick = { confirmingTidyDownload = true }) {
                             Text(
                                 if (tidyDownloadState is ModelDownloadState.Error) "重试下载整理模型"
-                                else "下载整理模型（约484MB）"
+                                else "下载整理模型（约397MB）"
                             )
                         }
                     }
@@ -667,7 +667,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
         onDismissRequest = { confirmingTidyDownload = false },
         title = { Text("整理语言模型") },
         text = {
-            Text("需下载 Qwen3-0.6B 语言模型（约484MB），建议 Wi-Fi。下载后本地整理，不联网。")
+            Text("需下载 Qwen3-0.6B 语言模型（约397MB），建议 Wi-Fi。下载后本地整理，不联网。")
         },
         confirmButton = {
             TextButton(onClick = {

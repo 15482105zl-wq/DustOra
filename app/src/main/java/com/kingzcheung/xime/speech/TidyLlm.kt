@@ -1,7 +1,7 @@
 package com.kingzcheung.xime.speech
 
 /**
- * 本地语言模型智能整理（Qwen3-0.6B，约484MB 按需下载）：提示词和输出校验。
+ * 本地语言模型智能整理（Qwen3-0.6B，约397MB 按需下载）：提示词和输出校验。
  * 纯 Kotlin、不碰 native，单测直接测。模型在 :inference 进程跑（见 TidyLlmEngine），
  * 这里只管说什么、和它说回来的话能不能信。0.5B 小模型会改错意思，校验不过
  * 一律回退规则版整理（VoiceTextTidy），用户无感知。
@@ -10,7 +10,7 @@ object TidyLlm {
     const val SYSTEM_PROMPT =
         "你是语音转文字整理助手。把用户的话整理成书面语：删掉嗯、啊、呃、那个、就是说等口水词，" +
             "删掉重复的词，补上标点。不要改意思，不要换说法，不要增删内容，数字和专有名词原样保留。" +
-            "只输出整理后的文字，不要解释，不要思考。 /no_think"
+            "只输出整理后的文字，不要解释，不要思考。"
 
     const val EXAMPLE_INPUT = "嗯那个我明天想去一趟银行然后然后把那个卡办了"
     const val EXAMPLE_OUTPUT = "我明天想去一趟银行，把卡办了。"
@@ -28,8 +28,13 @@ object TidyLlm {
     fun validate(original: String, raw: String?): String? {
         if (raw.isNullOrBlank()) return null
         var text = raw.trim()
-        // 千问3 思考块兜底剥掉（提示词已关思考，防它仍输出）。
-        text = text.replace(Regex("(?s)<think>.*?</think>"), "").trim()
+        // 千问3 思考块兜底：空块剥掉，非空判废回退规则版（硬开关已关思考）。
+        if (text.startsWith("<think>")) {
+            val end = text.indexOf("</think>")
+            if (end < 0 || text.substring(7, end).isNotBlank()) return null
+            text = text.substring(end + 8).trim()
+        }
+        if ("<think>" in text || "</think>" in text) return null
         // 模板残留、解释前缀：直接判废，不猜它想说什么。
         if (text.contains("<|") || text.contains("|>")) return null
         for (prefix in listOf("整理后：", "整理后:", "整理结果：", "整理结果:", "输出：", "输出:")) {
