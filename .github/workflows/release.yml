@@ -10,6 +10,11 @@ on:
         description: '版本号（不带 v 前缀，如 2.0.1；须与 build.gradle.kts 的 versionName 一致）'
         required: true
         type: string
+      draft:
+        description: '只出草稿等真机验（不发布、不更新 latest.json）'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -191,7 +196,7 @@ jobs:
           generate_release_notes: false
           files: app/build/outputs/apk/distribution/DustOra-${{ env.VERSION }}-arm64-v8a.apk
           overwrite: false
-          draft: false
+          draft: ${{ inputs.draft }}
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -199,6 +204,7 @@ jobs:
       # 应用内更新的备用线路读仓库里的静态版本清单（经 jsDelivr 分发）：
       # 每次发版把最新版信息写回 update/latest.json，免得清单过期。
       - name: Update static latest.json (update-check fallback)
+        if: ${{ !inputs.draft }}
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/distribution/DustOra-${{ env.VERSION }}-arm64-v8a.apk"
@@ -243,4 +249,5 @@ jobs:
       # jsDelivr 缓存最长能留 12 小时：发版写回 latest.json 后主动刷掉，
       # 应用内更新的备用线路尽快读到新清单；刷失败不挡发版。
       - name: Purge jsDelivr cache for latest.json
+        if: ${{ !inputs.draft }}
         run: curl -fsS https://purge.jsdelivr.net/gh/15482105zl-wq/DustOra@main/update/latest.json || true
