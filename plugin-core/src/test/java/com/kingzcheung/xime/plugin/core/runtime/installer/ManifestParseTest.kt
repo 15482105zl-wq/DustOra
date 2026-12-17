@@ -54,7 +54,8 @@ class ManifestParseTest {
         val config = (InstallerManager.parseManifestContent(content) as PluginParseResult.Success).config
         assertEquals("tool", config.type)
         assertEquals(com.kingzcheung.xime.plugin.core.api.ToolResult.LIVE, config.capabilities?.tool?.display)
-        assertEquals("翻译", config.toolbarButtons.single().label)
+        // 入口是键盘内置的「翻译」按钮，manifest 不再声明工具栏按钮，免得菜单里出现两个「翻译」。
+        assertTrue(config.toolbarButtons.isEmpty())
         // 离线翻译：声明了才注入 host.translate
         assertTrue(config.capabilities?.offlineTranslate == true)
         val other = (InstallerManager.parseManifestContent("id: x\ntype: tool") as PluginParseResult.Success).config
