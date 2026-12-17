@@ -26,8 +26,6 @@ import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.LocalKeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.NumberKeyboardLayout
 import com.kingzcheung.xime.ui.settings.KeySlideModeToggles
-import com.kingzcheung.xime.ui.settings.LayoutInputSettingsContent
-import com.kingzcheung.xime.ui.settings.LayoutInputCategory
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.ui.theme.XimeTheme
 import org.junit.Assert.assertEquals
@@ -68,14 +66,22 @@ class GlideSettingsInteractionTest {
         capture("gesture-switches")
     }
 
-    @Test fun glidePageContainsTheThreeLayoutSwitches() {
+    /**
+     * 滑行分类页已删（精简改版）：英文、中文、九键滑行不再是三个开关，而是「键上滑动」里
+     * 英文及其他语言、中文字母、九键三行各有的「滑行」选项；合并键没有滑行，不该出现这一格。
+     */
+    @Test fun keySlideRowsOfferGlideOnTheThreeKeyboards() {
         setup()
         rule.setContent {
             XimeTheme(darkTheme = false, themeId = "soft_blue") {
-                LayoutInputSettingsContent(LayoutInputCategory.Glide, onBack = {})
+                KeySlideModeToggles(KeyboardInputPreferences()) {}
             }
         }
-        for (title in listOf("英文滑行", "中文滑行", "九键滑行")) rule.onNodeWithText(title).assertExists()
+        for (tag in listOf("key-slide-other_letters:glide", "key-slide-chinese_letters:glide", "key-slide-t9:glide"))
+            rule.onNodeWithTag(tag).assertExists()
+        rule.onNodeWithTag("key-slide-merged:glide").assertDoesNotExist()
+        rule.onAllNodesWithText("滑行").assertCountEquals(3)
+        for (title in listOf("英文滑行", "中文滑行", "九键滑行")) rule.onAllNodesWithText(title).assertCountEquals(0)
         capture("glide-settings")
     }
 

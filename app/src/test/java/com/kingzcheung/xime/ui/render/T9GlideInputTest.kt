@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -227,12 +230,21 @@ class T9GlideInputTest {
         org.mockito.Mockito.verify(controller, org.mockito.Mockito.never()).onLetterFlicked("L")
     }
 
+    /**
+     * 滑行分类页已删（精简改版）：九键滑行改在「按键与手势 › 键上滑动」的「九键滑动」一行里选「滑行」。
+     * 只选九键这一格，中文字母键盘照旧是角标、中文滑行不开，没有锁（12-13）。
+     */
     @Test fun nineKeySettingsAreIndependentOfLetterKeyboardGlide() {
-        rule.setContent { com.kingzcheung.xime.ui.settings.LayoutInputSettingsContent(
-            com.kingzcheung.xime.ui.settings.LayoutInputCategory.Glide, onBack = {}) }
-        val row = rule.onNodeWithText("九键滑行", useUnmergedTree = true).performScrollTo()
+        rule.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    com.kingzcheung.xime.ui.settings.KeySlideModeSection()
+                }
+            }
+        }
+        val glide = rule.onNodeWithTag("key-slide-t9:glide").performScrollTo()
         org.junit.Assert.assertFalse(KeyboardInputPreferences.read(rule.activity).t9GlideTyping)
-        row.performTouchInput { click() }
+        glide.performClick()
         rule.runOnIdle {
             val prefs = KeyboardInputPreferences.read(rule.activity)
             org.junit.Assert.assertTrue(prefs.t9GlideTyping)
