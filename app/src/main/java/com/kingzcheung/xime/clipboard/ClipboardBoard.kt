@@ -72,9 +72,46 @@ private val phonePatterns: List<Pair<Regex, IntRange>> = listOf(
     Regex(PHONE_BEFORE + "(?:\\+|＋)[1-9][0-9]{0,2}[ -]?(?:\\([0-9]{1,4}\\)[ -]?)?[0-9][0-9 -]{5,16}[0-9]" + PHONE_AFTER) to 8..15,
 )
 
+/**
+ * 电话号码的开头（数字、+、区号的括号）前面不能紧挨着 [PHONE_BEFORE] 里那些字符，所以整段文字里
+ * 至少要有一个这样的开头位置。长串 base64、日志里每个数字前面都紧挨着字母数字，一个开头位置都没有，
+ * 直接判没有，不用拿 7 个正则把整段从头扫到尾（20 万字时和地址那项一起把 CI 的 1 秒预算吃光）。
+ * 这只是必要条件：有开头位置照旧走下面的正则，判断结果不变。
+ */
+private fun hasPhoneStart(text: String): Boolean {
+    var prev = ' '
+    var first = true
+    for (c in text) {
+        if ((c in '0'..'9' || c == '+' || c == '＋' || c == '(' || c == '（') &&
+            (first || !(prev in '0'..'9' || prev in 'A'..'Z' || prev in 'a'..'z' ||
+                prev == '@' || prev == '_' || prev == '%' || prev == '/' || prev == '=' ||
+                prev == '#' || prev == '.' || prev == '+' || prev == '＋' || prev == '-'))
+        ) return true
+        prev = c
+        first = false
+    }
+    return false
+}
+
+/** [linkPattern] 必然带「://」或「www.」（不分大小写）；都没有就不必拿正则整段扫一遍替换。 */
+private fun hasLinkCandidate(text: String): Boolean {
+    if (text.indexOf("://") >= 0) return true
+    var dot = text.indexOf('.', 3)
+    while (dot >= 0) {
+        if ((text[dot - 1] == 'w' || text[dot - 1] == 'W') &&
+            (text[dot - 2] == 'w' || text[dot - 2] == 'W') &&
+            (text[dot - 3] == 'w' || text[dot - 3] == 'W')) return true
+        dot = text.indexOf('.', dot + 1)
+    }
+    return false
+}
+
 /** 这段文字里有没有电话号码：邮箱、网址先挖掉，再按 [phonePatterns] 的格式和位数认。 */
 internal fun containsPhoneNumber(text: String): Boolean {
-    val rest = linkPattern.replace(blankEmails(text), " ")
+    val blanked = blankEmails(text)
+    val rest = if (hasLinkCandidate(blanked)) linkPattern.replace(blanked, " ") else blanked
+    // 开头位置按挖完邮箱、网址的文本算：a@b.cn13812345678 挖掉邮箱后号码才露出来，不能按原文判。
+    if (!hasPhoneStart(rest)) return false
     return phonePatterns.any { (pattern, digits) ->
         pattern.findAll(rest).any { match -> match.value.count { it in '0'..'9' } in digits }
     }
@@ -95,7 +132,7 @@ internal fun clipboardTextMatches(text: String, filter: ClipboardFilter): Boolea
  * 没有 @ 的记录（一段 base64、长日志）上要从每个位置重试到行尾，耗时是长度的平方：2 万字 2.8 秒、5 万字 18 秒
  * （电脑 JDK 实测），主线程卡住，系统判无响应把输入法杀掉。现在邮箱只在每个 @ 前后一小段里找（「电话」先挖掉邮箱
  * 也一样，原来整段 emailPattern.replace 同样是平方），耗时和记录长度成正比；短记录的判断结果不变。
- * 地址的正则 12-13 起跨度限 30 字，本身就是线性的，整段照查，不截行。
+ * 地址、电话同理先过必要条件快速判断（见 containsAddress、hasPhoneStart），不沾边的长记录不进正则。
  */
 private const val EMAIL_LOCAL_CHARS = 64
 private const val EMAIL_DOMAIN_CHARS = 255
@@ -129,7 +166,21 @@ private fun blankEmails(text: String): String {
     return out.toString()
 }
 
-internal fun containsAddress(text: String): Boolean = addressPattern.containsMatchIn(text)
+private fun String.hasAnyOf(chars: String): Boolean = chars.any { indexOf(it) >= 0 }
+
+/**
+ * 地址正则的跨度虽限 30 字，但「市省市省…」这种长记录里每个字都是起点、每个起点都要把 30 字跨度
+ * 逐格试完，20 万字就是几百万步（和电话那项一起把 CI 的 1 秒预算吃光）。先按正则每个分支的
+ * 必要条件快速判：邮编要「〒」、日式要都道府县加市区町村或丁目/番地、中式要省市区县加路街巷弄/号；
+ * 一条都不沾边直接判没有。只是必要条件，沾边照旧走正则，判断结果不变。
+ */
+internal fun containsAddress(text: String): Boolean {
+    val possible = text.indexOf('〒') >= 0 ||
+        text.contains("丁目") || text.contains("番地") ||
+        (text.hasAnyOf("都道府県") && text.hasAnyOf("市区町村")) ||
+        (text.hasAnyOf("省市区县") && text.hasAnyOf("路街巷弄号"))
+    return possible && addressPattern.containsMatchIn(text)
+}
 
 internal fun clipboardMatches(card: ClipboardCard, filter: ClipboardFilter): Boolean {
     if (filter == ClipboardFilter.ALL) return true
