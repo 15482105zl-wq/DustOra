@@ -4126,7 +4126,7 @@ internal data class DeletePendingWord(
  * 其余是内置词库（细胞词典导入的词编译进词典了，逐词分不出来，也算内置词库）。
  * 词频精确数不做：引擎不给词频，只有相对排序。
  */
-private data class CandidateDetails(val word: String, val pinyin: String?, val gloss: String?, val learned: Boolean) {
+internal data class CandidateDetails(val word: String, val pinyin: String?, val gloss: String?, val learned: Boolean) {
     val source: String get() = if (learned) "个人学习" else "内置词库"
 }
 

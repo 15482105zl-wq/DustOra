@@ -65,7 +65,6 @@ import com.kingzcheung.xime.model.ModelManager
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.speech.AsrModelManager
 import com.kingzcheung.xime.speech.SpeechModelCatalog
-import com.kingzcheung.xime.speech.SpeechModelSelection
 import com.kingzcheung.xime.speech.VoiceOtherAudio
 import com.kingzcheung.xime.ui.i18n.Text
 import com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences
@@ -454,23 +453,21 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
     var otherAudio by remember { mutableStateOf(SettingsPreferences.getSttOtherAudio(context)) }
     var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
 
+    // 上游 1.16.12 换了语音调度（speech-arch-1214）：定稿模型不再手选存 stt_whole_finalizer，
+    // 由调度表按已下载模型定（AsrModelManager.plannedFinalizer），手动指定走中文听写组合
+    // （高级设置 OfflineModelCard 同一条路）。高准确开关就落到这条手动组合上：
+    // 开 = paraformer:sensevoice,xasr（组合里唯一带 X-ASR 定稿的）+ 整句定稿开；
+    // 关 = paraformer:sensevoice（不带 X-ASR，自动调度也不会再把它选回来），整句开关不动，和旧版一样。
     fun applyHighAccuracy(on: Boolean) {
+        manager.setManualDictation(
+            com.kingzcheung.xime.settings.InputLanguage.CHINESE,
+            if (on) "paraformer:sensevoice,xasr" else "paraformer:sensevoice",
+        )
         if (on) {
-            finalizer = SpeechModelCatalog.XASR
-            SettingsPreferences.setSttWholeFinalizer(context, SpeechModelCatalog.XASR)
-            val mode = manager.getSelectedModelId(com.kingzcheung.xime.settings.InputLanguage.CHINESE)
-            val (nextMode, whole) = SpeechModelSelection.applyFinish(
-                mode, chinese = true, finish = SpeechModelSelection.Finish.WHOLE,
-            )
-            manager.setModel(nextMode, com.kingzcheung.xime.settings.InputLanguage.CHINESE)
-            whole?.let {
-                wholeSentence = it
-                SettingsPreferences.setSttWholeSentence(context, it)
-            }
-        } else {
-            finalizer = SpeechModelCatalog.SENSEVOICE
-            SettingsPreferences.setSttWholeFinalizer(context, SpeechModelCatalog.SENSEVOICE)
+            wholeSentence = true
+            SettingsPreferences.setSttWholeSentence(context, true)
         }
+        finalizer = SettingsPreferences.getSttWholeFinalizer(context)
     }
 
     LaunchedEffect(downloads) {
@@ -478,9 +475,11 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             runCatching { manager.isXasrReady() }.getOrDefault(false)
         }
         xasrReady = ready
-        // 下载好默认启用：没选过识别方式、且说完后再认一遍本来就开着的人才自动开，
-        // 用户自己选过的不动。
-        if (ready && !SettingsPreferences.hasSttWholeFinalizerChoice(context) &&
+        // 下载状态变了，调度结果可能跟着变（自动时 X-ASR 下好就用它定稿），重读一遍开关状态。
+        finalizer = SettingsPreferences.getSttWholeFinalizer(context)
+        // 下载好默认启用：没手动指定过中文听写组合、且说完后再认一遍本来就开着的人才自动开，
+        // 用户自己选过（含关过高准确）的不动。自动调度已经选了 X-ASR 时不用再钉手动组合。
+        if (ready && manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.CHINESE) == null &&
             finalizer != SpeechModelCatalog.XASR && wholeSentence
         ) applyHighAccuracy(true)
     }

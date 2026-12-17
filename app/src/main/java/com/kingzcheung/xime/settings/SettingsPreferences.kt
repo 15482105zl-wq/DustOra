@@ -1334,8 +1334,7 @@ object SettingsPreferences {
         // 字幕插件：开关一拨，键盘菜单、下拉快捷开关、桌面图标、设置里的字幕跟着出现或收起。
         if (pluginId == com.kingzcheung.xime.ui.caption.CaptionPlugin.ID) com.kingzcheung.xime.ui.caption.CaptionPlugin.sync(context)
         if (pluginId == com.kingzcheung.xime.transcribe.TranscribePlugin.ID) com.kingzcheung.xime.transcribe.TranscribePlugin.sync(context)
-        // 日语插件：开关一拨，日语跟着打开（缺的词库开始下载）或从语言切换里拿掉。
-        if (pluginId == JapanesePlugin.ID) JapanesePlugin.sync(context)
+        // 日语插件上游已下架（JapanesePlugin 只剩升级收尾 retireOnce），日语开关走「语言与方案」，这里不再同步。
         // 通讯录索引不再跟插件开关走（精简改版第三轮：只留给隐私过滤，已授权就读，键盘弹出时同步），这里不再同步。
     }
     
@@ -1522,10 +1521,6 @@ object SettingsPreferences {
         runCatching { com.kingzcheung.xime.speech.AsrModelManager(context).plannedFinalizer() }
             .getOrDefault(com.kingzcheung.xime.speech.SpeechModelSelection.DEFAULT_WHOLE_FINALIZER)
 
-
-    /** 用户自己选过说完后用哪种识别没有（高准确模式默认启用只对没选过的人生效，不改用户自己的选择）。 */
-    fun hasSttWholeFinalizerChoice(context: Context): Boolean =
-        getPrefs(context).contains(KEY_STT_WHOLE_FINALIZER)
 
     /**
      * 语音自动加标点：保留识别结果自带的标点（本地整句定稿的模型标点，以及内置在线接口返回的原文标点）。

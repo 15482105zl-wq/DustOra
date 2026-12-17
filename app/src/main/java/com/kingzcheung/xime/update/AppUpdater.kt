@@ -149,6 +149,9 @@ object AppUpdater {
         null
     }
 
+    /** 自用版：只查不装，见 [fetchLatest]。 */
+    val privateBuild: Boolean get() = BuildConfig.DEV_TOOLS
+
     private val _state = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val state: StateFlow<AppUpdateState> = _state
 

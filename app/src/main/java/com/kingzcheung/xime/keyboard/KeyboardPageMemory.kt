@@ -12,6 +12,8 @@ internal fun KeyboardPage.rememberedPage(): RememberedPage? = when (this) {
     is KeyboardPage.Panel -> when (type) {
         PanelType.NUMBER -> RememberedPage.NUMBER
         PanelType.COMMON_SYMBOL -> RememberedPage.COMMON_SYMBOL
+        // 数字符号合并页（咱们的 NUMBER_SYMBOL）记成数字页：恢复进 NUMBER，合并开着时渲染仍是合并页。
+        PanelType.NUMBER_SYMBOL -> RememberedPage.NUMBER
     }
     is KeyboardPage.Overlay -> when {
         route == OverlayRoute.Symbol -> RememberedPage.SYMBOL
