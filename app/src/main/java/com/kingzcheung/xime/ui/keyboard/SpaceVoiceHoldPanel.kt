@@ -192,7 +192,8 @@ internal fun SpaceVoiceHoldPanel(
 /** “识别中…”收尾态最多显示多久：结果再慢也先把键盘还给用户，发送照旧等结果上屏后执行。 */
 private const val SPACE_VOICE_RECOGNIZING_MAX_MS = 1500L
 
-/** 豆包的翼片：沿大弧摆的宽条，外端伸出屏幕被裁掉，内端是半圆头，倾斜 7°，文字再多转 4°。滑进去才亮。 */
+/** 豆包的翼片：两条同心弧之间的弯带，两端收尖，不旋转（boss 2026-12-17 照豆包截图改形）。
+ *  只改绘制，判定在 SpaceVoiceLock 按面板比例算，翅膀画在判定区内。滑进去才亮。 */
 @Composable
 private fun VoiceWing(
     label: String, icon: ImageVector?, left: Boolean, armed: Boolean, retract: Boolean,
@@ -204,16 +205,33 @@ private fun VoiceWing(
         when {
             !armed -> textColor.copy(alpha = 0.85f)
             retract -> if (isDark) Color(0xFFFFD9D6) else Color(0xFFB3261E)
-            // 深色主题 accent 多为浅色，写死白字看不清；按对比度取可读色。
             else -> readableThemeText(Color.White, accent)
         }, tween(140), label = "voiceWingFg")
     val scale by animateFloatAsState(if (armed) 1.04f else 1f,
         spring(dampingRatio = 0.55f, stiffness = 500f), label = "voiceWingScale")
-    val shape = if (left) RoundedCornerShape(topStartPercent = 0, topEndPercent = 50, bottomEndPercent = 50, bottomStartPercent = 0)
-    else RoundedCornerShape(topStartPercent = 50, topEndPercent = 0, bottomEndPercent = 0, bottomStartPercent = 50)
-    Box(modifier.graphicsLayer { rotationZ = if (left) -7f else 7f; scaleX = scale; scaleY = scale }
-        .background(bg, shape), contentAlignment = Alignment.Center) {
-        Row(Modifier.graphicsLayer { rotationZ = if (left) -4f else 4f }, verticalAlignment = Alignment.CenterVertically) {
+    Box(modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+        .drawBehind {
+            val w = size.width; val h = size.height
+            val path = androidx.compose.ui.graphics.Path().apply {
+                if (left) {
+                    // 外端在屏幕外被裁，内端收尖；上下两条弧同心弯。
+                    moveTo(0f, h * 0.62f)
+                    quadraticBezierTo(w * 0.55f, h * -0.28f, w, h * 0.30f)
+                    quadraticBezierTo(w * 0.60f, h * 0.52f, w * 0.30f, h * 0.86f)
+                    quadraticBezierTo(w * 0.12f, h * 1.02f, 0f, h * 1.0f)
+                    close()
+                } else {
+                    moveTo(w, h * 0.62f)
+                    quadraticBezierTo(w * 0.45f, h * -0.28f, 0f, h * 0.30f)
+                    quadraticBezierTo(w * 0.40f, h * 0.52f, w * 0.70f, h * 0.86f)
+                    quadraticBezierTo(w * 0.88f, h * 1.02f, w, h * 1.0f)
+                    close()
+                }
+            }
+            drawPath(path, bg)
+        }, contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.offset(x = if (left) 14.dp else (-14).dp, y = (-4).dp)) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
@@ -254,8 +272,14 @@ private fun VoiceHoldWaveform(modifier: Modifier = Modifier) {
             val fraction = (0.12f + level * 0.88f * shape).coerceIn(0.12f, 1f)
             val barH = size.height * fraction
             val color = if (t < 0.5f) lerp(WAVE_CYAN, WAVE_BLUE, t * 2f) else lerp(WAVE_BLUE, WAVE_INDIGO, (t - 0.5f) * 2f)
-            drawRoundRect(color, topLeft = Offset(i * (barW + gap), (size.height - barH) / 2f),
-                size = Size(barW, barH), cornerRadius = CornerRadius(barW / 2f, barW / 2f))
+            if (level < 0.04f) {
+                // 静音时一排圆点（豆包样子），说话再长成竖条。
+                drawCircle(color, radius = barW * 0.62f,
+                    center = Offset(i * (barW + gap) + barW / 2f, size.height / 2f))
+            } else {
+                drawRoundRect(color, topLeft = Offset(i * (barW + gap), (size.height - barH) / 2f),
+                    size = Size(barW, barH), cornerRadius = CornerRadius(barW / 2f, barW / 2f))
+            }
         }
     })
 }

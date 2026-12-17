@@ -1899,7 +1899,7 @@ object KeysConfigHelper {
     /** 从 xime.yaml 加载默认显示模式（style.dark_mode）。 */
     fun loadDefaultDarkMode(context: Context): Int {
         val merged = loadMergedConfig(context)
-        return merged.style?.darkMode ?: 1
+        return merged.style?.darkMode ?: 2
     }
 
     // ── 新公开 API ──

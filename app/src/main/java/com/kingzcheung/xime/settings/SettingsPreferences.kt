@@ -186,7 +186,7 @@ object SettingsPreferences {
 
     /** 默认显示模式，可从 xime.yaml 的 style.dark_mode 初始化。 */
     @JvmStatic
-    var defaultDarkMode: Int = 1
+    var defaultDarkMode: Int = 2
     
     const val KEY_SWIPE_UP_HINTS_ENABLED = "swipe_up_hints_enabled"
     const val KEY_SWIPE_DOWN_HINTS_ENABLED = "swipe_down_hints_enabled"
@@ -1237,12 +1237,20 @@ object SettingsPreferences {
     /** 新安装使用配置中的默认配色；保留已有主题选择及原迁移标记。 */
     fun applyForkThemeDefaults(context: Context) {
         val prefs = getPrefs(context)
-        if (prefs.getBoolean("cyime_soft_blue_v1", false)) return
+        if (prefs.getBoolean("cyime_soft_blue_v1", false)) {
+            // 老用户：没存过深浅的显式写回深色，新装默认跟随系统不翻老用户。
+            if (!prefs.contains(KEY_DARK_MODE) && !prefs.getBoolean("dark_follow_system_v1", false)) {
+                prefs.edit().putInt(KEY_DARK_MODE, 1)
+                    .putBoolean("dark_follow_system_v1", true).apply()
+            }
+            return
+        }
         val theme = prefs.getString(KEY_KEYBOARD_THEME, null)
         prefs.edit().apply {
             if (theme.isNullOrBlank()) putString(KEY_KEYBOARD_THEME, defaultKeyboardTheme)
-            if (!prefs.contains(KEY_DARK_MODE)) putInt(KEY_DARK_MODE, defaultDarkMode)
+            // 新装不写深浅，用默认跟随系统（2）。
             putBoolean("cyime_soft_blue_v1", true)
+            putBoolean("dark_follow_system_v1", true)
         }.apply()
     }
 
