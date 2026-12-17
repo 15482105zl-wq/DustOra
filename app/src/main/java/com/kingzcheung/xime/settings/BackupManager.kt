@@ -84,6 +84,8 @@ object BackupManager {
             relative.count { it == '/' } == 1 -> personal
         // 手写：边写边学的模板和训练页录的样本
         relative in HANDWRITING_FILES -> personal
+        // 语音用户词与手填词（个人数据）
+        relative == "voice/user_words.txt" || relative == "voice/manual_words.txt" -> personal
         else -> false
     }
 
@@ -354,8 +356,10 @@ object BackupManager {
                 name in PARTIAL_PREFS -> keepKeys(json.toString(Charsets.UTF_8), PARTIAL_PREFS.getValue(name)).toByteArray(Charsets.UTF_8)
                 else -> json
             }
-            val removeKeys = if (replaceKeyPrefs && name == PREFS_NAME_SETTINGS && !replace) {
-                prefs.all.keys.filter(KeySettingsBackup::owns).toSet()
+            val removeKeys = if (name == PREFS_NAME_SETTINGS && !replace) {
+                // 旧备份恢复后羽毛图标要重新插一次菜单。
+                (if (replaceKeyPrefs) prefs.all.keys.filter(KeySettingsBackup::owns).toSet()
+                 else emptySet()) + "quick_actions_smart_tidy_inserted"
             } else {
                 emptySet()
             }

@@ -90,10 +90,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                 SimpleRow("工具栏与菜单排列", subtitle = "键盘上方那排按钮和菜单放什么、怎么排", anchor = "工具栏") { onNavigateToRoute(SettingsRoutes.ToolbarArrange) }
                 SimpleDivider()
                 SimpleRow("手写", subtitle = "手写认字、笔画和速度", anchor = "手写") { onNavigateToRoute(SettingsRoutes.Handwriting) }
-                SimpleDivider()
-                SimpleRow("物理键盘", subtitle = "接外接键盘时的按键和布局", anchor = "实体键盘") {
-                    onNavigateToRoute(SettingsRoutes.HardwareKeyboard)
-                }
+
             }
             AdvancedGroup("皮肤", subtitle = "颜色深浅、布局、候选词", anchors = setOf("主题与外观", "布局与显示")) {
                 SimpleRow("主题颜色、深浅色和玻璃", subtitle = "全部外观设置都在这一页", anchor = "主题与外观") { onNavigateToRoute(SettingsRoutes.Theme) }

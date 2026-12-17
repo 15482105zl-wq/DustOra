@@ -61,7 +61,8 @@ fork https://github.com/DavidVentura/slimt at fdc0f98706b193bf17cb419f2fe08bf1d9
 GPL-2.0, by Jerin Philip and contributors, with its bundled SentencePiece
 (browsermt fork, Apache-2.0) and ruy (Google, Apache-2.0). JNI wrapper source:
 tools/offline_translate in the CyIME repository.
-Models (downloaded on request, not bundled): Firefox Translations zh-en and en-zh
+Models (downloaded on request, not bundled): Firefox Translations zh-en, en-zh,
+en-ja and ja-en
 (https://github.com/mozilla/translations), Mozilla, MPL-2.0.
 Translation runs on the device; no text is sent anywhere.
 
@@ -80,6 +81,8 @@ Models are downloaded on first use, or bundled in the offline edition only:
   (attribution and model-name retention required); sherpa-onnx int8 export.
   https://github.com/FunAudioLLM/SenseVoice
 - Zipformer streaming zh (k2-fsa), Apache-2.0.
+- X-ASR zh-en Zipformer transducer with punctuation (k2-fsa sherpa-onnx
+  export), Apache-2.0.
 - 3D-Speaker CAM++ speaker embedding zh-cn 16k-common (Alibaba 3D-Speaker), Apache-2.0;
   ONNX export published by sherpa-onnx. Used only to tell speakers apart in caption mode;
   voiceprints stay on the device.
@@ -170,13 +173,15 @@ Built-in character decomposition data for plugin-core (chaizi_data.tsv.gz) combi
   without restriction.
 
 ================================================================================
-Voice tidy local language model (llama.cpp + Qwen2.5-0.5B)
+Voice tidy local language model (llama.cpp + Qwen3-0.6B)
 ================================================================================
 
-The optional voice "tidy" feature runs Qwen2.5-0.5B-Instruct (GGUF Q4_K_M,
+The optional voice "smart tidy" feature runs Qwen3-0.6B (GGUF Q4_K_M,
 downloaded on demand, not bundled) locally via llama.cpp through the
 net.ladenthin:llama-android library. llama.cpp and java-llama.cpp are
 MIT License: https://github.com/ggml-org/llama.cpp ,
 https://github.com/bernardladenthin/java-llama.cpp
-Qwen2.5-0.5B-Instruct is Apache License 2.0 (Alibaba Cloud):
-https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF
+Qwen3-0.6B is Apache License 2.0 (Alibaba Cloud):
+https://huggingface.co/Qwen/Qwen3-0.6B
+GGUF Q4_K_M quantization by unsloth (unsloth/Qwen3-0.6B-GGUF, fixed commit
+50968a4468ef4233ed78cd7c3de230dd1d61a56b).

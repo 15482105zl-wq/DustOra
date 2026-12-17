@@ -81,7 +81,6 @@ fun SettingsMainContent(
     onNavigateToAbout: () -> Unit,
     onNavigateToClipboard: () -> Unit = {},
     onNavigateToBackup: () -> Unit = {},
-    onNavigateToHardwareKeyboard: () -> Unit = {},
     onNavigateToLanguages: () -> Unit = {},
     onNavigateToRoute: (String) -> Unit = {},
 ) {

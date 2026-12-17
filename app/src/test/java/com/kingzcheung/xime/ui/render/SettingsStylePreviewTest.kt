@@ -23,7 +23,6 @@ import com.kingzcheung.xime.service.VoiceKeyboardContainer
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.ui.keyboard.*
 import com.kingzcheung.xime.ui.settings.KeyboardPanelSettingsContent
-import com.kingzcheung.xime.ui.settings.HardwareKeyboardSettingsContent
 import com.kingzcheung.xime.ui.settings.LayoutDisplaySettingsContent
 import com.kingzcheung.xime.ui.settings.LayoutInputCategory
 import com.kingzcheung.xime.ui.settings.LayoutInputSettingsContent
@@ -353,7 +352,6 @@ class SettingsStylePreviewTest {
             XimeTheme { key(page) {
                 when (page) {
                     "arrange" -> KeyboardPanelSettingsContent(KeyboardPanelLaunch.Panel.ARRANGE) {}
-                    "hardware" -> HardwareKeyboardSettingsContent {}
                     else -> LayoutDisplaySettingsContent(onBack = {}, initialPage = page.takeUnless { it == "layout" })
                 }
             } }

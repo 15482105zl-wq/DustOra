@@ -32,7 +32,7 @@ object StorageHousekeeping {
     /** installCandidateModel 发布前的临时链接；源文件仍在 models/，删掉不丢数据。 */
     private val RUNTIME_INSTALLING = Regex("^\\..+\\.$UUID\\.installing$")
     /** 不再使用的模型：智能联想 11-02 起只用内置 n-gram 联想表，以前下载或从安装包取出的联想模型一并删掉。 */
-    internal val RETIRED_MODELS = setOf("predictive-text-base", "predictive-text-small")
+    internal val RETIRED_MODELS = setOf("predictive-text-base", "predictive-text-small", "tidy-qwen2.5-0.5b")
 
     /** 发给别的 App 的图片副本（ImeTextCommit / ClipboardManager），对方提交时就读走了。 */
     internal const val SHARED_COPIES = "emoji_cache"

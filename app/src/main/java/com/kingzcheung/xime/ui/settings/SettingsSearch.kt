@@ -148,6 +148,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("常说的词", speech, SettingsRoutes.SimpleVoice, "常说的词 热词 人名 地名 专有名词"),
         SettingsSearchEntry("标点", speech, SettingsRoutes.SimpleVoice, "标点 逗号 句号 语音标点"),
         SettingsSearchEntry("智能整理", speech, SettingsRoutes.SimpleVoice, "智能整理 整理 整理一下 口水词 撤回修改 语音整理 整理模型 Qwen Qwen3 语言模型 下载"),
+        SettingsSearchEntry("撤回修改显示时长", speech, SettingsRoutes.SimpleVoice, "撤回 修改 显示 时长 秒 智能整理", anchor = "撤回修改显示时长"),
         SettingsSearchEntry("屏蔽外放音方式", "$more › 语音", SettingsRoutes.Advanced, "压低音量 暂停播放 屏蔽外放音"),
         SettingsSearchEntry("蓝牙耳机麦克风", speech, SettingsRoutes.SimpleVoice, "蓝牙 耳机 麦克风 收音"),
         SettingsSearchEntry("记录剪贴板", clipboard, SettingsRoutes.SimpleClipboard, "记录 剪贴板 历史"),
@@ -159,7 +160,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("键盘大小", "$more › 键盘", SettingsRoutes.KeyboardResize, "键盘大小 尺寸 悬浮 位置", anchor = null),
         SettingsSearchEntry("工具栏", "$more › 键盘", SettingsRoutes.ToolbarArrange, "工具栏 菜单 排列", anchor = null),
         SettingsSearchEntry("手写设置", "$more › 键盘", SettingsRoutes.Handwriting, "手写 设置", anchor = null),
-        SettingsSearchEntry("实体键盘", "$more › 键盘", SettingsRoutes.HardwareKeyboard, "实体键盘 物理键盘 外接键盘", anchor = null),
         SettingsSearchEntry("布局与显示", "$more › 皮肤", SettingsRoutes.LayoutDisplay, "布局 显示 候选", anchor = null),
         SettingsSearchEntry("剪贴板分组", "$more › 剪贴板", SettingsRoutes.ClipboardGroups, "剪贴板 分组", anchor = null),
         SettingsSearchEntry("剪贴板同步", "$more › 剪贴板", SettingsRoutes.ClipboardSync, "剪贴板 同步", anchor = null),
@@ -502,7 +502,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
     ).filter {
         // Developer-only tools (handwriting training, speech tuning recordings, raw Rime file manager)
         // are hidden in public, elder and friend packages.
-        (it.target !in setOf(SettingsRoutes.HandwritingTraining, SettingsRoutes.RimeFileBrowser) &&
+        (true &&
             it.title != "保存语音调优录音") || com.kingzcheung.xime.BuildConfig.DEV_TOOLS || com.kingzcheung.xime.BuildConfig.DEBUG
     }.filter {
         // The elder package and F-Droid installs have no update entry (AppUpdater.supported).

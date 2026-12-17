@@ -604,7 +604,8 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                Modifier.settingsSearchAnchor("撤回修改显示时长").fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp)
                     .testTag("tidy-undo-seconds"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
