@@ -71,6 +71,8 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 
                 val allFiles = withContext(Dispatchers.IO) {
+                    // 日志只留 24 小时：列出来之前先清过期的（常驻进程没写日志时也不会漏）。
+                    FileLogger.pruneExpiredLogs()
                     logsDir.listFiles()?.toList() ?: emptyList()
                 }
                 

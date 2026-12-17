@@ -9,6 +9,7 @@ import androidx.annotation.WorkerThread
 import com.kingzcheung.xime.platform.AndroidPlatform
 import com.kingzcheung.xime.platform.LastProcessExit
 import com.kingzcheung.xime.settings.SettingsPreferences
+import com.kingzcheung.xime.util.LogRetention
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -33,8 +34,8 @@ import java.util.concurrent.TimeUnit
 object Feedbacks {
     const val BUTTON_ID = "feedback_log"
     const val MAX_KEPT = 30
-    private const val KEEP_DAYS = 30L
-    private const val KEEP_UPLOADED_DAYS = 7L
+    /** 录下存好的日志段也只留 24 小时（和其它日志一样，见 LogRetention），结束超过 24 小时自动删。 */
+    private const val KEEP_MS = LogRetention.RETENTION_MS
     private const val MAX_TOTAL_BYTES = 60L * 1024 * 1024
     private const val RECENT_MS = 30 * 60 * 1000L
     private const val LOGCAT_CHARS = 1_000_000
@@ -261,7 +262,7 @@ object Feedbacks {
     fun refresh(context: Context) {
         init(context)
         _live.value = FeedbackRecorder.live
-        io.execute { expireAlways(context); saveCrashMarkers(context); checkExitReasons(context); publish(context) }
+        io.execute { expireAlways(context); saveCrashMarkers(context); checkExitReasons(context); prune(context); publish(context) }
     }
 
     // ---- 存、删、看 ----
@@ -288,11 +289,13 @@ object Feedbacks {
         var total = 0L
         load(context).forEachIndexed { i, r ->
             total += r.bytes
-            val days = (now - r.endedAt) / 86_400_000L
-            if (i >= MAX_KEPT || days > KEEP_DAYS || (r.uploaded && days > KEEP_UPLOADED_DAYS) || total > MAX_TOTAL_BYTES) {
+            if (i >= MAX_KEPT || now - r.endedAt > KEEP_MS || total > MAX_TOTAL_BYTES) {
                 recordingDir(context, r.id).deleteRecursively()
             }
         }
+        // 分享出去的那份文字文件（含日志正文）同样只留 24 小时。
+        LogRetention.deleteExpired(
+            File(context.filesDir, "feedback_share"), now, include = { true })
         // 没有 meta 的残留目录（整理到一半断电）。
         File(context.filesDir, "feedback/recordings").listFiles().orEmpty()
             .filter { !File(it, "meta.json").isFile && now - it.lastModified() > 3_600_000L }

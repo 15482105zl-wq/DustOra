@@ -18,7 +18,7 @@ class RimeLogCleanupTest {
         }
         val link = File(dir, "rime.kime.WARNING").apply { writeText("latest") }
         val other = File(dir, "notes.txt").apply { writeText("x") }
-        val deleted = FileLogger.rimeLogsToDelete(dir.listFiles()!!.toList()).toSet()
+        val deleted = FileLogger.rimeLogsToDelete(dir.listFiles()!!.toList(), now = 1_000_000L * 13 + 60_000).toSet()
         assertEquals(logs.take(3).toSet(), deleted)
         assertEquals(false, link in deleted || other in deleted)
     }
@@ -28,5 +28,17 @@ class RimeLogCleanupTest {
         val big = File(dir, "rime.log").apply { writeBytes(ByteArray(5 * 1024 * 1024 + 1)) }
         val small = File(dir, "rime.kime.localhost.u0_a321.log.ERROR.20261117-190000.1").apply { writeText("e") }
         assertEquals(listOf(big), FileLogger.rimeLogsToDelete(listOf(big, small)))
+    }
+
+    @Test fun `超过24小时的glog日志删掉，没到的留`() {
+        val dir = tmp.newFolder("logs2")
+        val now = 1_800_000_000_000L
+        val expired = File(dir, "rime.kime.localhost.u0_a321.log.WARNING.20261215-190000.1").apply {
+            writeText("w"); setLastModified(now - LogRetention.RETENTION_MS - 1)
+        }
+        val fresh = File(dir, "rime.kime.localhost.u0_a321.log.WARNING.20261217-190000.2").apply {
+            writeText("w"); setLastModified(now - 60_000)
+        }
+        assertEquals(listOf(expired), FileLogger.rimeLogsToDelete(listOf(expired, fresh), now))
     }
 }

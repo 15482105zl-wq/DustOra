@@ -34,7 +34,6 @@ import androidx.compose.material.icons.twotone.Code
 import androidx.compose.material.icons.twotone.Description
 import androidx.compose.material.icons.twotone.Feedback
 import androidx.compose.material.icons.twotone.NewReleases
-import androidx.compose.material.icons.twotone.PersonOutline
 import androidx.compose.material.icons.twotone.PrivacyTip
 import androidx.compose.material.icons.twotone.Storage
 import androidx.compose.material3.Card
@@ -83,7 +82,6 @@ object AppInfo {
     val versionCode: Int = BuildConfig.VERSION_CODE
     val gitHash: String = BuildConfig.GIT_HASH
     
-    val androidVersion: String = AndroidPlatform.versionLabel
     val deviceModel: String = AndroidPlatform.deviceLabel
     
     val dependencies = listOf(
@@ -351,44 +349,6 @@ fun AboutContent(
                         )
                     }
                 )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.BugReport,
-                    title = "GitHub Issues",
-                    subtitle = "公开缺陷追踪与功能建议",
-                    onClick = { uriHandler.openUri("https://github.com/15482105zl-wq/DustOra/issues") },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.PersonOutline,
-                    title = "开发者主页",
-                    subtitle = "15482105zl-wq · github.com/15482105zl-wq",
-                    onClick = { uriHandler.openUri("https://github.com/15482105zl-wq") },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
             }
 
             AppUpdateSection()
@@ -443,30 +403,6 @@ fun AboutContent(
                     onClick = onNavigateToLicenses
                 )
             }
-            
-            // 设备信息
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .visualMaterial(VisualStyles.current, 12.dp, level = MaterialLevel.RAISED)
-                            .padding(16.dp)
-                    ) {
-                        Text(
-                            text = "设备信息",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        InfoRow(label = "系统版本", value = AppInfo.androidVersion)
-                        InfoRow(label = "设备型号", value = AppInfo.deviceModel)
-                    }
-                }
         }
     }
 }
@@ -526,27 +462,6 @@ private fun AboutSettingsRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-    }
-}
-
-@Composable
-private fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            fontSize = 14.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            fontSize = 14.sp,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }
 

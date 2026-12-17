@@ -3,6 +3,7 @@ package com.kingzcheung.xime.feedback
 import android.os.FileObserver
 import android.util.Log
 import com.kingzcheung.xime.settings.IncognitoState
+import com.kingzcheung.xime.util.LogRetention
 import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.File
@@ -20,6 +21,8 @@ import java.util.concurrent.LinkedBlockingQueue
  *   设置页一点开始，别的进程马上跟着录，不轮询、不多耗电。
  * - 手动录：一个文件，每个进程最多 [MANUAL_CAP] 字节、[MAX_MANUAL_MS]（2 小时）；到了写一行说明，后面的不记。
  * - 一直记着：每个进程两个文件轮着写（各 [RING_BYTES]），只留最近一段；开了 [MAX_ALWAYS_MS]（3 天）自动关。
+ * - 日志只留 24 小时（[LogRetention]）：启动时清过期文件，写入时每小时清过期的 .old 轮转文件；
+ *   正在录的当前文件不删，免得后面的日志写进已删除的文件里丢掉。
  * - 无痕、密码框里调试级不记，只写一行说明（警告和错误照写，它们公开版一直在写）。
  *
  * 关着时只多一次布尔判断（[capturing]）。收尾、整理成一段「录下的日志」在主进程的 [Feedbacks] 里做。
@@ -33,6 +36,7 @@ object FeedbackRecorder {
     private const val RING_BYTES = 1L * 1024 * 1024
     private const val QUEUE_CAPACITY = 8192
     private const val TAG = "FeedbackRecorder"
+    private const val RETENTION_CLEAN_INTERVAL_MS = 60L * 60 * 1000
 
     data class Live(val id: String, val mode: Recording.Mode, val startedAt: Long) {
         fun atLimit(now: Long, bytes: Long): Boolean = when (mode) {
@@ -72,6 +76,8 @@ object FeedbackRecorder {
     @Volatile private var writerStarted = false
     @Volatile private var sensitiveNoted = false
     @Volatile private var dropped = 0
+    /** 上次按 24 小时清理 .old 轮转文件的时间；写入时最多一小时清一次。 */
+    private var lastRetentionCleanAt = 0L
     private val stampFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
 
     // 只在写线程（或持有 writeLock 时）用。
@@ -88,6 +94,13 @@ object FeedbackRecorder {
         dir = d
         process = processSuffix.removePrefix("-")
         readMarker()
+        // 启动时清超过 24 小时的录制文件；正在录的当前文件保留，.old 轮转文件过期照删。
+        runCatching {
+            val liveActive = live != null
+            LogRetention.deleteExpired(d, System.currentTimeMillis(),
+                include = { it.name.endsWith(".log") },
+                keep = { liveActive && !it.name.endsWith(".old.log") })
+        }
         @Suppress("DEPRECATION") // FileObserver(File) 要 API 29；这个构造在所有版本都能用。
         observer = object : FileObserver(d.path, CREATE or CLOSE_WRITE or MOVED_TO or DELETE or MOVED_FROM) {
             override fun onEvent(event: Int, path: String?) {
@@ -196,6 +209,16 @@ object FeedbackRecorder {
     }
 
     private fun write(batch: List<String>) {
+        // 写入时每小时清一次超过 24 小时的 .old 轮转文件（已关，删了不影响正在录的）。
+        val cleanNow = System.currentTimeMillis()
+        if (cleanNow - lastRetentionCleanAt >= RETENTION_CLEAN_INTERVAL_MS) {
+            lastRetentionCleanAt = cleanNow
+            dir?.let { d ->
+                runCatching {
+                    LogRetention.deleteExpired(d, cleanNow, include = { it.name.endsWith(".old.log") })
+                }
+            }
+        }
         val l = live
         val d = dir ?: return
         if (l == null) {

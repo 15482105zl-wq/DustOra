@@ -22,9 +22,13 @@ object FileLogger {
     private const val MAX_TOTAL_LOG_BYTES = 30L * 1024 * 1024
     private val ACTIVE_NAME = Regex("""kime_\d{8}(-[a-z0-9]+)?\.log""")
     private const val QUEUE_CAPACITY = 4096
+    private const val RETENTION_CLEAN_INTERVAL_MS = 60L * 60 * 1000
     
     private var logFile: File? = null
     private var logsDir: File? = null
+    private var filesDir: File? = null
+    /** 上次按 24 小时清理的时间；写入时最多一小时清一次，常驻进程不用等重启。 */
+    @Volatile private var lastRetentionCleanAt = 0L
     private var isInitialized = false
     /** 各进程写自己的文件（:asr → kime_日期-asr.log），不再几个进程追加同一个文件。 */
     private var processSuffix = ""
@@ -59,6 +63,7 @@ object FileLogger {
     fun init(context: Context) {
         if (isInitialized) return
         try {
+            filesDir = context.filesDir
             logsDir = File(context.filesDir, "logs")
             if (!logsDir!!.exists()) {
                 logsDir!!.mkdirs()
@@ -71,8 +76,8 @@ object FileLogger {
             openLogFile()
             // 「问题反馈」录日志：每个进程都跟着 files/feedback/live/ACTIVE 开关（见 FeedbackRecorder）。
             runCatching { FeedbackRecorder.init(context.filesDir, processSuffix) }
+            cleanExpiredLogs()
             cleanOldLogs()
-            cleanRimeLogs(context)
             cleanOrphanedLogs()
             
             running = true
@@ -133,6 +138,7 @@ object FileLogger {
                     w.flush()
                 }
                 rotateIfNeeded()
+                maybeCleanExpiredLogs()
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
                 break
@@ -234,12 +240,14 @@ object FileLogger {
                     ?.sortedByDescending { it.lastModified() }
                     ?: emptyList()
                 
+                val now = System.currentTimeMillis()
                 var total = 0L
                 logFiles.forEachIndexed { index, file ->
                     total += file.length()
                     val overLimit = index >= MAX_LOG_FILES || total > MAX_TOTAL_LOG_BYTES
+                    val expired = now - file.lastModified() > LogRetention.RETENTION_MS
                     // 其他进程今天正在写的文件不删：删了空间也不释放，新日志还会丢。
-                    if (overLimit && file != logFile && !isActiveLogName(file.name)) file.delete()
+                    if ((overLimit || expired) && file != logFile && !isActiveLogName(file.name)) file.delete()
                 }
             }
         } catch (e: Exception) {
@@ -286,14 +294,51 @@ object FileLogger {
         }
     }
 
-    private fun cleanRimeLogs(context: Context) {
+    private fun cleanRimeLogs(dir: File) {
         try {
-            val rimeLogDir = File(File(context.filesDir, "rime"), "logs")
-            if (!rimeLogDir.exists()) return
-            rimeLogsToDelete(rimeLogDir.listFiles()?.toList().orEmpty()).forEach { it.delete() }
+            if (!dir.exists()) return
+            rimeLogsToDelete(dir.listFiles()?.toList().orEmpty()).forEach { it.delete() }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to clean rime logs", e)
         }
+    }
+
+    /**
+     * 日志只留 24 小时（[LogRetention]）：启动时清一次，写入时每小时再清（[maybeCleanExpiredLogs]），
+     * 日志查看器打开前也清（[pruneExpiredLogs]）。覆盖三处落盘：
+     * files/logs（当天文件、写满轮转的 kime_时间.log、日志查看器能看到的孤儿 .log）、
+     * files/rime/logs（librime 的 glog 文件）、files/feedback/live（问题反馈录制，含 .old 轮转文件）。
+     * 正在录的当前文件不删（删了后面的日志会丢）；录制的 .old 轮转文件已关，过期照删。
+     * 录下存好的段（feedback/recordings）在 Feedbacks.prune 里按结束时间同样只留 24 小时。
+     */
+    private fun cleanExpiredLogs(now: Long = System.currentTimeMillis()) {
+        lastRetentionCleanAt = now
+        val root = filesDir ?: return
+        runCatching {
+            logsDir?.let { dir ->
+                LogRetention.deleteExpired(dir, now,
+                    include = { it.name.endsWith(".log") },
+                    keep = { it == logFile || isActiveLogName(it.name) })
+            }
+        }.onFailure { Log.e(TAG, "Failed to clean expired logs", it) }
+        cleanRimeLogs(File(File(root, "rime"), "logs"))
+        runCatching {
+            val liveActive = FeedbackRecorder.live != null
+            LogRetention.deleteExpired(FeedbackRecorder.liveDir(root), now,
+                include = { it.name.endsWith(".log") },
+                keep = { liveActive && !it.name.endsWith(".old.log") })
+        }.onFailure { Log.e(TAG, "Failed to clean expired feedback logs", it) }
+    }
+
+    /** 写入时清理：最多一小时一次，检查本身只是一次时间比较。 */
+    private fun maybeCleanExpiredLogs() {
+        val now = System.currentTimeMillis()
+        if (now - lastRetentionCleanAt >= RETENTION_CLEAN_INTERVAL_MS) cleanExpiredLogs(now)
+    }
+
+    /** 日志查看器打开前调用：没写日志的常驻进程也不会把超过 24 小时的日志列出来。 */
+    fun pruneExpiredLogs() {
+        if (isInitialized) cleanExpiredLogs()
     }
 
     /**
@@ -301,9 +346,10 @@ object FileLogger {
      * 以前只认 .log，一个都没清过：每次启动引擎都多几个文件。保留最新 [MAX_LOG_FILES] 个，单个超过
      * [MAX_LOG_SIZE] 的删掉；指向最新文件的 rime.kime.WARNING 等链接不动。
      */
-    internal fun rimeLogsToDelete(files: List<File>): List<File> {
+    internal fun rimeLogsToDelete(files: List<File>, now: Long = System.currentTimeMillis()): List<File> {
         val logs = files.filter { it.isFile && RIME_LOG.matches(it.name) }.sortedByDescending { it.lastModified() }
-        return (logs.drop(MAX_LOG_FILES) + logs.filter { it.length() > MAX_LOG_SIZE }).distinct()
+        return (logs.drop(MAX_LOG_FILES) + logs.filter { it.length() > MAX_LOG_SIZE } +
+            LogRetention.expired(logs, now)).distinct()
     }
 
     private val RIME_LOG = Regex(""".+\.log(\.(INFO|WARNING|ERROR|FATAL)\..+)?""")

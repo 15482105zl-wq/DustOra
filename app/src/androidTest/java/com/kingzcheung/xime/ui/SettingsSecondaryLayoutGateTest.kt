@@ -107,7 +107,7 @@ class SettingsSecondaryLayoutGateTest {
         for (v in viewports) {
             rule.runOnIdle { viewport.value = v }
             rule.assertGeometry("about-host", "关于页顶部 $v")
-            assertInside("about-host", rule.onNodeWithText("设备型号").performScrollTo().assertIsDisplayed(),
+            assertInside("about-host", rule.onNodeWithText("开源许可证").performScrollTo().assertIsDisplayed(),
                 "关于页末项 $v")
             rule.assertGeometry("about-host", "关于页末项 $v")
         }
