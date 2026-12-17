@@ -20,7 +20,7 @@ object TidyLlm {
 
     /** 超时预算：基础 15 秒加每字 12ms，上限 20 秒。首次还要现加载约 397MB 模型，
      *  预算太紧会没等出结果就超时取消；规则版已先上屏，多等不卡打字。超时回退规则版。 */
-    fun timeoutMs(text: String): Int = (15_000 + text.length * 12).coerceAtMost(20_000)
+    fun timeoutMs(text: String): Int = (15_000 + text.length * 40).coerceAtMost(20_000)
 
     /**
      * 校验模型输出能不能用。能用返回整理后文字（再过一遍规则统一标点数字），
