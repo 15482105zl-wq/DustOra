@@ -50,24 +50,82 @@ object TidyLlm {
         // 长度比：整理只删口水补标点，不该变长很多或短一半。
         val ratio = text.length.toDouble() / original.trim().length.coerceAtLeast(1)
         if (ratio < 0.55 || ratio > 1.3) return null
-        // 数字一个不许变：电话、金额、年份改了就是事故。
-        if (digitsOf(text) != digitsOf(original)) return null
+        // 数字一个不许变：电话、金额、年份改了就是事故。中文数字先统一转阿拉伯再比，
+        // 「三点」改「五点」拦下，「三点」改「3点」放行。
+        if (numbersOf(text) != numbersOf(original)) return null
         // 原文没有的拉丁字母不许新出现（编英文词）。
         val originalLatin = original.filter { it.isLetter() && it.code < 128 }.toSet()
         if (text.any { it.isLetter() && it.code < 128 && it !in originalLatin }) return null
-        // 否定词不许丢：「不去了」整理成「去了」意思全反。
-        for (neg in listOf("不", "没", "别", "无", "未")) {
-            if (original.count { it.toString() == neg } > text.count { it.toString() == neg } &&
-                neg in original && neg !in text) return null
-        }
+        // 否定词个数不许变：「不去了」变「去了」、「不去不吃」变「不去吃」意思都变。
+        // 相邻重复先折叠（「不不不行」整理成「不行」是真整理）。
+        if (negationCount(original) != negationCount(text)) return null
         // 相似度：整理不许改写句式，差太多就是在编。
         // 口水词多的原句整理后相似度本就低（示例句 0.55），门槛 0.5 挡改写不挡真整理。
         if (similarity(original.trim(), text) < 0.5) return null
         return VoiceTextTidy.tidy(text)
     }
 
-    private fun digitsOf(s: String): List<String> =
-        Regex("[0-9]+").findAll(s).map { it.value }.toList()
+    private val chineseDigits = mapOf(
+        '零' to 0, '一' to 1, '二' to 2, '两' to 2, '三' to 3, '四' to 4,
+        '五' to 5, '六' to 6, '七' to 7, '八' to 8, '九' to 9)
+    private val chineseUnits = mapOf('十' to 10, '百' to 100, '千' to 1000, '万' to 10000)
+
+    /** 文中所有数字序列（阿拉伯与中文统一成数值）按出现顺序。 */
+    internal fun numbersOf(s: String): List<Long> {
+        val out = mutableListOf<Long>()
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            when {
+                c.isDigit() -> {
+                    var j = i
+                    while (j < s.length && s[j].isDigit()) j++
+                    out.add(s.substring(i, j).toLongOrNull() ?: -1L)
+                    i = j
+                }
+                c in chineseDigits || c in chineseUnits || c == '半' -> {
+                    var j = i
+                    while (j < s.length && (s[j] in chineseDigits || s[j] in chineseUnits || s[j] == '半')) j++
+                    out.add(parseChineseNumber(s.substring(i, j)))
+                    i = j
+                }
+                else -> i++
+            }
+        }
+        return out
+    }
+
+    private fun parseChineseNumber(t: String): Long {
+        if (t == "半") return -5L
+        var result = 0L; var section = 0L; var digit = -1L
+        for (c in t) {
+            when {
+                c in chineseDigits -> digit = chineseDigits[c]!!.toLong()
+                c == '十' || c == '百' || c == '千' -> {
+                    val unit = chineseUnits[c]!!.toLong()
+                    section += (if (digit < 0) 1 else digit) * unit
+                    digit = -1
+                }
+                c == '万' -> {
+                    section = (section + if (digit < 0) 0 else digit) * 10000
+                    result += section; section = 0; digit = -1
+                }
+                c == '半' -> digit = -5
+            }
+        }
+        return result + section + if (digit < 0) 0 else digit
+    }
+
+    /** 否定词个数，相邻同一个字折叠成一个。 */
+    internal fun negationCount(s: String): Int {
+        val negs = setOf('不', '没', '别', '无', '非', '未', '莫', '勿')
+        var count = 0; var prev: Char? = null
+        for (c in s) {
+            if (c in negs && c != prev) count++
+            prev = c
+        }
+        return count
+    }
 
     /** 字符级相似度 0..1（编辑距离比），长句截断算，够判改写。 */
     internal fun similarity(a: String, b: String): Double {

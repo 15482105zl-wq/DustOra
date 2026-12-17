@@ -1570,7 +1570,7 @@ object SettingsPreferences {
      * 语音上屏后的「整理」入口（2.0.10 boss 令）：默认关；只改无记录时的默认值，
      * 已装用户存过的偏好不动、不做迁移。关掉后上屏不再出整理条。
      * 整理仍走纯本地规则，见 VoiceTextTidy；整理语言模型只负责下载，
-     * 本地 GGUF 推理运行时还没接（见 BuiltinModelCatalog.TIDY_MODEL）。
+     * 本地 GGUF 推理已接（见 BuiltinModelCatalog.TIDY_MODEL）。
      */
     fun isSttTidyEnabled(context: Context) = getPrefs(context).getBoolean(KEY_STT_TIDY, false)
     fun setSttTidyEnabled(context: Context, enabled: Boolean) =

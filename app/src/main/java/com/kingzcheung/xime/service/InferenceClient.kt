@@ -23,6 +23,7 @@ class InferenceClient(context: Context) {
         const val MODEL_HANDWRITING = "handwriting"
     }
 
+    private val tidyRequestSeq = java.util.concurrent.atomic.AtomicLong(0)
     @Volatile private var service: IInferenceService? = null
     @Volatile private var bound = false
 
@@ -171,11 +172,12 @@ class InferenceClient(context: Context) {
      */
     suspend fun tidyText(modelPath: String, text: String, timeoutMs: Int): String? {
         if (!ensureBound()) return null
+        val requestId = tidyRequestSeq.incrementAndGet()
         return try {
             kotlinx.coroutines.withTimeoutOrNull(timeoutMs.toLong()) {
-                withContext(Dispatchers.IO) { requireService().tidyText(modelPath, text) }
+                withContext(Dispatchers.IO) { requireService().tidyText(modelPath, text, requestId) }
             } ?: run {
-                runCatching { requireService().tidyCancel() }
+                runCatching { requireService().tidyCancel(requestId) }
                 null
             }
         } catch (e: DeadObjectException) {

@@ -2,7 +2,7 @@ package com.kingzcheung.xime.keyboard
 
 /**
  * 工具栏、菜单和键盘底部按钮栏共用一组快捷入口：底部按钮栏与工具栏、菜单互斥；
- * 工具栏和菜单可以放同一个入口（豆包式：快览行的常用项在面板里也出现，面板才是完整的 16 项）。
+ * 工具栏和菜单可以放同一个入口（豆包式：快览行的常用项在面板里也出现，面板才是完整的 13 项）。
  * 工具栏沿用旧的已保存顺序；“设置”不能被移出，否则用户无法回到设置页。
  * [bottom]：键盘下方那排按钮（用户 12-01，开关「键盘底部按钮」，默认关、默认空）。
  */
@@ -30,7 +30,7 @@ data class QuickActionLayout(val toolbar: List<String>, val menu: List<String>, 
             val bar = ToolbarButton.normalizeIds(toolbar.filter { !it.startsWith("#") })
             // 底部按钮栏排在菜单前面认：插件按钮、新开关「插进菜单一次」时，已经在底部的不会在菜单里再出现一次。
             val row = ToolbarButton.normalizeIds(bottom.filter { !it.startsWith("#") }).filter { it !in bar }
-            // 菜单可以和工具栏放同一个入口（豆包式面板 16 项含快览行的项）；只跟底部按钮栏互斥。
+            // 菜单可以和工具栏放同一个入口（豆包式面板 13 项含快览行的项）；只跟底部按钮栏互斥。
             val rest = ToolbarButton.normalizeIds(menu.filter { !it.startsWith("#") }).filter { it !in row }
             // 「设置」放在底部按钮栏也算能进：底部那排显示不出来时它会回到菜单里（[menuWithBottom]）。
             val reachable = PINNED in bar || PINNED in rest || PINNED in row
@@ -63,7 +63,7 @@ data class QuickActionLayout(val toolbar: List<String>, val menu: List<String>, 
         fun withoutBottom(layout: QuickActionLayout): QuickActionLayout =
             normalize(layout.toolbar, menuWithBottom(layout.menu, layout.bottom))
 
-        /** 未保存过菜单时使用默认菜单：豆包式 16 项原样排；布局手势开关只在适用布局出现，跟在 16 项后面（不打断豆包顺序）。 */
+        /** 未保存过菜单时使用默认菜单：豆包式 13 项原样排；布局手势开关只在适用布局出现，跟在 13 项后面（不打断豆包顺序）。 */
         fun defaultMenu(toolbar: List<String>): List<String> {
             val base = ToolbarButton.DEFAULT_MENU.toMutableList()
             base.addAll(ToolbarButton.LAYOUT_GESTURES.filter { it !in base })

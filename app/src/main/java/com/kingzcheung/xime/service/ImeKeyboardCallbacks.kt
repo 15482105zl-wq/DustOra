@@ -99,7 +99,6 @@ internal fun rememberImeKeyboardCallbacks(
                 onCancelVoiceAutoSend = { service.cancelVoiceAutoSendCountdown() },
                 onConfirmVoiceCorrection = { service.confirmVoiceCorrectionMemory() },
                 onDismissVoiceCorrection = { service.dismissVoiceCorrectionMemory() },
-                onVoiceCleanup = { service.applyVoiceCleanup() },
                 onUndoVoiceCleanup = { service.undoVoiceCleanup() },
                 onDismissVoiceCleanup = { service.dismissVoiceCleanup() },
                 onSmartTidy = { service.smartTidyCurrentText() },

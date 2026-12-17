@@ -4432,13 +4432,6 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoicePostLayer(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when (cleanup.phase) {
-                1 -> TextButton(
-                    onClick = { callbacks.onVoiceCleanup?.invoke() },
-                    modifier = Modifier.testTag("voice-cleanup-apply"),
-                ) {
-                    Text("智能整理", color = keyTextColor, fontSize = 13.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                }
                 2 -> TextButton(
                     onClick = { callbacks.onUndoVoiceCleanup?.invoke() },
                     modifier = Modifier.testTag("voice-cleanup-undo"),

@@ -22,8 +22,8 @@ interface IInferenceService {
 
     /** 语音整理：本地语言模型（Qwen2.5-0.5B GGUF）整理一句，阻塞 binder 线程。
         返回整理后文字；模型没下好/加载失败/校验不过返回 null，调用方回退规则版。 */
-    String tidyText(String modelPath, String text);
+    String tidyText(String modelPath, String text, long requestId);
 
     /** 放弃当前整理：native 卡住不返回时推理进程自杀自愈，键盘不受影响。 */
-    oneway void tidyCancel();
+    oneway void tidyCancel(long requestId);
 }

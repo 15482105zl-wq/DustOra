@@ -23,6 +23,18 @@ class TidyLlmTest {
     @Test fun rejectsRewrite() {
         assertNull(TidyLlm.validate("嗯那个我明天想去一趟银行办卡", "明天我打算前往银行办理银行卡业务。"))
     }
+    @Test fun rejectsPartialNegationDrop() {
+        assertNull(TidyLlm.validate("我不去不吃就回家了", "我不去吃就回家了。"))
+    }
+    @Test fun rejectsChineseNumberChange() {
+        assertNull(TidyLlm.validate("我们三点在公司楼下见面", "我们五点在公司楼下见面。"))
+    }
+    @Test fun acceptsChineseNumberToArabic() {
+        assertTrue(TidyLlm.validate("我们三点在公司楼下见面吧", "我们3点在公司楼下见面吧。") != null)
+    }
+    @Test fun acceptsCollapsedRepeatedNegation() {
+        assertTrue(TidyLlm.validate("这个事情不不不行啊", "这个事情不行啊。") != null)
+    }
     @Test fun timeoutBudget() {
         assertTrue(TidyLlm.timeoutMs("短句测试一下") in 4_000..10_000)
         assertEquals(10_000, TidyLlm.timeoutMs("字".repeat(400)))
