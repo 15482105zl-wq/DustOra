@@ -44,16 +44,17 @@ import java.io.File
 class ToolbarIconRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
-    /** 三个插件 manifest 里写的按钮 id：改了 id 图标就会退回单字，这里先拦住。 */
+    /** 插件 manifest 里写的按钮 id：改了 id 图标就会退回单字，这里先拦住。 */
     private fun manifestButtonId(plugin: String): String {
         val manifest = listOf(File("../plugins/$plugin/manifest.yaml"), File("plugins/$plugin/manifest.yaml")).first { it.isFile }
         return Regex("""toolbarButtons:\s*\n\s*-\s*id:\s*(\S+)""").find(manifest.readText())!!.groupValues[1]
     }
 
     @Test fun ownPluginButtonsHaveIcons() {
-        for (plugin in listOf("ai-rewrite", "translate")) {
-            assertNotNull(plugin, ownPluginButtonIcon(manifestButtonId(plugin)))
-        }
+        // AI 改写仍是插件按钮，按 manifest 里的 id 认图标。
+        assertNotNull("ai-rewrite", ownPluginButtonIcon(manifestButtonId("ai-rewrite")))
+        // 翻译入口已改内置按钮，manifest 不再声明 toolbarButtons，图标走内置那套。
+        assertNotNull(ToolbarButton.TRANSLATE.icon)
         assertNull(ownPluginButtonIcon("com.example.other:open"))
     }
 
@@ -68,7 +69,7 @@ class ToolbarIconRenderTest {
             ToolbarButtonItem.Builtin(ToolbarButton.CLIPBOARD) to false,
             ToolbarButtonItem.Builtin(ToolbarButton.VOICE) to false,
             plugin("ai_rewrite", "AI 改写", "改") to false,
-            plugin("translate", "翻译", "译") to false,
+            ToolbarButtonItem.Builtin(ToolbarButton.TRANSLATE) to false,
             ToolbarButtonItem.Builtin(ToolbarButton.TRADITIONAL) to false,
             ToolbarButtonItem.Builtin(ToolbarButton.TRADITIONAL) to true,
         )
