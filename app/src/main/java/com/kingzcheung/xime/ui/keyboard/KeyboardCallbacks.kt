@@ -102,7 +102,8 @@ data class KeyboardCallbacks(
 ) {
     // VoicePostCallbacks
     val onCancelVoiceAutoSend: (() -> Unit)? get() = voicePost.onCancelVoiceAutoSend
-    val onConfirmVoiceCorrection: (() -> Unit)? get() = voicePost.onConfirmVoiceCorrection
+    val onConfirmVoiceCorrection: ((String?) -> Unit)? get() = voicePost.onConfirmVoiceCorrection
+    val onStartVoiceCorrectionEdit: ((android.widget.EditText?) -> Unit)? get() = voicePost.onStartVoiceCorrectionEdit
     val onDismissVoiceCorrection: (() -> Unit)? get() = voicePost.onDismissVoiceCorrection
     val onUndoVoiceCleanup: (() -> Unit)? get() = voicePost.onUndoVoiceCleanup
     val onDismissVoiceCleanup: (() -> Unit)? get() = voicePost.onDismissVoiceCleanup
@@ -373,7 +374,8 @@ data class PreeditEditCallbacks(
  */
 data class VoicePostCallbacks(
     val onCancelVoiceAutoSend: (() -> Unit)? = null,
-    val onConfirmVoiceCorrection: (() -> Unit)? = null,
+    val onConfirmVoiceCorrection: ((String?) -> Unit)? = null,
+    val onStartVoiceCorrectionEdit: ((android.widget.EditText?) -> Unit)? = null,
     val onDismissVoiceCorrection: (() -> Unit)? = null,
     val onUndoVoiceCleanup: (() -> Unit)? = null,
     val onDismissVoiceCleanup: (() -> Unit)? = null,

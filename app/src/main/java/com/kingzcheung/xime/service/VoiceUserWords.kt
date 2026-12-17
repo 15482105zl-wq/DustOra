@@ -17,14 +17,32 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object VoiceUserWords {
     private const val REFRESH_MS = 6 * 60 * 60 * 1000L
     private val running = AtomicBoolean(false)
+    private val rerun = AtomicBoolean(false)
 
     /** 常说的词改了就马上重写（不等 6 小时）。 */
     fun refreshNow(context: Context) {
         val app = context.applicationContext ?: return
-        if (!running.compareAndSet(false, true)) return
+        writeManual(app)
+        if (!running.compareAndSet(false, true)) { rerun.set(true); return }
         Thread({
-            try { refresh(app) } catch (_: Throwable) { } finally { running.set(false) }
+            try {
+                do { rerun.set(false); refresh(app) } while (rerun.get())
+            } catch (_: Throwable) { } finally { running.set(false) }
         }, "VoiceUserWords").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    /** 手填词同步写派生文件，不等用户词库导出，保存完下一次说话就生效。 */
+    fun writeManual(context: Context) {
+        runCatching {
+            val words = com.kingzcheung.xime.settings.SettingsPreferences.getSttManualWords(context)
+                .lineSequence().map { it.trim() }.filter(VoiceWords::eligible)
+                .distinct().take(VoiceWords.MAX_MANUAL).toList()
+            val file = File(context.filesDir, VoiceWords.MANUAL_FILE)
+            file.parentFile?.mkdirs()
+            val temp = File(file.parentFile, "${file.name}.tmp")
+            temp.writeText(words.joinToString("\n", postfix = if (words.isEmpty()) "" else "\n"), Charsets.UTF_8)
+            if (!temp.renameTo(file)) { file.delete(); temp.renameTo(file) }
+        }
     }
 
     fun refreshIfStale(context: Context) {
@@ -54,10 +72,9 @@ internal object VoiceUserWords {
         } finally { raw.delete() }
         // 用户词库暂时读不到（引擎在部署）时不覆盖已有文件，下次再试。
         if (learned == null && File(context.filesDir, VoiceWords.USER_FILE).isFile) return
-        // 常说的词（2.0.9 语音页手填）排最前面，识别时最先参考。
-        val manual = com.kingzcheung.xime.settings.SettingsPreferences.getSttManualWords(context)
-            .lineSequence().map { it.trim() }.filter(VoiceWords::eligible).toList()
-        val words = (manual + own.filter(VoiceWords::eligible) + learned.orEmpty()).distinct()
+        // 手填词走独立派生文件（writeManual），这里只写我的短语/个人词库/学来的词。
+        writeManual(context)
+        val words = (own.filter(VoiceWords::eligible) + learned.orEmpty()).distinct()
         val file = File(context.filesDir, VoiceWords.USER_FILE)
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, "${file.name}.tmp")

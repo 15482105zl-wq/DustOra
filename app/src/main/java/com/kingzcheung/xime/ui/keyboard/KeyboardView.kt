@@ -4401,27 +4401,61 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoicePostLayer(
                 )
             }
         }
-        if (correction != null) Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp).testTag("voice-correction-memory"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("记住 ${correction.first}→${correction.second}？",
-                    color = keyTextColor, fontSize = 13.sp, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text("之后识别出『${correction.first}』都会换成『${correction.second}』",
-                    color = keyTextColor.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("voice-correction-memory-hint"))
-            }
-            TextButton(onClick = { callbacks.onConfirmVoiceCorrection?.invoke() },
-                modifier = Modifier.testTag("voice-correction-memory-confirm")) {
-                Text("记住", color = keyTextColor, fontSize = 13.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-            }
-            TextButton(onClick = { callbacks.onDismissVoiceCorrection?.invoke() },
-                modifier = Modifier.testTag("voice-correction-memory-dismiss")) {
-                Text("关闭", color = keyTextColor, fontSize = 13.sp)
+        if (correction != null) {
+            var editing by remember(correction) { mutableStateOf(false) }
+            var editField by remember(correction) { mutableStateOf<android.widget.EditText?>(null) }
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp).testTag("voice-correction-memory"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!editing) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("记住 ${correction.first}→${correction.second}？",
+                            color = keyTextColor, fontSize = 13.sp, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text("之后识别出『${correction.first}』都会换成『${correction.second}』",
+                            color = keyTextColor.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("voice-correction-memory-hint"))
+                    }
+                    TextButton(onClick = { editing = true },
+                        modifier = Modifier.testTag("voice-correction-memory-edit")) {
+                        Text("编辑", color = keyTextColor, fontSize = 13.sp)
+                    }
+                } else {
+                    Text("记住 ${correction.first}→", color = keyTextColor, fontSize = 13.sp)
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            DragScrollEditText(ctx).apply {
+                                setText(correction.second)
+                                setSingleLine(true)
+                                textSize = 14f
+                                setTextColor(android.graphics.Color.argb(
+                                    (keyTextColor.alpha * 255).toInt(),
+                                    (keyTextColor.red * 255).toInt(),
+                                    (keyTextColor.green * 255).toInt(),
+                                    (keyTextColor.blue * 255).toInt()))
+                                background = null
+                                setPadding(8, 4, 8, 4)
+                                editField = this
+                                callbacks.onStartVoiceCorrectionEdit?.invoke(this)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(40.dp)
+                            .testTag("voice-correction-memory-input"),
+                    )
+                }
+                TextButton(onClick = {
+                    callbacks.onConfirmVoiceCorrection?.invoke(
+                        if (editing) editField?.text?.toString() else null)
+                }, modifier = Modifier.testTag("voice-correction-memory-confirm")) {
+                    Text("记住", color = keyTextColor, fontSize = 13.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                }
+                TextButton(onClick = { callbacks.onDismissVoiceCorrection?.invoke() },
+                    modifier = Modifier.testTag("voice-correction-memory-dismiss")) {
+                    Text("关闭", color = keyTextColor, fontSize = 13.sp)
+                }
             }
         }
         if (cleanup != null) Row(

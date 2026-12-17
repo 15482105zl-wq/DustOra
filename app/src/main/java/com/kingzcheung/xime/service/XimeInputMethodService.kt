@@ -1297,20 +1297,45 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         mainHandler.postDelayed(clearVoiceCorrectionPrompt, VoiceCorrectionMemory.PROMPT_TIMEOUT_MS)
     }
 
-    /** 点了提示条的「记住」：写进现有纠错词表并打开语音纠错（不打开记了也不生效）。 */
-    internal fun confirmVoiceCorrectionMemory() {
+    /** 点「编辑」：取消 8 秒定时，键盘按键改走提示条里的输入框（复用工具面板输入机制）。 */
+    internal fun startVoiceCorrectionEdit(editText: android.widget.EditText?) {
+        mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
+        ToolPanelEditTextHolder.editText = editText
+        uiState.value = uiState.value.copy(toolPanelInputFocused = editText != null)
+        editText?.requestFocus()
+        editText?.setSelection(editText.text?.length ?: 0)
+    }
+
+    private fun endVoiceCorrectionEdit() {
+        if (uiState.value.toolPanelInputFocused && !uiState.value.clipboardSearchVisible) {
+            uiState.value = uiState.value.copy(toolPanelInputFocused = false)
+        }
+        ToolPanelEditTextHolder.editText = null
+    }
+
+    /** 点了提示条的「记住」：写进现有纠错词表并打开语音纠错（不打开记了也不生效）。
+     *  [editedRight] 是编辑后填的正确词，null 用原词。 */
+    internal fun confirmVoiceCorrectionMemory(editedRight: String? = null) {
         val pair = voiceCorrectionPromptState.value ?: return
+        val right = (editedRight ?: pair.second).trim()
+        if (right.isEmpty() || right == pair.first || right.any { it.isWhitespace() } ||
+            (right.all { it.code < 128 } && right.length > 24)) {
+            Toast.makeText(this, "这个词记不了，检查一下", Toast.LENGTH_SHORT).show()
+            return
+        }
         voiceCorrectionPromptState.value = null
         mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
+        endVoiceCorrectionEdit()
         val rules = SettingsPreferences.getSttCorrectionsText(this)
         SettingsPreferences.setSttCorrectionsText(
-            this, VoiceCorrectionMemory.appendRule(rules, pair.first, pair.second))
+            this, VoiceCorrectionMemory.appendRule(rules, pair.first, right))
         SettingsPreferences.setSttCorrections(this, true)
     }
 
     internal fun dismissVoiceCorrectionMemory() {
         voiceCorrectionPromptState.value = null
         mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
+        endVoiceCorrectionEdit()
     }
 
     private var voiceCleanupOriginal: String? = null

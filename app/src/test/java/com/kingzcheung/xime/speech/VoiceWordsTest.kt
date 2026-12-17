@@ -52,4 +52,10 @@ class VoiceWordsTest {
         assertEquals(listOf("可莉", "安柏", "迪卢克"), VoiceWords.cellWords(lines))
         assertEquals(listOf("可莉"), VoiceWords.cellWords(sequenceOf("可莉\tke li\t1")))
     }
+
+    @Test fun manualWords_firstAndEligibleOnly() {
+        val got = VoiceWords.select(sequenceOf("烟绯"), emptySequence(), null,
+            manual = sequenceOf("Claude", "阿", "一二三四五六七", "刻晴", "刻晴"))
+        assertEquals(listOf("刻晴", "烟绯"), got.map { it.text })
+    }
 }

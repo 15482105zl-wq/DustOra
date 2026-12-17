@@ -515,7 +515,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                 else confirmingDownload = true
             }
             SimpleDivider()
-            SimpleRow("常说的词", subtitle = "人名、店名、英文词写进去，说的时候更容易认对", anchor = "常说的词") { editingWords = true }
+            SimpleRow("常说的词", subtitle = "人名、店名写进去，说的时候更容易认对。只收 2 到 6 个汉字", anchor = "常说的词") { editingWords = true }
             SimpleDivider()
             Row(
                 Modifier.settingsSearchAnchor("标点").fillMaxWidth()
@@ -683,31 +683,98 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
     if (editingWords) ManualVoiceWordsDialog(onDismiss = { editingWords = false })
 }
 
-/** 常说的词：每行一个，写进现有 VoiceWords 用户词，识别时优先参考。 */
+/** 常说的词：上方输入框加保存，下面已保存列表每行编辑/删除（boss 模板）。
+ *  只收 2 到 6 个汉字；英文当场提示走语音纠错，不悄悄丢。老版本存的不支持词标出来让用户改或删。 */
 @Composable
 private fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var text by remember { mutableStateOf(SettingsPreferences.getSttManualWords(context)) }
+    var words by remember {
+        mutableStateOf(SettingsPreferences.getSttManualWords(context)
+            .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList())
+    }
+    var input by remember { mutableStateOf("") }
+    var editingIndex by remember { mutableStateOf(-1) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun persist(next: List<String>) {
+        words = next
+        SettingsPreferences.setSttManualWords(context, next.joinToString("\n"))
+        com.kingzcheung.xime.service.VoiceUserWords.refreshNow(context)
+    }
+    fun validate(word: String, excludeIndex: Int): String? = when {
+        word.isEmpty() -> "先写一个词"
+        word.any { it.code < 128 && it.isLetter() } ->
+            "英文词请在识别出错时，点弹出的『记住』来纠正"
+        !com.kingzcheung.xime.speech.VoiceWords.eligible(word) ->
+            "只收 2 到 6 个汉字"
+        words.withIndex().any { it.index != excludeIndex && it.value == word } -> "已存在"
+        excludeIndex < 0 && words.count {
+            com.kingzcheung.xime.speech.VoiceWords.eligible(it) } >=
+            com.kingzcheung.xime.speech.VoiceWords.MAX_MANUAL -> "最多 200 个，先删几个"
+        else -> null
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("常说的词") },
         text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = { Text("每行一个词") },
-                minLines = 4,
-                maxLines = 10,
-                modifier = Modifier.fillMaxWidth().testTag("manual-voice-words"),
-            )
+            Column {
+                Text("每行一个，只收 2 到 6 个汉字。保存后下一次说话生效。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it; error = null },
+                        placeholder = { Text(if (editingIndex >= 0) "改这个词" else "写一个词") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("manual-voice-words"),
+                    )
+                    TextButton(onClick = {
+                        val word = input.trim()
+                        val problem = validate(word, editingIndex)
+                        if (problem != null) { error = problem; return@TextButton }
+                        persist(if (editingIndex >= 0)
+                            words.toMutableList().also { it[editingIndex] = word }
+                        else words + word)
+                        input = ""; editingIndex = -1; error = null
+                    }) { Text("保存") }
+                }
+                if (error != null) Text(error!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+                if (words.isEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("还没有保存的词", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Spacer(Modifier.height(8.dp))
+                    Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                        words.forEachIndexed { index, word ->
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(word, style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface)
+                                    if (!com.kingzcheung.xime.speech.VoiceWords.eligible(word))
+                                        Text("不支持，请改或删",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error)
+                                }
+                                TextButton(onClick = {
+                                    editingIndex = index; input = word; error = null
+                                }) { Text("编辑") }
+                                TextButton(onClick = {
+                                    persist(words.filterIndexed { i, _ -> i != index })
+                                    if (editingIndex == index) { editingIndex = -1; input = "" }
+                                }) { Text("删除") }
+                            }
+                        }
+                    }
+                }
+            }
         },
-        confirmButton = {
-            TextButton(onClick = {
-                SettingsPreferences.setSttManualWords(context, text)
-                com.kingzcheung.xime.service.VoiceUserWords.refreshNow(context)
-                onDismiss()
-            }) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
     )
 }

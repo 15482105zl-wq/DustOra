@@ -97,7 +97,8 @@ internal fun rememberImeKeyboardCallbacks(
             ),
             voicePost = com.kingzcheung.xime.ui.keyboard.VoicePostCallbacks(
                 onCancelVoiceAutoSend = { service.cancelVoiceAutoSendCountdown() },
-                onConfirmVoiceCorrection = { service.confirmVoiceCorrectionMemory() },
+                onConfirmVoiceCorrection = { right -> service.confirmVoiceCorrectionMemory(right) },
+                onStartVoiceCorrectionEdit = { et -> service.startVoiceCorrectionEdit(et) },
                 onDismissVoiceCorrection = { service.dismissVoiceCorrectionMemory() },
                 onUndoVoiceCleanup = { service.undoVoiceCleanup() },
                 onDismissVoiceCleanup = { service.dismissVoiceCleanup() },
