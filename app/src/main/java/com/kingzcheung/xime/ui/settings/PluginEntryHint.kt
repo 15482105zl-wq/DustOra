@@ -19,6 +19,9 @@ internal fun pluginEntryHint(context: Context, info: PluginInfo?, enabled: Boole
         if (enabled) SettingsPreferences.pluginButtonPlace(context, com.kingzcheung.xime.ui.caption.CaptionPlugin.BUTTON_ID) else null)
     if (info?.id == com.kingzcheung.xime.transcribe.TranscribePlugin.ID) return pluginEntryHintText("录音转文字",
         if (enabled) SettingsPreferences.pluginButtonPlace(context, com.kingzcheung.xime.transcribe.TranscribePlugin.BUTTON_ID) else null)
+    // 翻译插件用内置的「翻译」按钮，manifest 里没有按钮（同字幕、录音转文字）。
+    if (info?.id == TRANSLATE_PLUGIN_ID) return pluginEntryHintText("翻译",
+        if (enabled) SettingsPreferences.pluginButtonPlace(context, "translate") else null)
     val button = info?.toolbarButtons?.firstOrNull() ?: return null
     val place = if (enabled) SettingsPreferences.pluginButtonPlace(context, button.id) else null
     return pluginEntryHintText(button.label.ifBlank { info.name }, place)

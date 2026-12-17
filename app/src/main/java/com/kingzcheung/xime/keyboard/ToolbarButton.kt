@@ -20,6 +20,7 @@ import androidx.compose.material.icons.twotone.Smartphone
 import androidx.compose.material.icons.twotone.Padding
 import androidx.compose.material.icons.twotone.Explore
 import androidx.compose.material.icons.twotone.SwipeRight
+import androidx.compose.material.icons.twotone.Language
 import androidx.compose.material.icons.twotone.Translate
 import androidx.compose.material.icons.twotone.BugReport
 import androidx.compose.material.icons.twotone.Bookmarks
@@ -80,7 +81,7 @@ enum class ToolbarButton(
     GLIDE("glide", "滑行输入", GlideTypingIcon),
     T9_FLICK("t9_flick", "九键拂动", Icons.TwoTone.SwipeRight),
     FOURTEEN_SWIPE("fourteen_swipe", "14键滑选", Icons.TwoTone.SwipeRight),
-    KANA_HINTS("kana_hints", "假名提示", Icons.TwoTone.Translate),
+    KANA_HINTS("kana_hints", "假名提示", Icons.TwoTone.Language),
     FLICK_DISC("flick_disc", "拂动圆盘", Icons.TwoTone.Explore),
     // 「问题反馈」：点一下开始录日志，再点结束并打开填问题的页面（feedback/Feedbacks）。
     // 不在默认菜单里；第一次在「问题反馈」页开始记录时放进菜单一次。

@@ -135,7 +135,7 @@ object AppUpdater {
             AppRelease(
                 version = json.getString("version"), tag = json.getString("tag"),
                 pageUrl = json.optString("pageUrl", AppUpdateCatalog.RELEASES_PAGE),
-                asset = if (privateBuild) null else asset("asset"),
+                asset = asset("asset"),
                 notes = notes, otherEdition = asset("other"),
             ).takeIf { AppUpdateCatalog.isNewer(it.version, BuildConfig.VERSION_NAME) }
         }.getOrNull()
@@ -148,9 +148,6 @@ object AppUpdater {
     } catch (_: Exception) {
         null
     }
-
-    /** 自用版：只查不装，见 [fetchLatest]。 */
-    val privateBuild: Boolean get() = BuildConfig.DEV_TOOLS
 
     private val _state = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val state: StateFlow<AppUpdateState> = _state
@@ -376,10 +373,6 @@ object AppUpdater {
                 FileLogger.w(TAG, "静态版本清单也查不到：${e2.message}")
                 throw e
             }
-        }?.let { latest ->
-            // 自用版（打包器「装到我的设备」）带个人九键模型、CyLM 和私有释义，公开包覆盖上去会把它们换掉：
-            // 只提示有新版，不给一键下载安装，点了去发布页。
-            if (privateBuild) latest.copy(asset = null) else latest
         }
     }
 

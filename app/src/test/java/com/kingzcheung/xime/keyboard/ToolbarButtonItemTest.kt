@@ -67,13 +67,13 @@ class ToolbarButtonItemTest {
         assertEquals(ToolbarButton.EMOJI, (item as ToolbarButtonItem.Builtin).button)
     }
     @Test fun legacyPinnedShortcutMergesWithoutDroppingPlugins() {
-        assertEquals(listOf("voice", "clipboard", "com.test.plugin_a"),
+        assertEquals(listOf("voice", "clipboard", "edit", "com.test.plugin_a"),
             ToolbarButton.normalizeIds(listOf("voice", "quick_phrase", "copy", "clipboard", "com.test.plugin_a")))
     }
 
-    /** 全选、复制、粘贴、段首、段尾已随编辑面板砍掉：直接丢弃，不再合成一个“编辑”。 */
+    /** 全选、复制、粘贴、段首、段尾旧入口并入上游的「编辑」（合并 1.16.12），已有「编辑」时只留一个。 */
     @Test fun removedEditingShortcutsAreDropped() {
-        assertEquals(listOf("schema", "voice"),
+        assertEquals(listOf("schema", "edit", "voice"),
             ToolbarButton.normalizeIds(listOf("schema", "copy", "paste", "voice", "home")))
         assertEquals(listOf("edit", "emoji"),
             ToolbarButton.normalizeIds(listOf("edit", "emoji", "select_all", "end")))

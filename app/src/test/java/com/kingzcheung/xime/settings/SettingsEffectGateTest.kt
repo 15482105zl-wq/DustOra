@@ -143,6 +143,8 @@ class SettingsEffectGateTest {
             "qwerty_period_key" to "旧键，现在读 qwerty_period_key_v2；save() 同时写旧键给降级用",
             "custom_keyboard_layout_status" to "自建布局页的结果提示文字（键盘那边写、布局页读），不是开关",
             "contributor" to "词库贡献文件里的匿名编号，只在贡献页生成和用",
+            "stt_other_audio_before_off" to "语音页「屏蔽外放音」关掉前记住的模式，只在设置页重新打开时读来恢复，键盘读的是 stt_other_audio 本身",
+            "quick_actions_one_handed_inserted" to "豆包迁移时写的旧标志位，单手恢复已改用 quick_actions_one_handed_restored_1212；旧的只写不读，留着给降级版认",
         )
 
         /** read() 读了但不必监听的键（理由）。 */

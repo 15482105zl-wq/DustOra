@@ -20,6 +20,13 @@ internal object SettingsDuplicateAllow {
         "KeyboardLayout.kt CompactKeyboardRowWithConfig" to "待删：旧的紧凑键盘行，只剩单测在用",
         "CaptionPull.kt NewSegmentPull" to "待删：字幕重做前的「下拉开新段」，只剩单测在用",
         "CaptionScreen.kt StatusRow" to "待删：字幕重做前的状态行，只剩单测在用",
+        // 精简改版删了入口、页面保留（合并 1.16.12 后上游门禁扫到）：恢复入口或整页删除时从这里删掉。
+        "AuxCodeSettingsScreen.kt AuxCodeSettingsContent" to "待定：精简改版砍了辅助码页入口，页面保留，只剩单测在用",
+        "ExternalGlideSettings.kt ExternalGlideSchemeItems" to "待定：精简改版砍了滑行方案选择行，函数保留，无调用方",
+        "HandwritingTrainingScreen.kt HandwritingTrainingScreen" to "待定：精简改版砍了手写训练入口，页面保留（KatexView 还在用），只剩 androidTest 在用",
+        "RimeFileBrowserScreen.kt RimeFileBrowserContent" to "待定：精简改版砍了 Rime 文件浏览入口，页面保留，无调用方",
+        "SettingsIllustrations.kt JapaneseLongVowelIllustration" to "待定：长音键设置行精简后不再画图例，函数保留，只剩单测在用",
+        "SpaceVoiceLock.kt SpaceVoiceLockLayer" to "待删：按住说话面板重做后旧锁层不用了，只剩单测在用",
     )
 
     /** 工具栏按钮共用一个图标：图标 → 理由。 */

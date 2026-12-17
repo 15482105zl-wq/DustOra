@@ -5,8 +5,8 @@ import com.kingzcheung.xime.keyboard.ToolbarButtonItem
 
 /**
  * 键盘菜单长按打开的设置项，写设置搜索索引里的标题：跳转、定位和高亮与搜索点开同一条路。
- * 纯动作（编辑）、临时状态（全角/半角）、设置入口本身，
- * 以及表情、符号面板没有可设的东西，不在这里，长按不响应。
+ * 纯动作（编辑、翻译、扫码）、临时状态（全角/半角、无痕、假名提示只在菜单里开关，设置页没有对应行）、
+ * 设置入口本身，以及表情、符号面板没有可设的东西，不在这里，长按不响应。
  */
 internal val MenuSettingsTitles: Map<ToolbarButton, String> = mapOf(
     ToolbarButton.SCHEMA to "语言与方案",
@@ -29,6 +29,10 @@ internal val MenuSettingsTitles: Map<ToolbarButton, String> = mapOf(
     // HELP 点开也是问题反馈页（KeyboardView.kt），长按同去。
     ToolbarButton.HELP to "问题反馈",
     ToolbarButton.SMART_TIDY to "智能整理",
+    // 合并 1.16.12 补回的入口：单手在键盘尺寸页，滑行/14 键滑选在「键上滑动」那几行。
+    ToolbarButton.ONE_HANDED to "键盘尺寸与位置",
+    ToolbarButton.GLIDE to "中文字母键盘滑动",
+    ToolbarButton.FOURTEEN_SWIPE to "合并键键盘滑动",
 )
 
 /** [item] 长按要去的设置；插件按钮去这个插件的那一页（[pluginPageRoute]）。没有对应设置时为 null。 */

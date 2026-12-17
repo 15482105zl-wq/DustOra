@@ -19,10 +19,8 @@ entry: main.lua
 # 共用的 AI 接口模块 require("cyime_ai") 从这一版宿主起才有
 minHostVersion: 1.16.12
 
-toolbarButtons:
-  - id: com.kingzcheung.xime.plugin.translate:open
-    label: 翻译
-    action: open_panel
+# 入口是键盘内置的「翻译」按钮（点开本插件的翻译栏），manifest 不再声明工具栏按钮，
+# 免得菜单里出现两个「翻译」（同字幕、录音转文字）。
 
 # 接口地址由用户填写，域名在第一次使用时授权
 network:

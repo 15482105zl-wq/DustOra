@@ -97,6 +97,8 @@ class P0SafetyAuditTest {
             "com/kingzcheung/xime/speech/OptimizedEncoder.kt" to listOf("cacheDir(context, modelId).deleteRecursively()"),
             "com/kingzcheung/xime/ui/settings/RimeFileBrowserScreen.kt" to listOf("file.deleteRecursively()"),
             "com/kingzcheung/xime/viewmodel/SchemaLocalViewModel.kt" to listOf("dir.deleteRecursively()"),
+            // 旧整理模型目录（filesDir/models/tidy-qwen2.5-0.5b 写死路径，换 Qwen3 后启动清理），不碰用户文件
+            "com/kingzcheung/xime/service/XimeInputMethodService.kt" to listOf("models/tidy-qwen2.5-0.5b\").deleteRecursively()"),
         )
 
         val unapproved = mutableListOf<String>()

@@ -57,10 +57,10 @@ class SettingsSearchCoverageTest {
 
     /**
      * 精简改版：辅助码入口已砍（第三轮），「笔画与声调辅助」那一页不再进搜索。
-     * 搜「笔画筛选」现在落到按键与手势页的「笔画辅助」；「声调筛选」不再有匹配项。
+     * 搜「笔画筛选」现在落到按键与手势页「键上滑动」的第一行（关键词带笔画筛选）；「声调筛选」不再有匹配项。
      */
     @Test fun strokeFilterFindsTheStrokeAndToneSwitch() {
-        assertEquals("笔画辅助", searchSettings("笔画筛选").first().title)
+        assertEquals("中文字母键盘滑动", searchSettings("笔画筛选").first().title)
         assertTrue(searchSettings("声调筛选").isEmpty())
     }
 }

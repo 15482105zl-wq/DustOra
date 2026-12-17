@@ -2949,6 +2949,11 @@ fun KeyboardView(
                             is KeyboardLayoutState.T9Pinyin -> inkAware(t9OnKeyPress)
                             is KeyboardLayoutState.Symbol -> symbolOnKeyPress
                         }
+                        // 按键回调身份固定：候选栏变化（词首、上屏）会让这一层重执行，
+                        // inkAware 每次造的新 lambda 若直接传下去，整张键盘的按键都跟着重组。
+                        // 固定身份、调用时读最新回调，行为不变。
+                        val latestOnKeyPress by rememberUpdatedState(currentOnKeyPress)
+                        val stableOnKeyPress = remember { { key: String -> latestOnKeyPress(key) } }
                         CompositionLocalProvider(
                             LocalSuppressCursorMove provides suppressCursorMove,
                             // 符号页收起时主键盘从「返回」那个位置扩开（键缝动效的切换扩散，用户 11-22）。
@@ -3009,7 +3014,7 @@ fun KeyboardView(
                                 viewModel = viewModel,
                                 callbacks = if (previewLetterLayout) remember { KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}) }
                                     else callbacks,
-                                onKeyPress = currentOnKeyPress,
+                                onKeyPress = stableOnKeyPress,
                                 modifier = Modifier.fillMaxSize().then(cursorMod),
                                 t9Controller = t9Controller,
                             )
