@@ -1343,6 +1343,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     // 当前已上屏的那一版（规则版或模型版）；条消失后模型晚回靠它核对用户没改字。
     private var voiceCleanupApplied: String? = null
     private var voiceCleanupGeneration = 0
+    // 这次整理是不是选区模式、属于哪个输入会话：选区模式规则版没变化时原文还被选中着，
+    // 模型晚回要认选区替换（光标前核对认不到选中的字）；换了输入框旧选区不能覆盖新正文。
+    private var voiceCleanupFromSelection = false
+    private var voiceCleanupSessionId: Long? = null
     private val tidyInferenceClient by lazy { InferenceClient(this) }
     private val clearVoiceCleanup = Runnable { voiceCleanupState.value = null }
 
@@ -1363,15 +1367,24 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 ?: return@launch
             if (generation != voiceCleanupGeneration) return@launch
             if (voiceCleanupOriginal != text) return@launch
+            if (voiceCleanupSessionId != uiState.value.inputSessionId) return@launch
             val applied = voiceCleanupApplied ?: return@launch
             if (tidied == applied) return@launch
             val ic = currentInputConnection ?: return@launch
-            val beforeNow = runCatching {
-                ic.getTextBeforeCursor(applied.length, 0)?.toString() }.getOrNull()
-            if (beforeNow != applied) return@launch
+            // 两种落点都认：已上屏那版还被选中着（选区模式规则版没变化、原文仍是选区，
+            // 或用户又把整理版选上了）就直接提交替换选区；光标正停在它后面就删掉再提交。
+            // 都对不上说明用户改过字/挪过光标，静默放弃，不动正文。
+            val selectedNow = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
             ic.beginBatchEdit()
-            ic.deleteSurroundingText(applied.length, 0)
-            ic.commitText(tidied, 1)
+            if (selectedNow == applied) {
+                ic.commitText(tidied, 1)
+            } else {
+                val beforeNow = runCatching {
+                    ic.getTextBeforeCursor(applied.length, 0)?.toString() }.getOrNull()
+                if (beforeNow != applied) { ic.endBatchEdit(); return@launch }
+                ic.deleteSurroundingText(applied.length, 0)
+                ic.commitText(tidied, 1)
+            }
             ic.endBatchEdit()
             voiceCleanupTidied = tidied
             voiceCleanupApplied = tidied
@@ -1384,9 +1397,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /**
-     * 智能整理（boss 2026-12-16 照豆包）：打完字点羽毛图标，直接整理光标前这一段
-     * （到上一个换行为止，最多 500 字），整理完弹「撤回修改/关闭」；
-     * 没变化显示「表达很清楚，无需修改」2 秒。规则版先上，模型版回来就地换。
+     * 智能整理（boss 2026-12-16 照豆包）：打完字点羽毛图标，选中了字就整理选区，
+     * 没选中整理光标前这一段（到上一个换行为止，最多 500 字），整理完弹「撤回修改/关闭」；
+     * 没变化显示「表达很清楚，无需修改」2 秒。规则版先上，模型版回来就地换，
+     * 选区模式规则版没变化时原文还选中着，模型晚回认选区替换、撤回恢复原文并重新选中。
      */
     internal fun smartTidyCurrentText() {
         if (isSecretEditor() || com.kingzcheung.xime.settings.IncognitoState.active) {
@@ -1418,6 +1432,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         voiceCleanupOriginal = text
         voiceCleanupTidied = tidied
         voiceCleanupApplied = tidied
+        voiceCleanupFromSelection = !selected.isNullOrBlank()
+        voiceCleanupSessionId = uiState.value.inputSessionId
         val generation = ++voiceCleanupGeneration
         if (tidied == text) {
             voiceCleanupState.value = com.kingzcheung.xime.speech.VoiceCleanupUi(3, text, tidied)
@@ -1438,23 +1454,61 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    /** 撤回整理：光标前正好是整理版才换回原文。 */
+    /**
+     * 撤回整理：整理版还被选中着、或光标前正好是整理版，才换回原文；都对不上
+     * 说明用户改过字，只收条不动正文。选区模式撤回后把原文重新选中，
+     * 回到整理前的样子。没真改过（整理版就是原文）不碰正文。
+     */
     internal fun undoVoiceCleanup() {
         val original = voiceCleanupOriginal ?: return
         val tidied = voiceCleanupApplied ?: return
+        if (tidied == original) { dismissVoiceCleanup(); return }
+        if (voiceCleanupSessionId != uiState.value.inputSessionId) { dismissVoiceCleanup(); return }
         val ic = currentInputConnection ?: return
-        val before = runCatching { ic.getTextBeforeCursor(tidied.length, 0)?.toString() }.getOrNull()
-        if (before != tidied) { dismissVoiceCleanup(); return }
+        val fromSelection = voiceCleanupFromSelection
+        // 撤回前先记下整理版在正文里的绝对位置，选区模式恢复选中要用；记不到就不恢复选中。
+        val extracted = runCatching {
+            ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+        }.getOrNull()
+        val regionStart = extracted?.let { ext ->
+            val content = ext.text?.toString() ?: return@let null
+            val selStart = ext.startOffset + ext.selectionStart
+            val selEnd = ext.startOffset + ext.selectionEnd
+            when {
+                // 整理版被选中着：选区就是它。
+                selEnd - selStart == tidied.length &&
+                    content.regionMatches(selStart - ext.startOffset, tidied, 0, tidied.length) -> selStart
+                // 光标停在整理版后面：光标前一段就是它。
+                selStart == selEnd && selStart >= tidied.length &&
+                    content.regionMatches(selStart - tidied.length - ext.startOffset, tidied, 0, tidied.length) ->
+                    selStart - tidied.length
+                else -> null
+            }
+        }
+        val selectedNow = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
         ic.beginBatchEdit()
-        ic.deleteSurroundingText(tidied.length, 0)
-        ic.commitText(original, 1)
+        if (selectedNow == tidied) {
+            ic.commitText(original, 1)
+        } else {
+            val before = runCatching { ic.getTextBeforeCursor(tidied.length, 0)?.toString() }.getOrNull()
+            if (before != tidied) { ic.endBatchEdit(); dismissVoiceCleanup(); return }
+            ic.deleteSurroundingText(tidied.length, 0)
+            ic.commitText(original, 1)
+        }
+        if (fromSelection && regionStart != null) {
+            runCatching { ic.setSelection(regionStart, regionStart + original.length) }
+        }
         ic.endBatchEdit()
         dismissVoiceCleanup()
     }
 
     internal fun dismissVoiceCleanup() {
         voiceCleanupGeneration++
+        voiceCleanupOriginal = null
+        voiceCleanupTidied = null
         voiceCleanupApplied = null
+        voiceCleanupFromSelection = false
+        voiceCleanupSessionId = null
         voiceCleanupState.value = null
         mainHandler.removeCallbacks(clearVoiceCleanup)
     }
@@ -5852,6 +5906,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         cancelVoiceAutoSendCountdown()
         voiceCorrectionWatch = null
         dismissVoiceCorrectionMemory()
+        // 整理条属于上一个输入框：切走就收掉，原文/整理版一并清，不带到新框撤回。
+        dismissVoiceCleanup()
         // 在清拼音之前记下：宿主换了个框接着用这段字时，新框开始输入时接回来（InlineHandoff）。
         captureInlineHandoff()
         clipboardBarObserver.stop()
@@ -5958,6 +6014,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        // 键盘收起整理条就作废（撤回窗口随之结束），原文/整理版不留到下次弹出。
+        dismissVoiceCleanup()
         if (::keyboardContainer.isInitialized) keyboardContainer.clearMouseHover()
         gamepadInput.reset()
         resizeInsetsFreeze.forget()

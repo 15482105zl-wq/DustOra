@@ -4435,8 +4435,12 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoicePostLayer(
                                     (keyTextColor.red * 255).toInt(),
                                     (keyTextColor.green * 255).toInt(),
                                     (keyTextColor.blue * 255).toInt()))
-                                background = null
-                                setPadding(8, 4, 8, 4)
+                                applyCorrectionFieldStyle(android.graphics.Color.argb(
+                                    (keyTextColor.alpha * 255).toInt(),
+                                    (keyTextColor.red * 255).toInt(),
+                                    (keyTextColor.green * 255).toInt(),
+                                    (keyTextColor.blue * 255).toInt()))
+                                setPadding(20, 4, 20, 4)
                                 editField = this
                                 callbacks.onStartVoiceCorrectionEdit?.invoke(this)
                             }

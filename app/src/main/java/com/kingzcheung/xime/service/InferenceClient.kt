@@ -166,13 +166,19 @@ class InferenceClient(context: Context) {
         }
     }
 
+    /** 正在等结果的整理请求编号；新请求进来先取消旧的，旧的排队/在跑都不白占引擎。 */
+    private val activeTidyRequestId = java.util.concurrent.atomic.AtomicLong(0)
+
     /**
-     * 语音整理走本地语言模型：绑定推理进程、限时等结果，超时就取消并返回 null
-     * （调用方回退规则版整理，不卡打字）。模型文件路径由调用方给（已下载校验过）。
+     * 语音整理走本地语言模型：绑定推理进程、限时等结果（预算见 TidyLlm.timeoutMs，
+     * 15–20 秒，含首次加载模型），超时就取消并返回 null
+     * （调用方回退规则版整理，不卡打字）。模型文件路径由调用方给（下载时已校验哈希）。
      */
     suspend fun tidyText(modelPath: String, text: String, timeoutMs: Int): String? {
         if (!ensureBound()) return null
         val requestId = tidyRequestSeq.incrementAndGet()
+        val previous = activeTidyRequestId.getAndSet(requestId)
+        if (previous != 0L) runCatching { requireService().tidyCancel(previous) }
         return try {
             kotlinx.coroutines.withTimeoutOrNull(timeoutMs.toLong()) {
                 withContext(Dispatchers.IO) { requireService().tidyText(modelPath, text, requestId) }
@@ -186,6 +192,8 @@ class InferenceClient(context: Context) {
         } catch (e: Exception) {
             FileLogger.w(TAG, "tidyText failed, fallback to rules", e)
             null
+        } finally {
+            activeTidyRequestId.compareAndSet(requestId, 0L)
         }
     }
 

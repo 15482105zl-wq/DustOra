@@ -74,7 +74,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                     onNavigateToRoute(SettingsRoutes.ModelLocal)
                 }
             }
-            AdvancedGroup("键盘", subtitle = "语言方案、中文英文、按键、工具栏、手写", anchors = setOf("输入模式", "中文输入", "英文输入", "按键反馈", "键盘大小", "工具栏", "手写", "实体键盘", "语言与方案")) {
+            AdvancedGroup("键盘", subtitle = "语言方案、中文英文、按键、工具栏、手写", anchors = setOf("输入模式", "中文输入", "英文输入", "按键反馈", "键盘大小", "工具栏", "手写", "语言与方案")) {
                 SimpleRow("语言与方案", subtitle = "拼音、双拼、五笔等输入方案，启用和排序", anchor = "语言与方案") { onNavigateToRoute("languages") }
                 SimpleDivider()
                 SimpleRow("输入模式", subtitle = "本地还是智能、要不要联网", anchor = "输入模式") { onNavigateToRoute(SettingsRoutes.InputMode) }

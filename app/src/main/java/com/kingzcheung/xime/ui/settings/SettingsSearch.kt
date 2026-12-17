@@ -382,7 +382,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("每页候选词数", candidates, candidatePage, "候选数量 分页 每页 个数"),
         // 设置 › 按键反馈
         SettingsSearchEntry("启用按键音", effect, SettingsRoutes.KeyEffect, "按键音 声音 音效 静音 打字声"),
-        SettingsSearchEntry("按键音色", effect, SettingsRoutes.KeyEffect, "音色 Rain75 紫薇轴 线性轴 机械键盘 实体键盘 按键声音 音效", section = "按键音效"),
+        SettingsSearchEntry("按键音色", effect, SettingsRoutes.KeyEffect, "音色 Rain75 紫薇轴 线性轴 机械键盘 按键声音 音效", section = "按键音效"),
         SettingsSearchEntry("音量大小", effect, SettingsRoutes.KeyEffect, "音量 声音大小 按键音", section = "按键音效"),
         SettingsSearchEntry("录屏时包含按键音", effect, SettingsRoutes.KeyEffect, "录屏 录制 屏幕录制 按键音 媒体音量 声音", section = "按键音效"),
         SettingsSearchEntry("触觉反馈模式", effect, SettingsRoutes.KeyEffect, "振动 震动 触感 触觉 跟随系统 关闭振动 马达"),
@@ -542,7 +542,6 @@ private val SearchSynonyms: List<List<String>> = listOf(
     listOf("省电", "耗电", "电量", "续航"),
     listOf("卡顿", "掉帧", "不流畅", "性能"),
     listOf("电脑", "windows", "pc"),
-    listOf("物理键盘", "实体键盘", "外接键盘", "蓝牙键盘", "硬键盘"),
     listOf("恢复", "还原"),
     listOf("图标", "icon"),
     listOf("分词", "隔音符", "分隔符", "撇号"),

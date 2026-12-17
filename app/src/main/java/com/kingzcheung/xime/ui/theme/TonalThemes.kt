@@ -54,7 +54,7 @@ object TonalThemes {
             longArrayOf(0x130D03, 0x373125, 0x271F10, 0xF3F0E9, 0x957115, 0xF5CB70, 0xBDB7A9, 0x322D22, 0x2F2203),
             BackgroundConfig(type = "image", src = "themes/olivcelso-desert-bg.jpg", fit = "cover", overlayAlpha = 0.72f, overlayAlphaDark = 0.69f, overlayColor = 0xF4ECDD, overlayColorDark = 0x130D03)),
         // Dustan 新增的内置主题（非 theme_rebuild.py 生成，重新生成时请保留）。
-        // iOS：按苹果原生输入法样式：浅色白键 + 浅灰底，功能键深一档灰；深色深灰键 + 更深的底。
+        // iOS：按苹果原生输入法样式：浅色白键 + 浅灰底、功能键灰、确定键蓝；深色深灰键 + 更深的底、确定键蓝。
         KeyboardColorScheme(
             id = "ios",
             name = "iOS",
@@ -88,8 +88,9 @@ object TonalThemes {
             enterKeyTextColorLight = Color(0xFFFFFFFF),
             enterKeyTextColorDark = Color(0xFFFFFFFF),
         ),
-        // 夜光机械（boss 2026-12-14 模板点头）：浅色灰机身 + 白键帽 + 深灰功能键 + 青确定键，
-        // 键帽带灰侧壁；深色黑机身 + 深灰键帽（比底亮一档）+ 青夜光键脚。纯色底，不再用图片背景
+        // 夜光机械（boss 2026-12-14 模板点头，2026-12-17 改色）：浅色暖灰机身 + 白键帽 + 浅灰功能键
+        // + 深青确定键，键帽带灰侧壁；深色黑机身 + 近黑键帽（比底亮一档）+ 青夜光键脚，字与候选
+        // 都是亮青，选中候选再加亮一档分得清。纯色底，不再用图片背景
         // （旧图片底浅色白成一片、深色黑成一片，键和底分不清）。
         KeyboardColorScheme(
             id = "dustan_glow",
@@ -113,7 +114,7 @@ object TonalThemes {
             candidateTextColorLight = Color(0xFF006F85),
             candidateTextColorDark = Color(0xFF00DCF0),
             candidateSelectedTextColorLight = Color(0xFF00566B),
-            candidateSelectedTextColorDark = Color(0xFF00DCF0),
+            candidateSelectedTextColorDark = Color(0xFFA8F4FF),
             dividerColorLight = Color(0xFFB9F1F8),
             dividerColorDark = Color(0xFF3A3C42),
             useThemeColors = true,

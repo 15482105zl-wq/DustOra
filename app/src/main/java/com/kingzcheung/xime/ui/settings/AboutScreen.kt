@@ -158,6 +158,11 @@ object AppInfo {
             url = "https://github.com/k2-fsa/sherpa-onnx"
         ),
         LicenseItem(
+            name = "X-ASR zh-en（GilgameshWind，高准确模式模型，sherpa-onnx 导出）",
+            license = "Apache-2.0",
+            url = "https://huggingface.co/GilgameshWind/X-ASR-zh-en"
+        ),
+        LicenseItem(
             name = "OpenCV",
             license = "Apache-2.0",
             url = "https://github.com/opencv/opencv"

@@ -18,8 +18,9 @@ object TidyLlm {
     /** 太短没必要、太长模型慢且易改错，都不走模型。 */
     fun shouldUseModel(text: String): Boolean = text.trim().length in 4..400
 
-    /** 超时预算：基础 4 秒加每字 40ms，上限 10 秒。超时回退规则版。 */
-    fun timeoutMs(text: String): Int = (4_000 + text.length * 40).coerceAtMost(10_000)
+    /** 超时预算：基础 15 秒加每字 12ms，上限 20 秒。首次还要现加载约 397MB 模型，
+     *  预算太紧会没等出结果就超时取消；规则版已先上屏，多等不卡打字。超时回退规则版。 */
+    fun timeoutMs(text: String): Int = (15_000 + text.length * 12).coerceAtMost(20_000)
 
     /**
      * 校验模型输出能不能用。能用返回整理后文字（再过一遍规则统一标点数字），
@@ -97,6 +98,13 @@ object TidyLlm {
 
     private fun parseChineseNumber(t: String): Long {
         if (t == "半") return -5L
+        // 逐字读的数字（年份、电话、编号，如「二零二六」）没有十百千万，按位拼接成 2026；
+        // 不拼接的话逐字覆盖只剩末位，「二零二六」改「二零三六」两边都是 6 就漏拦了。
+        if (t.length > 1 && t.all { it in chineseDigits }) {
+            // 超长串（长编号）拼接会溢出 Long，用哈希当哨兵比对，变了就拦。
+            if (t.length > 18) return -100L - t.hashCode().toLong()
+            return t.fold(0L) { acc, c -> acc * 10 + chineseDigits[c]!! }
+        }
         var result = 0L; var section = 0L; var digit = -1L
         for (c in t) {
             when {

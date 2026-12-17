@@ -16,11 +16,13 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     private var xasrHasVocab = false
     /**
      * 中文 SenseVoice、有用户词（[VoiceWords]）时：SenseVoice 改由 onnxruntime 直接跑（[SenseVoiceCtc]），听写定稿时给用户词
-     * 加分（[CtcHotwordSearch]），字幕照旧贪心；这时不再加载 sherpa-onnx 的 SenseVoice，内存不翻倍。没有用户词时与以前完全相同。
+     * 加分（[CtcHotwordSearch]），字幕照旧贪心；这时不留 sherpa-onnx 的 SenseVoice，内存不翻倍。没有用户词时与以前完全相同。
+     * 每次现算（词表按文件修改时间缓存，开销小）：第一个词保存后下一次说话就生效，不等引擎重建；
+     * 切换时 [ctc]/[refiner] 释放另一边已加载的引擎。词全删掉同理切回 sherpa-onnx。
      * 2026-11-15 合成语音测评（asr-lexicon-1115）：300 个用户词召回 106→245（10 dB 93→243），对照句字错率不变、无误加；
      * 不加词时与 sherpa-onnx 字错率相同（9.92 / 9.85，对照 6.08 / 5.97，差别是 onnxruntime 版本间的近似平局）。
      */
-    private val ctcSenseVoice = selection.recognitionLanguage == "zh" && selection.secondDir != null &&
+    private fun ctcSenseVoice(): Boolean = selection.recognitionLanguage == "zh" && selection.secondDir != null &&
         !SpeechModelCatalog.isJapaneseZipformer(selection.mode) && VoiceWords.forFiles(filesDir).isNotEmpty()
     private var senseVoiceCtc: SenseVoiceCtc? = null
     private var ctcWords: List<VoiceWords.Word>? = null
@@ -87,7 +89,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
             // do not wait for it: 2026-10-30, sherpa-onnx 1.13.8 on x86, SenseVoice int8 takes 1.2–2.2 s to load.
             if (selection.secondDir != null && selection.finalizerDir == null) {
                 if (japanese) punctuator = createSenseVoice(selection.secondDir)
-                else if (online == null) { if (ctcSenseVoice) ctc() else offline = createSenseVoice(selection.secondDir) }
+                else if (online == null) { if (ctcSenseVoice()) ctc() else offline = createSenseVoice(selection.secondDir) }
             } else if (selection.finalizerDir != null && online == null && !japanese) {
                 // SenseVoice alone with X-ASR downloaded: X-ASR decodes every Chinese sentence, so it loads now
                 // (instead of SenseVoice) and the first pause does not wait for it.
@@ -139,7 +141,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         } finally { s.release(); stream = null }
     }
     override fun refine(samples: FloatArray): String {
-        val recognizer = if (ctcSenseVoice && !japanese) null else refiner()
+        val recognizer = if (ctcSenseVoice() && !japanese) null else refiner()
         if (japanese) return JapaneseZipformerDecoding.decode(samples, recognize = { padded ->
             val s = recognizer!!.createStream()
             try {
@@ -185,7 +187,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
             if (xasrHasVocab) xasrHotwords = VoiceWords.transducerHotwords(words)
             created
         }
-        if (xasr == null && ctcSenseVoice) return decodeCtc(samples, words = true).let { cleanSenseVoiceText(it.text, it.language, keepMarks = true) }
+        if (xasr == null && ctcSenseVoice()) return decodeCtc(samples, words = true).let { cleanSenseVoiceText(it.text, it.language, keepMarks = true) }
         val recognizer = xasr ?: refiner()
         val s = if (xasr != null && xasrHotwords.isNotEmpty()) recognizer.createStream(xasrHotwords) else recognizer.createStream()
         try {
@@ -206,7 +208,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
                 RichTranscript(com.kingzcheung.xime.speech.caption.projectPunctuation(words, marks.getResult(s).text), "ja")
             } finally { s.release() }
         }
-        if (ctcSenseVoice) return decodeCtc(samples, words = false)
+        if (ctcSenseVoice()) return decodeCtc(samples, words = false)
         val recognizer = refiner()
         val s = recognizer.createStream()
         try {
@@ -220,8 +222,9 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     override val hasCaptionPreview get() = online == null && (offline != null || senseVoiceCtc != null)
 
     override fun preview(samples: FloatArray): String {
-        if (!japanese && ctcSenseVoice) return decodeCtc(samples, words = false).let { cleanSenseVoiceText(it.text, it.language) }
-        val recognizer = checkNotNull(offline)
+        if (!japanese && ctcSenseVoice()) return decodeCtc(samples, words = false).let { cleanSenseVoiceText(it.text, it.language) }
+        // 词删光后 offline 可能已被 CTC 切换放掉，走 refiner() 重新加载，不直接 checkNotNull。
+        val recognizer = if (japanese) checkNotNull(offline) else refiner()
         if (!japanese) {
             val s = recognizer.createStream()
             return try {
@@ -245,15 +248,18 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     /** 阶梯释放后在第一次定稿时重新加载 SenseVoice；日语模型本身就是离线识别器，不在此释放。 */
     private fun refiner(): OfflineRecognizer = offline ?: run {
         check(!japanese)
+        // 词删光切回 sherpa-onnx：先放掉 CTC 那份，内存不翻倍。
+        senseVoiceCtc?.close(); senseVoiceCtc = null; ctcWords = null; ctcSearch = null
         createSenseVoice(checkNotNull(selection.secondDir)).also { offline = it }
     }
-    override val refinementLoaded: Boolean get() = japanese || online == null ||
-        (if (selection.finalizerDir != null) finalizer != null else selection.secondDir == null || offline != null || senseVoiceCtc != null)
+    override val refinementLoaded: Boolean get() = japanese ||
+        (if (selection.finalizerDir != null) finalizer != null
+         else selection.secondDir == null || if (ctcSenseVoice()) senseVoiceCtc != null else offline != null)
     override fun prepareRefinement() {
         if (refinementLoaded) return
         val loadingAt = System.nanoTime()
         val xasr = selection.finalizerDir
-        if (xasr != null) finalizer = createXasr(xasr) else if (ctcSenseVoice) ctc() else refiner()
+        if (xasr != null) finalizer = createXasr(xasr) else if (ctcSenseVoice()) ctc() else refiner()
         android.util.Log.i("CyIME-AsrTiming", "second pass ${if (xasr != null) "X-ASR" else "SenseVoice"} loaded in background in " +
             "${(System.nanoTime() - loadingAt) / 1_000_000} ms")
     }
@@ -283,7 +289,11 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
             decodingMethod = if (vocab != null) "modified_beam_search" else "greedy_search",
             hotwordsScore = VoiceWords.CELL_SCORE))
     }
-    private fun ctc(): SenseVoiceCtc = senseVoiceCtc ?: SenseVoiceCtc(checkNotNull(selection.secondDir)).also { senseVoiceCtc = it }
+    private fun ctc(): SenseVoiceCtc = senseVoiceCtc ?: run {
+        // 第一个词保存后切到 CTC：先放掉 sherpa-onnx 那份 SenseVoice，内存不翻倍。
+        offline?.release(); offline = null
+        SenseVoiceCtc(checkNotNull(selection.secondDir)).also { senseVoiceCtc = it }
+    }
 
     /** [words]：给用户词加分（听写）；false 为贪心（字幕），与 sherpa-onnx 的 SenseVoice 输出同形：文字、语种、事件、token 与起始秒数。 */
     private fun decodeCtc(samples: FloatArray, words: Boolean): RichTranscript {

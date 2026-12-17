@@ -81,8 +81,9 @@ Models are downloaded on first use, or bundled in the offline edition only:
   (attribution and model-name retention required); sherpa-onnx int8 export.
   https://github.com/FunAudioLLM/SenseVoice
 - Zipformer streaming zh (k2-fsa), Apache-2.0.
-- X-ASR zh-en Zipformer transducer with punctuation (k2-fsa sherpa-onnx
-  export), Apache-2.0.
+- X-ASR zh-en Zipformer transducer with punctuation, by GilgameshWind,
+  Apache-2.0: https://huggingface.co/GilgameshWind/X-ASR-zh-en
+  The app downloads the sherpa-onnx (k2-fsa) ONNX int8 export of that model.
 - 3D-Speaker CAM++ speaker embedding zh-cn 16k-common (Alibaba 3D-Speaker), Apache-2.0;
   ONNX export published by sherpa-onnx. Used only to tell speakers apart in caption mode;
   voiceprints stay on the device.

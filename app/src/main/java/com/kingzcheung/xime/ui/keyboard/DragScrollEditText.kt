@@ -45,6 +45,10 @@ internal class DragScrollEditText(context: Context) : EditText(context) {
     private var cursorWanted = true
     /** 构造完了才动光标：TextView 构造时就会回调 onSelectionChanged、onTextChanged，那时下面的字段还没初始化。 */
     private var ready = false
+    /** 纠错编辑框专用：圆角底 + 下划线 + 拿到焦点全选原词（打字直接替换，不用先删）。 */
+    private var correctionField = false
+    private var correctionAccent = Color.TRANSPARENT
+    private val underlinePaint = Paint().apply { isAntiAlias = true }
     private val ownCursor = com.kingzcheung.xime.platform.AndroidPlatform.textCursorDrawable
     private val cursorWidth = maxOf(1, (2 * resources.displayMetrics.density).roundToInt())
     private val cursorPaint = Paint()
@@ -67,6 +71,24 @@ internal class DragScrollEditText(context: Context) : EditText(context) {
             }
         }
         ready = true
+    }
+
+    /**
+     * 纠错提示条的编辑框样子：半透明圆角底加一条下划线，看得出能改；[accent] 是键盘文字色。
+     * 拿到焦点时全选已有文字（见 [onFocusChanged]），用户直接打字就换掉原词。
+     */
+    fun applyCorrectionFieldStyle(accent: Int) {
+        correctionField = true
+        correctionAccent = accent
+        val density = resources.displayMetrics.density
+        background = GradientDrawable().apply {
+            cornerRadius = 8f * density
+            setColor(Color.argb(26, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            setStroke(maxOf(1, (density).roundToInt()),
+                Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent)))
+        }
+        highlightColor = Color.argb(80, Color.red(accent), Color.green(accent), Color.blue(accent))
+        invalidate()
     }
 
     /** 代替 [setCursorVisible]：光标在框外时先不画，回到框里再画。 */
@@ -107,6 +129,14 @@ internal class DragScrollEditText(context: Context) : EditText(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (ready && correctionField) {
+            val density = resources.displayMetrics.density
+            underlinePaint.color = correctionAccent
+            underlinePaint.strokeWidth = maxOf(1f, 1.5f * density)
+            val y = height - 3f * density
+            // 画布按 scrollX 平移过，下划线跟着可见范围走，不随文字滚走。
+            canvas.drawLine(scrollX + 8f * density, y, scrollX + width - 8f * density, y, underlinePaint)
+        }
         if (!ready || !ownCursor || !cursorWanted || !blinkOn || !isFocused) return
         val layout = layout ?: return
         val start = selectionStart
@@ -147,6 +177,10 @@ internal class DragScrollEditText(context: Context) : EditText(context) {
 
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(focused, direction, previouslyFocusedRect)
+        // 纠错编辑框拿到焦点就全选原词：服务那边先把光标放末尾，这里在焦点落定后全选，打字直接替换。
+        if (focused && correctionField && !text.isNullOrEmpty()) {
+            post { if (isFocused && !text.isNullOrEmpty()) setSelection(0, text.length) }
+        }
         if (ready && shouldResetTextScroll(text.isNullOrEmpty(), cursorWanted, focused)) resetTextScroll()
         restartBlink()
     }

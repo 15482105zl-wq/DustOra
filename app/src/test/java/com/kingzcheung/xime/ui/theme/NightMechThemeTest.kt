@@ -9,8 +9,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 夜光机械照 boss 2026-12-14 点头的模板：浅色灰机身白键帽深灰功能键青确定键带侧壁，
- * 深色黑机身深灰键帽比底亮一档、青夜光键脚。 */
+/** 夜光机械照 boss 2026-12-14 点头的模板（2026-12-17 改色）：浅色暖灰机身白键帽浅灰功能键
+ * 深青确定键带侧壁，深色黑机身近黑键帽比底亮一档、青夜光键脚。 */
 class NightMechThemeTest {
     private val theme = TonalThemes.create().first { it.id == "dustan_glow" }
 
@@ -45,6 +45,9 @@ class NightMechThemeTest {
         assertTrue(contrast(theme.specialKeyTextColorDark!!, theme.specialKeyDark!!) >= 4.5f)
         assertEquals(Color.White, theme.enterKeyTextColorDark)
         assertTrue(contrast(theme.candidateTextColorDark!!, theme.candidateBarBgDark) >= 4.5f)
+        assertTrue("夜里选中候选比普通候选亮一档，分得清",
+            theme.candidateSelectedTextColorDark!!.luminance() >
+                theme.candidateTextColorDark!!.luminance() + 0.1f)
     }
 
     @Test fun keyCapSideWallAndNightGlow() {

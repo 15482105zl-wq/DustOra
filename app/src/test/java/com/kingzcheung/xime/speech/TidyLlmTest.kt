@@ -35,8 +35,24 @@ class TidyLlmTest {
     @Test fun acceptsCollapsedRepeatedNegation() {
         assertTrue(TidyLlm.validate("这个事情不不不行啊", "这个事情不行啊。") != null)
     }
+    @Test fun rejectsDigitByDigitYearChange() {
+        // 逐字年份按位拼接比对：「二零二六」改「二零三六」必须拦下。
+        assertNull(TidyLlm.validate("今年是二零二六年我们一起去旅行", "今年是二零三六年我们一起去旅行。"))
+        assertEquals(listOf(2026L), TidyLlm.numbersOf("二零二六年"))
+        assertEquals(listOf(2036L), TidyLlm.numbersOf("二零三六年"))
+    }
+    @Test fun acceptsDigitByDigitYearToArabic() {
+        assertTrue(TidyLlm.validate("今年是二零二六年我们一起去旅行", "今年是2026年我们一起去旅行。") != null)
+    }
+    @Test fun chineseNumberUnitsStillParse() {
+        // 带十百千万的正常中文数字不受逐字拼接影响。
+        assertEquals(listOf(26L), TidyLlm.numbersOf("二十六"))
+        assertEquals(listOf(105L), TidyLlm.numbersOf("一百零五"))
+        assertEquals(listOf(2026L), TidyLlm.numbersOf("两千零二十六"))
+        assertEquals(listOf(3L), TidyLlm.numbersOf("三点"))
+    }
     @Test fun timeoutBudget() {
-        assertTrue(TidyLlm.timeoutMs("短句测试一下") in 4_000..10_000)
-        assertEquals(10_000, TidyLlm.timeoutMs("字".repeat(400)))
+        assertTrue(TidyLlm.timeoutMs("短句测试一下") in 15_000..20_000)
+        assertEquals(20_000, TidyLlm.timeoutMs("字".repeat(400)))
     }
 }

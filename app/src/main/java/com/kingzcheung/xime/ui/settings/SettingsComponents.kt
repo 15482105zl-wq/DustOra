@@ -83,6 +83,7 @@ fun SettingsSection(
             modifier = Modifier.fillMaxWidth().settingsLiquidGlass(20.dp),
             shape = RoundedCornerShape(20.dp),
             color = settingsGlassCardColor(),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = 0.dp
         ) {
             Column(Modifier.settingsSearchAnchor(searchKey), content = content)

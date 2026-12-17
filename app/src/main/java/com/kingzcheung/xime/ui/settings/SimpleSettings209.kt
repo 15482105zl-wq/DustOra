@@ -732,6 +732,9 @@ private fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("manual-voice-words"),
                     )
+                    if (editingIndex >= 0) TextButton(onClick = {
+                        editingIndex = -1; input = ""; error = null
+                    }) { Text("取消编辑") }
                     TextButton(onClick = {
                         val word = input.trim()
                         val problem = validate(word, editingIndex)
@@ -768,7 +771,12 @@ private fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
                                 }) { Text("编辑") }
                                 TextButton(onClick = {
                                     persist(words.filterIndexed { i, _ -> i != index })
-                                    if (editingIndex == index) { editingIndex = -1; input = "" }
+                                    // 删的是正在编辑那行就退出编辑；删它前面的行，编辑下标跟着前移一位，
+                                    // 不然保存会写到下一行头上。
+                                    when {
+                                        editingIndex == index -> { editingIndex = -1; input = "" }
+                                        editingIndex > index -> editingIndex -= 1
+                                    }
                                 }) { Text("删除") }
                             }
                         }
