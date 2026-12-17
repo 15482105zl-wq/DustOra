@@ -13,50 +13,53 @@ import com.kingzcheung.xime.settings.SettingsPreferences
  * 以前九键菜单里没有滑行开关，开了九键滑行在键盘上关不掉（用户 11-09）。
  */
 internal fun ToolbarButton.appliesTo(kind: LayoutKind): Boolean = when (this) {
+    ToolbarButton.GLIDE -> kind == LayoutKind.ALPHABETIC || kind == LayoutKind.T9
     ToolbarButton.T9_FLICK -> kind == LayoutKind.T9
+    ToolbarButton.FOURTEEN_SWIPE -> kind == LayoutKind.MERGED
+    ToolbarButton.KANA_HINTS -> kind == LayoutKind.KANA_KEYPAD
     ToolbarButton.FLICK_DISC -> kind in setOf(LayoutKind.T9, LayoutKind.MERGED, LayoutKind.KANA_KEYPAD)
     else -> true
 }
 
 internal fun ToolbarButton.gestureOn(prefs: KeyboardInputPreferences, chinese: Boolean = false, nine: Boolean = false): Boolean = when (this) {
-    ToolbarButton.T9_FLICK -> prefs.t9FlickLettersActive &&
-        InputGestureLocks.lockFor(prefs, InputGestureLock.Option.T9_FLICK_LETTERS, true) == null
+    ToolbarButton.GLIDE -> if (nine) prefs.t9GlideActive else if (chinese) prefs.chineseGlideActive else prefs.englishGlideActive
+    ToolbarButton.T9_FLICK -> prefs.t9FlickLettersActive
+    ToolbarButton.FOURTEEN_SWIPE -> prefs.fourteenLetterSwipeActive
+    ToolbarButton.KANA_HINTS -> prefs.kanaDirectionHints
     ToolbarButton.FLICK_DISC -> prefs.flickDirectionDisc
     else -> false
 }
 
-/** 同一含义的全部存储键（旧键随新键一起写，保持读取兼容）。 */
-internal fun ToolbarButton.gestureKeys(chinese: Boolean = false, nine: Boolean = false): List<String> = when (this) {
-    ToolbarButton.T9_FLICK -> listOf("t9_flick_letters")
+/**
+ * 不归「键上滑动」管的开关的存储键（旧键随新键一起写，保持读取兼容）。
+ * 滑行、拂动、左右选字母走 [keySlideTarget]，只存 key_slide_* 一份，这里不列（12-14 查重复）。
+ */
+internal fun ToolbarButton.gestureKeys(): List<String> = when (this) {
+    ToolbarButton.KANA_HINTS -> listOf("kana_direction_hints")
     ToolbarButton.FLICK_DISC -> listOf("flick_direction_disc_v2", "flick_direction_disc")
     else -> emptyList()
 }
 
-/** 只改这一项的键，避免用整份偏好覆盖其他设置刚写入的值。 */
+/** 菜单里滑行、拂动、左右选字母三个开关就是当前键盘「键上滑动」的一项（12-13）：管哪个键盘、哪一项。 */
+internal fun ToolbarButton.keySlideTarget(chinese: Boolean = false, nine: Boolean = false): Pair<SlideKeyboard, KeySlide>? = when (this) {
+    ToolbarButton.GLIDE -> (if (nine) SlideKeyboard.T9 else if (chinese) SlideKeyboard.CHINESE_LETTERS else SlideKeyboard.OTHER_LETTERS) to KeySlide.GLIDE
+    ToolbarButton.T9_FLICK -> SlideKeyboard.T9 to KeySlide.KEY_LETTERS
+    ToolbarButton.FOURTEEN_SWIPE -> SlideKeyboard.MERGED to KeySlide.KEY_LETTERS
+    else -> null
+}
+
+/**
+ * 滑行、拂动、左右选字母：读存着的设置，只改这一个键盘的「键上滑动」（开 = 换成它，关 = 退回角标），别的键盘不动，没有锁。
+ * 其余开关只改这一项的键，避免用整份偏好覆盖其他设置刚写入的值。
+ */
 internal fun ToolbarButton.flipGesture(context: Context, prefs: KeyboardInputPreferences, chinese: Boolean = false, nine: Boolean = false) {
-    val next = !gestureOn(prefs, chinese, nine)
-    // 和设置页同一套锁：被别的设置锁住时不改，提示是谁锁的。
-    val option = when (this) {
-        ToolbarButton.T9_FLICK -> InputGestureLock.Option.T9_FLICK_LETTERS
-        else -> null
-    }
-    val lock = option?.let { InputGestureLocks.lockFor(prefs, it, next) }
-    if (lock != null) {
-        android.widget.Toast.makeText(context, "$label${lock.message}", android.widget.Toast.LENGTH_SHORT).show()
+    keySlideTarget(chinese, nine)?.let { (keyboard, slide) ->
+        val stored = KeyboardInputPreferences.read(context)
+        stored.toggleKeySlide(keyboard, slide, stored.keySlides[keyboard] != slide).save(context)
         return
     }
+    val next = !gestureOn(prefs, chinese, nine)
     val edit = SettingsPreferences.getPrefsPublic(context).edit()
-    gestureKeys(chinese, nine).forEach { edit.putBoolean(it, next) }
-    edit.remove(KeyboardInputPreferences.KEY_SLIDE_MODE_KEY)
-    // 四选一（原五选一，12-08）：快捷菜单打开拂动时，同步切到对应的键盘滑动模式并关掉冲突滑动项。
-    if (this == ToolbarButton.T9_FLICK && next && prefs.keySlideMode != null) {
-        edit.putString(KeyboardInputPreferences.KEY_SLIDE_MODE_KEY, KeySlideMode.FLICK.name)
-        edit.putBoolean(KeyboardInputPreferences.KEYBOARD_HANDWRITING_KEY, false)
-        edit.putBoolean(KeyboardInputPreferences.STROKE_ASSIST_SLIDE_KEY, false)
-        edit.putBoolean("glide_typing_v2", false)
-        edit.putBoolean("glide_typing", false)
-        edit.putBoolean(KeyboardInputPreferences.CHINESE_GLIDE_KEY, false)
-        edit.putBoolean("t9_glide_typing", false)
-    }
+    gestureKeys().forEach { edit.putBoolean(it, next) }
     edit.apply()
 }

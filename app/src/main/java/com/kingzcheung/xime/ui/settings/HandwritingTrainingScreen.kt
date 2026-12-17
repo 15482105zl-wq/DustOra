@@ -375,7 +375,7 @@ class HandwritingTrainingViewModel(
                     recognized = recognized,
                 )
                 withContext(Dispatchers.IO) {
-                    store.append(sample, BuildConfig.VERSION_NAME, AppInfo.deviceModel)
+                    store.append(sample, BuildConfig.VERSION_NAME, com.kingzcheung.xime.platform.AndroidPlatform.deviceLabel)
                     // 假名、英文字母同时加成输入法手写的模板（边用边学，见 HandwritingTemplates）
                     runCatching {
                         HandwritingTemplates.addTrainingSample(getApplication(), prompt.type.key, prompt.label, sample.id,

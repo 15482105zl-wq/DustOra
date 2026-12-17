@@ -197,7 +197,8 @@ fun FeedbackScreen(onBack: () -> Unit) {
                     onSaveRecent = { saveRecent() },
                     onStopAlways = { Feedbacks.stopAlways(app) })
                 SettingsNote("日志仅记录键盘功能的使用情况、错误信息和所在应用。" +
-                    "输入内容会在记录前替换为字数标记（如“〔3字〕”）。无痕模式和密码框中不记录。日志保存在本机，发送前可预览。")
+                    "输入内容会在记录前替换为字数标记（如“〔3字〕”）。无痕模式和密码框中不记录。日志保存在本机，发送前可预览。" +
+                    "存下的日志片段没提交前保留 7 天，超过自动删除。")
                 SettingsSection(title = "公开问题追踪") {
                     SettingsItem(
                         icon = Icons.TwoTone.BugReport,
@@ -270,6 +271,7 @@ private fun RecordCard(
                     val left = FeedbackRecorder.MAX_ALWAYS_MS - (now - live.startedAt)
                     RecordingDot("持续记录中 · 已运行 ${durationLabel(now - live.startedAt)}")
                     Text("仅保留最近一段日志。问题出现后，请点击「保存近期日志并填写问题」。应用崩溃或无响应时会自动保存日志。" +
+                        "存下的日志片段没提交前保留 7 天，超过自动删除。" +
                         "${durationLabel(left.coerceAtLeast(0))}后自动停止。", style = MaterialTheme.typography.bodyMedium)
                     Button(enabled = !busy, onClick = onSaveRecent, modifier = Modifier.fillMaxWidth()) {
                         Text(if (busy) "正在整理…" else "保存近期日志并填写问题")
@@ -375,6 +377,44 @@ private fun FeedbackForm(initial: List<String>, recordings: List<Recording>, onB
                                     }
                                     append("### 环境信息\n")
                                     append("- DustOra 版本：").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.GIT_HASH).append(")\n")
+                                    if (summary.isNotBlank()) append("- 设备与设置：").append(summary).append('\n')
+                                    if (chosen.isNotEmpty()) append("\n> 脱敏运行日志已复制到剪贴板，可在此粘贴补充。\n")
+                                }
+                                val url = android.net.Uri.parse(GITHUB_NEW_ISSUE_URL).buildUpon()
+                                    .appendQueryParameter("title", title)
+                                    .appendQueryParameter("body", body)
+                                    .build().toString()
+                                uriHandler.openUri(url)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (e: Exception) {
+                                FileLogger.e(TAG, "open github issue failed", e)
+                                snackbar.showSnackbar(UiTexts.text(context, "打开 GitHub 失败：${e.message ?: "未知错误"}"))
+                            }
+                        }
+                    }
+                }) { Text("提 GitHub Issue") }
+                OutlinedButton(enabled = ready, modifier = Modifier.weight(1f), onClick = {
+                    withConsent {
+                        scope.launch {
+                            try {
+                                val r = report()
+                                if (chosen.isNotEmpty()) {
+                                    clipboard.setText(AnnotatedString(r.toShareText(BuildConfig.VERSION_NAME, System.currentTimeMillis())))
+                                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(
+                                        context, "完整诊断内容已复制到剪贴板，可在 GitHub Issue 中粘贴", android.widget.Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                                val title = problem.trim().lineSequence().firstOrNull().orEmpty().take(80)
+                                val body = buildString {
+                                    append("### 问题描述\n")
+                                    append(problem.trim()).append("\n\n")
+                                    if (steps.isNotBlank()) {
+                                        append("### 重现步骤\n")
+                                        append(steps.trim()).append("\n\n")
+                                    }
+                                    append("### 环境信息\n")
+                                    append("- CyIME 版本：").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.GIT_HASH).append(")\n")
                                     if (summary.isNotBlank()) append("- 设备与设置：").append(summary).append('\n')
                                     if (chosen.isNotEmpty()) append("\n> 脱敏运行日志已复制到剪贴板，可在此粘贴补充。\n")
                                 }

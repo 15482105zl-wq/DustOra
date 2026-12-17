@@ -227,4 +227,19 @@ class T9GlideInputTest {
         org.mockito.Mockito.verify(controller, org.mockito.Mockito.never()).onLetterFlicked("L")
     }
 
+    @Test fun nineKeySettingsAreIndependentOfLetterKeyboardGlide() {
+        rule.setContent { com.kingzcheung.xime.ui.settings.LayoutInputSettingsContent(
+            com.kingzcheung.xime.ui.settings.LayoutInputCategory.Glide, onBack = {}) }
+        val row = rule.onNodeWithText("九键滑行", useUnmergedTree = true).performScrollTo()
+        org.junit.Assert.assertFalse(KeyboardInputPreferences.read(rule.activity).t9GlideTyping)
+        row.performTouchInput { click() }
+        rule.runOnIdle {
+            val prefs = KeyboardInputPreferences.read(rule.activity)
+            org.junit.Assert.assertTrue(prefs.t9GlideTyping)
+            org.junit.Assert.assertFalse(prefs.chineseGlideTyping)
+            // 12-13：只改九键这一行，没有锁。
+            org.junit.Assert.assertEquals(KeySlide.GLIDE, prefs.keySlides.t9)
+            org.junit.Assert.assertEquals(KeySlide.CORNER, prefs.keySlides.chineseLetters)
+        }
+    }
 }

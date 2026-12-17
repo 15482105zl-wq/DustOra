@@ -34,8 +34,9 @@ import java.util.concurrent.TimeUnit
 object Feedbacks {
     const val BUTTON_ID = "feedback_log"
     const val MAX_KEPT = 30
-    /** 录下存好的日志段也只留 24 小时（和其它日志一样，见 LogRetention），结束超过 24 小时自动删。 */
-    private const val KEEP_MS = LogRetention.RETENTION_MS
+    /** 录下存好的日志段是没提交的反馈片段（崩溃自动存的也在内），留 7 天（见 LogRetention），
+     *  结束超过 7 天自动删；普通运行日志仍只留 24 小时。 */
+    private const val KEEP_MS = LogRetention.CRASH_RETENTION_MS
     private const val MAX_TOTAL_BYTES = 60L * 1024 * 1024
     private const val RECENT_MS = 30 * 60 * 1000L
     private const val LOGCAT_CHARS = 1_000_000
@@ -293,9 +294,10 @@ object Feedbacks {
                 recordingDir(context, r.id).deleteRecursively()
             }
         }
-        // 分享出去的那份文字文件（含日志正文）同样只留 24 小时。
+        // 分享出去的那份文字文件（含日志正文）是没提交的反馈，同样留 7 天。
         LogRetention.deleteExpired(
-            File(context.filesDir, "feedback_share"), now, include = { true })
+            File(context.filesDir, "feedback_share"), now, include = { true },
+            retentionMs = LogRetention.CRASH_RETENTION_MS)
         // 没有 meta 的残留目录（整理到一半断电）。
         File(context.filesDir, "feedback/recordings").listFiles().orEmpty()
             .filter { !File(it, "meta.json").isFile && now - it.lastModified() > 3_600_000L }

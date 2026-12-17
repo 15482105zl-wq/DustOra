@@ -8,7 +8,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** 日志只留 24 小时：超过才删，正在写的（keep）不删。 */
+/** 普通日志留 24 小时、崩溃日志留 7 天：超过才删，正在写的（keep）不删。 */
 class LogRetentionTest {
     @get:Rule val tmp = TemporaryFolder()
 
@@ -24,6 +24,15 @@ class LogRetentionTest {
         val expired = log("kime_20261216_120000.log", LogRetention.RETENTION_MS + 1)
         val old = log("kime_20261210-asr.log", 7 * 24 * hour)
         assertEquals(setOf(expired, old), LogRetention.expired(listOf(fresh, exactly, expired, old), now).toSet())
+    }
+
+    @Test fun `崩溃日志留7天，超过7天才删`() {
+        val sixDays = log("crash1.log", 6 * 24 * hour)
+        val exactly = log("crash2.log", LogRetention.CRASH_RETENTION_MS)
+        val expired = log("crash3.log", LogRetention.CRASH_RETENTION_MS + 1)
+        val deleted = LogRetention.expired(listOf(sixDays, exactly, expired), now,
+            retentionMs = LogRetention.CRASH_RETENTION_MS)
+        assertEquals(listOf(expired), deleted)
     }
 
     @Test fun `时间在未来的不删`() {

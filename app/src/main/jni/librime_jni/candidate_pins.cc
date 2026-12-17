@@ -1,5 +1,6 @@
 #include "candidate_pins.h"
 #include "emoji_limit.h"
+#include "sentence_block.h"
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
@@ -7,6 +8,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <utility>
 #include <rime/candidate.h>
 #include <rime/component.h>
@@ -14,6 +16,7 @@
 #include <rime/context.h>
 #include <rime/engine.h>
 #include <rime/filter.h>
+#include <rime/gear/translator_commons.h>
 #include <rime/menu.h>
 #include <rime/registry.h>
 #include <rime/segmentation.h>
@@ -232,18 +235,90 @@ class EmojiLimitTranslation : public Translation {
   an<Candidate> current_;
 };
 
-// Appended by the engine after every schema's own filters (engine.cc): the emoji limit for every menu, then the pins
-// of the code when it has any.
+// 删掉的现算整句（sentence_block.h）：cyime_sentence_block.txt 只由安卓端写，按修改时间和大小缓存，变了才重读。
+// Initialize 用和 cyime_pins.txt 同一个用户目录打开它；没打开时什么都不挪。
+sentence_block::BlockFile block_file;
+
+// A sentence the engine composed (two words or more), not a dictionary or user word.
+bool ComposedSentence(const an<Candidate>& candidate) {
+  const auto sentence = As<Sentence>(Candidate::GetGenuineCandidate(candidate));
+  return sentence && sentence->components().size() >= 2;
+}
+
+// The menu of a code with blocked sentences: candidates are read until sentence_block::kKeep others are found (or the
+// menu ends); a blocked sentence among them goes after those, the rest follow as they come.
+class SentenceBlockTranslation : public Translation {
+ public:
+  // `blocked`: the sentences blocked for `code`, the code of the segment; only a candidate spanning that same code
+  // (a sentence of the whole segment, as SentenceBlockList.kt records it) is moved.
+  SentenceBlockTranslation(an<Translation> source, const std::string& input, const std::string& code,
+                           const std::set<std::string>& blocked)
+      : source_(std::move(source)) {
+    CandidateList scanned;
+    std::vector<bool> flags;
+    size_t others = 0;
+    while (others < sentence_block::kKeep && scanned.size() < kScan && !source_->exhausted()) {
+      auto candidate = source_->Peek();
+      source_->Next();
+      if (!candidate) continue;
+      const bool hit = blocked.count(candidate->text()) && candidate->end() > candidate->start() &&
+          candidate->end() <= input.size() && ComposedSentence(candidate) &&
+          sentence_block::NormalizeCode(input.substr(candidate->start(), candidate->end() - candidate->start())) == code;
+      if (!hit) ++others;
+      scanned.push_back(candidate);
+      flags.push_back(hit);
+    }
+    for (const auto index : sentence_block::Demote(flags)) buffered_.push_back(scanned[index]);
+    Advance();
+  }
+  bool Next() override {
+    if (exhausted()) return false;
+    Advance();
+    return !exhausted();
+  }
+  an<Candidate> Peek() override { return current_; }
+
+ private:
+  void Advance() {
+    current_.reset();
+    if (position_ < buffered_.size()) {
+      current_ = buffered_[position_++];
+      return;
+    }
+    while (!source_->exhausted()) {
+      auto candidate = source_->Peek();
+      source_->Next();
+      if (!candidate) continue;
+      current_ = candidate;
+      return;
+    }
+    set_exhausted(true);
+  }
+  an<Translation> source_;
+  CandidateList buffered_;
+  size_t position_ = 0;
+  an<Candidate> current_;
+};
+
+// Appended by the engine after every schema's own filters (engine.cc): the emoji limit for every menu, blocked
+// sentences moved down, then the pins of the code when it has any (a pin still wins over a block).
 class PinFilter : public Filter {
  public:
   explicit PinFilter(const Ticket& ticket) : Filter(ticket) {}
   // The engine applies a filter right after asking whether it applies to the segment.
   bool AppliesToSegment(Segment* segment) override {
     pinned_.clear();
+    blocked_.clear();
+    input_.clear();
+    code_.clear();
     if (!engine_ || !segment || !engine_->context()) return false;
     const auto& input = engine_->context()->composition().input();
-    if (segment->end > segment->start && segment->end <= input.size())
-      pinned_ = PinsOf(NormalizeCode(input.substr(segment->start, segment->end - segment->start)));
+    if (segment->end > segment->start && segment->end <= input.size()) {
+      const auto code = NormalizeCode(input.substr(segment->start, segment->end - segment->start));
+      pinned_ = PinsOf(code);
+      blocked_ = block_file.For(code);
+      if (!blocked_.empty()) { input_ = input; code_ = code; }
+    }
     return true;
   }
   an<Translation> Apply(an<Translation> translation, CandidateList*) override {
@@ -255,12 +330,16 @@ class PinFilter : public Filter {
       pinned_emoji = pinned_emoji || emoji_limit::IsEmoji(pin.text);
     }
     translation = New<EmojiLimitTranslation>(translation, std::move(texts), pinned_emoji);
+    if (!blocked_.empty()) translation = New<SentenceBlockTranslation>(translation, input_, code_, blocked_);
     if (pinned_.empty()) return translation;
     return New<PinTranslation>(translation, pinned_);
   }
 
  private:
   std::vector<detail::Placed> pinned_;
+  std::set<std::string> blocked_;
+  std::string input_;
+  std::string code_;
 };
 
 // Adds, moves (place changed) or removes the pin of `text` for `code` and saves. `place` -1 removes.
@@ -313,6 +392,7 @@ void Initialize(const std::string& user_dir) {
     file = std::filesystem::u8path(user_dir) / "cyime_pins.txt";
     Load();
   }
+  block_file.Open(user_dir);
   Registry::instance().Register("cyime_pins", new Component<PinFilter>());
 }
 

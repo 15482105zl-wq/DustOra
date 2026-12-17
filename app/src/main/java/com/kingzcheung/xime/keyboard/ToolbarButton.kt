@@ -11,6 +11,8 @@ import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.twotone.Tune
 import androidx.compose.material.icons.outlined.Gesture
+import androidx.compose.material.icons.twotone.Draw
+import androidx.compose.material.icons.twotone.OpenWith
 import androidx.compose.material.icons.twotone.Mic
 import androidx.compose.material.icons.twotone.Settings
 import androidx.compose.material.icons.twotone.PictureInPictureAlt
@@ -25,6 +27,12 @@ import androidx.compose.material.icons.twotone.AutoAwesome
 import androidx.compose.material.icons.twotone.Send
 import androidx.compose.material.icons.twotone.HelpOutline
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.twotone.GraphicEq
+import androidx.compose.material.icons.twotone.Subtitles
+import androidx.compose.material.icons.twotone.VolumeUp
+import androidx.compose.material.icons.twotone.BlurOn
+import androidx.compose.material.icons.twotone.VisibilityOff
+import androidx.compose.material.icons.twotone.DarkMode
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class ToolbarButton(
@@ -39,9 +47,15 @@ enum class ToolbarButton(
     // 保留已保存的旧 ID，悬浮模式统一在键盘调节中设置。
     FLOAT("float", "键盘调节", Icons.TwoTone.Tune),
     HANDWRITING_LOOKUP("handwriting_lookup", "手写找字", Icons.Outlined.Gesture),
+    EDIT("edit", "编辑", Icons.TwoTone.OpenWith),
     VOICE("voice", "语音输入", Icons.TwoTone.Mic),
     // 以下原为菜单专属；工具栏与菜单共用一组入口，可放在任一处或不使用。
     SETTINGS("settings", "更多设置", Icons.TwoTone.Settings),
+    // 整屏实时字幕（给听力不好的人看周围人说话），打开独立页面。装了「字幕」插件才出现（CaptionPlugin）。
+    CAPTION("caption", "字幕", Icons.TwoTone.Subtitles),
+    // 录音转文字：边录边转、导入音视频，离线识别。装了「录音转文字」插件才出现（TranscribePlugin）。
+    TRANSCRIBE("transcribe", "录音转文字", Icons.TwoTone.GraphicEq),
+    SOUND("sound", "声音振动", Icons.TwoTone.VolumeUp),
     // 豆包式面板新增的内置入口（2026-12-10 精简改版）：翻译原来是插件按钮，
     // 改内置后点开离线翻译插件（com.kingzcheung.xime.plugin.translate，离线模型）；在线的 AI 改写翻译另走剪贴板长按。
     TRANSLATE("translate", "翻译", Icons.TwoTone.Translate),
@@ -49,12 +63,24 @@ enum class ToolbarButton(
     // 通用扫码（2026-12-10 精简改版第三轮）：复用配对扫码的相机链路，链接用浏览器打开、其余复制。
     // 豆包式面板两页 4×2 共 16 格已满，不进 DEFAULT_MENU；用户可在“定制工具栏”里加上。
     SCAN("scan", "扫码", Icons.Outlined.QrCodeScanner),
+    // 以下上游入口不进豆包默认菜单，可在“定制工具栏”里加上（合并 1.16.12 时补回）；
+    // 单手模式另按上游恢复进已保存菜单一次（SettingsPreferences），移走不回插。
+    ONE_HANDED("one_handed", "单手模式", Icons.TwoTone.Smartphone),
+    GLASS("glass", "玻璃", Icons.TwoTone.BlurOn),
+    INCOGNITO("incognito", "无痕", Icons.TwoTone.VisibilityOff),
+    // 图标随状态切换（半角月牙 / 全角满圆），见 WidthShapeIcons.kt。
+    FULL_SHAPE("full_shape", "全角/半角", HalfWidthIcon),
+    // 深色模式：点一下在深色、浅色之间换，存的是「显示模式」同一项（dark_mode）；图标随状态换（ToolbarButtonIcon）。
+    DAY_NIGHT("day_night", "深色模式", Icons.TwoTone.DarkMode),
     FLOATING("floating", "悬浮", Icons.TwoTone.PictureInPictureAlt),
     // 切换当前方案的输出字形；注音使用独立的简体设置。
     // 键盘上按当前状态显示“繁体”或“简体”（见 [stateLabel]）；图标随状态换「简」或「繁」（TraditionalGlyphIcons.kt、ToolbarButtonIcon）。
     TRADITIONAL("traditional", "简繁", SimplifiedGlyphIcon),
     // 布局手势开关：只在对应布局里出现（见 LayoutGestureMenuItems.kt），其他布局自动隐藏。
+    GLIDE("glide", "滑行输入", GlideTypingIcon),
     T9_FLICK("t9_flick", "九键拂动", Icons.TwoTone.SwipeRight),
+    FOURTEEN_SWIPE("fourteen_swipe", "14键滑选", Icons.TwoTone.SwipeRight),
+    KANA_HINTS("kana_hints", "假名提示", Icons.TwoTone.Translate),
     FLICK_DISC("flick_disc", "拂动圆盘", Icons.TwoTone.Explore),
     // 「问题反馈」：点一下开始录日志，再点结束并打开填问题的页面（feedback/Feedbacks）。
     // 不在默认菜单里；第一次在「问题反馈」页开始记录时放进菜单一次。
@@ -78,9 +104,9 @@ enum class ToolbarButton(
             TRANSLATE, TRADITIONAL, FLOAT, SETTINGS, HELP,
         )
         /** 布局手势开关：默认排在菜单的“排列”之前（见 QuickActionLayout.defaultMenu），每个布局只显示适用的一两个。 */
-        val LAYOUT_GESTURES = listOf(T9_FLICK, FLICK_DISC)
+        val LAYOUT_GESTURES = listOf(GLIDE, T9_FLICK, FOURTEEN_SWIPE, KANA_HINTS, FLICK_DISC)
         /** 开关类入口：菜单中显示开/关状态，工具栏中开启时高亮。 */
-        val TOGGLES = setOf(FLOATING, TRADITIONAL) + LAYOUT_GESTURES
+        val TOGGLES = setOf(SOUND, FLOATING, ONE_HANDED, GLASS, DAY_NIGHT, INCOGNITO, FULL_SHAPE, TRADITIONAL) + LAYOUT_GESTURES
 
         val CUSTOMIZABLE = entries.toList()
 
@@ -89,20 +115,17 @@ enum class ToolbarButton(
 
         /**
          * 已移除的全选、复制、粘贴、段首、段尾入口（用户 2026-10-31：编辑面板里都有）：
-         * 编辑面板已随 2026-12-10 精简改版砍掉，这几个旧 id 直接丢弃。
+         * 旧 id 换成上游的「编辑」入口（合并 1.16.12），同一处已有「编辑」就只留一个。
          */
         private val LEGACY_EDITING = setOf("select_all", "copy", "paste", "home", "end")
-
-        /** 单手模式改为尺寸/位置自适应触发，移除手动入口；旧配置里的 "one_handed" 自动忽略。 */
-        private const val LEGACY_ONE_HANDED = "one_handed"
 
         /** 超级联想按钮已删（boss 2026-12-16）：智能联想开着候选栏本就出联想词，
          *  扩展栏按钮只剩跳设置；设置里联想开关保留，旧配置里的 id 自动丢弃。 */
         private const val LEGACY_SUPER_PREDICTION = "super_prediction"
 
         fun normalizeIds(ids: List<String>): List<String> =
-            ids.filter { it != LEGACY_ONE_HANDED && it != LEGACY_SUPER_PREDICTION }
-                .mapNotNull { when (it) { LEGACY_QUICK_PHRASE -> CLIPBOARD.id; in LEGACY_EDITING -> null; else -> it } }.distinct()
+            ids.filter { it != LEGACY_SUPER_PREDICTION }
+                .map { when (it) { LEGACY_QUICK_PHRASE -> CLIPBOARD.id; in LEGACY_EDITING -> EDIT.id; else -> it } }.distinct()
 
         fun fromId(id: String): ToolbarButton? =
             entries.find { it.id == id }

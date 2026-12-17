@@ -770,6 +770,7 @@ private fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
                                     editingIndex = index; input = word; error = null
                                 }) { Text("编辑") }
                                 TextButton(onClick = {
+                                    error = null
                                     persist(words.filterIndexed { i, _ -> i != index })
                                     // 删的是正在编辑那行就退出编辑；删它前面的行，编辑下标跟着前移一位，
                                     // 不然保存会写到下一行头上。

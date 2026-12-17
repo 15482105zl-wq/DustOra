@@ -3,7 +3,7 @@ package com.kingzcheung.xime.speech
 /**
  * 本地语言模型智能整理（Qwen3-0.6B，约397MB 按需下载）：提示词和输出校验。
  * 纯 Kotlin、不碰 native，单测直接测。模型在 :inference 进程跑（见 TidyLlmEngine），
- * 这里只管说什么、和它说回来的话能不能信。0.5B 小模型会改错意思，校验不过
+ * 这里只管说什么、和它说回来的话能不能信。0.6B 小模型会改错意思，校验不过
  * 一律回退规则版整理（VoiceTextTidy），用户无感知。
  */
 object TidyLlm {
@@ -18,7 +18,7 @@ object TidyLlm {
     /** 太短没必要、太长模型慢且易改错，都不走模型。 */
     fun shouldUseModel(text: String): Boolean = text.trim().length in 4..400
 
-    /** 超时预算：基础 15 秒加每字 12ms，上限 20 秒。首次还要现加载约 397MB 模型，
+    /** 超时预算：基础 15 秒加每字 40ms，上限 20 秒。首次还要现加载约 397MB 模型，
      *  预算太紧会没等出结果就超时取消；规则版已先上屏，多等不卡打字。超时回退规则版。 */
     fun timeoutMs(text: String): Int = (15_000 + text.length * 40).coerceAtMost(20_000)
 

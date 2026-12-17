@@ -208,4 +208,21 @@ class AppUpdateCatalogTest {
         assertNull(noAbi.asset)
         assertEquals("https://github.com/15482105zl-wq/DustOra/releases/tag/2.0.1", noAbi.pageUrl)
     }
+
+    /** A81：先查的那条线路给的是旧版（同步晚了）时要再查另一条，取版本大的。 */
+    @Test
+    fun staleFirstSourceFallsThroughToTheOther() {
+        val stale = AppUpdateCatalog.latest("[" + release("2.0.8", asset("DustOra-2.0.8-arm64-v8a.apk")) + "]",
+            full = false, abis = listOf("arm64-v8a"))!!
+        val fresh = AppUpdateCatalog.latest("[" + release("2.0.11", asset("DustOra-2.0.11-arm64-v8a.apk")) + "]",
+            full = false, abis = listOf("arm64-v8a"))!!
+        assertTrue(AppUpdateCatalog.needsOtherSource(stale, "2.0.9"))
+        assertTrue(AppUpdateCatalog.needsOtherSource(null, "2.0.9"))
+        assertFalse(AppUpdateCatalog.needsOtherSource(fresh, "2.0.9"))
+        assertEquals("2.0.11", AppUpdateCatalog.newerOf(stale to true, fresh to false)!!.first.version)
+        assertEquals(false, AppUpdateCatalog.newerOf(stale to true, fresh to false)!!.second)
+        // 同版本留先查的那边
+        assertEquals(true, AppUpdateCatalog.newerOf(fresh to true, fresh to false)!!.second)
+        assertEquals("2.0.8", AppUpdateCatalog.newerOf(stale to true, null)!!.first.version)
+    }
 }

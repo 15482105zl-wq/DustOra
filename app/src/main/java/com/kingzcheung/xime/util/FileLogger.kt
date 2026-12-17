@@ -59,6 +59,22 @@ object FileLogger {
     /** 当天正在写的文件名（含其他进程的），清理日志时必须保留。 */
     fun isActiveLogName(name: String, today: LocalDate = LocalDate.now()): Boolean =
         ACTIVE_NAME.matches(name) && name.startsWith("kime_${fileDateFormat.format(today)}")
+
+    /** 崩溃标记文件名前缀：crash-<日志文件名>，和日志放同一目录。带标记的日志留 7 天（[LogRetention.CRASH_RETENTION_MS]）。 */
+    private const val CRASH_MARK_PREFIX = "crash-"
+
+    private fun crashMark(file: File): File = File(file.parentFile, CRASH_MARK_PREFIX + file.name)
+
+    private fun isCrashMarked(file: File): Boolean = crashMark(file).isFile
+
+    /**
+     * 崩溃处理器用：给当前日志文件留个崩溃标记，清理时这份日志按崩溃日志留 7 天，
+     * 不跟普通日志一样 24 小时就删。标记文件只写崩溃时间，不带任何输入内容。
+     */
+    fun markCrashLog() {
+        val file = logFile ?: return
+        runCatching { crashMark(file).writeText(System.currentTimeMillis().toString()) }
+    }
     
     fun init(context: Context) {
         if (isInitialized) return
@@ -244,10 +260,16 @@ object FileLogger {
                 var total = 0L
                 logFiles.forEachIndexed { index, file ->
                     total += file.length()
-                    val overLimit = index >= MAX_LOG_FILES || total > MAX_TOTAL_LOG_BYTES
-                    val expired = now - file.lastModified() > LogRetention.RETENTION_MS
+                    // 崩溃日志（带 crash- 标记）留 7 天，数量/总量上限也不先删它，过期了连标记一起删。
+                    val crash = isCrashMarked(file)
+                    val overLimit = !crash && (index >= MAX_LOG_FILES || total > MAX_TOTAL_LOG_BYTES)
+                    val expired = now - file.lastModified() >
+                        if (crash) LogRetention.CRASH_RETENTION_MS else LogRetention.RETENTION_MS
                     // 其他进程今天正在写的文件不删：删了空间也不释放，新日志还会丢。
-                    if ((overLimit || expired) && file != logFile && !isActiveLogName(file.name)) file.delete()
+                    if ((overLimit || expired) && file != logFile && !isActiveLogName(file.name)) {
+                        file.delete()
+                        if (crash) crashMark(file).delete()
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -267,7 +289,7 @@ object FileLogger {
     fun clearAllLogs() {
         try {
             logsDir?.listFiles()
-                ?.filter { it.name.startsWith("kime_") }
+                ?.filter { it.name.startsWith("kime_") || it.name.startsWith(CRASH_MARK_PREFIX) }
                 ?.forEach { it.delete() }
             
             openLogFile()
@@ -304,21 +326,32 @@ object FileLogger {
     }
 
     /**
-     * 日志只留 24 小时（[LogRetention]）：启动时清一次，写入时每小时再清（[maybeCleanExpiredLogs]），
-     * 日志查看器打开前也清（[pruneExpiredLogs]）。覆盖三处落盘：
-     * files/logs（当天文件、写满轮转的 kime_时间.log、日志查看器能看到的孤儿 .log）、
-     * files/rime/logs（librime 的 glog 文件）、files/feedback/live（问题反馈录制，含 .old 轮转文件）。
+     * 日志保留（[LogRetention]）：普通日志留 24 小时，带崩溃标记的留 7 天。启动时清一次，
+     * 写入时每小时再清（[maybeCleanExpiredLogs]），日志查看器打开前也清（[pruneExpiredLogs]）。
+     * 覆盖三处落盘：files/logs（当天文件、写满轮转的 kime_时间.log、日志查看器能看到的孤儿 .log）、
+     * files/rime/logs（librime 的 glog 文件，FATAL 的按崩溃日志留 7 天）、
+     * files/feedback/live（问题反馈录制，含 .old 轮转文件）。
      * 正在录的当前文件不删（删了后面的日志会丢）；录制的 .old 轮转文件已关，过期照删。
-     * 录下存好的段（feedback/recordings）在 Feedbacks.prune 里按结束时间同样只留 24 小时。
+     * 录下存好的段（feedback/recordings）是没提交的反馈片段，在 Feedbacks.prune 里留 7 天。
      */
     private fun cleanExpiredLogs(now: Long = System.currentTimeMillis()) {
         lastRetentionCleanAt = now
         val root = filesDir ?: return
         runCatching {
             logsDir?.let { dir ->
+                // 普通日志 24 小时；带崩溃标记的 7 天内不删，过了 7 天连标记一起删。
                 LogRetention.deleteExpired(dir, now,
                     include = { it.name.endsWith(".log") },
-                    keep = { it == logFile || isActiveLogName(it.name) })
+                    keep = { file ->
+                        file == logFile || isActiveLogName(file.name) ||
+                            (isCrashMarked(file) && now - file.lastModified() <= LogRetention.CRASH_RETENTION_MS)
+                    })
+                dir.listFiles()?.filter { it.name.startsWith(CRASH_MARK_PREFIX) }?.forEach { mark ->
+                    val log = File(dir, mark.name.removePrefix(CRASH_MARK_PREFIX))
+                    if (!log.isFile || now - log.lastModified() > LogRetention.CRASH_RETENTION_MS) {
+                        log.delete(); mark.delete()
+                    }
+                }
             }
         }.onFailure { Log.e(TAG, "Failed to clean expired logs", it) }
         cleanRimeLogs(File(File(root, "rime"), "logs"))
@@ -348,8 +381,11 @@ object FileLogger {
      */
     internal fun rimeLogsToDelete(files: List<File>, now: Long = System.currentTimeMillis()): List<File> {
         val logs = files.filter { it.isFile && RIME_LOG.matches(it.name) }.sortedByDescending { it.lastModified() }
-        return (logs.drop(MAX_LOG_FILES) + logs.filter { it.length() > MAX_LOG_SIZE } +
-            LogRetention.expired(logs, now)).distinct()
+        // FATAL 是引擎崩溃留下的，按崩溃日志留 7 天；其余 24 小时。数量/大小上限照旧。
+        val expired = LogRetention.expired(logs.filter { ".log.FATAL." !in it.name }, now) +
+            LogRetention.expired(logs.filter { ".log.FATAL." in it.name }, now,
+                retentionMs = LogRetention.CRASH_RETENTION_MS)
+        return (logs.drop(MAX_LOG_FILES) + logs.filter { it.length() > MAX_LOG_SIZE } + expired).distinct()
     }
 
     private val RIME_LOG = Regex(""".+\.log(\.(INFO|WARNING|ERROR|FATAL)\..+)?""")

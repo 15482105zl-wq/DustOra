@@ -347,7 +347,7 @@ class MainActivity : ComponentActivity() {
     /** 分享图片到 Xime：保存到 rime/themes/ 并提示用户如何引用。 */
     private fun importThemeImage(uri: android.net.Uri, mimeType: String) {
         prewarmScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val result: Pair<String?, String> = withContext(Dispatchers.IO) {
                 val themesDir = File(SchemaManager.getRimeDir(this@MainActivity), "themes")
                 themesDir.mkdirs()
                 val ext = when (mimeType) {
@@ -355,26 +355,36 @@ class MainActivity : ComponentActivity() {
                     "image/webp" -> "webp"
                     else -> "jpg"
                 }
-                val name = "custom_${System.currentTimeMillis()}.$ext"
+                val name = "${com.kingzcheung.xime.settings.ThemeImageImport.PREFIX}${System.currentTimeMillis()}.$ext"
                 val target = File(themesDir, name)
+                // #1038：单张和累计都有上限，超了不写、写了一半的删掉。
+                val room = com.kingzcheung.xime.settings.ThemeImageImport.room(themesDir)
+                if (room <= 0) return@withContext null to "分享进来的背景图已经超过 200 MB，先在 rime/themes 里删掉不用的 custom_ 图片"
                 try {
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { output -> input.copyTo(output) }
+                    val copied = contentResolver.openInputStream(uri)?.use { input ->
+                        com.kingzcheung.xime.settings.ThemeImageImport.copyBounded(input, target, room)
                     }
-                    name
+                    when (copied) {
+                        true -> name to ""
+                        false -> null to if (room < com.kingzcheung.xime.settings.ThemeImageImport.MAX_FILE_BYTES)
+                            "背景图放不下了（分享进来的背景图最多一共 200 MB）" else "背景图太大（最多 30 MB）"
+                        null -> null to "背景图导入失败"
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "importThemeImage failed", e)
-                    null
+                    target.delete()
+                    null to "背景图导入失败"
                 }
             }
             launch(Dispatchers.Main) {
-                if (result == null) {
-                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(this@MainActivity, "背景图导入失败", Toast.LENGTH_LONG).show()
+                val (imported, reason) = result
+                if (imported == null) {
+                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(this@MainActivity, reason, Toast.LENGTH_LONG).show()
                 } else {
-                    copyThemeConfigTemplate(result)
+                    copyThemeConfigTemplate(imported)
                     com.kingzcheung.xime.ui.i18n.UiToast.makeText(
                         this@MainActivity,
-                        "背景图已导入 rime/themes/$result，配置模板已复制到剪贴板",
+                        "背景图已导入 rime/themes/$imported，配置模板已复制到剪贴板",
                         Toast.LENGTH_LONG,
                     ).show()
                 }

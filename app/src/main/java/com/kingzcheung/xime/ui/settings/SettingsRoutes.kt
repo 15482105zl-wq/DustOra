@@ -29,6 +29,7 @@ object SettingsRoutes {
     const val ReleaseNotes = "release_notes"
     const val LogViewer = "log_viewer"
     const val Feedback = "feedback"
+    const val StorageSpace = "storage_space"
     const val Handwriting = "handwriting_settings"
     const val InputMode = "input_mode"
     const val MoreSettings = "more_settings"

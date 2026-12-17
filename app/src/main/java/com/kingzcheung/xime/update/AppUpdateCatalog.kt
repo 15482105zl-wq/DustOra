@@ -95,6 +95,20 @@ object AppUpdateCatalog {
         parseVersion(candidate).isNotEmpty() && compareVersions(candidate, current) > 0
 
     /**
+     * 先查的那条线路（GitHub API 或静态清单，两条都只指 DustOra 仓库）给的最新版不比装着的新时，
+     * 还要再查另一条：静态清单只在发版后同步，同步晚了或漏了不能就报「已是最新」。两边都查到时取版本大的。
+     */
+    fun needsOtherSource(found: AppRelease?, current: String): Boolean = found == null || !isNewer(found.version, current)
+
+    /** 两边查到的里版本大的；同版本留先查的那边（它的线路对这台设备更快）。 */
+    fun <T> newerOf(first: Pair<AppRelease, T>?, second: Pair<AppRelease, T>?): Pair<AppRelease, T>? = when {
+        first == null -> second
+        second == null -> first
+        compareVersions(second.first.version, first.first.version) > 0 -> second
+        else -> first
+    }
+
+    /**
      * 发布列表里版本号最大的 Android 正式版。[full] 是否完整版（内置模型），[abis] 设备支持的架构，按偏好排序；
      * 安装包按这两项挑，找不到时退到 universal，再没有就只给发布页。同架构的另一种版本放在 [AppRelease.otherEdition]，
      * 用户想换（完整版换轻量版省空间，或反过来）时可以改下它。

@@ -86,6 +86,8 @@ fun ClipboardView(
     onOpenSearch: (() -> Unit)? = null,
     onTranslateText: ((String) -> Unit)? = null,
     phrases: Boolean = false,
+    /** 点记录下的一小块上屏：(那一段, 原来那条记录)；null 不画小块。 */
+    onSelectPart: ((String, String) -> Unit)? = null,
 ) {
     // Old tab 1 bookmarks now open the same pinned clipboard records.
     // 常用语（phrases = true）与剪贴板（phrases = false）是面板的两个页签，各自入口落在各自页上。
@@ -105,6 +107,7 @@ fun ClipboardView(
             onOpenSearch = onOpenSearch,
             onTranslateText = onTranslateText,
             phrases = phrases,
+            onSelectPart = onSelectPart,
             modifier = modifier.padding(bottom = bottomPaddingDp.dp))
     }
 }
@@ -245,8 +248,7 @@ internal fun LongPressMenuOverlay(
         val placeOnRight = (constraints.maxWidth - anchor.right) >= anchor.left
         androidx.compose.ui.layout.Layout(content = {
             Surface(
-                onClick = {},
-                modifier = Modifier.graphicsLayer {
+                Modifier.graphicsLayer {
                     val p = enterProgress.value
                     alpha = p
                     scaleX = 0.92f + 0.08f * p

@@ -126,12 +126,21 @@ internal fun ownPluginButtonIcon(buttonId: String): ImageVector? = when (buttonI
     else -> null
 }
 
-/** 按状态换图标的内置按钮：简繁开关按当前状态显示，其余用原图标。 */
-internal fun builtinStateIcon(button: com.kingzcheung.xime.keyboard.ToolbarButton, active: Boolean): ImageVector = button.icon
+/** 按状态换图标的内置按钮：全角满圆 / 半角月牙；深色模式开着是月亮、关着（浅色）是太阳。其余用原图标。 */
+internal fun builtinStateIcon(button: com.kingzcheung.xime.keyboard.ToolbarButton, active: Boolean): ImageVector = when (button) {
+    com.kingzcheung.xime.keyboard.ToolbarButton.FULL_SHAPE ->
+        if (active) com.kingzcheung.xime.keyboard.FullWidthIcon else button.icon
+    com.kingzcheung.xime.keyboard.ToolbarButton.DAY_NIGHT -> if (active) Icons.TwoTone.DarkMode else Icons.TwoTone.LightMode
+    else -> button.icon
+}
 
-/** 键盘上显示的名称：简繁开关按当前状态显示，其余按钮用原名称。 */
+/** 键盘上显示的名称：全角/半角、简繁、深色/浅色模式按当前状态显示，其余按钮用原名称。 */
 internal fun ToolbarButtonItem.stateLabel(active: Boolean): String = when {
+    this is ToolbarButtonItem.Builtin && button == com.kingzcheung.xime.keyboard.ToolbarButton.FULL_SHAPE ->
+        if (active) "全角" else "半角"
     this is ToolbarButtonItem.Builtin && button == com.kingzcheung.xime.keyboard.ToolbarButton.TRADITIONAL ->
         if (active) "繁体输入" else "简体输入"
+    this is ToolbarButtonItem.Builtin && button == com.kingzcheung.xime.keyboard.ToolbarButton.DAY_NIGHT ->
+        if (active) "深色模式" else "浅色模式"
     else -> label
 }

@@ -179,19 +179,45 @@ class InferenceClient(context: Context) {
         val requestId = tidyRequestSeq.incrementAndGet()
         val previous = activeTidyRequestId.getAndSet(requestId)
         if (previous != 0L) runCatching { requireService().tidyCancel(previous) }
-        return try {
-            kotlinx.coroutines.withTimeoutOrNull(timeoutMs.toLong()) {
-                withContext(Dispatchers.IO) { requireService().tidyText(modelPath, text, requestId) }
-            } ?: run {
-                runCatching { requireService().tidyCancel(requestId) }
-                null
-            }
-        } catch (e: DeadObjectException) {
-            invalidateBinding()
-            null
+        val startedAt = System.currentTimeMillis()
+        // binder 调用是阻塞的，协程取消打不断它：放单独的守护线程跑，结果用
+        // CompletableDeferred 接。超时（或调用方取消）时立刻发 tidyCancel 并返回 null，
+        // 不等那个线程——服务收到取消后自己停，线程随 binder 返回自然结束。
+        val result = kotlinx.coroutines.CompletableDeferred<String?>()
+        val svc = try {
+            requireService()
         } catch (e: Exception) {
             FileLogger.w(TAG, "tidyText failed, fallback to rules", e)
-            null
+            activeTidyRequestId.compareAndSet(requestId, 0L)
+            return null
+        }
+        Thread({
+            try {
+                result.complete(svc.tidyText(modelPath, text, requestId))
+            } catch (e: DeadObjectException) {
+                invalidateBinding()
+                result.complete(null)
+            } catch (e: Exception) {
+                FileLogger.w(TAG, "tidyText failed, fallback to rules", e)
+                result.complete(null)
+            }
+        }, "tidy-binder-$requestId").apply { isDaemon = true }.start()
+        return try {
+            val tidied = kotlinx.coroutines.withTimeoutOrNull(timeoutMs.toLong()) { result.await() }
+            if (tidied == null && !result.isCompleted) {
+                // 超时：立刻取消，不等阻塞线程。result 已完成但为 null 是服务自己回的空，不用取消。
+                runCatching { svc.tidyCancel(requestId) }
+                FileLogger.i(TAG, "tidyText timeout after ${System.currentTimeMillis() - startedAt}ms " +
+                    "(budget ${timeoutMs}ms, ${text.length} chars), cancelled, fallback to rules")
+            } else {
+                FileLogger.i(TAG, "tidyText done in ${System.currentTimeMillis() - startedAt}ms " +
+                    "(${text.length} chars, result ${if (tidied == null) "null" else "${tidied.length} chars"})")
+            }
+            tidied
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            runCatching { svc.tidyCancel(requestId) }
+            FileLogger.i(TAG, "tidyText cancelled after ${System.currentTimeMillis() - startedAt}ms, fallback to rules")
+            throw e
         } finally {
             activeTidyRequestId.compareAndSet(requestId, 0L)
         }

@@ -41,4 +41,16 @@ class RimeLogCleanupTest {
         }
         assertEquals(listOf(expired), FileLogger.rimeLogsToDelete(listOf(expired, fresh), now))
     }
+
+    @Test fun `FATAL崩溃日志留7天`() {
+        val dir = tmp.newFolder("logs3")
+        val now = 1_800_000_000_000L
+        val crash = File(dir, "rime.kime.localhost.u0_a321.log.FATAL.20261215-190000.1").apply {
+            writeText("f"); setLastModified(now - 3L * 24 * 60 * 60 * 1000)
+        }
+        val oldCrash = File(dir, "rime.kime.localhost.u0_a321.log.FATAL.20261210-190000.2").apply {
+            writeText("f"); setLastModified(now - LogRetention.CRASH_RETENTION_MS - 1)
+        }
+        assertEquals(listOf(oldCrash), FileLogger.rimeLogsToDelete(listOf(crash, oldCrash), now))
+    }
 }

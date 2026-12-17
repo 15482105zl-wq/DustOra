@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,13 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.twotone.OpenInNew
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.twotone.BugReport
 import androidx.compose.material.icons.twotone.Code
 import androidx.compose.material.icons.twotone.Description
@@ -44,32 +36,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.BuildConfig
-import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.theme.MaterialLevel
 import com.kingzcheung.xime.ui.theme.VisualStyles
 import com.kingzcheung.xime.ui.theme.visualMaterial
 import com.kingzcheung.xime.update.AppUpdateCatalog
-import com.kingzcheung.xime.platform.AndroidPlatform
 
 data class LicenseItem(
     val name: String,
@@ -81,8 +64,6 @@ object AppInfo {
     val versionName: String = BuildConfig.VERSION_NAME
     val versionCode: Int = BuildConfig.VERSION_CODE
     val gitHash: String = BuildConfig.GIT_HASH
-    
-    val deviceModel: String = AndroidPlatform.deviceLabel
     
     val dependencies = listOf(
         LicenseItem(
@@ -237,10 +218,9 @@ fun AboutContent(
     onNavigateToReleaseNotes: () -> Unit = {},
     onNavigateToLogViewer: () -> Unit = {},
     onNavigateToFeedback: () -> Unit = {},
-    onNavigateToHandwritingCapture: () -> Unit = {},
+    onNavigateToStorageSpace: () -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
-    val context = LocalContext.current
     
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -368,7 +348,7 @@ fun AboutContent(
                 AboutSettingsRow(
                     icon = Icons.TwoTone.Feedback,
                     title = "问题反馈",
-                    subtitle = "提交 GitHub Issue 或导出脱敏诊断包",
+                    subtitle = "记录问题日志，导出脱敏诊断包发给作者",
                     onClick = onNavigateToFeedback
                 )
                 HorizontalDivider(
@@ -379,8 +359,19 @@ fun AboutContent(
                 AboutSettingsRow(
                     icon = Icons.TwoTone.BugReport,
                     title = "日志查看器",
-                    subtitle = "查看或导出本机运行与崩溃日志",
+                    subtitle = "查看或导出本机日志（普通日志保留 24 小时，崩溃日志保留 7 天）",
                     onClick = onNavigateToLogViewer
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+                AboutSettingsRow(
+                    icon = Icons.TwoTone.Storage,
+                    title = "存储空间",
+                    subtitle = "查看数据目录占用，清理缓存、日志与模型",
+                    onClick = onNavigateToStorageSpace
                 )
             }
 
@@ -519,7 +510,7 @@ fun PrivacyPolicyContent(
 
                         PrivacySection(
                             title = "本地处理与存储",
-                            content = "日常打字、词库、个人调频、手写识别、滑行输入与离线语音识别均在设备本地运行。设置、用户词库、短语与剪贴板历史默认仅保存在本机，备份文件仅导出至您手动选择的路径。"
+                            content = "日常打字、词库、个人调频、手写识别、滑行输入、离线语音识别与拍照识字均在设备本地运行。设置、用户词库、短语与剪贴板历史默认仅保存在本机，备份文件仅导出至您手动选择的路径。您可随时在「存储空间」中查看并按项清理本地数据。"
                         )
 
                         PrivacySection(
@@ -539,7 +530,7 @@ fun PrivacyPolicyContent(
 
                         PrivacySection(
                             title = "诊断反馈",
-                            content = "「问题反馈」与「记录日志」仅在您手动开启时记录运行状态，按键与输入正文在落盘前即做脱敏替换；日志默认仅存于本机，只有在您主动分享诊断文件或跳转提交 GitHub Issue 时才会对外发出。日常输入原文绝不自动上传。"
+                            content = "「问题反馈」与「记录日志」仅在您手动开启时记录运行状态，按键与输入正文在落盘前即做脱敏替换；日志默认仅存于本机，只有在您主动分享诊断文件或跳转提交 GitHub Issue 时才会对外发出。日常输入原文绝不自动上传。保留期限：普通运行日志保留 24 小时，崩溃日志与没提交的反馈片段保留 7 天，超过自动删除。"
                         )
 
                         PrivacySection(
@@ -549,7 +540,7 @@ fun PrivacyPolicyContent(
 
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "更新日期：2026年12月13日",
+                            text = "更新日期：2026年12月18日",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -656,40 +647,6 @@ fun LicensesContent(
                     }
                 }
             }
-        }
-    }
-}
-@Composable
-private fun AboutLinkCard(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .visualMaterial(VisualStyles.current, 12.dp, level = MaterialLevel.RAISED)
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.width(12.dp))
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
 }
