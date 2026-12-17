@@ -26,10 +26,10 @@ class NightMechThemeTest {
         assertEquals(Color.White, theme.keyBgLight)
         assertTrue("白键帽比灰机身亮，分得清",
             theme.keyBgLight.luminance() - theme.keyboardBgLight.luminance() > 0.15f)
-        assertEquals("功能键同白键帽（boss 白天 v3）", Color.White, theme.specialKeyLight)
+        assertEquals("功能键改灰（boss 2026-12-17 改色模板）", Color(0xFFBFC4CA), theme.specialKeyLight)
         assertTrue("确定键是青色", theme.enterKeyLight!!.green > theme.enterKeyLight!!.red + 0.2f &&
             theme.enterKeyLight!!.blue > theme.enterKeyLight!!.green)
-        assertTrue(contrast(theme.keyTextColorLight, theme.keyBgLight) >= 2.8f)
+        assertTrue(contrast(theme.keyTextColorLight, theme.keyBgLight) >= 4.5f)
         assertTrue(contrast(theme.specialKeyTextColorLight!!, theme.specialKeyLight!!) >= 2.8f)
         assertEquals(Color.White, theme.enterKeyTextColorLight)
         assertTrue(contrast(theme.candidateTextColorLight!!, theme.candidateBarBgLight) >= 2.8f)
@@ -39,7 +39,7 @@ class NightMechThemeTest {
         assertTrue("机身近黑", theme.keyboardBgDark.luminance() < 0.02f)
         assertTrue("键帽比底亮一档，不再全黑一片",
             theme.keyBgDark.luminance() > theme.keyboardBgDark.luminance())
-        assertTrue("功能键比字母键暗一档", theme.specialKeyDark!!.luminance() < theme.keyBgDark.luminance())
+        assertTrue("夜里功能键提亮分得清", theme.specialKeyDark!!.luminance() > theme.keyboardBgDark.luminance())
         assertTrue("确定键是青色", theme.enterKeyDark!!.green > theme.enterKeyDark!!.red + 0.15f)
         assertTrue(contrast(theme.keyTextColorDark, theme.keyBgDark) >= 4.5f)
         assertTrue(contrast(theme.specialKeyTextColorDark!!, theme.specialKeyDark!!) >= 4.5f)
@@ -55,8 +55,9 @@ class NightMechThemeTest {
         assertEquals(3f, light!!.elevationDp, 0f)
         assertEquals(3f, dark!!.elevationDp, 0f)
         val lightSide = crispShadowColor(theme.keyBgLight, light)
-        assertTrue("浅色横杠是亮青",
-            lightSide.green > lightSide.red + 0.3f && lightSide.blue > lightSide.green)
+        assertTrue("浅色侧壁是灰的",
+            kotlin.math.abs(lightSide.red - lightSide.green) < 0.08f &&
+            kotlin.math.abs(lightSide.green - lightSide.blue) < 0.08f)
         val darkGlow = crispShadowColor(theme.keyBgDark, dark)
         assertTrue("深色键脚是青光", darkGlow.green > darkGlow.red + 0.15f &&
             darkGlow.blue > darkGlow.green)

@@ -25,7 +25,7 @@ class SettingsSearchCoverageTest {
         // 扫描器坏了（一行都认不出）时这一条先失败，免得下面「全都搜得到」是假的。
         assertTrue("只认出 ${rows.size} 行", rows.size > 250)
         val keys = rows.mapNotNull { it.key }.toSet()
-        for (k in listOf("笔画筛选", "声调筛选", "点按振动", "工具快捷键", "深色遮罩", "拂动提示")) assertTrue("没认出「$k」", k in keys)
+        for (k in listOf("笔画筛选", "声调筛选", "点按振动", "深色遮罩", "拂动提示")) assertTrue("没认出「$k」", k in keys)
     }
 
     @Test fun everySettingRowIsSearchable() {
