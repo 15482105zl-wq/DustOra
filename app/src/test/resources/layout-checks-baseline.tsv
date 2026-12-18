@@ -7,7 +7,7 @@
 contacts/ContactSuggestions.kt	5	编码换算+待迁移	联系人编码按键换（九键数字、14 键大写、自建合并键代表字母）；17/18 键没有换码，只按全拼查
 keyboard/KeyboardPanelLaunch.kt	6	设置页	设置页预览挑示例键盘（字母/小键盘/双拼）
 model/SetupGuide.kt	4	设置页	新手引导按键盘给说明
-rime/PinyinEditBuffer.kt	2	编码换算	九键编码显示；14 键代表字母分组（电脑 main 12-07 新合入）
+rime/PinyinEditBuffer.kt	3	编码换算；2.0.20 改词对光标按布局换算 +1	九键编码显示；14 键代表字母分组（电脑 main 12-07 新合入）
 rime/RimeConfigHelper.kt	1	布局专属	手写方案不走引擎
 rime/RimeEngine.kt	4	编码换算	九键、14 键、合并键的编码条读音
 rime/T9DisplayHelper.kt	1	编码换算	九键双拼显示

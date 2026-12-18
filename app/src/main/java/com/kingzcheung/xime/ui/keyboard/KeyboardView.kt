@@ -2695,7 +2695,6 @@ fun KeyboardView(
                             viewModel.setCandidatePageExpanded(false)
                         },
                         onRailPinyinSelect = { index ->
-                            onHapticFeedback?.invoke()
                             if (sentenceEdit != null) {
                                 val owner = sentenceEdit
                                 val option = sentenceOptions.getOrNull(index).takeIf { sentenceWordsCode == sentenceCode }
