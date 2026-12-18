@@ -34,6 +34,6 @@ class AssociationChainStopTest {
         assertTrue(router.contains("withEditor { selectAssociation(0) }"))
         assertEquals(1, Regex("chained = true").findAll(router).count())
         val service = File(root, "app/src/main/java/com/kingzcheung/xime/service/XimeInputMethodService.kt").readText()
-        assertTrue(service.contains("override fun commitText(text: String) {\n        commitTextAndPredict(text, isPaste = false)\n"))
+        assertTrue(service.contains("override fun commitText(text: String) {\n        if (directBootLocked) return\n        commitTextAndPredict(text, isPaste = false)\n"))
     }
 }
