@@ -2,7 +2,11 @@ package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.ui.theme.XimeTheme
 import org.junit.Assert.assertEquals
@@ -22,6 +26,7 @@ class QuickSettingsHomeTest {
         var route: String? = null
         rule.setContent {
             XimeTheme {
+              Box(Modifier.size(420.dp, 2600.dp)) {
                 SettingsMainContent(
                     onNavigateToSchema = {}, onNavigateToTheme = {}, onNavigateToKeyEffect = {},
                     onNavigateToLayoutDisplay = {}, onNavigateToDictionary = {},
@@ -29,13 +34,14 @@ class QuickSettingsHomeTest {
                     onNavigateToSpeechToText = {}, onNavigateToAbout = {},
                     onNavigateToRoute = { route = it },
                 )
+              }
             }
         }
         // 首页有每 0.5 秒刷新状态的循环，手动推进时钟免得等不到空闲。
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1000)
         // 高屏下整页都组合出来，直接点；滚动等空闲会被首页 0.5 秒刷新循环拖住。
-        rule.onNodeWithTag("simple-row:快速设置").fetchSemanticsNode()
+        rule.onNodeWithTag("simple-row:快速设置", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsActions.OnClick].action?.invoke()
         assertEquals(SettingsRoutes.SetupGuide, route)
     }
