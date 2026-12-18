@@ -53,6 +53,7 @@ internal fun pendingUpdate(state: AppUpdateState): AppRelease? = when (state) {
     is AppUpdateState.Available -> state.release
     is AppUpdateState.Downloading -> state.release
     is AppUpdateState.ReadyToInstall -> state.release
+    is AppUpdateState.Failed -> state.release
     else -> null
 }
 
@@ -131,6 +132,23 @@ internal fun AppUpdateSection() {
                 }
             },
         )
+        (state as? AppUpdateState.Failed)?.let { failed ->
+            failed.detail?.let { detail ->
+                Text(detail, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 56.dp, end = 16.dp))
+            }
+            Row(modifier = Modifier.padding(start = 48.dp)) {
+                TextButton(onClick = {
+                    failed.release?.let { prompt.startDownload(context, uriHandler, it) }
+                        ?: AppUpdater.check(context)
+                }) { Text("重试") }
+                TextButton(onClick = {
+                    uriHandler.openUri(failed.release?.pageUrl ?: AppUpdateCatalog.RELEASES_PAGE)
+                }) { Text("打开发布页") }
+                TextButton(onClick = { AppUpdater.dismissFailure() }) { Text("关闭") }
+            }
+        }
         // 有新版时也可以改下另一种版本（完整版换轻量版省空间，或反过来）。两种包包名、签名相同，覆盖安装不丢数据。
         (state as? AppUpdateState.Available)?.release?.takeIf { it.asset != null && it.otherEdition != null }?.let { release ->
             val other = release.otherEdition!!
@@ -277,25 +295,42 @@ private fun AppUpdateNotesDialog(release: AppRelease, onUpdate: () -> Unit, onLa
  * 设置首页顶上的新版本提示。查到新版本时点了先看更新内容，在弹窗里选更新；正在下或已下好时点了去关于页。
  */
 @Composable
-internal fun AppUpdateHomeNotice(state: AppUpdateState, release: AppRelease, onShowNotes: () -> Unit, onOpenAbout: () -> Unit) {
+internal fun AppUpdateHomeNotice(
+    state: AppUpdateState, release: AppRelease, onShowNotes: () -> Unit, onOpenAbout: () -> Unit,
+    onRetry: () -> Unit = {}, onOpenReleasePage: () -> Unit = {}, onCloseFailure: () -> Unit = {},
+) {
     val summary = remember(release) { release.notes.firstOrNull()?.let { ReleaseNoteMarkdown.summary(it.markdown, maxChars = 40) }.orEmpty() }
     val subtitle = when (state) {
         is AppUpdateState.Downloading ->
             if (state.total > 0) "下载进度 ${(state.downloaded * 100 / state.total).coerceIn(0, 100)}%，点击前往「关于」查看"
             else "正在下载，点击前往「关于」查看"
         is AppUpdateState.ReadyToInstall -> "下载完成，点击前往「关于」安装"
+        is AppUpdateState.Failed -> state.message
         else -> if (summary.isNotEmpty()) "新内容：$summary" else "当前版本 ${BuildConfig.VERSION_NAME}，点击查看更新内容"
     }
     SettingsSection(title = "版本更新") {
         SettingsItem(
             icon = Icons.TwoTone.SystemUpdate,
-            title = "DustOra ${release.version} 可以更新",
+            title = if (state is AppUpdateState.Failed) "DustOra ${release.version} 更新失败"
+                else "DustOra ${release.version} 可以更新",
             subtitle = subtitle,
-            status = "新版本",
-            statusTone = SettingsStatusTone.OK,
+            status = if (state is AppUpdateState.Failed) "失败" else "新版本",
+            statusTone = if (state is AppUpdateState.Failed) SettingsStatusTone.WARNING else SettingsStatusTone.OK,
             onClick = if (state is AppUpdateState.Available) onShowNotes else onOpenAbout,
             showArrow = true,
         )
+        (state as? AppUpdateState.Failed)?.let { failed ->
+            failed.detail?.let { detail ->
+                Text(detail, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 56.dp, end = 16.dp))
+            }
+            Row(modifier = Modifier.padding(start = 48.dp)) {
+                TextButton(onClick = onRetry) { Text("重试") }
+                TextButton(onClick = onOpenReleasePage) { Text("打开发布页") }
+                TextButton(onClick = onCloseFailure) { Text("关闭") }
+            }
+        }
     }
 }
 

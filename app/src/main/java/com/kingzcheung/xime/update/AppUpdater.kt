@@ -38,7 +38,7 @@ sealed interface AppUpdateState {
     data class Available(val release: AppRelease) : AppUpdateState
     data class Downloading(val release: AppRelease, val downloaded: Long, val total: Long) : AppUpdateState
     data class ReadyToInstall(val release: AppRelease, val file: File) : AppUpdateState
-    data class Failed(val message: String, val release: AppRelease?) : AppUpdateState
+    data class Failed(val message: String, val release: AppRelease?, val detail: String? = null) : AppUpdateState
 }
 
 /**
@@ -348,7 +348,7 @@ object AppUpdater {
                 throw e
             } catch (e: Exception) {
                 FileLogger.w(TAG, "检查更新失败：${e.message}")
-                if (manual) _state.value = AppUpdateState.Failed(failureText(e), null)
+                if (manual) _state.value = failedState(app, e, UpdateFailureStage.CHECK, null)
                 // 自动检查失败不打扰，但别等满一天：把上次检查时间往前挪，
                 // 1 小时后下次打开键盘/设置就再试（isAutoCheckDue 按一天节流算）。
                 else prefs(app).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis() - (AUTO_INTERVAL_MS - 60L * 60 * 1000)).apply()
@@ -442,9 +442,14 @@ object AppUpdater {
                 throw e
             } catch (e: Exception) {
                 FileLogger.w(TAG, "下载更新失败：${e.message}")
-                _state.value = AppUpdateState.Failed(failureText(e), release)
+                _state.value = failedState(app, e, UpdateFailureStage.DOWNLOAD, release)
             }
         }
+    }
+
+    /** 用户点了失败提示的「关闭」：清掉失败状态，回到未检查；下次手动检查照常。 */
+    fun dismissFailure() {
+        if (_state.value is AppUpdateState.Failed) _state.value = AppUpdateState.Idle
     }
 
     fun cancelDownload() {
@@ -576,17 +581,30 @@ object AppUpdater {
         }
     }
 
-    private fun failureText(error: Throwable): String {
+    /**
+     * 失败状态：网络类失败按当前网络给建议（Wi-Fi 换移动数据、移动数据连 Wi-Fi、
+     * 判断不出或开着 VPN 只写通用一句），大小读实际安装包；存储不够、校验不过
+     * 这类和网络无关的照旧写明原因。检查失败绝不显示成「已是最新」。
+     */
+    private fun failedState(
+        context: Context,
+        error: Throwable,
+        stage: UpdateFailureStage,
+        release: AppRelease?,
+    ): AppUpdateState.Failed {
         val chain = generateSequence(error) { it.cause }.take(8).toList()
         val text = chain.mapNotNull { it.message }.joinToString(" ")
         return when {
-            chain.any { it is java.net.UnknownHostException || it is java.net.ConnectException ||
-                it is java.net.SocketTimeoutException || it is javax.net.ssl.SSLException } ->
-                "连不上 GitHub，请检查网络后重试，或点上面的「查看最新版本」在浏览器里下载"
-            "rate-limited" in text -> "GitHub 暂时限制了查询次数，过一会儿再试"
-            "ENOSPC" in text || "No space left" in text -> "存储空间不够，清理一些空间后重试"
-            "校验失败" in text || "不完整" in text -> "下载的安装包不完整，请重试"
-            else -> "失败：${chain.firstNotNullOfOrNull { it.message } ?: "未知原因"}"
+            "ENOSPC" in text || "No space left" in text ->
+                AppUpdateState.Failed("存储空间不够，清理一些空间后重试", release)
+            "校验失败" in text || "不完整" in text ->
+                AppUpdateState.Failed("下载的安装包不完整，请重试", release)
+            else -> {
+                val advice = updateFailureAdvice(
+                    updateNetworkKind(context), stage, release?.asset?.sizeBytes ?: 0L, error,
+                )
+                AppUpdateState.Failed(advice.message, release, advice.detail)
+            }
         }
     }
 }

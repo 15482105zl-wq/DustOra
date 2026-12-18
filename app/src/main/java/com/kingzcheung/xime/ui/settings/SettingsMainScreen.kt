@@ -181,10 +181,14 @@ fun SettingsMainContent(
                 }
                 ?.let { release ->
                     item {
+                        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                         AppUpdateHomeNotice(
                             updateState, release,
                             onShowNotes = { updatePrompt.notesFor = release },
                             onOpenAbout = onNavigateToAbout,
+                            onRetry = { updatePrompt.startDownload(context, uriHandler, release) },
+                            onOpenReleasePage = { uriHandler.openUri(release.pageUrl) },
+                            onCloseFailure = { com.kingzcheung.xime.update.AppUpdater.dismissFailure() },
                         )
                     }
                 }
@@ -247,6 +251,8 @@ fun SettingsMainContent(
             item { HomeFeedbackCard() }
             item {
                 SettingsGlassCard {
+                    SimpleRow("快速设置", subtitle = "按手机性能推荐设置，常用选项一页看完；改之前先给你看", anchor = "快速设置") { onNavigateToRoute(SettingsRoutes.SetupGuide) }
+                    SimpleDivider()
                     SimpleRow("语音", subtitle = "说话打字、高准确、标点都在里面", anchor = "语音") { onNavigateToRoute(SettingsRoutes.SimpleVoice) }
                     SimpleDivider()
                     SimpleRow("键盘", subtitle = "九键全键手写、简繁、模糊音", anchor = "键盘") { onNavigateToRoute(SettingsRoutes.SimpleKeyboard) }

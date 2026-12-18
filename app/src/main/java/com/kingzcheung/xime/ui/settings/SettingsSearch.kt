@@ -195,7 +195,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("扩展", more, SettingsRoutes.Market, "扩展 插件 模型 输入方案 插件市场 下载 已安装 导入", anchor = null),
         page("其他设置", more, SettingsRoutes.Other, "其他 更多 界面语言 显示语言 Language"),
         SettingsSearchEntry("界面语言", other, SettingsRoutes.Other, "界面语言 显示语言 语言 中文 英文 English Language 设置语言 菜单语言"),
-        page("按设备推荐配置", more, SettingsRoutes.SetupGuide, "推荐 自动 检测 手机 平板 配置 引导 向导 不会设置 不懂 省空间 删模型 体积 太大 占空间 语音模型 整句模型 词组模型 九键模型 怎么选 打字习惯 全拼 双拼 小鹤 自然码 微软双拼 五笔 模糊音 平翘舌 前后鼻音 字幕"),
+        SettingsSearchEntry("快速设置", main, SettingsRoutes.Main, "快速设置 按设备推荐配置 推荐配置 更多配置 向导 引导 滑行 角标 字号 玻璃 声音 振动 推荐 自动 检测 手机 平板 配置 不会设置 不懂 省空间 删模型 体积 太大 占空间 语音模型 整句模型 词组模型 九键模型 怎么选 打字习惯 全拼 双拼 小鹤 自然码 微软双拼 五笔 模糊音 平翘舌 前后鼻音 字幕", anchor = "快速设置"),
         page("关于 DustOra", more, SettingsRoutes.About, "版本 开发者 联系 许可 检查更新 最新版本 源代码 更新内容"),
         // 输入 › 语言与方案
         SettingsSearchEntry("语言键切换方式", languages, "languages", "语言键 切换语言 中英切换 循环切换 指定语言 英文 地球键 点按语言键"),

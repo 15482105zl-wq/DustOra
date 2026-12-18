@@ -182,7 +182,39 @@ internal fun KeyboardUpdatePromptCard(
                 )
             }
             Spacer(Modifier.height(14.dp))
-            if (confirmMetered) {
+            if (state is AppUpdateState.Failed && !confirmMetered) {
+                Row(Modifier.fillMaxWidth().testTag("keyboard-update-prompt-failed-buttons"),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = {
+                            if (release.asset != null) {
+                                if (isMeteredNetwork()) confirmMetered = true else onDownload()
+                            } else onOpenReleasePage()
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            .testTag("keyboard-update-prompt-retry"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = readableThemeText(
+                                MaterialTheme.colorScheme.onPrimary, MaterialTheme.colorScheme.primary),
+                        ),
+                    ) { Text("重试", maxLines = 1) }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = onOpenReleasePage,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                            .testTag("keyboard-update-prompt-release-page"),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("打开发布页", color = cardColors.text, maxLines = 1) }
+                    Spacer(Modifier.width(4.dp))
+                    TextButton(
+                        onClick = onSnooze,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                            .testTag("keyboard-update-prompt-close"),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("关闭", color = cardColors.text.copy(alpha = .75f), maxLines = 1) }
+                }
+            } else if (confirmMetered) {
                 val sizeMb = release.asset?.sizeBytes?.takeIf { it > 0 }
                     ?.let { "约 ${(it + 512 * 1024) / (1024 * 1024)}MB" } ?: "约 194MB"
                 Text(
@@ -287,7 +319,7 @@ private fun updatePromptBody(state: AppUpdateState, release: AppRelease): String
         "已下载 $percent%，下好后点「立即安装」。"
     }
     is AppUpdateState.ReadyToInstall -> "点「立即安装」在系统界面确认安装，设置和数据保留。"
-    is AppUpdateState.Failed -> state.message
+    is AppUpdateState.Failed -> state.message + (state.detail?.let { "\n$it" } ?: "")
     else -> releaseNotesExcerpt(release)
         ?: "在应用内直接更新即可，无需卸载，设置和数据保留。"
 }
