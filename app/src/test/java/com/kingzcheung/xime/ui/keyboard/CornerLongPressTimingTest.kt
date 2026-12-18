@@ -400,7 +400,7 @@ class CornerLongPressTimingTest {
         val nonCorner = KeyboardInputPreferences(
             symbolInputMode = SymbolInputMode.SWIPE_UP,
             symbolLongPressSeconds = delaySeconds,
-            keySlides = KeySlides.single(t9 = KeySlide.CURSOR),
+            keySlides = KeySlides(t9 = KeySlide.CURSOR),
         ).withLegacyFromSlides().forSlideKeyboard(SlideKeyboard.T9)
         checkNine(nonCorner)
 

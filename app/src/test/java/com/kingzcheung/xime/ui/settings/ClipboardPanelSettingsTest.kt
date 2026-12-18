@@ -145,7 +145,7 @@ class ClipboardPanelSettingsTest {
     /** 剪贴板文字大小原本为特大（150）时，点选标准（100）后应立即持久化，退出再进不再退回特大。 */
     @Test fun textSizeTapSavesToPrefsFromExtraLarge() {
         prefs.edit().clear().putInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 150).commit()
-        rule.setContent { XimeTheme(darkTheme = false) { ClipboardPanelSettingsContent(onBack = {}, onNavigateToGroups = {}) } }
+        rule.setContent { XimeTheme(darkTheme = false) { ClipboardPanelSettingsContent(onBack = {}) } }
         rule.onNodeWithTag("clipboard-card-text").performScrollTo()
             .performTouchInput { click(Offset(width * 0.04f, centerY)) }
         rule.waitForIdle()
