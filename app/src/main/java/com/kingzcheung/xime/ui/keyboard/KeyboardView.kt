@@ -2718,7 +2718,6 @@ fun KeyboardView(
                             }
                         },
                         onCommitText = { text ->
-                            onHapticFeedback?.invoke()
                             if (customRailSymbols != null) {
                                 // 九键/笔画左栏符号：与键盘本体左栏同路径（onKeyPress，
                                 // 由 rime punctuator 决定顶屏/上屏行为）
