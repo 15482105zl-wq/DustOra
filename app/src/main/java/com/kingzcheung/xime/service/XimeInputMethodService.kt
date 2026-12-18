@@ -3049,6 +3049,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     /** 用户点了应用的输入框（框架只对会报点击的输入框调用）：翻译栏开着就把输入还给应用。 */
     @Deprecated("Deprecated in Java")
     override fun onViewClicked(focusChanged: Boolean) {
+        if (directBootLocked) { super.onViewClicked(focusChanged); return }
         @Suppress("DEPRECATION")
         super.onViewClicked(focusChanged)
         setLiveBarFocus(false)
@@ -3274,6 +3275,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     private fun ensureClipboardManagerInitialized() {
+        if (directBootLocked) return
         if (!::clipboardManager.isInitialized) {
             Log.d(TAG, "ensureClipboardManagerInitialized: Initializing clipboard manager synchronously")
             try {
@@ -4563,6 +4565,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     // ── ActionExecutor 实现 ──
 
     override fun performEditorMenuAction(actionId: Int) {
+        if (directBootLocked) { super.performEditorMenuAction(actionId); return }
         when (actionId) {
             android.R.id.undo, android.R.id.redo ->
                 editorConnection()?.let { sendUndoShortcut(it, redo = actionId == android.R.id.redo) }
@@ -5506,6 +5509,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun sendKeyEvent(keyCode: Int) {
+        if (directBootLocked) return
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
             schemaController.moveEditorCursorVertical(if (keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
             return
@@ -5516,6 +5520,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun executeCommand(name: String) {
+        if (directBootLocked) return
         when (name) {
             "clear_composition" -> {
                 keyRouter.postRimeJob {
@@ -5607,6 +5612,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun repeatLastInput() {
+        if (directBootLocked) return
         val lastText = predictionManager.lastCommittedText
         if (lastText.isNotEmpty()) {
             currentInputConnection?.commitText(lastText, 1)
@@ -5614,6 +5620,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun dispatchKey(key: String) {
+        if (directBootLocked) return
         // 与物理键盘 onKeyDown 同一入口：handleKeyPress 内部自行调度到 key-processing 线程
         keyRouter.handleKeyPress(key, false)
     }
@@ -6079,6 +6086,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      */
     override fun getCurrentInputConnection(): InputConnection? {
         val base = super.getCurrentInputConnection() ?: return null
+        if (directBootLocked) { synchronized(trackedConnectionLock) { trackedConnection = null }; return if (base is TrackedInputConnection) base.base else base }
         if (base is TrackedInputConnection) return if (TrackedInputConnection.wantsRaw) base.base else base
         if (TrackedInputConnection.wantsRaw) return base
         synchronized(trackedConnectionLock) {
@@ -6299,7 +6307,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         if (directBootLocked && !promoteFromDirectBootIfUnlocked("onConfigurationChanged", rebindActiveEditor = true)) {
-            super.onConfigurationChanged(newConfig)
+            TrackedInputConnection.withRawConnection { super.onConfigurationChanged(newConfig) }
             directBootInputView?.onConfigurationUpdated(newConfig)
             applyDirectBootWindowBarColors()
             return
@@ -8114,6 +8122,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal val candidateTransform = CandidateTransformCoordinator(this)
 
     override fun commitText(text: String) {
+        if (directBootLocked) return
         commitTextAndPredict(text, isPaste = false)
     }
 

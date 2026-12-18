@@ -27,6 +27,7 @@ import com.kingzcheung.xime.model.SetupFacts
 import com.kingzcheung.xime.model.SetupGuidePlanner
 import com.kingzcheung.xime.model.VoiceUse
 import com.kingzcheung.xime.speech.SpeechModelCatalog
+import com.kingzcheung.xime.ui.settings.AdvancedSettingsContent
 import com.kingzcheung.xime.ui.settings.SettingsMainContent
 import com.kingzcheung.xime.ui.settings.SetupGuideContent
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
@@ -95,5 +96,22 @@ class SettingsFontScaleTest {
         }
         rule.waitForIdle()
         rule.onNodeWithText("按推荐设置").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun advancedAtFontScale15() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        KeyboardThemes.initFromConfig(context)
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                XimeTheme(darkTheme = false, settingsMint = true, followSystemFontScale = true) {
+                    Box(Modifier.width(400.dp).fillMaxHeight()) {
+                        AdvancedSettingsContent(onBack = {}, onNavigateToRoute = {})
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("语音转文本、口水词、纠错、屏蔽外放音、本地模型").assertIsDisplayed()
+        rule.onNodeWithText("AI 改写、翻译、插件、性能与省电、界面语言、关于").performScrollTo().assertIsDisplayed()
     }
 }

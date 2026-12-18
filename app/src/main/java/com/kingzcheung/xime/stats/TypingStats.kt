@@ -39,6 +39,7 @@ object TypingStats {
 
     /** 输入法服务和设置页启动时调用；读盘在后台线程。 */
     fun init(context: Context) {
+        if (!com.kingzcheung.xime.platform.DirectBoot.isUserUnlocked(context)) return
         if (appContext != null) return
         val app = context.applicationContext
         appContext = app

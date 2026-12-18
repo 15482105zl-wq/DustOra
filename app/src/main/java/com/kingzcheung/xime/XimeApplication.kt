@@ -30,11 +30,15 @@ class XimeApplication : Application(), ImageLoaderFactory {
                     .maxSizeBytes(16 * 1024 * 1024)
                     .build()
             }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(com.kingzcheung.xime.platform.DirectBoot.storageContext(this).cacheDir.resolve("coil_cache"))
-                    .maxSizeBytes(32L * 1024 * 1024)
-                    .build()
+            .apply {
+                if (com.kingzcheung.xime.platform.DirectBoot.isUserUnlocked(this@XimeApplication)) {
+                    diskCache {
+                        DiskCache.Builder()
+                            .directory(cacheDir.resolve("coil_cache"))
+                            .maxSizeBytes(32L * 1024 * 1024)
+                            .build()
+                    }
+                }
             }
             .build()
     }
@@ -64,7 +68,7 @@ class XimeApplication : Application(), ImageLoaderFactory {
                 // 「问题反馈」正在录：把录制队列写完；一直记着时留个记号，下次打开主进程存下这一段。
                 com.kingzcheung.xime.feedback.FeedbackRecorder.flushNow()
                 com.kingzcheung.xime.feedback.FeedbackRecorder.noteCrash(thread.name, throwable)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
             defaultHandler?.uncaughtException(thread, throwable)
         }
@@ -124,7 +128,7 @@ class XimeApplication : Application(), ImageLoaderFactory {
         }
         com.kingzcheung.xime.feedback.Feedbacks.init(this)
         // 先于任何下载、导入和词库准备列出上次中断的残留，后台删除。
-        com.kingzcheung.xime.settings.StorageHousekeeping.sweepAtStartup(this, applicationScope)
+        applicationScope.launch { com.kingzcheung.xime.settings.StorageHousekeeping.sweepAtStartup(this@XimeApplication, applicationScope) }
         com.kingzcheung.xime.model.DeviceDefaults.initialize(this)
         // 网上模型目录存在本机的那份（没联网读过时没有，不花时间）：先于词库准备、自动更新认出已换上的新版模型。
         runCatching { com.kingzcheung.xime.model.ModelManager.loadCachedRemote(this) }
@@ -132,12 +136,13 @@ class XimeApplication : Application(), ImageLoaderFactory {
         com.kingzcheung.xime.update.AppUpdater.init(this)
         com.kingzcheung.xime.ui.theme.VisualStyles.current = SettingsPreferences.getVisualStyle(this)
         com.kingzcheung.xime.ui.theme.KeyShapes.current = SettingsPreferences.getKeyShape(this)
-        try {
-            // 桌面图标固定一个入口：旧版切换过图标的升级用户，启动时只留默认入口。
-            com.kingzcheung.xime.ui.theme.LauncherIcons.ensureDefaultEntry(this)
-        } catch (e: RuntimeException) {
-            // A launcher failure must not prevent typing.
-            FileLogger.e(TAG, "Unable to migrate launcher icon", e)
+        applicationScope.launch {
+            try {
+                // 桌面图标固定一个入口：旧版切换过图标的升级用户，启动时只留默认入口。
+                com.kingzcheung.xime.ui.theme.LauncherIcons.ensureDefaultEntry(this@XimeApplication)
+            } catch (e: RuntimeException) {
+                FileLogger.e(TAG, "Unable to migrate launcher icon", e)
+            }
         }
         AppFonts.initialize(this)
 

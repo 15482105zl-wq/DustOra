@@ -26,6 +26,7 @@ object AssociationManager {
     }
     
     suspend fun initialize(ctx: Context): Boolean {
+        if (!com.kingzcheung.xime.platform.DirectBoot.isUserUnlocked(ctx)) return false
         val token = generation.get()
         if (fusionEngine != null) return true
         return withContext(Dispatchers.IO) {

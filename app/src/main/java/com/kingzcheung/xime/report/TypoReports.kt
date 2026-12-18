@@ -49,6 +49,7 @@ object TypoReports {
     val list: StateFlow<List<TypoReport>> = _list
 
     fun init(context: Context) {
+        if (!com.kingzcheung.xime.platform.DirectBoot.isUserUnlocked(context)) return
         if (appContext != null) return
         val app = context.applicationContext ?: context
         appContext = app

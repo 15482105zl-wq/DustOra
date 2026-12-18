@@ -27,8 +27,8 @@ object DirectBoot {
     fun isUserUnlocked(context: Context): Boolean {
         unlockedOverrideForTest?.let { return it }
         return runCatching {
-            context.getSystemService(UserManager::class.java)?.isUserUnlocked ?: true
-        }.getOrDefault(true)
+            context.getSystemService(UserManager::class.java)?.isUserUnlocked ?: false
+        }.getOrDefault(false)
     }
 
     /** 需要安全缓存目录时的上下文：未解锁时退回设备保护区，避免误触 CE 目录抛异常。 */
