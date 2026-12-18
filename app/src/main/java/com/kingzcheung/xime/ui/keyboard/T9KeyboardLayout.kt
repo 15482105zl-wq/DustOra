@@ -730,7 +730,7 @@ private fun T9KeyboardContent(
                 NineKeyButton(
                     swipes = swipesFor("1"),
 
-                    digit = "1", letters = "分词", flickDigitLongPress = true,
+                    digit = "1", letters = "分词", flickDigitLongPress = true, isTypingKey = true,
                     ctrlShortcutLetter = com.kingzcheung.xime.keyboard.CtrlShortcuts.t9Letter('1'),
                     onSwipeStateChange = onSwipeStateChange,
                     onClick = {
@@ -1406,9 +1406,10 @@ internal fun NineKeyButton(
     ctrlShortcutLetter: Char? = null,
     isTypingKey: Boolean = false,
 ) {
+    val prefs = LocalKeyboardInputPreferences.current
     val digitLongPress = swipes.onSwipeUp.takeIf {
         flickDigitLongPress && digit.isNotEmpty() &&
-            (LocalKeyboardInputPreferences.current.t9FlickLettersActive || LocalT9GlideKeys.current != null)
+            (prefs.t9FlickLettersActive || LocalT9GlideKeys.current != null || prefs.letterLongPressMenu)
     }
     SwipeableKeyButton(
         text = letters,

@@ -402,8 +402,12 @@ data class KeyboardInputPreferences(
     val deleteSwipeReversed: Boolean get() = reverseSymbolSwipe != reverseDeleteSwipe
     /** 删除键上下滑清空、撤回的触发距离（dp）。 */
     val clearSwipeDistanceDp: Float get() = CLEAR_SWIPE_BASE_DP * normalizeClearSwipePercent(clearSwipePercent) / 100f
-    val effectiveSpaceHold: SpaceHoldAction get() = if (cursorGesture == CursorGestureMode.SPACE) SpaceHoldAction.CURSOR
-        else spaceHold.takeUnless { it == SpaceHoldAction.CURSOR } ?: SpaceHoldAction.REPEAT
+    val effectiveSpaceHold: SpaceHoldAction get() = when (cursorGesture) {
+        CursorGestureMode.SPACE -> SpaceHoldAction.CURSOR
+        // 各键盘「键上滑动」开「移动光标」（cursorGesture=KEYBOARD）与「长按空格」互不排斥，直接照 spaceHold 执行。
+        CursorGestureMode.KEYBOARD -> spaceHold
+        CursorGestureMode.NONE -> spaceHold.takeUnless { it == SpaceHoldAction.CURSOR } ?: SpaceHoldAction.REPEAT
+    }
     /** 长按空格不再移动光标时，滑动移动光标改成哪种：键盘滑动；滑行输入锁着键盘滑动就关掉。 */
     val cursorGestureAfterLeavingSpace: CursorGestureMode get() =
         // 12-13 起「整个键盘滑动移光标」是各键盘「键上滑动」里的一项（[KeySlide.CURSOR]），不再跟着长按空格自动打开。

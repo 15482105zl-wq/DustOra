@@ -399,6 +399,12 @@ object RimeConfigHelper {
         } catch (e: Exception) {
             FileLogger.e(TAG, "Failed to sync spelling patches", e)
         }
+        // 方案包自带的标点表：和上面的模糊音、纠错补丁分开写，那些开关怎么关都不影响；没变不写。
+        try {
+            com.kingzcheung.xime.settings.PackageDefaults.sync(context, rimeDir)
+        } catch (e: Exception) {
+            FileLogger.e(TAG, "Failed to sync package punctuation", e)
+        }
         // 内置分类词库（如明日方舟）随 APK 更新，新装默认都关着；失败不影响输入法启动。
         try {
             com.kingzcheung.xime.settings.CellDictionaryManager.syncBuiltins(context)

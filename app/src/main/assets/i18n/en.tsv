@@ -5527,3 +5527,13 @@ Qwen3 下载 {0}%	Qwen3 downloading {0}%
 Qwen3-ASR 0.6B · 录音和字幕精修	Qwen3-ASR 0.6B · Refines recordings and captions
 把录音转文字和字幕再听一遍、改掉错字，中英文和专有名词更准。比较慢，平时语音输入不用它。	Listens to recordings and captions again and fixes mistakes, better with mixed Chinese-English and names. Too slow for voice typing, which doesn't use it.
 本机保存的长录音与音视频转写文本及缓存音轨	Text and audio of your transcriptions on this device
+「{0}」可以用上自带的标点	“{0}” can use its own punctuation
+这个包是以前导入的，当时没有存下它自带的标点表。重新安装一次，包里的方案就用它自己的标点；碰到你改过的配置会先问你。	This package was imported before DustOra kept a package's own punctuation table. Reinstall it once and its schemes will use their own punctuation; you'll be asked first if it touches settings you changed.
+重新安装	Reinstall
+不再提示	Don't remind me
+包里 default.yaml 自带的标点表没有用上（{0}），包里方案的标点照 DustOra 的	The punctuation table in the package's default.yaml wasn't used ({0}); its schemes use DustOra's punctuation
+标点表超过 64 KB	the table is larger than 64 KB
+标点表引用了别的配置	the table references other configuration
+标点表读不出来	the table can't be read
+标点表里没有 half_shape / full_shape	the table has no half_shape or full_shape
+{0} 的标点表	{0}'s punctuation table

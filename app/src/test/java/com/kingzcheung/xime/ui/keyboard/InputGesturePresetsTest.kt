@@ -67,9 +67,12 @@ class InputGesturePresetsTest {
         assertTrue(CursorChoices.keyboardSwipe(t9Cursor))
         assertEquals(CursorGestureMode.KEYBOARD, t9Cursor.cursorGesture)
         assertEquals(SpaceHoldAction.CURSOR, CursorChoices.spaceHold(t9Cursor))
+        assertEquals(SpaceHoldAction.CURSOR, t9Cursor.effectiveSpaceHold)
+        assertEquals(SpaceHoldAction.CURSOR, t9Cursor.forSlideKeyboard(SlideKeyboard.T9).effectiveSpaceHold)
         // 长按空格换成语音：不碰九键的选择。
         val voice = CursorChoices.withSpaceHold(t9Cursor, SpaceHoldAction.VOICE_TOGGLE)
         assertEquals(SpaceHoldAction.VOICE_TOGGLE, CursorChoices.spaceHold(voice))
+        assertEquals(SpaceHoldAction.VOICE_TOGGLE, voice.forSlideKeyboard(SlideKeyboard.T9).effectiveSpaceHold)
         assertEquals(KeySlide.CURSOR, voice.keySlides.t9)
         // 从「移动光标」换成连续空格：不再顺带打开整个键盘移光标（那会占掉所有键盘的滑动）。
         val repeat = CursorChoices.withSpaceHold(base, SpaceHoldAction.REPEAT)
@@ -78,6 +81,11 @@ class InputGesturePresetsTest {
         // 总开关：开 = 每个键盘都选移动光标；关 = 用它的键盘退回默认，长按空格的选择不动。
         val all = CursorChoices.withKeyboardSwipe(repeat, true)
         assertTrue(SlideKeyboard.entries.all { all.keySlides[it] == KeySlide.CURSOR })
+        val backToCursor = CursorChoices.withSpaceHold(all, SpaceHoldAction.CURSOR)
+        assertEquals(SpaceHoldAction.CURSOR, CursorChoices.spaceHold(backToCursor))
+        for (kb in SlideKeyboard.entries + null) {
+            assertEquals("kb=$kb", SpaceHoldAction.CURSOR, backToCursor.forSlideKeyboard(kb).effectiveSpaceHold)
+        }
         val none = CursorChoices.withKeyboardSwipe(all, false)
         assertEquals(KeySlides(), none.keySlides)
         assertEquals(SpaceHoldAction.REPEAT, CursorChoices.spaceHold(none))

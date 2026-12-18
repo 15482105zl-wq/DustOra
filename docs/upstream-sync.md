@@ -22,7 +22,7 @@ SetupGuideEffectGateTest 不改、必须通过。
 
 - 1.16.12：已整体合并进 DustOra 2.0.16（2026-12-18 发布）。这是旧规矩下的最后一次整体合并。
 - 1.16.13：2026-12-18 发布，85 个提交（+30766/−8417），已逐个初步分类（见下），
-  拿哪些等老板定，尚未移植任何一条。
+  老板 2026-12-19 定：建议拿的 18 项全部移植，已进 DustOra 2.0.20。
 
 ## 1.16.13 初步分类（2026-12-18 审查）
 
@@ -127,4 +127,13 @@ glide/ 零差异，association/ 差 PoetryContinuations 新增等两处；
 
 ## 已拿的改动
 
-（暂无。拿了在此登记：提交号、一句话、落在哪些文件。）
+2026-12-19 移植进 2.0.20（老板定版，保我们的行为、默认值不变）：
+
+- `fe7593c` DirectBoot 锁屏密码键盘（AndroidManifest、XimeApplication、platform/DirectBoot、service/DirectBootPasswordView、XimeInputMethodService、SettingsPreferences、FileLogger 及测试；onFinishInput/onDestroy 两处按我们代码手工对齐，整理/纠错清理保留）
+- `718005f` 备份补全 + `cb3225c` 跨端长期证据字段（BackupManager 两处挂钩保留，另把 voice/ 加进 BACKUP_SUBDIRS，常说的词/语音纠错导出带得走）
+- `0e1fec7` 振动抬起、 `7a6cb4c` 光标到边停、 `cda5c25` 笔画连划、 `58fac85` 长按空格不被顶成连发（SetupGuideEffectGateTest 未改；InputGesturePresetsTest 按我们单选键上滑动模型适配）
+- `1583378` 改词、 `dff4369` 剪贴板搜索、 `5acb6e4` 置顶去重
+- `f3c2d61` 导入冲突确认、 `3094c37` + `499b160` 第三方标点表（用户可见文案 CyIME 改 DustOra，en.tsv 同步）
+- `180f6c9` 九键 1 键长按数字、 `c8d5590` 外语角标、 `bde8cb0` 步进滑条存最后一格
+- `905f2c0` dex 压缩减包约 10 MB
+- `a563d97` PackageInfoCompat：我们代码里没有 currentApkStamp（上游冷启动提交未拿），无可移植，记为不适用，未硬加

@@ -1125,8 +1125,8 @@ fun KeyboardLayout(
                                             (if (key === bottomKeys.last()) fourteenMExtra else 0f) else 1f)
                                             .testTag("qwerty-key:$key"),
                                         swipeText = swipeUpText,
-                                        symbolInputText = symbolInputValue(swipeUpCommitValue, swipeUpAction)
-                    .takeUnless { longPressLabels != null && KeysConfigHelper.longPressLetters(isAsciiMode).isNotEmpty() },
+                                        accentLongPressPriority = longPressLabels != null && KeysConfigHelper.longPressLetters(isAsciiMode).isNotEmpty(),
+                                        symbolInputText = symbolInputValue(swipeUpCommitValue, swipeUpAction),
                                         symbolInputDownText = symbolInputValue(swipeDownLabel, swipeDownAction),
                                         swipeDownText = swipeDownBubbleText,
                                         swipeUpKeyLabel = swipeUpKeyLabel,
@@ -1986,8 +1986,8 @@ fun KeyboardRowWithConfig(
                     end = if (index == rowKeys.lastIndex && !extendLastKeyToEdge) rowEndInset else 0.dp,
                 ),
                 swipeText = swipeUpText,
-                symbolInputText = symbolInputValue(swipeUpCommitValue, swipeUpAction)
-                    .takeUnless { longPressLabels != null && KeysConfigHelper.longPressLetters(isAsciiMode).isNotEmpty() },
+                accentLongPressPriority = longPressLabels != null && KeysConfigHelper.longPressLetters(isAsciiMode).isNotEmpty(),
+                symbolInputText = symbolInputValue(swipeUpCommitValue, swipeUpAction),
                 symbolInputDownText = symbolInputValue(swipeDownLabel, swipeDownAction),
                 swipeDownText = swipeDownBubbleText,
                 swipeUpKeyLabel = swipeUpKeyLabel,
@@ -2257,6 +2257,7 @@ fun SwipeableKeyButtonLandscape(
     textColor: Color,
     modifier: Modifier = Modifier,
     swipeText: String? = null,
+    accentLongPressPriority: Boolean = false,
     symbolInputText: String? = null,
     symbolInputDownText: String? = null,
     swipeDownText: String? = null,
@@ -2280,6 +2281,7 @@ fun SwipeableKeyButtonLandscape(
     SwipeableKeyButton(text = text, onClick = onClick, letterGroup = letterGroup, onLetterSelection = onLetterSelection, backgroundColor = backgroundColor,
         followSymbolSwipeDirection = true,
         textColor = textColor, modifier = modifier, swipeText = swipeText, swipeDownText = swipeDownText,
+        accentLongPressPriority = accentLongPressPriority,
         symbolInputText = symbolInputText, symbolInputDownText = symbolInputDownText,
         swipeUpKeyLabel = swipeUpKeyLabel, swipeDownKeyLabel = swipeDownKeyLabel,
         onSwipe = onSwipe, onSwipeDown = onSwipeDown, onPress = onPress, onRelease = onRelease,
@@ -2389,8 +2391,8 @@ fun CompactKeyboardRowWithConfig(
                 modifier = Modifier.weight(LocalCustomLayout.current?.widths?.get(key)
                     ?: if (LocalCustomLayout.current != null) key.length.toFloat() else 1f),
                 swipeText = swipeUpText,
-                symbolInputText = symbolInputValue(swipeUpCommitValue, swipeUpAction)
-                    .takeUnless { longPressLabels != null && KeysConfigHelper.longPressLetters(isAsciiMode).isNotEmpty() },
+                accentLongPressPriority = longPressLabels != null && KeysConfigHelper.longPressLetters(isAsciiMode).isNotEmpty(),
+                symbolInputText = symbolInputValue(swipeUpCommitValue, swipeUpAction),
                 symbolInputDownText = symbolInputValue(swipeDownLabel, swipeDownAction),
                 swipeDownText = swipeDownBubbleText,
                 swipeUpKeyLabel = swipeUpKeyLabel,

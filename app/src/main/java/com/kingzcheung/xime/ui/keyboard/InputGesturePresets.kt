@@ -199,15 +199,13 @@ enum class KeyLabelCaseChoice(val label: String) {
 object CursorChoices {
     val spaceHoldChoices = listOf(SpaceHoldAction.CURSOR, SpaceHoldAction.REPEAT, SpaceHoldAction.VOICE_TOGGLE)
 
-    /** 有键盘选了「移动光标」时 cursorGesture 是 KEYBOARD，长按空格那一项记在 spaceHold（见 withLegacyFromSlides）。 */
-    fun spaceHold(settings: KeyboardInputPreferences): SpaceHoldAction =
-        if (settings.cursorGesture == CursorGestureMode.KEYBOARD && settings.spaceHold == SpaceHoldAction.CURSOR) SpaceHoldAction.CURSOR
-        else settings.effectiveSpaceHold
+    /** 有键盘开着「移动光标」时 cursorGesture 是 KEYBOARD，长按空格那一项记在 spaceHold（见 withLegacyFromSlides）。 */
+    fun spaceHold(settings: KeyboardInputPreferences): SpaceHoldAction = settings.effectiveSpaceHold
 
     /** 长按空格选「移动光标」不再关掉键盘滑动移光标（12-13：那是各键盘「键上滑动」的一项，互不影响）。 */
     fun withSpaceHold(settings: KeyboardInputPreferences, action: SpaceHoldAction): KeyboardInputPreferences = when {
         action == SpaceHoldAction.CURSOR && settings.cursorGesture == CursorGestureMode.KEYBOARD -> settings.copy(spaceHold = action)
-        action == SpaceHoldAction.CURSOR -> settings.copy(cursorGesture = CursorGestureMode.SPACE)
+        action == SpaceHoldAction.CURSOR -> settings.copy(spaceHold = action, cursorGesture = CursorGestureMode.SPACE)
         settings.cursorGesture == CursorGestureMode.KEYBOARD -> settings.copy(spaceHold = action)
         else -> settings.withSpaceHold(action)
     }

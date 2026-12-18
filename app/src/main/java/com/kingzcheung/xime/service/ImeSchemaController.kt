@@ -500,7 +500,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
      */
     internal fun moveEditorCursorVertical(steps: Int, selecting: Boolean = false, onStep: () -> Unit = {}) =
         editCursor(preeditKey = { "preedit_cursor:${if (steps < 0) "start" else "end"}" }) { connection ->
-            if (service.isTerminalEditor()) {
+            if (terminalTakesKeys(connection)) {
                 // 终端里上下键就是翻命令历史，原样发出去。
                 TerminalEditor.sendKeys(connection, if (steps < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN, abs(steps), onStep)
                 return@editCursor
@@ -518,6 +518,16 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             editorCursor.observeSelection(it, start, end)
             selectAllGuard.selectionReported(it, start, end)
         }
+    }
+
+    /**
+     * 拖动、空格上下滑移光标时按终端发原始方向键：真终端才这样。声明 TYPE_NULL、读得出文字的文本框
+     * （[TerminalEditor.readableTextBox]）按普通输入框移，到头就停，不往文末再发右键把键盘收起（#403）。
+     */
+    private fun terminalTakesKeys(ic: InputConnection): Boolean {
+        if (!service.isTerminalEditor()) return false
+        val inputType = service.currentInputEditorInfo?.inputType ?: return true
+        return !TerminalEditor.readableTextBox(inputType, ic)
     }
 
     /** Main thread, called inside the existing key FIFO; never enqueue a second cursor job. */
@@ -547,7 +557,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         pendingCursorSteps.add(steps, selecting, session)
         editCursor(preeditKey = { pendingCursorSteps.drainNet(session)?.let { "preedit_cursor:$it" } }) { ic ->
             for (run in pendingCursorSteps.drain(session)) {
-                if (service.isTerminalEditor()) TerminalEditor.sendKeys(ic,
+                if (terminalTakesKeys(ic)) TerminalEditor.sendKeys(ic,
                     if (run.steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT, abs(run.steps), onStep)
                 else editorCursor.moveWithFeedback(ic, run.steps, run.selecting, onStep)
             }
@@ -688,11 +698,11 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         }
     }
 
-    /** 见 [TerminalEditor.selectsLikeTextBox]。全选、开始选择时记一行（只记应用包名、输入类型和走了哪条路），真机核对用。 */
+    /** 见 [TerminalEditor.editsLikeTextBox]。全选、开始选择时记一行（只记应用包名、输入类型和走了哪条路），真机核对用。 */
     private fun selectsInTerminalTypedTextBox(action: String): Boolean {
         val connection = service.currentInputConnection ?: return false
         val info = service.currentInputEditorInfo ?: return false
-        val textBox = TerminalEditor.selectsLikeTextBox(action, info.inputType, connection)
+        val textBox = TerminalEditor.editsLikeTextBox(action, info.inputType, connection)
         // 真机核对用：选择、全选在这类框里走了哪条路（读不出文字的照旧按终端，什么都不发）。
         if (action == "select_all" || action == "select_begin")
             FileLogger.w(XimeInputMethodService.TAG, "Terminal-type editor ${info.packageName} " +

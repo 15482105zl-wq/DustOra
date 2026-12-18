@@ -321,6 +321,12 @@ fun SwipeableKeyButton(
     keepSymbolSwipeOnLongPress: Boolean = false,
     /** 长按先出 [longPressItems] 的菜单，不让「长按输入角标」顶掉（注音逗号键的标点菜单）；角标照旧能滑出来。 */
     longPressMenuFirst: Boolean = false,
+    /**
+     * 外语键盘带变音/双写字母长按气泡的键（德语 ä/ö/ü/ß、法语/西语/俄语/韩语等）：
+     * [symbolInputText] 保留真实上角标符号以便关闭「角标符号」时一并隐藏并停用（#1083），
+     * 但长按优先保留变音字母菜单，不被「长按输入角标」顶掉。
+     */
+    accentLongPressPriority: Boolean = false,
     /** Literal upper-hint input, independent of whether its visual hint is enabled. */
     symbolInputText: String? = null,
     /** 下角标直接上屏的那个符号（不受「下方角标提示」开关影响）；26 键滑行时放进长按弹出的两格，见 [withGlideCornerMenu]。 */
@@ -483,8 +489,8 @@ fun SwipeableKeyButton(
     val flickLongPressNow = flickLongPressLabel != null && flickDownLabel == null &&
         inputPreferences.symbolInputMode == SymbolInputMode.LONG_PRESS
     // 角标提示关着时键上不画角标，滑动时照样提示要输入的符号（用户 11-14：长按有提示，上下滑没有）。
-    val upHint = swipeText?.takeIf { it.isNotEmpty() } ?: upSymbol?.takeIf { keyOnSwipe != null }
-    val downHint = swipeDownText?.takeIf { it.isNotEmpty() } ?: downSymbol?.takeIf { keyOnSwipeDown != null }
+    val upHint = swipeText?.takeIf { it.isNotEmpty() && !upCornerOff } ?: upSymbol?.takeIf { keyOnSwipe != null }
+    val downHint = swipeDownText?.takeIf { it.isNotEmpty() && !downCornerOff } ?: downSymbol?.takeIf { keyOnSwipeDown != null }
     // 滑到哪个键按哪个键（用户 11-14，像三星键盘）：滑行和「上下滑输入符号」都关着、整个键盘滑动移光标也关着时才有。
     val slideTaps = !cornerSymbols && !nonCornerSlide && !reserveDragForGlide && !LocalLetterGlide.current &&
         LocalT9GlideKeys.current == null && inputPreferences.cursorGesture != CursorGestureMode.KEYBOARD && ctrlTargets != null
@@ -555,8 +561,8 @@ fun SwipeableKeyButton(
         inlineVerticalPreview = true,
         upText = upHint,
         downText = downHint,
-        upPreviewText = swipeUpKeyLabel?.takeIf { it.isNotEmpty() } ?: upHint,
-        downPreviewText = swipeDownKeyLabel?.takeIf { it.isNotEmpty() } ?: downHint,
+        upPreviewText = upCornerLabel?.takeIf { it.isNotEmpty() } ?: upHint,
+        downPreviewText = downCornerLabel?.takeIf { it.isNotEmpty() } ?: downHint,
         onUp = keyOnSwipe,
         onDown = keyOnSwipeDown,
         longPressItems = longPressItems.orEmpty(),
@@ -603,6 +609,7 @@ fun SwipeableKeyButton(
         val actions = if (nonCornerSlide && canBindLetterSwipes) {
             rawActions.withLetterSwipes(letterGroup!!.lowercase(), rawBindings, inputActions.onLetterSwipeAction!!)
         } else rawActions
+        val longPressSymbolInput = symbolInputText.takeUnless { accentLongPressPriority }
         val menuUpper = boundMenuCorners.first ?: symbolInputText ?: upMenuLabel
         val menuLower = boundMenuCorners.second ?: symbolInputDownText ?: downMenuLabel
         val hasBoundCorners = boundMenuCorners.first != null || boundMenuCorners.second != null
@@ -617,7 +624,7 @@ fun SwipeableKeyButton(
         else if (t9GlideOwnsDrag && !longPressItems.isNullOrEmpty()) actions.withLetterBubbleCorners(null,
             menuLower.takeIf { cornerSymbols || boundMenuCorners.second != null })
         // 外语键盘带变音气泡的键（上角标故意不进默认项）：开了滑行时角标排在变音字母后面，默认项不变，但打得到（12-13）。
-        else if (twoCornerLongPressMenu && symbolInputText == null && boundMenuCorners.first == null &&
+        else if (twoCornerLongPressMenu && longPressSymbolInput == null && boundMenuCorners.first == null &&
             !longPressItems.isNullOrEmpty() && longPressCenterItems.isNullOrEmpty())
             actions.withLetterBubbleCorners(
                 menuUpper.takeIf { cornerSymbols },
@@ -630,10 +637,10 @@ fun SwipeableKeyButton(
                 inputPreferences.symbolLongPressMs,
             )
         else if (!nonCornerSlide && cornerSymbols && symbolInputMode == SymbolInputMode.SWIPE_UP && !longPressItems.isNullOrEmpty())
-            actions.withLetterBubbleCorners(symbolInputText, symbolInputDownText)
+            actions.withLetterBubbleCorners(longPressSymbolInput, symbolInputDownText)
         // 底排标点固定上滑（空格两侧标点、数字键盘点键）：角标滑动开启时上滑和长按都输入角标；其他滑动功能开启时只留长按。
         else actions.withSymbolInput(if (keepSymbolSwipeOnLongPress && !nonCornerSlide) SymbolInputMode.LONG_PRESS else symbolInputMode,
-            symbolInputText, keepSymbolSwipeOnLongPress && !nonCornerSlide, inputPreferences.symbolLongPressMs)
+            longPressSymbolInput, keepSymbolSwipeOnLongPress && !nonCornerSlide, inputPreferences.symbolLongPressMs)
         // 非「角标符号」滑动功能真正接管当前键时，长按已从 onUp/onDown 取走回调，剩下的键上滑动清零让位，保持同一时刻只有一种滑动功能。
         if (nonCornerSlide) adapted.copy(
             onUp = if (upMenuLabel != null || boundMenuCorners.first != null) null else adapted.onUp,

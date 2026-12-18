@@ -1720,6 +1720,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     @RequiresApi(34)
     override fun onUpdateEditorToolType(toolType: Int) {
         super.onUpdateEditorToolType(toolType)
+        if (directBootLocked) return
         when (toolType) {
             android.view.MotionEvent.TOOL_TYPE_STYLUS, android.view.MotionEvent.TOOL_TYPE_ERASER ->
                 penAutoHandwriting.onEditorToolType(stylus = true)
@@ -1730,11 +1731,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     @RequiresApi(33)
     override fun onPrepareStylusHandwriting() {
         super.onPrepareStylusHandwriting()
+        if (directBootLocked) return
         stylusFieldInk?.prepare()
     }
 
     @RequiresApi(33)
     override fun onStartStylusHandwriting(): Boolean {
+        if (directBootLocked) return false
         val started = stylusFieldInk?.start() == true
         FileLogger.w(TAG, "stylus field handwriting start=$started")
         return started
@@ -1743,6 +1746,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     @RequiresApi(33)
     override fun onFinishStylusHandwriting() {
         super.onFinishStylusHandwriting()
+        if (directBootLocked) return
         stylusFieldInk?.finished()
     }
     internal val japaneseInputController = JapaneseInputController(this)
@@ -2014,9 +2018,123 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
+    /** 设备重启后尚未首次解锁（Direct Boot）：凭据加密区不可用，仅运行纯内存锁屏密码键盘；解锁后原地补完初始化并换回完整输入法。 */
+    @Volatile
+    internal var directBootLocked: Boolean = false
+        private set
+    private var unlockedServiceInitialized: Boolean = false
+    private var cancelDirectBootUnlock: (() -> Unit)? = null
+    private var directBootInputView: DirectBootPasswordView? = null
+
     override fun onCreate() {
         super.onCreate()
         ImeServiceLiveness.alive = true
+        // 允许 IME 窗口绘制到摄像头挖孔/刘海区域（横屏时背景覆盖全屏）
+        window.window?.attributes?.layoutInDisplayCutoutMode =
+            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        savedStateRegistryController.performRestore(null)
+        window.window?.decorView?.setViewTreeLifecycleOwner(this)
+        window.window?.decorView?.setViewTreeSavedStateRegistryOwner(this)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+
+        if (!com.kingzcheung.xime.platform.DirectBoot.isUserUnlocked(this)) {
+            directBootLocked = true
+            applyDirectBootWindowBarColors()
+            Log.w(TAG, "Direct Boot locked: serving lockscreen password keyboard until user unlock")
+            cancelDirectBootUnlock = com.kingzcheung.xime.platform.DirectBoot.registerUnlockOnce(this) {
+                mainHandler.post {
+                    promoteFromDirectBootIfUnlocked(
+                        trigger = "ACTION_USER_UNLOCKED",
+                        recreateView = true,
+                        rebindActiveEditor = true,
+                    )
+                }
+            }
+            return
+        }
+        initializeUnlockedService()
+    }
+
+    /**
+     * 检测用户是否已完成首次解锁；一旦解锁立即按正常顺序补跑 Application 与本服务完整初始化，
+     * 并把锁屏密码视图无缝替换为常规键盘视图（幂等、无重入）。
+     */
+    internal fun promoteFromDirectBootIfUnlocked(
+        trigger: String,
+        recreateView: Boolean = true,
+        prepareBeforeShow: Boolean = false,
+        rebindActiveEditor: Boolean = false,
+    ): Boolean {
+        if (!directBootLocked) return true
+        if (!com.kingzcheung.xime.platform.DirectBoot.isUserUnlocked(this)) return false
+        cancelDirectBootUnlock?.invoke()
+        cancelDirectBootUnlock = null
+        (applicationContext as? com.kingzcheung.xime.XimeApplication)?.ensureUnlockedInitialized()
+        directBootLocked = false
+        initializeUnlockedService()
+        FileLogger.w(TAG, "Direct Boot unlocked ($trigger): promoted to full IME")
+        val hadDirectBootView = directBootInputView != null
+        directBootInputView = null
+        if (hadDirectBootView && recreateView) {
+            setInputView(onCreateInputView())
+            if (rebindActiveEditor && currentInputStarted) {
+                val info = currentInputEditorInfo
+                onStartInput(info, false)
+                if (isInputViewShown) onStartInputView(info, false)
+            } else if (prepareBeforeShow && currentInputStarted) {
+                onStartInput(currentInputEditorInfo, false)
+            }
+        }
+        return true
+    }
+
+    private fun commitDirectBootText(text: String) {
+        super.getCurrentInputConnection()?.commitText(text, 1)
+    }
+
+    private fun sendDirectBootBackspace() {
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+    }
+
+    private fun sendDirectBootEnter() {
+        DirectBootPasswordLayout.performEnter(
+            connection = super.getCurrentInputConnection(),
+            editorInfo = currentInputEditorInfo,
+            sendEnterKey = { sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER) },
+        )
+    }
+
+    private fun canSwitchDirectBootIme(): Boolean =
+        runCatching { shouldOfferSwitchingToNextInputMethod() }.getOrDefault(false)
+
+    private fun switchDirectBootIme() {
+        val switched = runCatching { switchToNextInputMethod(false) }.getOrDefault(false)
+        if (!switched) {
+            runCatching {
+                (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.showInputMethodPicker()
+            }
+        }
+    }
+
+    private fun applyDirectBootWindowBarColors() {
+        val win = window.window ?: return
+        runCatching {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(win, false)
+            win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            win.setDimAmount(0f)
+            if (AndroidPlatform.barContrast) win.isNavigationBarContrastEnforced = false
+            val navColor = directBootInputView?.backgroundColorArgb
+                ?: if ((resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES) 0xFF1B1C1F.toInt() else 0xFFE8EAED.toInt()
+            @Suppress("DEPRECATION")
+            win.navigationBarColor = navColor
+        }
+    }
+
+    private fun initializeUnlockedService() {
+        if (unlockedServiceInitialized) return
+        unlockedServiceInitialized = true
         runCatching {
             androidx.core.content.ContextCompat.registerReceiver(this, screenStateReceiver,
                 android.content.IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) },
@@ -2054,16 +2172,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 Toast.makeText(this@XimeInputMethodService, "DustOra 不是官方安装包，可能被人改过，请从官方下载页重装", Toast.LENGTH_LONG).show()
             }
         }
-        // 允许 IME 窗口绘制到摄像头挖孔/刘海区域（横屏时背景覆盖全屏）
-        window.window?.attributes?.layoutInDisplayCutoutMode =
-            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        savedStateRegistryController.performRestore(null)
-        window.window?.decorView?.setViewTreeLifecycleOwner(this)
-        window.window?.decorView?.setViewTreeSavedStateRegistryOwner(this)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        
-        
         FileLogger.init(this)
         // processAgeMs near 0: the process was started for this keyboard (killed while hidden, a cold load).
         // A large value: only the service was recreated, and the resident engine needs no reload.
@@ -3180,6 +3288,22 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onCreateInputView(): View {
+        if (directBootLocked && !promoteFromDirectBootIfUnlocked("onCreateInputView", recreateView = false)) {
+            applyDirectBootWindowBarColors()
+            return DirectBootPasswordView(
+                context = this,
+                onText = ::commitDirectBootText,
+                onBackspace = ::sendDirectBootBackspace,
+                onEnter = ::sendDirectBootEnter,
+                canSwitchIme = ::canSwitchDirectBootIme,
+                onSwitchIme = ::switchDirectBootIme,
+                onHide = { requestHideSelf(0) },
+            ).also {
+                it.updateEditorInfo(currentInputEditorInfo)
+                directBootInputView = it
+            }
+        }
+        directBootInputView = null
         fixedCardBounds = null
         fixedSideControlBounds = emptyList()
         navigationUnderlay.setCard(null)
@@ -4401,6 +4525,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             // 容器在 inputArea 内底部对齐（gravity BOTTOM）：
             // 容器物理高度 = Compose 内容总高，小于全屏窗口时若默认 top-left
             // 对齐会让键盘跑到屏顶。高度由 SideEffect 的 updateHeight 动态设置。
+            if (directBootLocked || view === directBootInputView) {
+                view.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+                    width = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                    gravity = android.view.Gravity.BOTTOM
+                }
+                return
+            }
             view.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
                 gravity = android.view.Gravity.BOTTOM
             }
@@ -5000,8 +5132,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         override fun key(key: String) { keyboardCallbacks?.onKeyPress?.invoke(key, false) }
         override fun composing(): Boolean = candidateState.value.isComposing
-        override fun moveCursor(right: Boolean) =
-            sendDownUpKeyEvents(if (right) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+        // 和滑动移光标同一条路：到头就停，不往文末再发右键把焦点移走、键盘收起（#403）。
+        override fun moveCursor(right: Boolean) = schemaController.moveEditorCursor(if (right) 1 else -1)
         override fun shift(lock: Boolean) {
             if (lock) keyboardViewModel.doubleTapShift() else keyboardViewModel.singleTapShift()
         }
@@ -5021,8 +5153,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    override fun onGenericMotionEvent(event: android.view.MotionEvent?): Boolean =
-        gamepadInput.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
+    override fun onGenericMotionEvent(event: android.view.MotionEvent?): Boolean {
+        if (directBootLocked && !promoteFromDirectBootIfUnlocked("onGenericMotionEvent", rebindActiveEditor = true)) {
+            return super.onGenericMotionEvent(event)
+        }
+        return gamepadInput.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
+    }
 
     /**
      * 「鼠标侧键」开着、正在打字时，鼠标的后退键（KEYCODE_BACK）删一个字母，前进键（KEYCODE_FORWARD）等于空格
@@ -5040,6 +5176,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (directBootLocked && !promoteFromDirectBootIfUnlocked("onKeyDown", rebindActiveEditor = true)) {
+            return super.onKeyDown(keyCode, event)
+        }
         keyRouter.cancelPendingSendFallback()
         inputStallWatchdog?.onInput()
         mouseSideButtonAction(keyCode, event)?.let { action ->
@@ -5279,6 +5418,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (directBootLocked && !promoteFromDirectBootIfUnlocked("onKeyUp", rebindActiveEditor = true)) {
+            return super.onKeyUp(keyCode, event)
+        }
         if (gamepadInput.onKeyUp(keyCode, event)) return true
         if (mouseSideButtonKeys.remove(keyCode)) return true
         if (isMouseBackOverKeyboard(keyCode, event)) return true
@@ -5483,6 +5625,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private var lastStartWantedNumberPanel: Boolean? = null
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        if (directBootLocked && !promoteFromDirectBootIfUnlocked("onStartInput")) {
+            super.onStartInput(attribute, restarting)
+            directBootInputView?.updateEditorInfo(attribute)
+            return
+        }
         endGlidePreview()
         super.onStartInput(attribute, restarting)
         keyRouter.selectedEnglishCompletion.clear()
@@ -5793,6 +5940,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
     
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        if (directBootLocked && !promoteFromDirectBootIfUnlocked("onStartInputView", prepareBeforeShow = true)) {
+            super.onStartInputView(info, restarting)
+            directBootInputView?.onShown(info)
+            applyDirectBootWindowBarColors()
+            return
+        }
         super.onStartInputView(info, restarting)
         // 这次弹出后还有没有引擎准备要跑（跑完会复位键盘，收起时的样子要等它跑完再放一次）。
         val editorPreparationFollows = pendingEditorPreparation != null ||
@@ -5960,6 +6113,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
         candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (directBootLocked) return
         if (!voiceTarget.internal) {
             voiceRecognitionHandler.onEditorSelectionChanged(
                 oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd
@@ -6051,6 +6205,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onUpdateCursorAnchorInfo(info: CursorAnchorInfo) {
+        if (directBootLocked) return
         if (cursorLinePending) {
             cursorLinePending = false
             val ic = currentInputConnection
@@ -6102,10 +6257,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onEvaluateInputViewShown(): Boolean {
+        if (directBootLocked) return super.onEvaluateInputViewShown()
         return !hardwareGamePassthrough && !hardwareNoEditorPassthrough
     }
 
     override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
+        if (directBootLocked && !promoteFromDirectBootIfUnlocked("onShowInputRequested", rebindActiveEditor = true)) {
+            return true
+        }
         if (flags and android.view.inputmethod.InputMethod.SHOW_EXPLICIT != 0) {
             explicitNullInputShow = true
         }
@@ -6139,6 +6298,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        if (directBootLocked && !promoteFromDirectBootIfUnlocked("onConfigurationChanged", rebindActiveEditor = true)) {
+            super.onConfigurationChanged(newConfig)
+            directBootInputView?.onConfigurationUpdated(newConfig)
+            applyDirectBootWindowBarColors()
+            return
+        }
         currentResolvedKeyboardSize = null
         clearHardwareSurfaceBounds()
         softEditorBoundsOnScreen = null
@@ -6429,6 +6594,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         EnterKeyAction.label(editorInfo.imeOptions, appSend = SettingsPreferences.isEnterSendsEnabled(this))
 
     override fun onFinishInput() {
+        if (directBootLocked) {
+            super.onFinishInput()
+            return
+        }
         // 切走输入框：说完即发倒计时和纠错盯守都作废，提示条收起。
         cancelVoiceAutoSendCountdown()
         voiceCorrectionWatch = null
@@ -6488,12 +6657,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (directBootLocked) return
         // 内存回收会让词库与语法文件的缓存页失效，之后的按键变慢；记下级别供对照。
         FileLogger.w("InputMemory", "trim level=$level")
         DictionaryPrefetch.onTrimMemory(level)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        if (directBootLocked) {
+            super.onFinishInputView(finishingInput)
+            return
+        }
         penInputViewActive = false
         // 先记下停在哪页，后面关工具页、复位键盘都在这之后。
         if (imeWindowShown) {
@@ -6547,6 +6721,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onWindowHidden() {
+        if (directBootLocked) {
+            super.onWindowHidden()
+            imeWindowShown = false
+            return
+        }
         if (imeWindowShown) {
             keepKeyboardStateOnHide()
             leaveKeyboardPage()
@@ -6625,6 +6804,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onWindowShown() {
+        if (directBootLocked && !promoteFromDirectBootIfUnlocked("onWindowShown", prepareBeforeShow = true)) {
+            super.onWindowShown()
+            imeWindowShown = true
+            applyDirectBootWindowBarColors()
+            return
+        }
         super.onWindowShown()
         // 键盘重新弹出：上次收起时没收到的 Shift 抬起不再算按住（否则候选一直中英对调，空格上屏英文）。
         com.kingzcheung.xime.gloss.CandidateGlossary.physicalShiftHeld.value = false
@@ -7303,6 +7488,20 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onDestroy() {
         ImeServiceLiveness.alive = false
+        cancelDirectBootUnlock?.invoke()
+        cancelDirectBootUnlock = null
+        directBootInputView = null
+        if (!unlockedServiceInitialized) {
+            inputReadiness.close()
+            serviceScope.cancel()
+            super.onDestroy()
+            _viewModelStore.clear()
+            keyProcessingDispatcher.close()
+            mainHandler.removeCallbacks(quietHiddenKeyboard)
+            if (!hiddenQuiet) lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            return
+        }
         imeSideInsetsHook.uninstall()
         runCatching { unregisterReceiver(screenStateReceiver) }
         if (EnterProbe.service?.get() === this) EnterProbe.service = null
@@ -7657,6 +7856,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     
 
     override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
+        if (directBootLocked) return null
         if (!AndroidPlatform.inlineSuggestions) return null
         if (inlineSuggestionManager == null) return null
         updateInlineSuggestionTheme()
@@ -7665,6 +7865,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+        if (directBootLocked) return false
         if (!AndroidPlatform.inlineSuggestions) return false
         return inlineSuggestionManager?.onInlineSuggestionsResponse(response) ?: false
     }
@@ -7699,6 +7900,21 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val imeSideInsetsHook = ImeSideInsetsHook({ imeSideInsetsWanted }, { imeInsetsComputeSeq })
 
     override fun onComputeInsets(outInsets: Insets) {
+        if (directBootLocked) {
+            val view = directBootInputView
+            val decorHeight = window.window?.decorView?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+            val top = if (view != null && view.height > 0) {
+                val loc = IntArray(2)
+                view.getLocationInWindow(loc)
+                if (loc[1] > 0) loc[1] else (decorHeight - view.height).coerceAtLeast(0)
+            } else {
+                (decorHeight - DirectBootPasswordView.estimatedTotalHeightPx(this)).coerceAtLeast(0)
+            }
+            outInsets.contentTopInsets = top
+            outInsets.visibleTopInsets = top
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
+            return
+        }
         imeSideInsetsWanted = ImeSideInsets.NONE
         imeInsetsComputeSeq++
         computeImeInsets(outInsets)

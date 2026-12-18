@@ -1023,6 +1023,9 @@ object SettingsPreferences {
     }
 
     private fun getPrefs(context: Context): SharedPreferences {
+        if (!com.kingzcheung.xime.platform.DirectBoot.isUserUnlocked(context) && !context.isDeviceProtectedStorage) {
+            return com.kingzcheung.xime.platform.DirectBoot.lockedEmptyPreferences
+        }
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
     

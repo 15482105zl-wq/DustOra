@@ -148,6 +148,10 @@ class PinTranslation : public Translation {
   }
   bool Next() override {
     if (exhausted()) return false;
+    if (source_at_current_) {
+      source_at_current_ = false;
+      source_->Next();
+    }
     Advance();
     return !exhausted();
   }
@@ -162,10 +166,13 @@ class PinTranslation : public Translation {
     }
     while (!source_->exhausted()) {
       auto candidate = source_->Peek();
-      source_->Next();
       // A pinned word already placed is not offered a second time further down.
-      if (!candidate || moved_.count(candidate->text())) continue;
+      if (!candidate || moved_.count(candidate->text())) {
+        source_->Next();
+        continue;
+      }
       current_ = candidate;
+      source_at_current_ = true;
       return;
     }
     set_exhausted(true);
@@ -175,6 +182,7 @@ class PinTranslation : public Translation {
   size_t position_ = 0;
   std::set<std::string> moved_;
   an<Candidate> current_;
+  bool source_at_current_ = false;
 };
 
 std::vector<detail::Placed> PinsOf(const std::string& code) {
@@ -196,6 +204,10 @@ class EmojiLimitTranslation : public Translation {
   }
   bool Next() override {
     if (exhausted()) return false;
+    if (source_at_current_) {
+      source_at_current_ = false;
+      source_->Next();
+    }
     Advance();
     return !exhausted();
   }
@@ -215,14 +227,27 @@ class EmojiLimitTranslation : public Translation {
       placement_.ShowHeld();
       return;
     }
+    // Keep source_ positioned on the yielded candidate until Next() runs (after Menu::Prepare
+    // appends current_ to Menu::candidates_), so upstream UniquifiedTranslation sees it in
+    // Menu::candidates_ and merges duplicates instead of letting the last candidate repeat.
     while (!source_->exhausted()) {
       auto candidate = source_->Peek();
-      source_->Next();
-      if (!candidate) continue;
+      if (!candidate) {
+        source_->Next();
+        continue;
+      }
       switch (placement_.Offer(Limited(candidate))) {
-        case emoji_limit::Placement::Action::kShow: current_ = candidate; return;
-        case emoji_limit::Placement::Action::kHold: held_ = candidate; break;
-        case emoji_limit::Placement::Action::kDrop: break;
+        case emoji_limit::Placement::Action::kShow:
+          current_ = candidate;
+          source_at_current_ = true;
+          return;
+        case emoji_limit::Placement::Action::kHold:
+          held_ = candidate;
+          source_->Next();
+          break;
+        case emoji_limit::Placement::Action::kDrop:
+          source_->Next();
+          break;
       }
     }
     // Fewer than two other candidates: the held emoji cannot be third, so it is not shown.
@@ -233,6 +258,7 @@ class EmojiLimitTranslation : public Translation {
   emoji_limit::Placement placement_;
   an<Candidate> held_;
   an<Candidate> current_;
+  bool source_at_current_ = false;
 };
 
 // 删掉的现算整句（sentence_block.h）：cyime_sentence_block.txt 只由安卓端写，按修改时间和大小缓存，变了才重读。
@@ -273,6 +299,10 @@ class SentenceBlockTranslation : public Translation {
   }
   bool Next() override {
     if (exhausted()) return false;
+    if (source_at_current_) {
+      source_at_current_ = false;
+      source_->Next();
+    }
     Advance();
     return !exhausted();
   }
@@ -287,9 +317,12 @@ class SentenceBlockTranslation : public Translation {
     }
     while (!source_->exhausted()) {
       auto candidate = source_->Peek();
-      source_->Next();
-      if (!candidate) continue;
+      if (!candidate) {
+        source_->Next();
+        continue;
+      }
       current_ = candidate;
+      source_at_current_ = true;
       return;
     }
     set_exhausted(true);
@@ -298,6 +331,7 @@ class SentenceBlockTranslation : public Translation {
   CandidateList buffered_;
   size_t position_ = 0;
   an<Candidate> current_;
+  bool source_at_current_ = false;
 };
 
 // Appended by the engine after every schema's own filters (engine.cc): the emoji limit for every menu, blocked

@@ -1750,14 +1750,16 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             when (key) {
                 "enter" -> {
                     if (hasComposing) {
-                        // 组合态：先把拼音提交进面板输入框，再触发生成。剪贴板搜索提交拼音首字母，
-                        // 与边打边筛同一口径（"di'zhi" → dz）。
-                        // 编码以屏上显示的为准（九键高亮换了就是高亮候选的拼音；九键、双字母键不交原始键码）。
+                        // 组合态：剪贴板/表情搜索按回车优先上屏第一候选词再搜索（避免双拼、五笔、仓颉等编码被误拆成错误首字母）；
+                        // 候选为空时回退拼音首字母；其他工具面板保持原有编码提交口径。
                         val profile = service.uiState.value.inputProfile
                         val shown = candState.shownPreedit(profile)
                         val input = if (service.uiState.value.clipboardSearchVisible)
-                            com.kingzcheung.xime.clipboard.ClipboardSearch.composingInitials(shown,
-                                com.kingzcheung.xime.clipboard.AndroidPinyinInitials::initialOf)
+                            clipboardSearchEnterCommit(
+                                candState.candidates.firstOrNull(),
+                                com.kingzcheung.xime.clipboard.ClipboardSearch.composingInitials(shown,
+                                    com.kingzcheung.xime.clipboard.AndroidPinyinInitials::initialOf),
+                            )
                         else rawCompositionCommitText(candState.inputText, shown,
                             isT9Schema(service.uiState.value.currentSchemaId), usesMergedLetterKeys(profile.layout))
                         service.mainHandler.post {
