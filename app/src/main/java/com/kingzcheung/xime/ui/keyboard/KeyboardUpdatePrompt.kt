@@ -60,7 +60,11 @@ internal fun KeyboardUpdatePrompt(modifier: Modifier = Modifier) {
         release = release,
         state = state,
         modifier = modifier,
-        onScrimClick = { AppUpdater.snoozeKeyboardPrompt(context) },
+        onScrimClick = {
+            if (state is AppUpdateState.Failed) {
+                AppUpdater.dismissFailure(); AppUpdater.dismissKeyboardPrompt()
+            } else AppUpdater.snoozeKeyboardPrompt(context)
+        },
         isMeteredNetwork = { AppUpdater.isMeteredNetwork(context) },
         onDownload = { AppUpdater.download(context, release) },
         onInstall = { file ->
@@ -77,7 +81,10 @@ internal fun KeyboardUpdatePrompt(modifier: Modifier = Modifier) {
         },
         onSnooze = {
             // 下载中/已下好点「稍后提示」只关卡，不记 1 天静默，进度下次弹出照常显示。
-            if (state is AppUpdateState.Downloading || state is AppUpdateState.ReadyToInstall) {
+            if (state is AppUpdateState.Failed) {
+                // 失败态不受「稍后」限制，只记稍后关不掉；关闭就清失败态。
+                AppUpdater.dismissFailure(); AppUpdater.dismissKeyboardPrompt()
+            } else if (state is AppUpdateState.Downloading || state is AppUpdateState.ReadyToInstall) {
                 AppUpdater.dismissKeyboardPrompt()
             } else {
                 AppUpdater.snoozeKeyboardPrompt(context)
