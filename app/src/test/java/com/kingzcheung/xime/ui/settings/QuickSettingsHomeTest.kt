@@ -2,10 +2,7 @@ package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.ui.theme.XimeTheme
 import org.junit.Assert.assertEquals
@@ -17,7 +14,7 @@ import org.robolectric.annotation.Config
 
 /** 首页第一行「快速设置」直达推荐配置页；搜索里旧说法也能找到这一行。 */
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [34], application = android.app.Application::class, qualifiers = "zh-rCN-w420dp-h900dp-mdpi")
+@Config(sdk = [34], application = android.app.Application::class, qualifiers = "zh-rCN-w420dp-h2600dp-mdpi")
 class QuickSettingsHomeTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
@@ -37,8 +34,9 @@ class QuickSettingsHomeTest {
         // 首页有每 0.5 秒刷新状态的循环，手动推进时钟免得等不到空闲。
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1000)
-        rule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("simple-row:快速设置"))
-        rule.onNodeWithTag("simple-row:快速设置").performClick()
+        // 高屏下整页都组合出来，直接点；滚动等空闲会被首页 0.5 秒刷新循环拖住。
+        rule.onNodeWithTag("simple-row:快速设置").fetchSemanticsNode()
+            .config[SemanticsActions.OnClick].action?.invoke()
         assertEquals(SettingsRoutes.SetupGuide, route)
     }
 
