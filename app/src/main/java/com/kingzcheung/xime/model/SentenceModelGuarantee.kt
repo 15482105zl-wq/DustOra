@@ -2,7 +2,9 @@ package com.kingzcheung.xime.model
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.SystemClock
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.CancellationException
@@ -75,6 +77,10 @@ object SentenceModelGuarantee {
     /** 第 [failures] 次失败后等多久再自动试（不算打开键盘、联网时提前叫醒）。 */
     internal fun retryDelayMs(failures: Int): Long = RETRY_DELAYS_MS[(failures - 1).coerceIn(0, RETRY_DELAYS_MS.size - 1)]
 
+    /** 没联网、等 Wi-Fi 时的等待：固定最长档，不每 30 秒醒一次耗电；连上不计费网络由网络回调直接叫醒。 */
+    internal const val WAIT_NETWORK_MS = 600_000L
+    internal fun waitNetworkDelayMs(): Long = WAIT_NETWORK_MS
+
     /** 这一版要不要管：只有轻量版（安装包不带整句模型）。 */
     fun required(): Boolean = required(com.kingzcheung.xime.BuildConfig.BUNDLED_MODELS)
     internal fun required(bundledModels: Boolean): Boolean = !bundledModels
@@ -143,6 +149,27 @@ object SentenceModelGuarantee {
     fun wakeUp(context: Context) { if (started) ensure(context) }
 
     private suspend fun loop(app: Context) {
+        // 连上不计费网络（Wi-Fi）直接叫醒等待中的循环；只在循环活着期间注册，结束注销不泄漏。
+        val connectivity = app.getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { wake.trySend(Unit) }
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) wake.trySend(Unit)
+            }
+        }
+        runCatching {
+            connectivity?.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    .build(), callback)
+        }
+        try { loopBody(app) } finally {
+            runCatching { connectivity?.unregisterNetworkCallback(callback) }
+        }
+    }
+
+    private suspend fun loopBody(app: Context) {
         var failures = 0
         while (coroutineContext.isActive) {
             // 叫醒这一轮的信号已经用掉；等重试时再来的才算新的。
@@ -160,13 +187,13 @@ object SentenceModelGuarantee {
             val total = model.resolvedVersion()?.files?.sumOf { it.sizeBytes } ?: 0L
             if (!isOnline(app)) {
                 _status.value = Status.Retrying(total, offline = true)
-                waitForWake(retryDelayMs(failures.coerceAtLeast(1)))
+                waitForWake(waitNetworkDelayMs(), enforceMinGap = false)
                 continue
             }
             if (!autoDownloadAllowed(metered)) {
-                // 移动数据只提示不下：等连上 Wi-Fi（换网时 ensure/wakeUp 会叫醒）或下次重试到点再查。
+                // 移动数据只提示不下：长等待，连上 Wi-Fi 由网络回调叫醒（见 loop），打开键盘也会叫醒。
                 _status.value = Status.Retrying(total, offline = false, waitingWifi = true)
-                waitForWake(retryDelayMs(failures.coerceAtLeast(1)))
+                waitForWake(waitNetworkDelayMs(), enforceMinGap = false)
                 continue
             }
             FileLogger.i(TAG, "没有整句模型，自动下载 ${model.id}（${total} B，移动数据=$metered，第 ${failures + 1} 次）")
@@ -194,10 +221,11 @@ object SentenceModelGuarantee {
         }
     }
 
-    /** 等到 [ms] 到点，或被 [ensure] 提前叫醒；但两次尝试至少隔 [MIN_GAP_MS]。 */
-    private suspend fun waitForWake(ms: Long) {
+    /** 等到 [ms] 到点，或被提前叫醒。失败重试两次尝试至少隔 [MIN_GAP_MS]；等网络时叫醒即查，连上 Wi-Fi 几秒内开下。 */
+    private suspend fun waitForWake(ms: Long, enforceMinGap: Boolean = true) {
         val start = SystemClock.elapsedRealtime()
         withTimeoutOrNull(ms) { wake.receive() }
+        if (!enforceMinGap) return
         val waited = SystemClock.elapsedRealtime() - start
         if (waited < MIN_GAP_MS) delay(MIN_GAP_MS - waited)
     }

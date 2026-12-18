@@ -487,6 +487,10 @@ private fun ModelsMarketTab(
     uiState.pendingReplace?.let { pending ->
         ModelReplaceUnknownDialog(pending, onConfirm = viewModel::confirmReplace, onDismiss = viewModel::dismissReplace)
     }
+    uiState.pendingMetered?.let { pending ->
+        ModelMeteredDownloadDialog(pending, onConfirm = viewModel::confirmMeteredDownload,
+            onDismiss = viewModel::dismissMeteredDownload)
+    }
 
     val categories = listOf(
         null to "全部",
@@ -1362,6 +1366,10 @@ private fun ModelDetailBody(
     )
     uiState.pendingReplace?.takeIf { it.modelId == model.id }?.let { pending ->
         ModelReplaceUnknownDialog(pending, onConfirm = viewModel::confirmReplace, onDismiss = viewModel::dismissReplace)
+    }
+    uiState.pendingMetered?.takeIf { it.modelId == model.id }?.let { pending ->
+        ModelMeteredDownloadDialog(pending, onConfirm = viewModel::confirmMeteredDownload,
+            onDismiss = viewModel::dismissMeteredDownload)
     }
 
     val listState = rememberLazyListState()

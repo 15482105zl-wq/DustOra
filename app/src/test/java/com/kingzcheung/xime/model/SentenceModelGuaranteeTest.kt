@@ -59,6 +59,12 @@ class SentenceModelGuaranteeTest {
             SentenceModelGuarantee.downloading(ModelDownloadState.Downloading(0.5f, 5, 10), 24 * mb, metered = false))
     }
 
+    @Test fun waitingForWifiUsesLongestWaitNotThirtySecondPolling() {
+        // 移动数据/没联网：固定最长档等网络回调叫醒，不每 30 秒轮询。
+        assertEquals(600_000L, SentenceModelGuarantee.waitNetworkDelayMs())
+        assertEquals(SentenceModelGuarantee.retryDelayMs(20), SentenceModelGuarantee.waitNetworkDelayMs())
+    }
+
     @Test fun autoDownloadOnlyOnWifi() {
         // boss 2026-12-18 定：移动数据只提示不自动下载。
         assertTrue(SentenceModelGuarantee.autoDownloadAllowed(metered = false))

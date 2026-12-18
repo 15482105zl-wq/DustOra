@@ -505,12 +505,12 @@ class SetupGuidePlanTest {
         val metered = facts(DeviceModelTier.ENHANCED, metered = true).copy(sentenceModelRequired = true)
         val answers = SetupAnswers(VoiceUse.SOMETIMES, t9 = true, caption = false)
         val plan = SetupGuidePlanner.plan(metered, answers)
-        assertTrue(plan.notes.toString(), plan.notes.any { it.startsWith("当前使用移动数据。连接 Wi-Fi 后将自动下载") })
+        assertTrue(plan.notes.toString(), plan.notes.any { it.startsWith("当前使用移动数据。未开启移动数据下载时，连接 Wi-Fi 后将自动下载") })
         assertTrue(plan.notes.toString(), plan.notes.none { "现在就下载" in it })
         val full = SetupGuidePlanner.plan(metered, answers.copy(sentenceModel = CandidateModelCatalog.NGRAM))
-        assertTrue(full.notes.toString(), full.notes.any { it.startsWith("当前使用移动数据。连接 Wi-Fi 后将自动下载") })
+        assertTrue(full.notes.toString(), full.notes.any { it.startsWith("当前使用移动数据。未开启移动数据下载时，连接 Wi-Fi 后将自动下载") })
         // 完整版或已经有一档时照旧。
         assertTrue(SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED, metered = true), answers).notes
-            .any { it.startsWith("当前使用移动数据。连接 Wi-Fi 后将自动下载") })
+            .any { it.startsWith("当前使用移动数据。未开启移动数据下载时，连接 Wi-Fi 后将自动下载") })
     }
 }

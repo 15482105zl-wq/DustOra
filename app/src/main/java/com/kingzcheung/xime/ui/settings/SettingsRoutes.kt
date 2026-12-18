@@ -11,6 +11,7 @@ object SettingsRoutes {
     const val ModelLocal = "model_local"
     const val SchemaMarketDetail = "schema_market_detail/{schemeId}"
     const val ModelMarketDetail = "model_market_detail/{modelId}"
+    fun modelMarketDetail(modelId: String): String = "model_market_detail/$modelId"
     const val PluginDetail = "plugin_detail/{pluginId}"
     const val Theme = "theme"
     const val KeyEffect = "key_effect"

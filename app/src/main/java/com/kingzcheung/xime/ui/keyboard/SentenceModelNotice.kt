@@ -63,8 +63,10 @@ internal fun BoxScope.KeyboardSentenceModelNoticeLayer(
         Text(notice, color = keyTextColor, fontSize = 13.sp, maxLines = 2,
             modifier = Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
                 .clickable {
+                    // 点提示进整句小模型详情页：没装好时模型管理（已安装列表）里没有手动下载入口。
                     keyboardContext.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(keyboardContext,
-                        com.kingzcheung.xime.ui.settings.SettingsRoutes.ModelLocal))
+                        com.kingzcheung.xime.ui.settings.SettingsRoutes.modelMarketDetail(
+                            com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_LITE)))
                 }
                 .padding(horizontal = 12.dp, vertical = 6.dp).testTag("sentence-model-notice"))
     }

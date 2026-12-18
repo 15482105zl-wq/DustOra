@@ -54,6 +54,8 @@ data class ModelManagementUiState(
     val isImporting: Boolean = false,
     /** 点了获取，但目录里有认不出版本的同名文件：等用户确认替换。 */
     val pendingReplace: PendingReplace? = null,
+    /** 整句模型在移动数据下手动下载前等用户确认流量。 */
+    val pendingMetered: PendingMeteredDownload? = null,
     /** 模型下载线路偏好。 */
     val downloadRegion: DownloadRegion = DownloadRegion.AUTO,
     /** 自动模式下的判断结果：是否按中国大陆线路下载。 */
@@ -71,6 +73,10 @@ data class ModelManagementUiState(
 
 /** 获取 [modelId] 前要替换的认不出版本的文件 [files]；[version] 为空时装默认版本。 */
 data class PendingReplace(val modelId: String, val modelName: String, val files: List<String>, val version: ModelVersion?)
+
+/** 移动数据下手动下载整句模型前的确认：[bytes] 为要下载的总大小。 */
+data class PendingMeteredDownload(val modelId: String, val modelName: String, val bytes: Long,
+    val version: ModelVersion?, val replaceUnknown: Boolean)
 
 class ModelManagementViewModel(application: Application) : AndroidViewModel(application) {
     private val context = application.applicationContext
@@ -175,9 +181,19 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
      * [replaceUnknown]：用户在提示框里确认替换认不出版本的同名文件。没确认过、目录里又有这样的文件时，
      * 先弹提示（[pendingReplace]），不直接下载：以前下载完装不上，按钮又回到「获取」，用户看不出原因。
      */
-    fun downloadModel(modelId: String, version: ModelVersion? = null, replaceUnknown: Boolean = false) {
+    fun downloadModel(modelId: String, version: ModelVersion? = null, replaceUnknown: Boolean = false,
+                      meteredConfirmed: Boolean = false) {
         val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
         if (index < 0) return
+        // 整句模型自动下载只走 Wi-Fi；用户手动点下载不受此限，但移动数据下先确认流量。
+        if (!meteredConfirmed && modelId in com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS &&
+            com.kingzcheung.xime.update.AppUpdater.isMeteredNetwork(context)) {
+            val item = _uiState.value.models[index]
+            val bytes = (version ?: item.model.resolvedVersion())?.files?.sumOf { it.sizeBytes } ?: 0L
+            _uiState.update { it.copy(pendingMetered = PendingMeteredDownload(
+                modelId, item.model.name, bytes, version, replaceUnknown)) }
+            return
+        }
         val unknown = _uiState.value.models[index].unknownFiles
         if (!replaceUnknown && unknown.isNotEmpty()) {
             _uiState.update { it.copy(pendingReplace = PendingReplace(modelId,
@@ -291,6 +307,16 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
 
     fun dismissReplace() {
         _uiState.update { it.copy(pendingReplace = null) }
+    }
+
+    fun confirmMeteredDownload() {
+        val pending = _uiState.value.pendingMetered ?: return
+        _uiState.update { it.copy(pendingMetered = null) }
+        downloadModel(pending.modelId, pending.version, pending.replaceUnknown, meteredConfirmed = true)
+    }
+
+    fun dismissMeteredDownload() {
+        _uiState.update { it.copy(pendingMetered = null) }
     }
 
     /** 模型管理里删掉认不出版本的同名文件（用户已确认）。 */

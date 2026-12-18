@@ -155,8 +155,9 @@ fun SettingsMainContent(
                             subtitle = notice,
                             status = when (val sm = sentenceModel) { is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Downloading -> "下载中"; is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Retrying -> if (sm.waitingWifi) "等 Wi-Fi" else "自动重试"; else -> "自动重试" },
                             statusTone = SettingsStatusTone.WARNING,
-                            // 点进模型管理看进度，也可以在那里改下完整或精简（下好替换小模型）。
-                            onClick = { onNavigateToRoute(SettingsRoutes.ModelLocal) }
+                            // 点进整句小模型详情页手动下载/看进度（已安装列表里没装好时没有下载入口）。
+                            onClick = { onNavigateToRoute(SettingsRoutes.modelMarketDetail(
+                                com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_LITE)) }
                         )
                     })
                 }

@@ -236,6 +236,27 @@ internal fun ModelReplaceUnknownDialog(
     )
 }
 
+/** 移动数据下手动下载整句模型前的流量确认：模型商店和模型详情页共用。 */
+@Composable
+internal fun ModelMeteredDownloadDialog(
+    pending: com.kingzcheung.xime.viewmodel.PendingMeteredDownload,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val mb = if (pending.bytes > 0) "约 ${(pending.bytes + 512 * 1024) / (1024 * 1024)} MB" else ""
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("用移动数据下载？") },
+        text = { Text("当前使用移动数据，将下载「${pending.modelName}」$mb，继续吗？连上 Wi-Fi 后会自动下载。") },
+        confirmButton = {
+            TextButton(modifier = Modifier.testTag("model-metered-confirm"), onClick = onConfirm) { Text("继续下载") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("等 Wi-Fi") }
+        },
+    )
+}
+
 /** 删除模型的确认框：模型管理页和模型详情页共用。 */
 @Composable
 internal fun ModelDeleteDialog(

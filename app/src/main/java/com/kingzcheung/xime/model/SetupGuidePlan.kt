@@ -520,10 +520,11 @@ object SetupGuidePlanner {
         }
 
         val download = keep.filter { it.source == SetupSource.DOWNLOAD }.sumOf { it.bytes }
-        // 整句模型也只在 Wi-Fi 下自动下载（boss 2026-12-18 定，[SentenceModelGuarantee]）：移动数据只提示。
+        // 全部待下载模型（含整句模型）默认都等 Wi-Fi：非整句走 DefaultModelInstaller 同样等，
+        // 整句走 SentenceModelGuarantee（boss 2026-12-18 定）；向导里勾了「使用移动数据下载」才照常下。
         if (download > 0) when {
             !facts.online -> notes += "当前无网络连接。联网后将自动下载 ${mbText(download)}。"
-            facts.metered -> notes += "当前使用移动数据。连接 Wi-Fi 后将自动下载 ${mbText(download)}。"
+            facts.metered -> notes += "当前使用移动数据。未开启移动数据下载时，连接 Wi-Fi 后将自动下载 ${mbText(download)}。"
         }
         if (facts.inPackage.isNotEmpty() && remove.isNotEmpty()) {
             notes += "仅删除已解压的副本，仍可从安装包恢复。"
