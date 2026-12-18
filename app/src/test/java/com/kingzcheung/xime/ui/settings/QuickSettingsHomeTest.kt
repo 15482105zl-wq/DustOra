@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -40,7 +41,19 @@ class QuickSettingsHomeTest {
         // 首页有每 0.5 秒刷新状态的循环，手动推进时钟免得等不到空闲。
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1000)
-        // 高屏下整页都组合出来，直接点；滚动等空闲会被首页 0.5 秒刷新循环拖住。
+        // 首页是懒列表，快速设置那行要滚下去才组合出来；直接发滚动动作，
+        // 不用 performScrollToNode（它等空闲，会被首页 0.5 秒刷新循环拖住）。
+        repeat(10) {
+            val found = rule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("simple-row:快速设置"),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().isNotEmpty()
+            if (found) return@repeat
+            val scrollable = rule.onNode(hasScrollAction(), useUnmergedTree = true)
+                .fetchSemanticsNode()
+            scrollable.config[SemanticsActions.ScrollBy].action?.invoke(0f, 800f)
+            rule.mainClock.advanceTimeBy(500)
+        }
         rule.onNodeWithTag("simple-row:快速设置", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsActions.OnClick].action?.invoke()
         assertEquals(SettingsRoutes.SetupGuide, route)
