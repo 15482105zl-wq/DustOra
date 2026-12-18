@@ -54,6 +54,12 @@ class QuickSettingsHomeTest {
             scrollable.config[SemanticsActions.ScrollBy].action?.invoke(0f, 800f)
             rule.mainClock.advanceTimeBy(500)
         }
+        val tags = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+            androidx.compose.ui.semantics.SemanticsProperties.TestTag), useUnmergedTree = true)
+            .fetchSemanticsNodes().map {
+                it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag]
+            }
+        org.junit.Assert.assertTrue("首页节点 tags=$tags", "simple-row:快速设置" in tags)
         rule.onNodeWithTag("simple-row:快速设置", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsActions.OnClick].action?.invoke()
         assertEquals(SettingsRoutes.SetupGuide, route)
