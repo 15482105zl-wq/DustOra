@@ -18,12 +18,16 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     /** 上次因为有词重建 X-ASR 时的词表（词的文本）；bpe.vocab 导不出来时同一份词表不再反复重建。 */
     private var xasrRebuiltForWords: List<String>? = null
     /**
-     * 中文 SenseVoice、有用户词（[VoiceWords]）时：SenseVoice 改由 onnxruntime 直接跑（[SenseVoiceCtc]），听写定稿时给用户词
-     * 加分（[CtcHotwordSearch]），字幕照旧贪心；这时不留 sherpa-onnx 的 SenseVoice，内存不翻倍。没有用户词时与以前完全相同。
+     * 中文、SenseVoice 作整句定稿（secondDir 在）、且「有流式首遍（selection.first != null）或有用户词
+     * （[VoiceWords]）」时为 true：SenseVoice 改由 onnxruntime 直接跑（[SenseVoiceCtc]），听写定稿时给用户词
+     * 加分（[CtcHotwordSearch]），字幕照旧贪心；这时不留 sherpa-onnx 的 SenseVoice，内存不翻倍。
+     * 注意：有流式首遍时即使没有用户词也走这条路——二次校正要每帧概率做声音证据（[EvidenceFusion]，
+     * speech-arch-1214），sherpa-onnx 那条路拿不到。没有流式首遍、也没有用户词时才走 sherpa-onnx。
      * 每次现算（词表按文件修改时间缓存，开销小）：第一个词保存后下一次说话就生效，不等引擎重建；
-     * 切换时 [ctc]/[refiner] 释放另一边已加载的引擎。词全删掉同理切回 sherpa-onnx。
+     * 切换时 [ctc]/[refiner] 释放另一边已加载的引擎。词全删掉且没有流式首遍时同理切回 sherpa-onnx。
      * 2026-11-15 合成语音测评（asr-lexicon-1115）：300 个用户词召回 106→245（10 dB 93→243），对照句字错率不变、无误加；
      * 不加词时与 sherpa-onnx 字错率相同（9.92 / 9.85，对照 6.08 / 5.97，差别是 onnxruntime 版本间的近似平局）。
+     * 真机对比（正确率/首句延迟/内存，vs 2.0.15）待 boss 真机验，明显变差再回报，不自行改回。
      */
     private fun ctcSenseVoice(): Boolean = selection.recognitionLanguage == "zh" && selection.secondDir != null &&
         !SpeechModelCatalog.isJapaneseZipformer(selection.mode) &&

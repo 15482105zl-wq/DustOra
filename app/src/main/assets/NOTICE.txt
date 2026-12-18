@@ -87,6 +87,14 @@ Models are downloaded on first use, or bundled in the offline edition only:
 - 3D-Speaker CAM++ speaker embedding zh-cn 16k-common (Alibaba 3D-Speaker), Apache-2.0;
   ONNX export published by sherpa-onnx. Used only to tell speakers apart in caption mode;
   voiceprints stay on the device.
+- Qwen3-ASR-0.6B (Alibaba Cloud Qwen team), Apache License 2.0:
+  https://huggingface.co/Qwen/Qwen3-ASR-0.6B
+  The app downloads the sherpa-onnx (k2-fsa) ONNX int8 export of that model
+  (sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2) on request; it is not
+  bundled. Used only for the optional recording/caption refinement pass.
+- Zipformer Japanese (ReazonSpeech k2-v2, Reazon Human Interaction Lab),
+  Apache-2.0: https://huggingface.co/reazon-research/reazonspeech-k2-v2
+  Downloaded on request (int8 or fp32 export), not bundled.
 
 ================================================================================
 English glide typing word-pair statistics

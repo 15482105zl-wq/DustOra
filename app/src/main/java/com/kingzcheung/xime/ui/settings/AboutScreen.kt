@@ -205,6 +205,26 @@ object AppInfo {
             name = "exp4j",
             license = "Apache-2.0",
             url = "https://github.com/fasseg/exp4j"
+        ),
+        LicenseItem(
+            name = "Qwen3-ASR-0.6B（录音和字幕精修模型，sherpa-onnx 导出，按需下载）",
+            license = "Apache-2.0",
+            url = "https://huggingface.co/Qwen/Qwen3-ASR-0.6B"
+        ),
+        LicenseItem(
+            name = "Qwen3-0.6B（智能整理语言模型，按需下载）",
+            license = "Apache-2.0",
+            url = "https://huggingface.co/Qwen/Qwen3-0.6B"
+        ),
+        LicenseItem(
+            name = "llama.cpp / java-llama.cpp（智能整理推理引擎）",
+            license = "MIT",
+            url = "https://github.com/ggml-org/llama.cpp"
+        ),
+        LicenseItem(
+            name = "ReazonSpeech k2-v2（日语语音模型，按需下载）",
+            license = "Apache-2.0",
+            url = "https://huggingface.co/reazon-research/reazonspeech-k2-v2"
         )
     )
 }
@@ -515,7 +535,7 @@ fun PrivacyPolicyContent(
 
                         PrivacySection(
                             title = "可选联网服务",
-                            content = "网络权限仅用于以下几件事：下载离线模型与词库（目录来自上游 CyIME 仓库）、浏览与下载插件和输入方案（目录来自 DustOra 仓库）、检查与下载应用更新。除此之外，只有您主动开启的功能（如剪贴板跨设备同步）才会联网；未开启时不会外传任何输入音频或文本。"
+                            content = "网络权限仅用于以下几件事：下载离线模型与词库（目录来自上游 CyIME 仓库）、浏览与下载插件和输入方案（目录来自 DustOra 仓库）、检查与下载应用更新。轻量版缺少整句模型时，仅在 Wi-Fi 下自动下载约 24 MB 的小模型；移动数据下不会自动下载，只会提示，您可以在模型管理里自己手动下载。除此之外，只有您主动开启的功能（如剪贴板跨设备同步）才会联网；未开启时不会外传任何输入音频或文本。"
                         )
 
                         PrivacySection(

@@ -225,4 +225,41 @@ class AppUpdateCatalogTest {
         assertEquals(true, AppUpdateCatalog.newerOf(fresh to true, fresh to false)!!.second)
         assertEquals("2.0.8", AppUpdateCatalog.newerOf(stale to true, null)!!.first.version)
     }
+
+    /** 方案 A：API 旧、静态新时取静态；API 新时不查静态；API 失败回退静态；两边失败抛 API 的错。 */
+    @Test
+    fun resolveLatestSchemeA() {
+        fun rel(v: String) = AppUpdateCatalog.latest(
+            "[" + release(v, asset("DustOra-$v-arm64-v8a.apk")) + "]",
+            full = false, abis = listOf("arm64-v8a"))!!
+        // API 旧（不比已装新）、静态新 -> 取静态
+        assertEquals("2.0.17", AppUpdateCatalog.resolveLatest("2.0.16",
+            first = { rel("2.0.16") }, second = { rel("2.0.17") })!!.version)
+        // API 新 -> 直接用 API，不查静态（静态就算旧也不影响）
+        var secondCalled = false
+        assertEquals("2.0.17", AppUpdateCatalog.resolveLatest("2.0.16",
+            first = { rel("2.0.17") }, second = { secondCalled = true; rel("2.0.15") })!!.version)
+        assertFalse(secondCalled)
+        // API 查到空、静态有新版 -> 取静态
+        assertEquals("2.0.17", AppUpdateCatalog.resolveLatest("2.0.16",
+            first = { null }, second = { rel("2.0.17") })!!.version)
+        // API 失败、静态可用 -> 取静态
+        assertEquals("2.0.17", AppUpdateCatalog.resolveLatest("2.0.16",
+            first = { throw java.io.IOException("rate-limited") }, second = { rel("2.0.17") })!!.version)
+        // API 旧、静态失败 -> 留 API 的结果，不报错
+        assertEquals("2.0.16", AppUpdateCatalog.resolveLatest("2.0.16",
+            first = { rel("2.0.16") }, second = { throw java.io.IOException("cdn down") })!!.version)
+        // 两边都失败 -> 抛 API 的错
+        try {
+            AppUpdateCatalog.resolveLatest("2.0.16",
+                first = { throw java.io.IOException("rate-limited") },
+                second = { throw java.io.IOException("cdn down") })
+            org.junit.Assert.fail("should throw")
+        } catch (e: java.io.IOException) {
+            assertEquals("rate-limited", e.message)
+        }
+        // 两条线路都只指向 DustOra 仓库
+        assertTrue(AppUpdateCatalog.RELEASES_API.contains("15482105zl-wq/DustOra"))
+        assertTrue(AppUpdateCatalog.STATIC_LATEST_URL.contains("15482105zl-wq/DustOra"))
+    }
 }

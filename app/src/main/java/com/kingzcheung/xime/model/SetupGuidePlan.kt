@@ -520,18 +520,9 @@ object SetupGuidePlanner {
         }
 
         val download = keep.filter { it.source == SetupSource.DOWNLOAD }.sumOf { it.bytes }
-        // 轻量版手机上一档整句模型都没有时，小模型不等 Wi-Fi（[SentenceModelGuarantee]）：用移动数据时单独说它现在就下；
-        // 选了完整或精简的，先下小模型顶上，选的那档连上 Wi-Fi 再下、下好替换。
-        val sentenceItem = keep.firstOrNull { it.id == t9Model && it.source == SetupSource.DOWNLOAD }
-        val liteNow = if (sentenceItem == null || !facts.sentenceModelRequired || !facts.metered ||
-            CandidateModelCatalog.NGRAM_TIERS.any { it in facts.installed }) 0L
-            else facts.sizes[CandidateModelCatalog.NGRAM_LITE] ?: 0L
-        val laterBytes = download - if (sentenceItem?.id == CandidateModelCatalog.NGRAM_LITE) liteNow else 0L
+        // 整句模型也只在 Wi-Fi 下自动下载（boss 2026-12-18 定，[SentenceModelGuarantee]）：移动数据只提示。
         if (download > 0) when {
             !facts.online -> notes += "当前无网络连接。联网后将自动下载 ${mbText(download)}。"
-            liteNow > 0 -> notes += "当前使用移动数据：整句小模型现在就下载（${mbText(liteNow)}）" +
-                (if (laterBytes > 0) "，其余 ${mbText(laterBytes)} 连接 Wi-Fi 后自动下载" else "") +
-                (if (sentenceItem?.id != CandidateModelCatalog.NGRAM_LITE) "，下好的${title(sentenceItem!!.id)}会替换小模型。" else "。")
             facts.metered -> notes += "当前使用移动数据。连接 Wi-Fi 后将自动下载 ${mbText(download)}。"
         }
         if (facts.inPackage.isNotEmpty() && remove.isNotEmpty()) {

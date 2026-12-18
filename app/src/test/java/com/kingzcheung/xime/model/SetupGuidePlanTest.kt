@@ -500,14 +500,15 @@ class SetupGuidePlanTest {
             SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false, typing = TypingWay.WUBI)))
     }
 
-    // 移动数据下小模型现在就下（不等 Wi-Fi），提示里要照实说；其余照旧等 Wi-Fi。
-    @Test fun meteredNoteSaysTheSmallModelDownloadsNow() {
+    // 移动数据下整句模型也不自动下载（boss 2026-12-18 定），提示里照实说等 Wi-Fi。
+    @Test fun meteredNoteSaysWaitForWifi() {
         val metered = facts(DeviceModelTier.ENHANCED, metered = true).copy(sentenceModelRequired = true)
         val answers = SetupAnswers(VoiceUse.SOMETIMES, t9 = true, caption = false)
         val plan = SetupGuidePlanner.plan(metered, answers)
-        assertTrue(plan.notes.toString(), plan.notes.any { "整句小模型现在就下载（17 MB）" in it && "连接 Wi-Fi 后自动下载" in it })
+        assertTrue(plan.notes.toString(), plan.notes.any { it.startsWith("当前使用移动数据。连接 Wi-Fi 后将自动下载") })
+        assertTrue(plan.notes.toString(), plan.notes.none { "现在就下载" in it })
         val full = SetupGuidePlanner.plan(metered, answers.copy(sentenceModel = CandidateModelCatalog.NGRAM))
-        assertTrue(full.notes.toString(), full.notes.any { "整句小模型现在就下载" in it && "会替换小模型" in it })
+        assertTrue(full.notes.toString(), full.notes.any { it.startsWith("当前使用移动数据。连接 Wi-Fi 后将自动下载") })
         // 完整版或已经有一档时照旧。
         assertTrue(SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED, metered = true), answers).notes
             .any { it.startsWith("当前使用移动数据。连接 Wi-Fi 后将自动下载") })

@@ -178,7 +178,9 @@ class InferenceClient(context: Context) {
         if (!ensureBound()) return null
         val requestId = tidyRequestSeq.incrementAndGet()
         val previous = activeTidyRequestId.getAndSet(requestId)
-        if (previous != 0L) runCatching { requireService().tidyCancel(previous) }
+        // tidyCancel 在 AIDL 里是 oneway，但 binder 发送本身仍可能在事务缓冲满时阻塞：
+        // 放到 IO 线程发，调用方（主线程）不被 :inference 进程拖住。
+        if (previous != 0L) withContext(Dispatchers.IO) { runCatching { requireService().tidyCancel(previous) } }
         val startedAt = System.currentTimeMillis()
         // binder 调用是阻塞的，协程取消打不断它：放单独的守护线程跑，结果用
         // CompletableDeferred 接。超时（或调用方取消）时立刻发 tidyCancel 并返回 null，
@@ -206,7 +208,7 @@ class InferenceClient(context: Context) {
             val tidied = kotlinx.coroutines.withTimeoutOrNull(timeoutMs.toLong()) { result.await() }
             if (tidied == null && !result.isCompleted) {
                 // 超时：立刻取消，不等阻塞线程。result 已完成但为 null 是服务自己回的空，不用取消。
-                runCatching { svc.tidyCancel(requestId) }
+                withContext(Dispatchers.IO) { runCatching { svc.tidyCancel(requestId) } }
                 FileLogger.i(TAG, "tidyText timeout after ${System.currentTimeMillis() - startedAt}ms " +
                     "(budget ${timeoutMs}ms, ${text.length} chars), cancelled, fallback to rules")
             } else {
@@ -215,7 +217,10 @@ class InferenceClient(context: Context) {
             }
             tidied
         } catch (e: kotlinx.coroutines.CancellationException) {
-            runCatching { svc.tidyCancel(requestId) }
+            // 已被取消的协程里 withContext 会立刻抛取消：用 NonCancellable 把取消通知发出去。
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                runCatching { svc.tidyCancel(requestId) }
+            }
             FileLogger.i(TAG, "tidyText cancelled after ${System.currentTimeMillis() - startedAt}ms, fallback to rules")
             throw e
         } finally {

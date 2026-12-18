@@ -26,7 +26,7 @@ class SentenceModelGuaranteeTest {
         assertEquals(CandidateModelCatalog.NGRAM_LITE, SentenceModelGuarantee.pickTier(null, metered = false))
         assertEquals(CandidateModelCatalog.NGRAM_LITE, SentenceModelGuarantee.pickTier(null, metered = true))
         assertEquals(CandidateModelCatalog.NGRAM, SentenceModelGuarantee.pickTier(CandidateModelCatalog.NGRAM, metered = false))
-        // 移动数据下不下 198 MB：先下小模型顶上，选的那档等 Wi-Fi。
+        // pickTier 只在 Wi-Fi 下调用；移动数据根本不自动下载（见 autoDownloadAllowed）。
         assertEquals(CandidateModelCatalog.NGRAM_LITE, SentenceModelGuarantee.pickTier(CandidateModelCatalog.NGRAM, metered = true))
         assertEquals(CandidateModelCatalog.NGRAM_LITE, SentenceModelGuarantee.pickTier("ochwpro", metered = false))
     }
@@ -37,7 +37,7 @@ class SentenceModelGuaranteeTest {
         assertFalse(version.retired)
         assertTrue(version.files.any { it.name == "t9_ngram.lm" })
         assertTrue(version.files.all { it.downloadUrl.startsWith("https://") && it.sha256.length == 64 && it.sizeBytes > 0 })
-        // 小模型才走移动数据：不能悄悄变成上百 MB。
+        // 小模型是自动下载的那一档：不能悄悄变成上百 MB。
         assertTrue(version.files.sumOf { it.sizeBytes } < 40L * 1024 * 1024)
     }
 
@@ -59,14 +59,11 @@ class SentenceModelGuaranteeTest {
             SentenceModelGuarantee.downloading(ModelDownloadState.Downloading(0.5f, 5, 10), 24 * mb, metered = false))
     }
 
-    @Test fun aDeadConnectionIsNoticedSoonAndDoesNotUseUpTheMobileDataTries() {
+    @Test fun autoDownloadOnlyOnWifi() {
+        // boss 2026-12-18 定：移动数据只提示不自动下载。
+        assertTrue(SentenceModelGuarantee.autoDownloadAllowed(metered = false))
+        assertFalse(SentenceModelGuarantee.autoDownloadAllowed(metered = true))
         assertTrue(ModelDownloader.client.readTimeoutMillis in 1..30_000)
-        for (error in listOf(java.net.SocketTimeoutException("timeout"), java.net.SocketException("Connection reset"),
-            java.net.UnknownHostException("github.com"), java.net.ProtocolException("unexpected end of stream")))
-            assertFalse(error.toString(), SentenceModelGuarantee.countsAgainstMetered(
-                modelFailureText(ResumableInterruption(error, 1024))))
-        assertTrue(SentenceModelGuarantee.countsAgainstMetered(modelFailureText(java.io.IOException("校验失败"))))
-        assertTrue(SentenceModelGuarantee.countsAgainstMetered(null))
     }
 
     @Test fun noticeSaysSizeNetworkAndThatItIsAutomatic() {
@@ -80,7 +77,9 @@ class SentenceModelGuaranteeTest {
         assertTrue(SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Downloading(24 * mb, 24 * mb, false))!!.contains("99%"))
         assertTrue("联网后自动下载" in SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Retrying(24 * mb, offline = true))!!)
         assertTrue("自动接着下" in SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Retrying(24 * mb, offline = false))!!)
-        assertTrue("连上 Wi-Fi 后自动接着下" in SentenceModelGuarantee.noticeText(
-            SentenceModelGuarantee.Status.Retrying(24 * mb, offline = false, waitingWifi = true))!!)
+        val waiting = SentenceModelGuarantee.noticeText(
+            SentenceModelGuarantee.Status.Retrying(24 * mb, offline = false, waitingWifi = true))!!
+        assertTrue(waiting, "缺少整句模型" in waiting && "连上 Wi-Fi 后自动下载" in waiting &&
+            "移动数据下不自动下载" in waiting && "手动下载" in waiting)
     }
 }

@@ -153,7 +153,7 @@ fun SettingsMainContent(
                             icon = Icons.TwoTone.CloudDownload,
                             title = "整句模型还没装好", searchKey = "整句模型还没装好",
                             subtitle = notice,
-                            status = if (sentenceModel is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Downloading) "下载中" else "自动重试",
+                            status = when (val sm = sentenceModel) { is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Downloading -> "下载中"; is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Retrying -> if (sm.waitingWifi) "等 Wi-Fi" else "自动重试"; else -> "自动重试" },
                             statusTone = SettingsStatusTone.WARNING,
                             // 点进模型管理看进度，也可以在那里改下完整或精简（下好替换小模型）。
                             onClick = { onNavigateToRoute(SettingsRoutes.ModelLocal) }

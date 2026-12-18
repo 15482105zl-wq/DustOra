@@ -48,7 +48,7 @@ object AppUpdateCatalog {
     const val RELEASES_API = "https://api.github.com/repos/15482105zl-wq/DustOra/releases?per_page=30"
     const val RELEASES_PAGE = "https://github.com/15482105zl-wq/DustOra/releases"
 
-    /** 备用线路：仓库里的静态版本清单，经 jsDelivr 分发；只在 GitHub API 查不到时用。 */
+    /** 备用线路：仓库里的静态版本清单，经 jsDelivr 分发；GitHub API 查不到或不比已装的新时用（方案 A）。 */
     const val STATIC_LATEST_URL = "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustOra@main/update/latest.json"
 
     fun releasesPage(): String = RELEASES_PAGE
@@ -106,6 +106,41 @@ object AppUpdateCatalog {
         second == null -> first
         compareVersions(second.first.version, first.first.version) > 0 -> second
         else -> first
+    }
+
+    /**
+     * 方案 A（boss 2026-12-18 定）：先查 [first]（GitHub API）；查成功但版本不比已装的新
+     * （[needsOtherSource]）时再查 [second]（jsDelivr 静态清单），两边取版本大的（[newerOf]）。
+     * [first] 失败时回退 [second]；两边都失败才把 [first] 的错误抛出去。
+     * 两条线路都只指向 DustOra 仓库，不走魔搭副本（那是上游的）。
+     */
+    fun resolveLatest(
+        current: String,
+        first: () -> AppRelease?,
+        second: () -> AppRelease?,
+    ): AppRelease? {
+        val firstResult = try {
+            first()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return try {
+                second()
+            } catch (e2: kotlinx.coroutines.CancellationException) {
+                throw e2
+            } catch (_: Exception) {
+                throw e
+            }
+        }
+        if (!needsOtherSource(firstResult, current)) return firstResult
+        val secondResult = try {
+            second()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return firstResult
+        }
+        return newerOf(firstResult?.let { it to Unit }, secondResult?.let { it to Unit })?.first
     }
 
     /**

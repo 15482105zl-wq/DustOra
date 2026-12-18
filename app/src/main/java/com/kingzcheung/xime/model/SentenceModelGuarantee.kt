@@ -25,9 +25,10 @@ import kotlin.coroutines.coroutineContext
  *
  * 规矩：轻量版手机上任何时候都有一档整句模型（[CandidateModelCatalog.NGRAM_TIERS]），没有就自己下小模型：
  * - 不等推荐配置、不问、没有「以后再说」；应用进程一起来、打开键盘、联网时都会查一次（[ensure]）。
- * - 移动数据也下：小模型只有二十几 MB，键盘和设置首页上写明在用流量、一共多大（[noticeText]）。
+ * - 只在 Wi-Fi（不计流量）下自动下载（boss 2026-12-18 定）：移动数据下不自动下载，只在键盘和设置首页提示
+ *   「缺少整句模型，连上 Wi-Fi 后自动下载」（[noticeText]），点提示进模型管理可以自己手动下。
  * - 失败自动重试，越等越久，最长 10 分钟一次（[retryDelayMs]）；断点续传由 ModelDownloader 管（backlog-1214 A10）。
- * - 推荐配置里选了完整或精简、正连着 Wi-Fi：直接下选的那一档；移动数据下先下小的，选的那档照旧等 Wi-Fi，下好自动替换。
+ * - 推荐配置里选了完整或精简、正连着 Wi-Fi：直接下选的那一档；没选就下小模型（二十几 MB）。
  * - 最后一档不能删、不能关（[keepsTier]）：模型管理、模型详情、存储清理、推荐配置都不给删，只能下别的档替换。
  * - 老用户升级后没有整句模型（以前点过「以后再说」或删过）：同样自动补下。
  *
@@ -43,8 +44,8 @@ object SentenceModelGuarantee {
         /** 正在下；[metered]：用的是移动数据或热点。 */
         data class Downloading(val done: Long, val total: Long, val metered: Boolean) : Status
         /**
-         * 还没装好、在等下一次自动重试；[offline]：现在没联网；[waitingWifi]：用移动数据连着失败 [METERED_TRIES] 次，
-         * 改等 Wi-Fi（核对不过要整份重下，不能一直烧流量）。
+         * 还没装好、在等下一次自动重试；[offline]：现在没联网；[waitingWifi]：现在是移动数据，
+         * 不自动下载，等连上 Wi-Fi 再下（boss 2026-12-18 定）。
          */
         data class Retrying(val total: Long, val offline: Boolean, val waitingWifi: Boolean = false) : Status
     }
@@ -59,11 +60,8 @@ object SentenceModelGuarantee {
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** 用移动数据失败几次后改等 Wi-Fi：防核对不过一遍遍整份重下。断网不算（[countsAgainstMetered]）。 */
-    internal const val METERED_TRIES = 3
-
-    /** 断网、连不上不烧流量（已下的部分留着续传），不能算进 [METERED_TRIES]：只用移动数据的人会再也下不到。 */
-    internal fun countsAgainstMetered(failure: String?): Boolean = failure != NETWORK_FAILURE_TEXT
+    /** 现在能不能自动下载：只在不计流量（Wi-Fi）时下，移动数据只提示不下。 */
+    internal fun autoDownloadAllowed(metered: Boolean): Boolean = !metered
 
     /** 下载进度换成提示用的字节数：逐个文件下载时只报比例、不报字节（bytesDownloaded 恒为 0），按比例算。 */
     internal fun downloading(state: ModelDownloadState.Downloading, total: Long, metered: Boolean): Status.Downloading =
@@ -101,8 +99,8 @@ object SentenceModelGuarantee {
         java.io.File(context.filesDir, "rime/t9_ngram.lm").isFile
 
     /**
-     * 现在下哪一档：推荐配置里选了别的档、还在排队、又正连着不计流量的网络，就下那一档；
-     * 否则（没选、或在用移动数据）下小模型，选的那档照旧等 Wi-Fi，下好替换小模型。
+     * 现在下哪一档：推荐配置里选了别的档、还在排队，就下那一档；否则下小模型。
+     * 只在不计流量的网络上调用（[autoDownloadAllowed]）。
      */
     internal fun pickTier(chosen: String?, metered: Boolean): String =
         chosen?.takeIf { !metered && it in CandidateModelCatalog.NGRAM_TIERS } ?: CandidateModelCatalog.NGRAM_LITE
@@ -120,7 +118,7 @@ object SentenceModelGuarantee {
             val size = if (status.total > 0) "（${SetupGuidePlanner.mbText(status.total)}）" else ""
             when {
                 status.offline -> "整句模型还没装好$size：联网后自动下载。没装好前长句不准。"
-                status.waitingWifi -> "整句模型用移动数据没下成$size：连上 Wi-Fi 后自动接着下。没装好前长句不准。"
+                status.waitingWifi -> "缺少整句模型$size：连上 Wi-Fi 后自动下载，移动数据下不自动下载；点这里可以自己手动下载。没装好前长句不准。"
                 else -> "整句模型还没下完$size：会自动接着下。没装好前长句不准。"
             }
         }
@@ -146,7 +144,6 @@ object SentenceModelGuarantee {
 
     private suspend fun loop(app: Context) {
         var failures = 0
-        var meteredFailures = 0
         while (coroutineContext.isActive) {
             // 叫醒这一轮的信号已经用掉；等重试时再来的才算新的。
             wake.tryReceive()
@@ -166,7 +163,8 @@ object SentenceModelGuarantee {
                 waitForWake(retryDelayMs(failures.coerceAtLeast(1)))
                 continue
             }
-            if (metered && meteredFailures >= METERED_TRIES) {
+            if (!autoDownloadAllowed(metered)) {
+                // 移动数据只提示不下：等连上 Wi-Fi（换网时 ensure/wakeUp 会叫醒）或下次重试到点再查。
                 _status.value = Status.Retrying(total, offline = false, waitingWifi = true)
                 waitForWake(retryDelayMs(failures.coerceAtLeast(1)))
                 continue
@@ -190,7 +188,6 @@ object SentenceModelGuarantee {
             }
             if (complete && hasTier(app)) continue
             failures++
-            if (metered && countsAgainstMetered(failure)) meteredFailures++
             FileLogger.w(TAG, "整句模型 ${model.id} 第 $failures 次没下好，${retryDelayMs(failures) / 1000} 秒后再试")
             _status.value = Status.Retrying(total, offline = false)
             waitForWake(retryDelayMs(failures))

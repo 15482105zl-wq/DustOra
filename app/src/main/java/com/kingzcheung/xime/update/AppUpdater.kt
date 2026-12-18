@@ -355,26 +355,24 @@ object AppUpdater {
     }
 
     /**
-     * 只查咱们 fork：先 GitHub Releases API；限流或连不上时改读仓库里的静态版本清单（jsDelivr）。
-     * 两条线路都失败才把 GitHub 那次的错误抛出去。不走魔搭副本（那是上游的）。
+     * 只查咱们 fork，方案 A（boss 2026-12-18 定）：先 GitHub Releases API；查成功但版本不比已装的新时
+     * 再读仓库里的静态版本清单（jsDelivr），两边取版本大的；GitHub 失败时回退静态清单，
+     * 两边都失败才把 GitHub 那次的错误抛出去。不走魔搭副本（那是上游的）。
      */
-    private fun fetchLatest(): AppRelease? {
-        return try {
-            fetchFrom()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            FileLogger.w(TAG, "GitHub 查不到更新，换静态版本清单：${e.message}")
+    private fun fetchLatest(): AppRelease? = AppUpdateCatalog.resolveLatest(
+        current = BuildConfig.VERSION_NAME,
+        first = { fetchFrom() },
+        second = {
             try {
                 fetchFromStatic()
-            } catch (e2: CancellationException) {
-                throw e2
-            } catch (e2: Exception) {
-                FileLogger.w(TAG, "静态版本清单也查不到：${e2.message}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                FileLogger.w(TAG, "静态版本清单也查不到：${e.message}")
                 throw e
             }
-        }
-    }
+        },
+    )
 
     private fun fetchFrom(): AppRelease? {
         val builder = Request.Builder().header("User-Agent", "DustOra/${BuildConfig.VERSION_NAME}")
