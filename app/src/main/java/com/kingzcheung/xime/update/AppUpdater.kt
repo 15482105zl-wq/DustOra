@@ -390,15 +390,29 @@ object AppUpdater {
     }
 
     private fun fetchFromStatic(): AppRelease? {
-        val request = Request.Builder()
-            .url(AppUpdateCatalog.STATIC_LATEST_URL)
-            .header("User-Agent", "DustOra/${BuildConfig.VERSION_NAME}")
+        // 四个 jsDelivr 域名依次试，每域名 5 秒短超时；日志只记域名和结果，不记用户信息。
+        val shortClient = client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
             .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            return AppUpdateCatalog.latestFromStatic(response.body.string(), BuildConfig.BUNDLED_MODELS,
-                Build.SUPPORTED_ABIS.toList(), current = BuildConfig.VERSION_NAME)
-                ?: throw IOException("静态版本清单解析失败")
+        return AppUpdateCatalog.firstSuccess(AppUpdateCatalog.STATIC_LATEST_URLS) { url ->
+            val host = android.net.Uri.parse(url).host ?: url
+            try {
+                val request = Request.Builder().url(url)
+                    .header("User-Agent", "DustOra/${BuildConfig.VERSION_NAME}").build()
+                shortClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                    val release = AppUpdateCatalog.latestFromStatic(response.body.string(), BuildConfig.BUNDLED_MODELS,
+                        Build.SUPPORTED_ABIS.toList(), current = BuildConfig.VERSION_NAME)
+                        ?: throw IOException("静态版本清单解析失败")
+                    FileLogger.i(TAG, "静态清单 $host 成功")
+                    release
+                }
+            } catch (e: Exception) {
+                FileLogger.w(TAG, "静态清单 $host 失败：${e.message}")
+                throw e
+            }
         }
     }
 

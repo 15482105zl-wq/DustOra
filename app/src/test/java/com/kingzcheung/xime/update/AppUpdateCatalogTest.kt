@@ -262,4 +262,29 @@ class AppUpdateCatalogTest {
         assertTrue(AppUpdateCatalog.RELEASES_API.contains("15482105zl-wq/DustOra"))
         assertTrue(AppUpdateCatalog.STATIC_LATEST_URL.contains("15482105zl-wq/DustOra"))
     }
+
+    @Test
+    fun staticUrlsTryInOrder() {
+        assertEquals(listOf("fastly.jsdelivr.net", "gcore.jsdelivr.net",
+            "testingcf.jsdelivr.net", "cdn.jsdelivr.net"),
+            AppUpdateCatalog.STATIC_LATEST_URLS.map { java.net.URI(it).host })
+        assertTrue(AppUpdateCatalog.STATIC_LATEST_URLS.all {
+            it.endsWith("/gh/15482105zl-wq/DustOra@main/update/latest.json") })
+        val tried = mutableListOf<String>()
+        val got = AppUpdateCatalog.firstSuccess(AppUpdateCatalog.STATIC_LATEST_URLS) { url ->
+            tried += url
+            if (tried.size == 1) throw java.io.IOException("HTTP 403")
+            "ok"
+        }
+        assertEquals("ok", got)
+        assertEquals(AppUpdateCatalog.STATIC_LATEST_URLS.take(2), tried)
+        try {
+            AppUpdateCatalog.firstSuccess(AppUpdateCatalog.STATIC_LATEST_URLS) {
+                throw java.io.IOException("down")
+            }
+            org.junit.Assert.fail("should throw")
+        } catch (e: java.io.IOException) {
+            assertEquals("down", e.message)
+        }
+    }
 }

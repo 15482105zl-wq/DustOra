@@ -51,6 +51,26 @@ object AppUpdateCatalog {
     /** 备用线路：仓库里的静态版本清单，经 jsDelivr 分发；GitHub API 查不到或不比已装的新时用（方案 A）。 */
     const val STATIC_LATEST_URL = "https://fastly.jsdelivr.net/gh/15482105zl-wq/DustOra@main/update/latest.json"
 
+    /** 同一份清单的四个 jsDelivr 域名，按顺序试，任一读到就用；全部只指向 DustOra 仓库。 */
+    val STATIC_LATEST_URLS: List<String> = listOf(
+        "fastly.jsdelivr.net", "gcore.jsdelivr.net", "testingcf.jsdelivr.net", "cdn.jsdelivr.net",
+    ).map { "https://$it/gh/15482105zl-wq/DustOra@main/update/latest.json" }
+
+    /** 依次试每条线路，第一个成功就返回；全部失败抛最后一个错误。 */
+    fun <T> firstSuccess(urls: List<String>, fetch: (String) -> T): T {
+        var last: Exception? = null
+        for (url in urls) {
+            try {
+                return fetch(url)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        throw last ?: IllegalStateException("没有可用的静态清单线路")
+    }
+
     fun releasesPage(): String = RELEASES_PAGE
 
     fun githubAssetUrl(tag: String, name: String) = "https://github.com/15482105zl-wq/DustOra/releases/download/$tag/$name"
