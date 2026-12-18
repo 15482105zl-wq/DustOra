@@ -254,6 +254,8 @@ fun XimeTheme(
     themeId: String? = null,
     /** 设置页专用：Material 配色固定清新薄荷，不跟键盘皮肤走；键盘调色板照常给预览用。 */
     settingsMint: Boolean = false,
+    /** 只给设置界面传 true：跟随系统字体大小。键盘版面按 1.0 计算，保持固定。 */
+    followSystemFontScale: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -311,7 +313,7 @@ fun XimeTheme(
         LocalKeyboardPalette provides resolveKeyboardPalette(effectiveThemeId, darkTheme),
         LocalDensity provides Density(
             density = LocalDensity.current.density,
-            fontScale = 1.0f
+            fontScale = if (followSystemFontScale) LocalDensity.current.fontScale else 1.0f
         )
     ) {
         MaterialTheme(

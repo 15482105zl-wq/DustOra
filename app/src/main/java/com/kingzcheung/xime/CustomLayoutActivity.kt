@@ -89,7 +89,7 @@ class CustomLayoutActivity : ComponentActivity() {
                 }
             }
             // Match MainActivity and the IME: do not fall back to the YAML dark-theme ID.
-            XimeTheme(darkTheme = dark, themeId = themeId) {
+            XimeTheme(darkTheme = dark, themeId = themeId, followSystemFontScale = true) {
                 Surface(Modifier.fillMaxSize()) { com.kingzcheung.xime.ui.settings.SettingsWidthLimit {
                     CustomLayoutManager(themeId, dark,
                         initialLanguage = intent.getStringExtra(EXTRA_LANGUAGE)?.let(InputLanguage::fromId),

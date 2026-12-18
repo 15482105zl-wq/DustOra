@@ -231,7 +231,7 @@ class MainActivity : ComponentActivity() {
                 else -> false
             }
 
-            XimeTheme(darkTheme = isDarkTheme, themeId = keyboardTheme, settingsMint = true) {
+            XimeTheme(darkTheme = isDarkTheme, themeId = keyboardTheme, settingsMint = true, followSystemFontScale = true) {
                 val view = LocalView.current
                 if (!view.isInEditMode) {
                     DisposableEffect(isDarkTheme) {
