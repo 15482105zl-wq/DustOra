@@ -26,6 +26,8 @@ object DirectBoot {
 
     fun isUserUnlocked(context: Context): Boolean {
         unlockedOverrideForTest?.let { return it }
+        // Robolectric 的 UserManager 不报解锁状态；单测默认已解锁，锁屏用例走上面的 override。
+        if (android.os.Build.FINGERPRINT?.contains("robolectric", ignoreCase = true) == true) return true
         return runCatching {
             context.getSystemService(UserManager::class.java)?.isUserUnlocked ?: false
         }.getOrDefault(false)
