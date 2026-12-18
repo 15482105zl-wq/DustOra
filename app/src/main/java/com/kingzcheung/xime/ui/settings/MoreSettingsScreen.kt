@@ -63,7 +63,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Spacer(Modifier.height(2.dp))
-            AdvancedGroup("语音", subtitle = "识别方式、模型、屏蔽外放音", anchors = setOf("语音转文本", "屏蔽外放音方式", "本地模型")) {
+            AdvancedGroup("语音", subtitle = "识别方式、纠错、口水词、本地模型、屏蔽外放音", anchors = setOf("语音转文本", "屏蔽外放音方式", "本地模型")) {
                 SimpleRow("语音转文本", subtitle = "识别方式、纠错词表、口水词都在里面", anchor = "语音转文本") {
                     onNavigateToRoute(SettingsRoutes.SpeechToText)
                 }
@@ -74,7 +74,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                     onNavigateToRoute(SettingsRoutes.ModelLocal)
                 }
             }
-            AdvancedGroup("键盘", subtitle = "语言方案、中文英文、按键、工具栏、手写", anchors = setOf("输入模式", "中文输入", "英文输入", "按键反馈", "键盘大小", "工具栏", "手写", "语言与方案")) {
+            AdvancedGroup("键盘", subtitle = "语言方案、中文英文、按键声音振动、键盘尺寸、工具栏、手写", anchors = setOf("输入模式", "中文输入", "英文输入", "按键反馈", "键盘大小", "工具栏", "手写", "语言与方案")) {
                 SimpleRow("语言与方案", subtitle = "拼音、双拼、五笔等输入方案，启用和排序", anchor = "语言与方案") { onNavigateToRoute("languages") }
                 SimpleDivider()
                 SimpleRow("输入模式", subtitle = "本地还是智能、要不要联网", anchor = "输入模式") { onNavigateToRoute(SettingsRoutes.InputMode) }
@@ -92,7 +92,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                 SimpleRow("手写", subtitle = "手写认字、笔画和速度", anchor = "手写") { onNavigateToRoute(SettingsRoutes.Handwriting) }
 
             }
-            AdvancedGroup("皮肤", subtitle = "颜色深浅、布局、候选词", anchors = setOf("主题与外观", "布局与显示")) {
+            AdvancedGroup("皮肤", subtitle = "颜色深浅、玻璃、布局、候选词、按键手势", anchors = setOf("主题与外观", "布局与显示")) {
                 SimpleRow("主题颜色、深浅色和玻璃", subtitle = "全部外观设置都在这一页", anchor = "主题与外观") { onNavigateToRoute(SettingsRoutes.Theme) }
                 SimpleDivider()
                 SimpleRow("键盘布局", subtitle = "候选词、按键与手势、底部留白都在里面", anchor = "布局与显示") {
@@ -112,7 +112,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                     onNavigateToRoute(SettingsRoutes.ClipboardSync)
                 }
             }
-            AdvancedGroup("词库与同步", subtitle = "词库、联想、备份、网盘", anchors = setOf("词库", "联想推荐", "备份与恢复", "网盘同步")) {
+            AdvancedGroup("词库与同步", subtitle = "词库、智能联想、备份恢复、网盘同步", anchors = setOf("词库", "联想推荐", "备份与恢复", "网盘同步")) {
                 SimpleRow("词库", subtitle = "自己加的词、删掉的词都在里面管", anchor = "词库") { onNavigateToRoute(SettingsRoutes.Dictionary) }
                 SimpleDivider()
                 SimpleRow("智能联想", subtitle = "打完一个词，候选栏猜下一个词", anchor = "联想推荐") {
@@ -123,7 +123,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                 SimpleDivider()
                 SimpleRow("网盘同步", subtitle = "备份自动存到网盘，多台设备共用", anchor = "网盘同步") { onNavigateToRoute(SettingsRoutes.WebDav) }
             }
-            AdvancedGroup("其他", subtitle = "AI 改写、翻译、插件、界面语言、关于", anchors = setOf("AI 改写", "翻译", "扩展", "性能与省电", "其他设置", "关于")) {
+            AdvancedGroup("其他", subtitle = "AI 改写、翻译、插件、性能与省电、存储空间、界面语言、关于", anchors = setOf("AI 改写", "翻译", "扩展", "性能与省电", "其他设置", "关于")) {
                 SimpleRow("AI 改写", subtitle = "润色、改错字，点开直接设置", anchor = "AI 改写") {
                     onNavigateToRoute(pluginPageRoute("com.kingzcheung.xime.plugin.ai_rewrite"))
                 }
