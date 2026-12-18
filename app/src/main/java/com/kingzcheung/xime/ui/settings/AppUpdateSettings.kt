@@ -311,8 +311,7 @@ internal fun AppUpdateHomeNotice(
     SettingsSection(title = "版本更新") {
         SettingsItem(
             icon = Icons.TwoTone.SystemUpdate,
-            title = if (state is AppUpdateState.Failed) "DustOra ${release.version} 更新失败"
-                else "DustOra ${release.version} 可以更新",
+            title = "DustOra ${release.version} 可以更新",
             subtitle = subtitle,
             status = if (state is AppUpdateState.Failed) "失败" else "新版本",
             statusTone = if (state is AppUpdateState.Failed) SettingsStatusTone.WARNING else SettingsStatusTone.OK,

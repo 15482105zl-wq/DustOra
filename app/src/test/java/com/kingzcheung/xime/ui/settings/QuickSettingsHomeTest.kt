@@ -3,7 +3,10 @@ package com.kingzcheung.xime.ui.settings
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.ui.theme.XimeTheme
 import org.junit.Assert.assertEquals
@@ -35,7 +38,8 @@ class QuickSettingsHomeTest {
         // 首页有每 0.5 秒刷新状态的循环，手动推进时钟免得等不到空闲。
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1000)
-        rule.onNodeWithTag("simple-row:快速设置").performScrollTo().performClick()
+        rule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("simple-row:快速设置"))
+        rule.onNodeWithTag("simple-row:快速设置").performClick()
         assertEquals(SettingsRoutes.SetupGuide, route)
     }
 
