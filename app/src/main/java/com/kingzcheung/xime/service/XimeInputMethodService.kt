@@ -4565,7 +4565,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     // ── ActionExecutor 实现 ──
 
     override fun performEditorMenuAction(actionId: Int) {
-        if (directBootLocked) { super.performEditorMenuAction(actionId); return }
+        if (directBootLocked) return
         when (actionId) {
             android.R.id.undo, android.R.id.redo ->
                 editorConnection()?.let { sendUndoShortcut(it, redo = actionId == android.R.id.redo) }
