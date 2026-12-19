@@ -175,7 +175,7 @@ jobs:
           arch: x86_64
           profile: pixel_3a
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096 -cores 4
           # 真 IME 前置（一次性模拟器，跑完即弃）：
           # - show_ime_with_hard_keyboard=1：模拟器带虚拟 PC 键盘，不开这个系统不弹屏幕键盘，
           #   真 IME 测试只能看到紧凑浮条、点按全部超时。
