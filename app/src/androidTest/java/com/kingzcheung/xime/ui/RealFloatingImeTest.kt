@@ -34,7 +34,7 @@ class RealFloatingImeTest {
         val prefs = SettingsPreferences.getPrefsPublic(context)
         val keys = listOf("floating_mode", "floating_offset_x", "floating_offset_y",
             "keyboard_height_dp", "keyboard_bottom_padding_dp", "keyboard_opacity", "floating_keyboard_opacity",
-            "current_schema", "current_schema_dual")
+            "current_schema", "current_schema_dual", "toolbar_buttons")
         val saved = (keys + bottomCalibrationFixtureKeys).associateWith { prefs.all[it] }
         val previousIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         val ime = "${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService"
@@ -54,6 +54,8 @@ class RealFloatingImeTest {
             // 固定、悬浮各存一份透明度：先切到悬浮再设，设的是悬浮那份。
             SettingsPreferences.setKeyboardOpacity(context, 1f)
             SettingsPreferences.setFloatingOffsetY(context, 120)
+            // 结尾要点工具栏「编辑」；默认工具栏没有它，显式钉住（saved 里已存旧值，finally 还原）。
+            SettingsPreferences.setToolbarButtons(context, listOf("edit", "emoji", "clipboard"))
             shell("ime enable $ime")
             shell("ime set $ime")
             rule.setContent {
@@ -77,14 +79,15 @@ class RealFloatingImeTest {
                 }
             }
             showSchema("t9_pinyin")
-            rule.waitUntil(30_000) { rule.onAllNodesWithText("符号").fetchSemanticsNodes().isNotEmpty() }
-            val symbol = rule.onNodeWithText("符号").fetchSemanticsNode()
+            // 九键模式键键面是「!@#」不是「符号」，按 mode-slot-1 标记找。
+            rule.waitUntil(30_000) { rule.onAllNodesWithTag("mode-slot-1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            val symbol = rule.onNodeWithTag("mode-slot-1", useUnmergedTree = true).fetchSemanticsNode()
             val bar = rule.onNodeWithTag("floating-drag-bar").fetchSemanticsNode()
             assertTrue("九键末行与拖条之间不能残留80dp留白",
                 bar.positionOnScreen.y - (symbol.positionOnScreen.y + symbol.size.height) < 55f * density)
             screenshot("floating-t9")
 
-            showSchema("pinyin_simp")
+            showSchema("rime_ice")
             rule.waitUntil(30_000) { rule.onAllNodesWithText("Q").fetchSemanticsNodes().isNotEmpty() ||
                 rule.onAllNodesWithText("q").fetchSemanticsNodes().isNotEmpty() }
             val space = rule.onNodeWithContentDescription("空格").fetchSemanticsNode()

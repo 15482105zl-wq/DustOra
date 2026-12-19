@@ -89,7 +89,7 @@ class ModeNavigationTest {
         val comma = rule.onNodeWithText(if (english) "," else "，", useUnmergedTree = true)
         comma.performTouchInput { click() }
         comma.performTouchInput { swipe(center, center - androidx.compose.ui.geometry.Offset(0f, 80f), 180) }
-        rule.runOnIdle { assertEquals(listOf(",", "."), keys) }
+        rule.runOnIdle { assertEquals(if (english) listOf(",", ".") else listOf("，", "。"), keys) }
     }
 
     @Test fun numericOperatorColumnIsBalancedFrom14Key() = verifyNumericColumns(400)
@@ -169,9 +169,13 @@ class ModeNavigationTest {
         // 75% 处可能还落在键的左半边，拖到 W 却选 Q（2.0.23 实测 [Q, Q]）。
         val qw = rule.onNodeWithTag("qwerty-key:qw", true).fetchSemanticsNode().boundsInRoot
         val q = androidx.compose.ui.geometry.Offset(qw.left + qw.width * .25f, qw.center.y) - origin
-        val w = androidx.compose.ui.geometry.Offset(qw.left + qw.width * .75f, qw.center.y) - origin
         shift.performTouchInput { down(center); moveTo(q); up() }
-        shift.performTouchInput { down(center); moveTo(w); up() }
+        // 按住 Shift 一拖出，14 键就拆成单字母键（dragging），qw 的旧坐标不再是 W 的位置：
+        // 先拖到 qw 中心触发拆分，再按拆出来的 w 键现量坐标拖过去。
+        shift.performTouchInput { down(center); moveTo(qw.center - origin) }
+        rule.waitForIdle()
+        val wKey = rule.onNodeWithTag("qwerty-key:w", true).fetchSemanticsNode().boundsInRoot
+        shift.performTouchInput { moveTo(wKey.center - origin); up() }
         rule.runOnIdle { assertEquals(listOf("Q", "W"), keys); assertEquals(ShiftMode.OFF, vm.shiftMode.value) }
     }
     private fun verifyShiftSlide(split: Boolean) {
@@ -211,7 +215,8 @@ class ModeNavigationTest {
     }
 
     private fun bounds(slot: Int): Rect = try {
-        rule.onNodeWithTag("mode-slot-$slot", true).fetchSemanticsNode().boundsInRoot
+        // 符号/数字页盖在主键盘上时主键盘的模式键还在语义树里，同 tag 有两个；取最后画的（上面那页）。
+        rule.onAllNodesWithTag("mode-slot-$slot", true).onLast().fetchSemanticsNode().boundsInRoot
     } catch (e: AssertionError) {
         // 2.0.23 全量只有一句 assertExists，看不出卡在哪一步：把页面状态带上，下次红能直接定位。
         throw AssertionError("mode-slot-$slot 不存在，page=${vm.page.value} state=${vm.keyboardState.value}", e)
@@ -228,11 +233,11 @@ class ModeNavigationTest {
         rule.waitForIdle()
     }
     private fun label(slot: Int, expected: String) {
-        try {
-            rule.onNode(hasTestTag("mode-slot-$slot") and hasAnyDescendant(hasText(expected)), true).assertExists()
-        } catch (e: AssertionError) {
-            throw AssertionError("mode-slot-$slot 应为「$expected」，page=${vm.page.value} state=${vm.keyboardState.value}", e)
-        }
+        // 主键盘被符号/数字页盖住时仍在语义树里，slot2 两页都写「123」会有两个匹配；
+        // 要验的是当前页那个键写什么，有一个对上即可，不能用 assertExists 的恰好一个。
+        val found = rule.onAllNodes(hasTestTag("mode-slot-$slot") and hasAnyDescendant(hasText(expected)), true)
+            .fetchSemanticsNodes().isNotEmpty()
+        if (!found) throw AssertionError("mode-slot-$slot 应为「$expected」，page=${vm.page.value} state=${vm.keyboardState.value}")
     }
     private fun verifyTriangle(label: String, screenshot: String) {
         val original = vm.keyboardState.value

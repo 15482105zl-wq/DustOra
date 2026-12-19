@@ -61,6 +61,8 @@ class RoundThreeImeTest {
             // 固定、悬浮各存一份透明度：先切到悬浮再设，设的是悬浮那份。
             SettingsPreferences.setKeyboardOpacity(context, 1f)
             SettingsPreferences.setFloatingOffsetY(context, 120)
+            // 后面要点工具栏「手写/编辑/键盘选择」；默认工具栏没有这几个，显式钉住（saved 存旧值）。
+            SettingsPreferences.setToolbarButtons(context, listOf("schema", "emoji", "edit", "clipboard", "handwriting_lookup"))
             shell("ime enable $ime")
             shell("ime set $ime")
             rule.setContent {
@@ -101,7 +103,8 @@ class RoundThreeImeTest {
             rule.waitForIdle()
             val bottomBar = rule.onNodeWithTag("floating-drag-bar").fetchSemanticsNode()
             val physicalBottom = instrumentation.uiAutomation.takeScreenshot().height
-            val navInset = editor.rootWindowInsets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+            val navInset = if (android.os.Build.VERSION.SDK_INT >= 30)
+                editor.rootWindowInsets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom else 0
             assertTrue("浮动拖条必须在系统导航栏上方",
                 bottomBar.positionOnScreen.y + bottomBar.size.height <= physicalBottom - navInset + 1)
             screenshot("round3-floating-bottom")
@@ -116,7 +119,7 @@ class RoundThreeImeTest {
             rule.onNodeWithTag("floating-drag-bar").performTouchInput { cancel() }
 
 
-            showSchema("pinyin_simp")
+            showSchema("rime_ice")
             rule.waitUntil(30_000) { rule.onAllNodesWithText("Q").fetchSemanticsNodes().isNotEmpty() ||
                 rule.onAllNodesWithText("q").fetchSemanticsNodes().isNotEmpty() }
             val space = rule.onNodeWithContentDescription("空格").fetchSemanticsNode()
@@ -143,58 +146,31 @@ class RoundThreeImeTest {
             rule.onNodeWithTag("space-cursor-hint").assertDoesNotExist()
             rule.mainClock.autoAdvance = true
 
-            assertTrue(engine.switchSchema("japanese_kana"))
-            SettingsPreferences.setCurrentSchema(context, "japanese_kana")
+            // 日语假名方案已下架：手写切换的底座布局改用九键等价覆盖（模式键几何+手写往返），不恢复日语。
+            assertTrue(engine.switchSchema("t9_pinyin"))
+            SettingsPreferences.setCurrentSchema(context, "t9_pinyin")
             rule.runOnUiThread { imm.restartInput(editor); imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
-            rule.waitUntil(30_000) { rule.onAllNodesWithTag("kana-key:a").fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithContentDescription("语言切换").assertIsDisplayed()
+            rule.waitUntil(30_000) { rule.onAllNodesWithTag("mode-slot-1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("123").assertIsDisplayed()
-            val kana = rule.onNodeWithTag("kana-key:a").fetchSemanticsNode()
-            val ka = rule.onNodeWithTag("kana-key:ka").fetchSemanticsNode()
-            val ta = rule.onNodeWithTag("kana-key:ta").fetchSemanticsNode()
-            assertEquals(kana.boundsInRoot.top, ka.boundsInRoot.top, 1f)
-            assertTrue(kana.boundsInRoot.right <= ka.boundsInRoot.left + 1f)
-            assertTrue(kana.boundsInRoot.bottom <= ta.boundsInRoot.top + 1f)
-            screenshot("round3-japanese-kana")
-            val flickKey = rule.onNodeWithTag("kana-key:ta")
-            flickKey.performTouchInput { down(center) }
-            val preview = rule.onNodeWithTag("kana-flick-preview")
-            preview.assertIsDisplayed()
-            val popupNode = preview.fetchSemanticsNode()
-            val pressedKey = flickKey.fetchSemanticsNode()
-            assertTrue("气泡必须悬浮在当前按键上方", popupNode.positionOnScreen.y + popupNode.size.height <= pressedKey.positionOnScreen.y)
-            screenshot("kana-preview-center")
-            for ((name, delta) in listOf("left" to androidx.compose.ui.geometry.Offset(-38f, 0f),
-                "up" to androidx.compose.ui.geometry.Offset(0f, -38f), "right" to androidx.compose.ui.geometry.Offset(38f, 0f),
-                "down" to androidx.compose.ui.geometry.Offset(0f, 38f))) {
-                flickKey.performTouchInput { moveTo(center + delta * density) }
-                rule.onNodeWithTag("kana-direction:${name.uppercase()}", useUnmergedTree = true).assertIsDisplayed()
-                screenshot("kana-preview-$name")
-            }
-            flickKey.performTouchInput { moveTo(center); cancel() }
-            preview.assertDoesNotExist()
-            assertTrue("取消手势不可输入", engine.getInput().isEmpty())
-            val punctuationKey = rule.onNodeWithTag("kana-punctuation")
-            punctuationKey.performTouchInput { down(center) }
-            preview.assertIsDisplayed()
-            val punctuationPopup = preview.fetchSemanticsNode()
-            assertTrue("左侧标点气泡不能越出屏幕", punctuationPopup.positionOnScreen.x >= 0)
-            screenshot("kana-preview-punctuation")
-            punctuationKey.performTouchInput { cancel() }
+            val slot1 = rule.onNodeWithTag("mode-slot-1", useUnmergedTree = true).fetchSemanticsNode()
+            val slot2 = rule.onNodeWithTag("mode-slot-2", useUnmergedTree = true).fetchSemanticsNode()
+            assertEquals(slot1.boundsInRoot.top, slot2.boundsInRoot.top, 1f)
+            assertTrue(slot1.boundsInRoot.right <= slot2.boundsInRoot.left + 1f)
+            screenshot("round3-t9-base")
 
-
-            assertTrue("本回归需先安装市场手写模型", com.kingzcheung.xime.handwriting.HandwritingEngine.hasModel(context))
-            val toolbarTop = rule.onNodeWithContentDescription("手写").fetchSemanticsNode().positionOnScreen.y
-            val stableToolbarLabels = listOf("输入方案", "表情", "编辑", "剪贴板", "手写", "语音")
+            org.junit.Assume.assumeTrue("跳过：未安装手写模型，手写段不在无模型设备上跑",
+                com.kingzcheung.xime.handwriting.HandwritingEngine.hasModel(context))
+            val toolbarTop = rule.onNodeWithContentDescription("手写找字").fetchSemanticsNode().positionOnScreen.y
+            val stableToolbarLabels = listOf("键盘选择", "表情", "编辑", "剪贴板", "手写找字")
             val beforeHandwritingToolbar = stableToolbarLabels.map {
                 rule.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot
             }
-            rule.onNodeWithContentDescription("手写").performClick()
-            rule.onNodeWithContentDescription("手写").assertIsSelected()
+            rule.onNodeWithContentDescription("手写找字").performClick()
+            rule.onNodeWithContentDescription("手写找字").assertIsSelected()
             assertEquals("手写不能改变键盘高度", toolbarTop,
-                rule.onNodeWithContentDescription("手写").fetchSemanticsNode().positionOnScreen.y, 1f)
-            assertEquals("工具栏临时手写不改变已选方案", "japanese_kana", SettingsPreferences.getCurrentSchema(context))
-            rule.onNodeWithTag("kana-key:a").assertDoesNotExist()
+                rule.onNodeWithContentDescription("手写找字").fetchSemanticsNode().positionOnScreen.y, 1f)
+            assertEquals("工具栏临时手写不改变已选方案", "t9_pinyin", SettingsPreferences.getCurrentSchema(context))
+            rule.onNodeWithTag("mode-slot-1", useUnmergedTree = true).assertDoesNotExist()
             assertEquals("进入手写不能挤动工具栏图标", beforeHandwritingToolbar, stableToolbarLabels.map {
                 rule.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot
             })
@@ -272,21 +248,21 @@ class RoundThreeImeTest {
             var beforeReturn = ""
             rule.runOnUiThread { beforeReturn = editor.text.toString() }
             assertTrue(beforeReturn.startsWith(firstWritten) && beforeReturn.length > firstWritten.length)
-            rule.onNodeWithContentDescription("手写").performClick()
-            rule.onNodeWithTag("kana-key:a").assertIsDisplayed()
-            rule.onNodeWithContentDescription("手写").performClick()
+            rule.onNodeWithContentDescription("手写找字").performClick()
+            rule.onNodeWithTag("mode-slot-1", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithContentDescription("手写找字").performClick()
             rule.onNodeWithContentDescription("返回").assertIsDisplayed()
             rule.onNodeWithContentDescription("取消输入").assertDoesNotExist()
             rule.runOnUiThread { assertEquals("退出手写保留已写文字", beforeReturn, editor.text.toString()); editor.setText("") }
 
-            rule.onNodeWithContentDescription("手写").performClick()
-            rule.onNodeWithTag("kana-key:a").assertIsDisplayed()
-            rule.onNodeWithContentDescription("手写").assertIsNotSelected()
-            rule.onNodeWithContentDescription("手写").performClick()
+            rule.onNodeWithContentDescription("手写找字").performClick()
+            rule.onNodeWithTag("mode-slot-1", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithContentDescription("手写找字").assertIsNotSelected()
+            rule.onNodeWithContentDescription("手写找字").performClick()
             rule.onNodeWithContentDescription("返回").performClick()
-            rule.onNodeWithTag("kana-key:a").assertIsDisplayed()
+            rule.onNodeWithTag("mode-slot-1", useUnmergedTree = true).assertIsDisplayed()
 
-            rule.onNodeWithContentDescription("手写").performClick()
+            rule.onNodeWithContentDescription("手写找字").performClick()
             rule.onNodeWithTag("handwriting-key:ime_switch").performTouchInput { down(center); up() }
             rule.waitUntil(10_000) { engine.isAsciiMode() && rule.onAllNodesWithText("英文").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("英文").assertIsDisplayed()
@@ -299,7 +275,7 @@ class RoundThreeImeTest {
             rule.onNodeWithTag("shift-key").assertDoesNotExist()
             screenshot("round3-handwriting-english-t9")
             // 从九键再进入手写：英文与九键共用同一个 Rime schema 时也必须正确退出 ASCII。
-            rule.onNodeWithContentDescription("手写").performClick()
+            rule.onNodeWithContentDescription("手写找字").performClick()
             rule.onNodeWithTag("handwriting-key:ime_switch").performTouchInput { down(center); up() }
             rule.waitUntil(10_000) { engine.isAsciiMode() && rule.onAllNodesWithText("英文").fetchSemanticsNodes().isNotEmpty() }
             chooseMode("t9_pinyin")
@@ -309,16 +285,16 @@ class RoundThreeImeTest {
             }
             rule.onNodeWithText("ABC", ignoreCase = true).assertIsDisplayed()
             screenshot("round3-same-schema-return-t9")
-            assertTrue(engine.switchSchema("japanese_kana"))
+            assertTrue(engine.switchSchema("t9_pinyin"))
             engine.setOption("ascii_mode", false)
-                engine.setUserConfigBool("var/option/ascii_mode", false)
-            SettingsPreferences.setCurrentSchema(context, "japanese_kana")
+            engine.setUserConfigBool("var/option/ascii_mode", false)
+            SettingsPreferences.setCurrentSchema(context, "t9_pinyin")
             rule.runOnUiThread { imm.restartInput(editor); imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
-            rule.waitUntil(10_000) { rule.onAllNodesWithTag("kana-key:a").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("mode-slot-1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
 
             chooseMode(com.kingzcheung.xime.settings.InputModes.ENGLISH)
             rule.waitUntil(10_000) { engine.isAsciiMode() && rule.onAllNodesWithText("英文").fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithTag("kana-key:a").assertDoesNotExist()
+            rule.onNodeWithTag("mode-slot-1", useUnmergedTree = true).assertIsDisplayed()
             rule.onNodeWithText("英文").assertIsDisplayed()
             screenshot("round3-english-mode")
             // 语言选择发生在数字面板内，随后再次进入/退出数字面板应返回新选的语言。
@@ -336,13 +312,12 @@ class RoundThreeImeTest {
 
 
             rule.runOnUiThread { editor.setText("") }
-            chooseMode("japanese")
-            rule.waitUntil(10_000) { !engine.isAsciiMode() && rule.onAllNodesWithText("日语26键").fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithTag("shift-key").performTouchInput { down(center); up() }
-            for (letter in "KATAKANA") rule.onNodeWithText(letter.toString()).performTouchInput { down(center); up() }
-            rule.waitUntil(10_000) { engine.getComposition().preedit.replace(" ", "") == "カタカナ" }
-            rule.onNodeWithText("K").assertIsDisplayed()
-            screenshot("round3-katakana")
+            // 日语 26 键已下架：取消候选不提交编码改用中文 26 键等价覆盖。
+            chooseMode("rime_ice")
+            rule.waitUntil(10_000) { !engine.isAsciiMode() && rule.onAllNodesWithText("q", ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
+            for (letter in "nihao") rule.onNodeWithText(letter.toString(), ignoreCase = true).performTouchInput { down(center); up() }
+            rule.waitUntil(10_000) { engine.getInput() == "nihao" }
+            screenshot("round3-cancel-composition")
             rule.onNodeWithContentDescription("取消输入").performClick()
             rule.waitUntil(10_000) { engine.getInput().isEmpty() }
             rule.runOnUiThread { assertEquals("取消候选不能把编码提交到输入框", "", editor.text.toString()) }
@@ -398,7 +373,7 @@ class RoundThreeImeTest {
             rule.onNodeWithTag("keyboard-overlay").assertDoesNotExist()
 
             // 真实服务回调保存顺序，关闭重开后仍显示同一顺序。
-            rule.onNodeWithContentDescription("输入方案").performClick()
+            rule.onNodeWithContentDescription("键盘选择").performClick()
             rule.onAllNodesWithContentDescription("返回").assertCountEquals(1)
             rule.onNodeWithTag("profile-more").performClick()
             rule.onNodeWithText("组合顺序").performClick()
@@ -446,15 +421,15 @@ class RoundThreeImeTest {
             rule.onAllNodesWithContentDescription("返回").assertCountEquals(1)
             rule.onNodeWithContentDescription("关闭菜单").assertDoesNotExist()
             rule.onNodeWithContentDescription("展开菜单").assertDoesNotExist()
-            rule.onNodeWithTag("menu-item:表情").assertIsDisplayed()
+            rule.onNodeWithTag("menu-item:emoji").assertIsDisplayed()
             Thread.sleep(2200) // 等高度调整Toast退场，截图完整显示两排菜单。
             screenshot("menu-compact-grid")
-            rule.onNodeWithTag("menu-item:输入方案").performClick()
+            rule.onNodeWithTag("menu-item:schema").performClick()
             screenshot("audit-short-schema-grid")
             rule.onNodeWithContentDescription("返回").performClick()
-            rule.onNodeWithTag("menu-item:输入方案").assertIsDisplayed()
+            rule.onNodeWithTag("menu-item:schema").assertIsDisplayed()
             rule.onNodeWithTag("menu-pages", useUnmergedTree = true).performTouchInput { swipeLeft() }
-            rule.onNodeWithTag("menu-item:设置").assertIsDisplayed()
+            rule.onNodeWithTag("menu-item:settings").assertIsDisplayed()
             screenshot("menu-settings-page")
             rule.onNodeWithContentDescription("返回").performClick()
             rule.onNodeWithTag("keyboard-overlay").assertDoesNotExist()

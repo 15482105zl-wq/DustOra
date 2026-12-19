@@ -51,7 +51,8 @@ class HardwareKeyboardToolbarTest {
     private val floatingSuggestions = mutableStateOf(false)
     private val candidatesPending = mutableStateOf(false)
     // 现行紧凑胶囊几何（HardwareToolbarLength.kt）：把手+展开键盘+表情+剪贴板+语言+两端内边距。
-    private val capsuleLength = hardwareToolbarCapsuleLengthDp(expanded = true, expandableActionCount = 2).dp
+    // 本组用例不传 onToggleExpanded，⋯/‹ 切换键不渲染，长度里不能算它（算了是 228，实际 192）。
+    private val capsuleLength = hardwareToolbarCapsuleLengthDp(expanded = true, expandableActionCount = 2, hasToggle = false).dp
     private val capsuleThickness = HARDWARE_CAPSULE_THICKNESS_DP.dp
     private val capsuleButton = HARDWARE_CAPSULE_BUTTON_DP.dp
 

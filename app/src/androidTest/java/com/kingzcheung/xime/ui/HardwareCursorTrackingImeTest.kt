@@ -31,12 +31,17 @@ class HardwareCursorTrackingImeTest {
         assumeTrue(context.resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS)
         val typedPrefs = SettingsPreferences.getPrefsPublic(context)
         val savedTyped = typedPrefs.getStringSet(HardwareKeyboardPreferences.PREFIX + "typed_devices", null)?.toSet()
+        val savedShowToolbar = typedPrefs.all[HardwareKeyboardPreferences.PREFIX + "show_toolbar"]
+        val savedShowScreen = typedPrefs.all[HardwareKeyboardPreferences.PREFIX + "show_screen_keyboard"]
+        typedPrefs.edit().putBoolean(HardwareKeyboardPreferences.PREFIX + "show_toolbar", true)
+            .putBoolean(HardwareKeyboardPreferences.PREFIX + "show_screen_keyboard", false).commit()
         markConnectedKeyboardsTyped(context)
         val oldIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         val ime = "${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService"
         val density = context.resources.displayMetrics.density
         lateinit var editor: EditText
         try {
+            shell("ime enable $ime")
             shell("ime set $ime")
             rule.setContent {
                 AndroidView(factory = { ctx ->
@@ -130,6 +135,8 @@ class HardwareCursorTrackingImeTest {
             if (!oldIme.isNullOrBlank()) shell("ime set $oldIme")
             typedPrefs.edit().apply {
                 if (savedTyped == null) remove(HardwareKeyboardPreferences.PREFIX + "typed_devices") else putStringSet(HardwareKeyboardPreferences.PREFIX + "typed_devices", savedTyped)
+                if (savedShowToolbar == null) remove(HardwareKeyboardPreferences.PREFIX + "show_toolbar") else putBoolean(HardwareKeyboardPreferences.PREFIX + "show_toolbar", savedShowToolbar as Boolean)
+                if (savedShowScreen == null) remove(HardwareKeyboardPreferences.PREFIX + "show_screen_keyboard") else putBoolean(HardwareKeyboardPreferences.PREFIX + "show_screen_keyboard", savedShowScreen as Boolean)
             }.commit()
         }
     }

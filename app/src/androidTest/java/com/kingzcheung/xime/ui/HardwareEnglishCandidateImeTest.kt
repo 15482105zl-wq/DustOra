@@ -87,13 +87,16 @@ class HardwareEnglishCandidateImeTest {
                 .remove(LanguageSwitchPreferences.MODE_KEY)
                 .remove(LanguageSwitchPreferences.LANGUAGE_KEY)
                 .putBoolean(HardwareKeyboardPreferences.PREFIX + "ctrl_space", true)
-                .putBoolean(HardwareKeyboardPreferences.PREFIX + "dock_edge", true).commit()
+                .putBoolean(HardwareKeyboardPreferences.PREFIX + "dock_edge", true)
+                .putBoolean(HardwareKeyboardPreferences.PREFIX + "show_toolbar", true)
+                .putBoolean(HardwareKeyboardPreferences.PREFIX + "show_screen_keyboard", false).commit()
             assertTrue("Pinyin schema must be available", engine.switchSchema("rime_ice"))
             engine.clearComposition()
             engine.setOption("ascii_mode", false)
             engine.setUserConfigBool("var/option/ascii_mode", false)
             SettingsPreferences.setCurrentSchema(context, "rime_ice")
             val ime = "${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService"
+            shell("ime enable $ime")
             shell("ime set $ime")
             rule.setContent {
                 AndroidView(factory = { ctx ->
@@ -224,23 +227,43 @@ class HardwareEnglishCandidateImeTest {
             // Japanese resources fail visibly; they must not be reported as passing validation.
             shell("input keyboard keyevent KEYCODE_ENTER")
             rule.waitUntil(10_000) { engine.getInput().isEmpty() && !has("hardware-preedit-card") }
-            val pairKey = rule.onNodeWithTag("hardware-toolbar-language", true)
-            pairKey.performTouchInput { down(center) }
-            var released = false
-            try {
-                rule.waitUntil(5_000) { has("language-menu") }
-                val japaneseChoice = rule.onAllNodesWithContentDescription("选择日语").fetchSemanticsNodes()
-                assertTrue("Japanese backend/menu entry is required to validate the Chinese/Japanese pair", japaneseChoice.isNotEmpty())
-                val target = rule.onNodeWithContentDescription("选择日语").performScrollTo().fetchSemanticsNode()
-                val key = pairKey.fetchSemanticsNode()
-                pairKey.performTouchInput {
-                    moveTo(target.positionOnScreen + Offset(target.size.width / 2f, target.size.height / 2f) - key.positionOnScreen)
-                    up()
+            // 日语方案已下架、不随包部署：有日语后端时走三语配对/循环原路；没有时用中英
+            // 配对+两语循环等价覆盖同一套语言切换策略，不恢复日语。
+            val japaneseAvailable = com.kingzcheung.xime.settings.SchemaManager
+                .discoverSchemas(context).any {
+                    com.kingzcheung.xime.settings.InputModes.languageOf(it.schemaId) == InputLanguage.JAPANESE &&
+                        com.kingzcheung.xime.settings.SchemaManager.isSchemaCompiled(context, it.schemaId)
                 }
-                released = true
-            } finally {
-                if (!released) pairKey.performTouchInput { up() }
-            }
+            if (!japaneseAvailable) {
+                LanguageSwitchPreferences.save(context, LanguageSwitchOptions(LanguageSwitchMode.SPECIFIC_ENGLISH, InputLanguage.CHINESE))
+                rule.onNodeWithTag("hardware-toolbar-language", true).performTouchInput { click() }
+                rule.waitUntil(10_000) { engine.isAsciiMode() && languageIs("EN") }
+                rule.onNodeWithTag("hardware-toolbar-language", true).performTouchInput { click() }
+                rule.waitUntil(10_000) { !engine.isAsciiMode() && languageIs("中") && engine.getCurrentSchema() == "rime_ice" }
+                prefs.edit().putString("input_language_order", "zh\nen").commit()
+                LanguageSwitchPreferences.save(context, LanguageSwitchOptions(LanguageSwitchMode.CYCLE))
+                shell("input keyboard keycombination KEYCODE_CTRL_LEFT KEYCODE_SPACE")
+                rule.waitUntil(10_000) { engine.isAsciiMode() && languageIs("EN") }
+                rule.onNodeWithTag("hardware-toolbar-language", true).performTouchInput { click() }
+                rule.waitUntil(10_000) { !engine.isAsciiMode() && languageIs("中") && engine.getCurrentSchema() == "rime_ice" }
+            } else {
+                val pairKey = rule.onNodeWithTag("hardware-toolbar-language", true)
+                pairKey.performTouchInput { down(center) }
+                var released = false
+                try {
+                    rule.waitUntil(5_000) { has("language-menu") }
+                    val japaneseChoice = rule.onAllNodesWithContentDescription("选择日语").fetchSemanticsNodes()
+                    assertTrue("Japanese backend/menu entry is required to validate the Chinese/Japanese pair", japaneseChoice.isNotEmpty())
+                    val target = rule.onNodeWithContentDescription("选择日语").performScrollTo().fetchSemanticsNode()
+                    val key = pairKey.fetchSemanticsNode()
+                    pairKey.performTouchInput {
+                        moveTo(target.positionOnScreen + Offset(target.size.width / 2f, target.size.height / 2f) - key.positionOnScreen)
+                        up()
+                    }
+                    released = true
+                } finally {
+                    if (!released) pairKey.performTouchInput { up() }
+                }
             rule.waitUntil(15_000) { !engine.isAsciiMode() && languageIs("あ") }
             val japaneseSchema = engine.getCurrentSchema()
             assertEquals(InputLanguage.JAPANESE, com.kingzcheung.xime.settings.InputModes.languageOf(japaneseSchema))
@@ -269,6 +292,7 @@ class HardwareEnglishCandidateImeTest {
             rule.waitUntil(10_000) { engine.isAsciiMode() && languageIs("EN") }
             rule.onNodeWithTag("hardware-toolbar-language", true).performTouchInput { click() }
             rule.waitUntil(10_000) { !engine.isAsciiMode() && languageIs("中") && engine.getCurrentSchema() == "rime_ice" }
+            }
         } finally {
             if (editorReady) {
                 rule.runOnUiThread {

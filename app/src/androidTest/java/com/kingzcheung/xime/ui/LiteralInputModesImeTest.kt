@@ -7,8 +7,11 @@ import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.text.InputType
 import android.view.inputmethod.InputMethodManager
+import android.view.inspector.WindowInspector
 import android.widget.EditText
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
@@ -21,6 +24,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.kingzcheung.xime.rime.RimeConfigHelper
 import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.settings.SettingsPreferences
+import com.kingzcheung.xime.service.XimeInputMethodService
 import com.kingzcheung.xime.settings.InputModes
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -48,6 +52,7 @@ class LiteralInputModesImeTest {
     private var previouslyEnabled = false
     private var previousSubtype = -1
     private var savedSystemImeState = false
+    private var previousMenuButtons: String? = null
 
     @Before fun startKeyboard(): Unit = runBlocking {
         val prefs = SettingsPreferences.getPrefsPublic(context)
@@ -56,6 +61,9 @@ class LiteralInputModesImeTest {
         previousIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         previousSubtype = Settings.Secure.getInt(context.contentResolver, Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE, -1)
         previouslyEnabled = inputMethodManager.enabledInputMethodList.any { it.id == imeId }
+        // 全角/半角入口不在默认菜单里；本组用例要从菜单切它，显式钉住菜单并在 After 还原。
+        previousMenuButtons = prefs.getString("menu_buttons", null)
+        prefs.edit().putString("menu_buttons", "schema,emoji,clipboard,float,full_shape,settings").commit()
         savedSystemImeState = true
         // A service-owned ComposeView outlives a test's ComposeTestRule. Reusing it in the
         // next test would keep the previous rule's disposed recomposer and invisible test root.
@@ -98,6 +106,10 @@ class LiteralInputModesImeTest {
         try {
             previousEnabledSchemas?.let { com.kingzcheung.xime.settings.SchemaManager.setEnabledSchemas(context, it) }
             SettingsPreferences.getPrefsPublic(context).edit().apply {
+                val previous = previousMenuButtons
+                if (previous == null) remove("menu_buttons") else putString("menu_buttons", previous)
+            }.commit()
+            SettingsPreferences.getPrefsPublic(context).edit().apply {
                 val previous = previousPunctuationWidth
                 if (previous == null) remove(SettingsPreferences.KEY_PUNCTUATION_FULL_WIDTH)
                 else putBoolean(SettingsPreferences.KEY_PUNCTUATION_FULL_WIDTH, previous)
@@ -121,12 +133,15 @@ class LiteralInputModesImeTest {
     @Suppress("DEPRECATION") // Android still exposes this application's own running services.
     private fun stopKeyboardService() {
         val activityManager = context.getSystemService(ActivityManager::class.java)
-        val waitForEngineDestroy = RimeEngine.isInitialized() &&
-            activityManager.getRunningServices(Int.MAX_VALUE).any { it.service == imeComponent }
+        // 引擎是进程级常驻的（服务 onDestroy 特意不销毁，免得下次打开重载词库），
+        // 不能等它未初始化——永远等不到。只等拥有 Compose 窗口的服务真正销毁。
+        val oldService = if (android.os.Build.VERSION.SDK_INT >= 29) rule.runOnUiThread {
+            WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull { it.findViewTreeLifecycleOwner() as? XimeInputMethodService }
+        } else null
         shell("ime disable $imeId")
         rule.waitUntil(10_000) {
             activityManager.getRunningServices(Int.MAX_VALUE).none { it.service == imeComponent } &&
-                (!waitForEngineDestroy || !RimeEngine.isInitialized())
+                (oldService == null || oldService.lifecycle.currentState == Lifecycle.State.DESTROYED)
         }
         // Service removal and delivery of onDestroy happen on different threads. Drain Main
         // before initializing Rime again or allowing this test's recomposer to be disposed.
@@ -206,8 +221,8 @@ class LiteralInputModesImeTest {
         // 英文（ASCII）模式标点固定半角：菜单里不出现全角／半角入口，
         // 因此也不会出现"点了看不到状态变化、实际却已经改了状态"的情况。
         rule.onNodeWithTag("toolbar-leading").performClick()
-        rule.waitUntil(5000) { rule.onAllNodesWithTag("menu-item:键盘调节").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("menu-item:全角／半角").assertDoesNotExist()
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("menu-item:float").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("menu-item:full_shape").assertDoesNotExist()
         rule.onNodeWithTag("toolbar-leading").performClick()
         rule.waitForIdle()
         rule.onAllNodesWithText(",").onLast().performTouchInput { click() }
@@ -244,7 +259,7 @@ class LiteralInputModesImeTest {
 
     private fun setWidthFromMenu(full: Boolean) {
         rule.onNodeWithTag("toolbar-leading").performClick()
-        val tag = "menu-item:全角／半角"
+        val tag = "menu-item:full_shape"
         rule.waitUntil(5000) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
         val desired = if (full) "全角" else "半角"
         fun shown() = rule.onNodeWithTag(tag).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]

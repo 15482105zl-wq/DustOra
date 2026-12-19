@@ -30,7 +30,10 @@ class ToolbarOverlayWorkflowTest {
         rule.setContent {
             MaterialTheme {
                 Box(Modifier.fillMaxSize().background(Color.White)) {
-                    KeyboardView(vm, KeyboardUiState(isDarkTheme = true),
+                    // 测的是这四个面板在工具栏下方；默认工具栏（简繁/剪贴板/常用语/翻译/表情）里没有
+                    // 键盘选择和编辑，显式钉住要测的按钮，不依赖默认工具栏构成。
+                    KeyboardView(vm, KeyboardUiState(isDarkTheme = true,
+                        toolbarButtons = listOf("schema", "edit", "emoji", "clipboard")),
                         KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
                             onKeyPressDown = { feedback += it }, onToolbarEditingAction = { edits += it }),
                         modifier = Modifier.fillMaxWidth().height(330.dp).graphicsLayer {
@@ -39,7 +42,7 @@ class ToolbarOverlayWorkflowTest {
                 }
             }
         }
-        for (tool in listOf("输入方案", "编辑", "表情", "剪贴板")) {
+        for (tool in listOf("键盘选择", "编辑", "表情", "剪贴板")) {
             rule.onNodeWithContentDescription(tool).performTouchInput { down(center); up() }
             rule.onNodeWithContentDescription(tool).assertIsDisplayed().assertIsSelected()
             val toolbar = rule.onNodeWithTag("toolbar-order-row").fetchSemanticsNode().boundsInRoot

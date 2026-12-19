@@ -259,12 +259,15 @@ class HardwareArrowNavigationImeTest {
                 .putString("input_text_location", SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR)
                 .putBoolean("space_commit_association", false)
                 .putBoolean(HardwareKeyboardPreferences.PREFIX + "shift_tap", true)
-                .putBoolean(HardwareKeyboardPreferences.PREFIX + "dock_edge", true).commit()
+                .putBoolean(HardwareKeyboardPreferences.PREFIX + "dock_edge", true)
+                .putBoolean(HardwareKeyboardPreferences.PREFIX + "show_toolbar", true)
+                .putBoolean(HardwareKeyboardPreferences.PREFIX + "show_screen_keyboard", false).commit()
             assertTrue(engine.switchSchema(schema))
             engine.clearComposition()
             engine.setOption("ascii_mode", false)
             engine.setUserConfigBool("var/option/ascii_mode", false)
             SettingsPreferences.setCurrentSchema(context, schema)
+            shell("ime enable ${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService")
             shell("ime set ${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService")
             rule.setContent {
                 AndroidView(factory = { ctx ->

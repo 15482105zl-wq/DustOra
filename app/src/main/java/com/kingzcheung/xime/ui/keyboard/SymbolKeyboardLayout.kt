@@ -301,11 +301,13 @@ fun SymbolKeyboardLayout(
         }
 
         // 和标准 26 键共用底栏权重；分类只占余下空间，不挤压两侧入口。
+        // 底排高度也要和字母/手写键盘一致（整高 20%）：内容区 weight 3，底排 0.75；
+        // 写 1 时底排占 25%，模式键进符号页就上跳一截，返回键不在原位。
         val bottom = QwertyBottomRowWeights.Standard
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(0.75f),
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {

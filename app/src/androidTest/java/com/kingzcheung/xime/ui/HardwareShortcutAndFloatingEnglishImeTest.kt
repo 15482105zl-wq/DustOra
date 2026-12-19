@@ -141,24 +141,30 @@ class HardwareShortcutAndFloatingEnglishImeTest {
                 it.schemaId in canonicalCompiledIds && it.schemaId in compiledIds &&
                     it.profile.language == InputLanguage.JAPANESE && it.profile.mode == InputMode.KEYBOARD
             }?.schemaId
-            assertNotNull("A compiled Japanese backend is required; do not count a skipped cycle as passing", japanese)
+            // 日语方案已下架、不随包部署：有日语后端时走三语循环原路；没有时用中英两语
+            // 等价覆盖同一套快捷键（Shift 点按、Ctrl+Space 循环、与地球键策略独立），不恢复日语。
             SchemaManager.setEnabledSchemas(context, (SchemaManager.getEnabledSchemas(context) +
-                listOf("rime_ice", requireNotNull(japanese))).distinct())
+                listOfNotNull("rime_ice", japanese)).distinct())
             // Deliberately choose a different globe policy to prove shortcuts are independent.
-            prefs.edit().putStringSet(LanguagePreferences.KEY, setOf("zh", "en", "ja"))
-                .putString("input_language_order", "zh\nen\nja")
+            prefs.edit().putStringSet(LanguagePreferences.KEY,
+                    if (japanese != null) setOf("zh", "en", "ja") else setOf("zh", "en"))
+                .putString("input_language_order", if (japanese != null) "zh\nen\nja" else "zh\nen")
                 .putString("selected_input_profile_zh", "rime_ice")
-                .putString("selected_input_profile_ja", japanese)
+                .apply { if (japanese != null) putString("selected_input_profile_ja", japanese) }
                 .putString(LanguageSwitchPreferences.MODE_KEY, LanguageSwitchMode.SPECIFIC_ENGLISH.id)
-                .putString(LanguageSwitchPreferences.LANGUAGE_KEY, InputLanguage.JAPANESE.id)
+                .putString(LanguageSwitchPreferences.LANGUAGE_KEY,
+                    if (japanese != null) InputLanguage.JAPANESE.id else InputLanguage.CHINESE.id)
                 .putBoolean(HardwareKeyboardPreferences.PREFIX + "shift_tap", true)
                 .putBoolean(HardwareKeyboardPreferences.PREFIX + "ctrl_space", true)
-                .putBoolean(HardwareKeyboardPreferences.PREFIX + "dock_edge", true).commit()
+                .putBoolean(HardwareKeyboardPreferences.PREFIX + "dock_edge", true)
+                .putBoolean(HardwareKeyboardPreferences.PREFIX + "show_toolbar", true)
+                .putBoolean(HardwareKeyboardPreferences.PREFIX + "show_screen_keyboard", false).commit()
             assertTrue(engine.switchSchema("rime_ice"))
             engine.clearComposition()
             engine.setOption("ascii_mode", false)
             engine.setUserConfigBool("var/option/ascii_mode", false)
             SettingsPreferences.setCurrentSchema(context, "rime_ice")
+            shell("ime enable ${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService")
             shell("ime set ${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService")
             rule.setContent {
                 AndroidView(factory = { ctx ->
@@ -190,18 +196,31 @@ class HardwareShortcutAndFloatingEnglishImeTest {
             awaitLanguage("中")
             shell("input keyboard keycombination KEYCODE_CTRL_LEFT KEYCODE_SPACE")
             awaitLanguage("EN")
-            shell("input keyboard keycombination KEYCODE_CTRL_LEFT KEYCODE_SPACE")
-            awaitLanguage("あ")
-            assertEquals(japanese, engine.getCurrentSchema())
-            shell("input keyboard keyevent KEYCODE_SHIFT_LEFT")
-            awaitLanguage("EN")
-            shell("input keyboard keyevent KEYCODE_SHIFT_LEFT")
-            awaitLanguage("あ")
-            assertEquals(japanese, engine.getCurrentSchema())
-            shell("input keyboard keycombination KEYCODE_CTRL_LEFT KEYCODE_SPACE")
-            awaitLanguage("中")
+            if (japanese != null) {
+                shell("input keyboard keycombination KEYCODE_CTRL_LEFT KEYCODE_SPACE")
+                awaitLanguage("あ")
+                assertEquals(japanese, engine.getCurrentSchema())
+                shell("input keyboard keyevent KEYCODE_SHIFT_LEFT")
+                awaitLanguage("EN")
+                shell("input keyboard keyevent KEYCODE_SHIFT_LEFT")
+                awaitLanguage("あ")
+                assertEquals(japanese, engine.getCurrentSchema())
+                shell("input keyboard keycombination KEYCODE_CTRL_LEFT KEYCODE_SPACE")
+                awaitLanguage("中")
+            } else {
+                // 两语循环：Ctrl+Space 从英文回中文，Shift 点按在中英之间切换。
+                shell("input keyboard keycombination KEYCODE_CTRL_LEFT KEYCODE_SPACE")
+                awaitLanguage("中")
+                assertEquals("rime_ice", engine.getCurrentSchema())
+                shell("input keyboard keyevent KEYCODE_SHIFT_LEFT")
+                awaitLanguage("EN")
+                shell("input keyboard keyevent KEYCODE_SHIFT_LEFT")
+                awaitLanguage("中")
+                assertEquals("rime_ice", engine.getCurrentSchema())
+            }
             assertEquals("Ctrl+Space must not insert spaces", "", document())
-            assertEquals(LanguageSwitchOptions(LanguageSwitchMode.SPECIFIC_ENGLISH, InputLanguage.JAPANESE),
+            assertEquals(LanguageSwitchOptions(LanguageSwitchMode.SPECIFIC_ENGLISH,
+                    if (japanese != null) InputLanguage.JAPANESE else InputLanguage.CHINESE),
                 LanguageSwitchPreferences.read(context))
 
             shell("input keyboard keyevent KEYCODE_SHIFT_LEFT")

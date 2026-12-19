@@ -29,7 +29,15 @@ internal fun ComposeTestRule.chooseModeThroughLanguageAndPanel(id: String) {
     }
     waitForIdle()
     if (id != InputModes.ENGLISH && engine.getCurrentSchema() != id) {
-        onNodeWithContentDescription("输入方案").performClick()
+        // 「键盘选择」默认在豆包菜单里（menu-item:schema），不在工具栏上；旧名「输入方案」已改名。
+        // 用户把「键盘选择」放上工具栏时直接点工具栏那个，否则展开菜单再点。
+        if (onAllNodesWithContentDescription("键盘选择").fetchSemanticsNodes().isNotEmpty()) {
+            onNodeWithContentDescription("键盘选择").performClick()
+        } else {
+            onNodeWithContentDescription("展开菜单").performClick()
+            waitUntil(10_000) { onAllNodesWithTag("menu-item:schema", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("menu-item:schema", useUnmergedTree = true).performClick()
+        }
         try {
             waitUntil(15_000) { onAllNodesWithTag("input-profile-panel", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         } catch (failure: Throwable) {

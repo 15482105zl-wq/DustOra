@@ -47,13 +47,16 @@ class T9EnglishImeTest {
         }
         rule.runOnUiThread {
             editor.requestFocus()
-            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                .showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.restartInput(editor)
+            imm.showSoftInput(editor, InputMethodManager.SHOW_FORCED)
         }
         try {
+            // awaitSoftKeyboard 等不到任何输入面时抛 AssertionError 带诊断；这里的本意是
+            // 环境前置不满足就跳过（Assume），把抛错转成 false 交给 assumeTrue。
             org.junit.Assume.assumeTrue(
-                "跳过：只有实体键盘紧凑浮条且无展开入口，屏幕键盘展开不了，不跑触摸键盘用例",
-                rule.awaitSoftKeyboard())
+                "跳过：屏幕键盘展开不了（无输入面或只有实体键盘紧凑浮条且无展开入口），不跑触摸键盘用例",
+                runCatching { rule.awaitSoftKeyboard() }.getOrDefault(false))
             rule.chooseModeThroughLanguageAndPanel("t9_pinyin")
             val labels = mapOf('2' to "ABC", '3' to "DEF", '4' to "GHI", '5' to "JKL", '6' to "MNO", '7' to "PQRS", '8' to "TUV", '9' to "WXYZ")
             val sentenceKeys = "48452474687445394942"

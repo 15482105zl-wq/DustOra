@@ -76,10 +76,10 @@ class LandscapeImeWorkflowTest {
             screenshot("landscape-t9")
             rule.onNodeWithTag("toolbar-leading").performClick()
             rule.waitForIdle()
-            if (rule.onAllNodesWithTag("menu-item:键盘调节").fetchSemanticsNodes().isEmpty()) {
+            if (rule.onAllNodesWithTag("menu-item:float").fetchSemanticsNodes().isEmpty()) {
                 rule.onNodeWithTag("menu-pages", useUnmergedTree = true).performTouchInput { swipeLeft() }
             }
-            rule.onNodeWithTag("menu-item:键盘调节").performClick()
+            rule.onNodeWithTag("menu-item:float").performClick()
             rule.onNodeWithTag("keyboard-opacity-slider").assertIsDisplayed()
             val before = rule.onNodeWithContentDescription("确认").fetchSemanticsNode().positionOnScreen
             rule.onNodeWithTag("floating-drag-bar").performTouchInput { down(center); moveBy(Offset(-65f, -30f) * density); up() }
@@ -87,7 +87,8 @@ class LandscapeImeWorkflowTest {
             assertTrue("调节面板必须随键盘左右移动", kotlin.math.abs(after.x - before.x) > 10 * density)
             val confirm = rule.onNodeWithContentDescription("确认").fetchSemanticsNode()
             val bitmap = instrumentation.uiAutomation.takeScreenshot()
-            val nav = editor.rootWindowInsets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+            val nav = if (android.os.Build.VERSION.SDK_INT >= 30)
+                editor.rootWindowInsets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom else 0
             assertTrue("确认不被导航栏挡住", confirm.positionOnScreen.y + confirm.size.height < bitmap.height - nav)
             bitmap.recycle()
             screenshot("landscape-resize-moved")
@@ -97,8 +98,9 @@ class LandscapeImeWorkflowTest {
             rule.onNodeWithContentDescription("悬浮键盘").performClick()
             rule.onNodeWithTag("floating-drag-bar").assertIsDisplayed()
             rule.onNodeWithContentDescription("确认").performClick()
-            assertTrue(engine.switchSchema("japanese"))
-            SettingsPreferences.setCurrentSchema(context, "japanese")
+            // 日语方案已下架；这里测的是 26 键横屏宽度，用中文 26 键等价覆盖。
+            assertTrue(engine.switchSchema("rime_ice"))
+            SettingsPreferences.setCurrentSchema(context, "rime_ice")
             rule.runOnUiThread { imm.restartInput(editor); imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
             rule.waitUntil(10000) { rule.onAllNodesWithText("Q").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithText("q").fetchSemanticsNodes().isNotEmpty() }
             assertEquals("26键横屏宽约为九键1.2倍", 1.2f, cardWidth() / nineWidth, 0.06f)

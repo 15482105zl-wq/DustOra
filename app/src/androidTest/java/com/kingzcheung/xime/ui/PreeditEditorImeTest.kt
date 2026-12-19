@@ -54,6 +54,8 @@ class PreeditEditorImeTest {
     private var previousSubtype = -1
     private var savedSystemImeState = false
     private var oldInputLocation = ""
+    private var previousEnabledSchemas: List<String>? = null
+    private var savedFixturePrefs: Map<String, Any?> = emptyMap()
 
     @Before fun startKeyboard(): Unit = runBlocking {
         oldInputLocation = SettingsPreferences.getInputTextLocation(context)
@@ -65,8 +67,22 @@ class PreeditEditorImeTest {
         // A service-owned ComposeView outlives a test's ComposeTestRule. Reusing it in the
         // next test would keep the previous rule's disposed recomposer and invisible test root.
         stopKeyboardService()
+        // 空格拖动移光标、全角标点都不是现行默认（长按空格默认语音、标点宽度看设置）：
+        // 本组用例测的就是这两样，显式钉住并在 After 还原，不依赖设备上残留的设置。
+        val fixturePrefs = SettingsPreferences.getPrefsPublic(context)
+        val fixtureKeys = listOf("space_hold_action", "cursor_gesture_mode", "cursor_hold_seconds",
+            SettingsPreferences.KEY_PUNCTUATION_FULL_WIDTH)
+        savedFixturePrefs = fixtureKeys.associateWith { fixturePrefs.all[it] }
+        fixturePrefs.edit().putString("space_hold_action", "CURSOR")
+            .putString("cursor_gesture_mode", "SPACE").putFloat("cursor_hold_seconds", 0.2f)
+            .putBoolean(SettingsPreferences.KEY_PUNCTUATION_FULL_WIDTH, true).commit()
         val (user, shared) = RimeConfigHelper.initializeRimeDataAsync(context)
         engine.initialize(user, shared)
+        // 14键/双拼/九键是可选方案，默认只启用 rime_ice+t9；不启用面板里根本没有，
+        // chooseMode 点不到。显式启用并部署，After 还原。
+        previousEnabledSchemas = com.kingzcheung.xime.settings.SchemaManager.getEnabledSchemas(context)
+        com.kingzcheung.xime.settings.SchemaManager.setEnabledSchemas(context,
+            (previousEnabledSchemas.orEmpty() + listOf("rime_ice", "t9_pinyin", "pinyin_14jian", "double_pinyin_flypy")).distinct())
         assertTrue(RimeConfigHelper.ensureDeployment(context))
         assertTrue(engine.ensureSession())
         engine.clearQueuedComposition()
@@ -103,6 +119,16 @@ class PreeditEditorImeTest {
             }
             stopKeyboardService()
         } finally {
+            previousEnabledSchemas?.let { com.kingzcheung.xime.settings.SchemaManager.setEnabledSchemas(context, it) }
+            SettingsPreferences.getPrefsPublic(context).edit().apply {
+                savedFixturePrefs.forEach { (key, value) -> when (value) {
+                    null -> remove(key)
+                    is String -> putString(key, value)
+                    is Boolean -> putBoolean(key, value)
+                    is Float -> putFloat(key, value)
+                    else -> Unit
+                } }
+            }.commit()
             SettingsPreferences.setInputTextLocation(context, oldInputLocation)
             if (previouslyEnabled) shell("ime enable $imeId")
             previousIme?.takeIf { it.isNotBlank() }?.let { shell("ime set $it") }
@@ -222,7 +248,9 @@ class PreeditEditorImeTest {
         tap("i")
         rule.waitUntil(5000) { engine.getInput().replace("'", "") == "nihao" }
         rule.runOnUiThread { assertEquals("前文ni".length, editor.selectionEnd) }
-        rule.onNodeWithText("你好").performTouchInput { click() }
+        rule.waitUntil(5000) { engine.getCandidates().contains("你好") &&
+            rule.onAllNodesWithTag("bar-candidate:0").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("bar-candidate:0").performTouchInput { click() }
         assertSettled("前文你好")
     }
 
@@ -270,9 +298,9 @@ class PreeditEditorImeTest {
         val qSize = qBefore.size
         val preview = rule.onNodeWithTag("candidate-preedit").fetchSemanticsNode()
         val previewHeight = preview.size.height
-        rule.onNodeWithText("ni'hao", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("ni hao", useUnmergedTree = true).assertExists()
         val previewLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        rule.onNodeWithText("ni'hao", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(previewLayouts) }
+        rule.onNodeWithText("ni hao", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(previewLayouts) }
         screenshot("pinyin-preview-segmented")
         openEditor()
         val editLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
@@ -284,7 +312,7 @@ class PreeditEditorImeTest {
         File(context.getExternalFilesDir(null), "preedit-editor/pinyin-editor-surface.png").outputStream().use {
             strip.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
-        rule.onNodeWithText("ni'hao", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("ni hao", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("candidate-preedit").assertDoesNotExist()
         val bar = rule.onNodeWithTag("preedit-editor").fetchSemanticsNode()
         val candidate = rule.onNodeWithTag("candidate-expansion").fetchSemanticsNode()
@@ -297,7 +325,7 @@ class PreeditEditorImeTest {
         // delete key removes the separator itself without deleting the preceding letter.
         for (caret in listOf(2, 3, 2, 3)) {
             rule.onNodeWithTag("preedit-editor-code").performSemanticsAction(SemanticsActions.SetSelection) { assertTrue(it(caret, caret, false)) }
-            rule.onNodeWithText("ni'hao", useUnmergedTree = true).assertExists()
+            rule.onNodeWithText("ni hao", useUnmergedTree = true).assertExists()
         }
         rule.waitUntil(5000) {
             rule.onNodeWithTag("preedit-editor-code").fetchSemanticsNode()
@@ -450,7 +478,7 @@ class PreeditEditorImeTest {
         chooseMode("t9_pinyin"); setPrefix()
         listOf("MNO", "GHI", "GHI", "ABC", "MNO").forEach(::tap)
         rule.waitUntil(5000) { engine.getInput().isNotEmpty() && engine.getCandidates().contains("你好") }
-        rule.onNodeWithText("ni'hao", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("ni hao", useUnmergedTree = true).assertExists()
         openEditor(); draft("ni'hao", 3)
         rule.onNodeWithTag("t9-delete-key").performTouchInput { click() }
         rule.waitUntil(5000) { rule.onNodeWithTag("preedit-editor-code").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text == "nihao" }
@@ -497,6 +525,10 @@ class PreeditEditorImeTest {
     }
 
     @Test fun japanesePreeditHasNoChineseEditingEntry() {
+        // 日语方案已下架、不随包部署；没有日语后端时跳过，不恢复日语也不假装测过。
+        org.junit.Assume.assumeTrue("跳过：日语方案未部署（已下架），无日语预编辑可测",
+            com.kingzcheung.xime.settings.SchemaManager.isSchemaCompiled(context, "japanese") ||
+                com.kingzcheung.xime.settings.SchemaManager.isSchemaCompiled(context, "jaroomaji"))
         chooseMode("japanese")
         "kana".forEach { tap(it.toString()) }
         rule.waitUntil(5000) { engine.getInput().isNotEmpty() }

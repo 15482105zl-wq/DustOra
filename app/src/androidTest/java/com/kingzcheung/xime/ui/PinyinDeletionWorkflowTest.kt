@@ -30,7 +30,7 @@ class PinyinDeletionWorkflowTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsPreferences.getPrefsPublic(context)
         val saved = (bottomCalibrationFixtureKeys + listOf("floating_mode", "keyboard_height_dp", "keyboard_bottom_padding_dp",
-            "current_schema", "current_schema_dual", "neighbor_correction")).associateWith { prefs.all[it] }
+            "current_schema", "current_schema_dual", "neighbor_correction", "reverse_symbol_swipe", "reverse_delete_swipe")).associateWith { prefs.all[it] }
         val previousIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         val ime = "${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService"
         val wasEnabled = shell("ime list -s").lineSequence().any { it == ime }
@@ -49,7 +49,8 @@ class PinyinDeletionWorkflowTest {
             SettingsPreferences.setKeyboardBottomPaddingDp(context, 0)
             SettingsPreferences.setFloatingMode(context, false)
             SettingsPreferences.setCurrentSchema(context, "rime_ice")
-            prefs.edit().putBoolean("neighbor_correction", true).commit()
+            prefs.edit().putBoolean("neighbor_correction", true)
+                .putBoolean("reverse_symbol_swipe", false).putBoolean("reverse_delete_swipe", false).commit()
             assertTrue(engine.switchSchema("rime_ice"))
             engine.setOption("ascii_mode", false)
             engine.setUserConfigBool("var/option/ascii_mode", false)

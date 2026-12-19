@@ -32,6 +32,14 @@ class InternalEditorCursorImeTest {
     @Test fun cursorCallbacksTargetClipboardOcrAndCodeThenReturnToHost() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
+        // 不能靠前一个用例把本输入法留在默认：自己启用并设为默认，结束还原。
+        fun shell(command: String): String =
+            java.io.BufferedReader(java.io.InputStreamReader(
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                    instrumentation.uiAutomation.executeShellCommand(command)))).readText()
+        val previousIme = shell("settings get secure default_input_method").trim()
+        val imeId = "${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService"
+        shell("ime enable $imeId"); shell("ime set $imeId")
         lateinit var host: EditText
         rule.setContent {
             AndroidView(factory = { EditText(it).withoutAutofill().also { view -> host = view; view.setText("host stays here") } },
@@ -40,7 +48,7 @@ class InternalEditorCursorImeTest {
         rule.runOnUiThread {
             host.requestFocus(); host.setSelection(3)
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.restartInput(host); imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
+            imm.restartInput(host); imm.showSoftInput(host, InputMethodManager.SHOW_FORCED)
         }
         var service: XimeInputMethodService? = null
         rule.waitUntil(30_000) {
@@ -114,6 +122,7 @@ class InternalEditorCursorImeTest {
             rule.runOnIdle { assertEquals("host stays here", host.text.toString()) }
         } finally {
             rule.runOnUiThread { callbacks.onHideQuickSendForm!!.invoke() }
+            if (previousIme.isNotEmpty() && previousIme != "null") shell("ime set $previousIme")
         }
     }
 
