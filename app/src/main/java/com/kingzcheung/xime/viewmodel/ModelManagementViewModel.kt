@@ -32,6 +32,8 @@ data class ModelItemState(
     val installedVersion: String? = null,
     /** 输入法目录里和这个候选模型同名、认不出版本的文件（挡着下载的这一版装不上）。 */
     val unknownFiles: List<String> = emptyList(),
+    /** 安装日期（模型目录修改时间，毫秒）；发布日期没有时显示它。 */
+    val installedAtMs: Long = 0,
 ) {
     /** 是否已有更新：已下载且本地版本 != 索引默认版本。 */
     val hasUpdate: Boolean
@@ -40,6 +42,12 @@ data class ModelItemState(
             val latest = model.resolvedVersion()?.version ?: return false
             return installedVersion != latest
         }
+}
+
+sealed interface ModelCheckState {
+    data object Idle : ModelCheckState
+    data object Checking : ModelCheckState
+    data class Failed(val message: String) : ModelCheckState
 }
 
 data class ModelManagementUiState(
@@ -64,6 +72,9 @@ data class ModelManagementUiState(
     val testEnabled: Boolean = false,
     /** 测试下载渠道地址（测试服务器的模型目录）。 */
     val testAddress: String = "",
+    val checkState: ModelCheckState = ModelCheckState.Idle,
+    /** 上次成功检查更新的时间（毫秒），0 = 还没查过。 */
+    val lastCheckMs: Long = 0,
 ) {
     /** 商店里按分类过滤后的模型列表；已全部退役的条目不再提供下载（已下载的仍在模型管理里可删）。 */
     val filteredModels: List<ModelItemState>
@@ -86,6 +97,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         detectedChina = DownloadMirrors.detectChina(context),
         testEnabled = DownloadMirrors.isTestEnabled(context),
         testAddress = DownloadMirrors.getTestAddress(context),
+        lastCheckMs = context.getSharedPreferences("model_check", android.content.Context.MODE_PRIVATE)
+            .getLong("last_check_ms", 0),
     ))
     val uiState: StateFlow<ModelManagementUiState> = _uiState.asStateFlow()
 
@@ -140,6 +153,9 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 installedVersion = if (downloaded) withContext(Dispatchers.IO) {
                     ModelManager.installedVersionOf(context, model)?.version
                 } ?: versions[model.id] else null,
+                installedAtMs = if (downloaded) withContext(Dispatchers.IO) {
+                    ModelManager.getModelStorageDir(context, model)?.lastModified() ?: 0L
+                } else 0L,
                 downloadState = ModelManager.downloadStates.value[model.id]
                     ?.takeUnless { it is ModelDownloadState.Complete } ?: ModelDownloadState.Idle,
             )
@@ -147,19 +163,37 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         _uiState.update { it.copy(models = items, isLoading = false) }
     }
 
-    private suspend fun refreshFromRemote() {
-        _uiState.update { it.copy(isLoading = true) }
-        ModelManager.loadFromRemote(context)
+    private suspend fun refreshFromRemote(force: Boolean = false) {
+        _uiState.update { it.copy(isLoading = true, checkState = ModelCheckState.Checking) }
+        val ok = ModelManager.loadFromRemote(context, force)
+        if (ok) {
+            val now = System.currentTimeMillis()
+            context.getSharedPreferences("model_check", android.content.Context.MODE_PRIVATE)
+                .edit().putLong("last_check_ms", now).apply()
+            _uiState.update { it.copy(checkState = ModelCheckState.Idle, lastCheckMs = now) }
+        } else if (!force) {
+            // 打开页面时的例行刷新被节流/没网不算检查失败，不打扰。
+            _uiState.update { it.copy(checkState = ModelCheckState.Idle) }
+        } else {
+            // 复用更新失败建议（NetworkFailureAdvice）；检查失败不显示已是最新。
+            val advice = com.kingzcheung.xime.update.updateFailureAdvice(
+                com.kingzcheung.xime.update.updateNetworkKind(context),
+                com.kingzcheung.xime.update.UpdateFailureStage.CHECK, 0,
+                java.io.IOException("model index unreachable"))
+            _uiState.update { it.copy(checkState = ModelCheckState.Failed(advice.message)) }
+        }
         loadModels()
     }
 
+    /** 检查更新（右上角刷新图标和页面顶部按钮同一个动作）。 */
     fun refresh() {
-        // 连点防抖：刷新进行中忽略后续点击（重复拉取网络 index 徒增开销）
-        if (_uiState.value.isLoading) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            refreshFromRemote()
-        }
+        if (_uiState.value.checkState == ModelCheckState.Checking) return
+        viewModelScope.launch { refreshFromRemote(force = true) }
+    }
+
+    /** 全部更新：有新版本的已装模型逐个下载最新版。 */
+    fun updateAll() {
+        _uiState.value.models.filter { it.hasUpdate }.forEach { downloadModel(it.model.id) }
     }
 
     /** 仅重新检查本地下载状态（不重新拉取远程 index），用于从本地管理页返回后同步。 */

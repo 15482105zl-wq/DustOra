@@ -72,9 +72,9 @@ internal object RemoteModelVersions {
     }.getOrNull().orEmpty()
 
     /** 联网读一次目录并存下来；刚读过、读不到时返回 null（照旧用手上的）。 */
-    fun refresh(context: Context): List<ModelInfo>? {
+    fun refresh(context: Context, force: Boolean = false): List<ModelInfo>? {
         val now = SystemClock.elapsedRealtime()
-        if (lastFetch != 0L && now - lastFetch < MIN_INTERVAL_MS) return null
+        if (!force && lastFetch != 0L && now - lastFetch < MIN_INTERVAL_MS) return null
         lastFetch = now
         // 模型目录跟上游（boss 定版），不读本仓库 store/models 那份旧拷贝。
         val text = ModelIndexLoader.fetchIndexText(com.kingzcheung.xime.settings.UPSTREAM_STORE_BASE_URLS) ?: return null

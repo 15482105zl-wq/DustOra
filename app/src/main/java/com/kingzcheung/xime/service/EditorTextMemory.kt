@@ -104,6 +104,12 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
         caret = UNKNOWN
     }
 
+    /** 这次选区回报是不是自己刚上屏的回执（面板上屏后光标变化不算用户点击，A6）。 */
+    @Synchronized fun isSelfCommitEcho(selStart: Int, selEnd: Int, candidatesStart: Int, candidatesEnd: Int): Boolean {
+        val hasComposition = candidatesStart >= 0 && candidatesEnd != candidatesStart
+        return !hasComposition && selStart >= 0 && selStart == selEnd && selStart in carets
+    }
+
     /** onUpdateSelection。 */
     @Synchronized fun selectionReported(selStart: Int, selEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         val hasComposition = candidatesStart >= 0 && candidatesEnd != candidatesStart

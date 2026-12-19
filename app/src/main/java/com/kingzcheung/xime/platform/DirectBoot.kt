@@ -24,13 +24,21 @@ object DirectBoot {
     @Volatile
     internal var unlockedOverrideForTest: Boolean? = null
 
+    @Volatile private var unlockedCached: Boolean = false
+
     fun isUserUnlocked(context: Context): Boolean {
         unlockedOverrideForTest?.let { return it }
-        // Robolectric 的 UserManager 不报解锁状态；单测默认已解锁，锁屏用例走上面的 override。
-        if (runCatching { Class.forName("org.robolectric.Robolectric") }.isSuccess) return true
-        return runCatching {
-            context.getSystemService(UserManager::class.java)?.isUserUnlocked ?: false
-        }.getOrDefault(false)
+        if (unlockedCached) return true
+        val unlocked = runCatching {
+            context.getSystemService(UserManager::class.java)?.isUserUnlocked
+        }.onFailure { android.util.Log.w("DirectBoot", "UserManager.isUserUnlocked failed, treating as locked", it) }
+            .getOrNull()
+        if (unlocked == null) {
+            android.util.Log.w("DirectBoot", "UserManager unavailable, treating as locked; will retry on next input")
+            return false
+        }
+        if (unlocked) unlockedCached = true
+        return unlocked
     }
 
     /** 需要安全缓存目录时的上下文：未解锁时退回设备保护区，避免误触 CE 目录抛异常。 */

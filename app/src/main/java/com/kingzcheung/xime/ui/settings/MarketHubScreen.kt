@@ -1723,11 +1723,22 @@ internal fun modelCategoryLabel(category: ModelCategory): String = when (categor
     ModelCategory.OTHER -> "其他"
 }
 
+/** 类别白话标签：整理/翻译/拍照识别等不再笼统叫「其他」（B2）。 */
+internal fun modelPlainCategoryLabel(model: com.kingzcheung.xime.model.ModelInfo): String = when {
+    model.id == com.kingzcheung.xime.model.BuiltinModelCatalog.TIDY_MODEL -> "智能整理"
+    model.id.startsWith("translate-") -> "翻译"
+    model.id.startsWith("ocr") || model.name.contains("拍照识别") -> "拍照识别"
+    model.id.contains("handwriting") || model.name.contains("手写") -> "手写"
+    model.id == "candidate-gloss" -> "词典"
+    else -> modelCategoryLabel(model.category)
+}
+
+/** 全站同一个大小写法：约 X MB（整理模型约 397 MB 与此一致）。 */
 internal fun modelFormatSize(bytes: Long): String {
     return when {
         bytes < 1024 -> "$bytes B"
         bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-        else -> "${"%.1f".format(bytes.toDouble() / (1024 * 1024))} MB"
+        else -> "约 ${(bytes + 524_288) / 1_048_576} MB"
     }
 }
 

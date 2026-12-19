@@ -121,7 +121,7 @@ fun ModelLocalContent(
                 },
                 actions = {
                     IconButton(onClick = { viewModel.refresh() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "刷新")
+                        Icon(Icons.Default.Refresh, contentDescription = "检查更新")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -150,12 +150,43 @@ fun ModelLocalContent(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            item(key = "model-check") {
+                val checking = uiState.checkState is com.kingzcheung.xime.viewmodel.ModelCheckState.Checking
+                val failed = (uiState.checkState as? com.kingzcheung.xime.viewmodel.ModelCheckState.Failed)?.message
+                val hasUpdates = localModels.any { it.hasUpdate }
+                SettingsSection(title = "模型更新") {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            when {
+                                checking -> "正在检查更新…"
+                                failed != null -> failed
+                                uiState.lastCheckMs > 0 -> "上次检查：" + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+                                    .format(java.util.Date(uiState.lastCheckMs))
+                                else -> "还没检查过更新"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (failed != null) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("model-check-status"),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedButton(onClick = { viewModel.refresh() }, enabled = !checking,
+                                modifier = Modifier.testTag("model-check-update")) {
+                                Text(if (checking) "检查中" else "检查更新")
+                            }
+                            if (hasUpdates) OutlinedButton(onClick = { viewModel.updateAll() },
+                                modifier = Modifier.testTag("model-update-all")) { Text("全部更新") }
+                        }
+                    }
+                }
+            }
             item(key = "models") {
                 SettingsSection(title = "已安装模型(${localModels.size + if (builtinOcr) 1 else 0})") {
                     if (builtinOcr) BuiltinOcrModelRow()
                     localModels.forEachIndexed { index, item ->
                         if (builtinOcr || index > 0) ModelRowDivider()
-                        ModelLocalRow(item = item, autoUpdate = autoUpdate, onDelete = { pendingDelete = item })
+                        ModelLocalRow(item = item, autoUpdate = autoUpdate, checkState = uiState.checkState, onUpdate = { viewModel.downloadModel(item.model.id) }, onDelete = { pendingDelete = item })
                     }
                     unknownItems.forEachIndexed { index, item ->
                         if (builtinOcr || localModels.isNotEmpty() || index > 0) ModelRowDivider()
@@ -408,6 +439,9 @@ private fun BuiltinOcrModelRow() {
 private fun ModelLocalRow(
     item: ModelItemState,
     autoUpdate: Boolean,
+    checkState: com.kingzcheung.xime.viewmodel.ModelCheckState =
+        com.kingzcheung.xime.viewmodel.ModelCheckState.Idle,
+    onUpdate: () -> Unit = {},
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -415,20 +449,33 @@ private fun ModelLocalRow(
         com.kingzcheung.xime.model.ModelAutoUpdater.updateNote(context, item.model, item.installedVersion)
     }
     val keeps = com.kingzcheung.xime.model.SentenceModelGuarantee.keepsTier(item.model.id)
+    // 名称、大小、日期（发布日期优先，没有用安装日期）、状态；版本哈希只在详情页（B2）。
+    val releaseDate = item.model.versions.firstOrNull { it.version == item.installedVersion }?.date
+        ?.takeIf { it.isNotBlank() }
+    val dateText = releaseDate ?: item.installedAtMs.takeIf { it > 0 }?.let {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA).format(java.util.Date(it))
+    }
+    val status = when {
+        checkState is com.kingzcheung.xime.viewmodel.ModelCheckState.Checking -> "检查中"
+        checkState is com.kingzcheung.xime.viewmodel.ModelCheckState.Failed -> "检查失败"
+        item.hasUpdate -> "有新版本"
+        else -> "最新"
+    }
     val detail = buildString {
-        item.installedVersion?.let { append("版本 $it") }
-        if (item.diskSize > 0) {
-            if (isNotEmpty()) append(" · ")
-            append(modelFormatSize(item.diskSize))
-        }
+        if (item.diskSize > 0) append(modelFormatSize(item.diskSize))
+        dateText?.let { if (isNotEmpty()) append(" · "); append(it) }
+        if (isNotEmpty()) append(" · ")
+        append(status)
         updateNote?.let { append(" · $it") }
         if (keeps) append(" · 必须留一档，可下载别的档替换")
     }
     ModelRow(
         name = item.model.name,
-        tag = modelCategoryLabel(item.model.category),
+        tag = modelPlainCategoryLabel(item.model),
         detail = detail,
     ) {
+        if (item.hasUpdate) TextButton(onClick = onUpdate,
+            modifier = Modifier.testTag("model-update:${item.model.id}")) { Text("更新") }
         // 轻量版的整句模型不给删（12-14 他）：没有删除键，换档到模型市场下别的档。
         if (!keeps) IconButton(onClick = onDelete) {
             Icon(Icons.Default.Delete, contentDescription = "删除${item.model.name}",
@@ -488,7 +535,7 @@ private fun ModelRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { trailing() }
+        Row(verticalAlignment = Alignment.CenterVertically) { trailing() }
     }
 }
 

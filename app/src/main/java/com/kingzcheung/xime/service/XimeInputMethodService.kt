@@ -3046,6 +3046,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true
     }.getOrDefault(false)
 
+    private fun clipboardPanelOpen(): Boolean =
+        (keyboardViewModel.page.value as? KeyboardPage.Overlay)?.route is OverlayRoute.Clipboard
+
+    /** 面板自己的搜索框/表单/纠错编辑拿着焦点时，宿主光标变化不关面板（A6）。 */
+    private fun panelInternalFocus(): Boolean {
+        val s = uiState.value
+        return s.clipboardSearchVisible || s.toolPanelInputFocused || s.showQuickSendForm ||
+            s.quickSendFormFocused || s.inputTarget.isInternal
+    }
+
     /** 用户点了应用的输入框（框架只对会报点击的输入框调用）：翻译栏开着就把输入还给应用。 */
     @Deprecated("Deprecated in Java")
     override fun onViewClicked(focusChanged: Boolean) {
@@ -3053,6 +3063,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         @Suppress("DEPRECATION")
         super.onViewClicked(focusChanged)
         setLiveBarFocus(false)
+        // A6 补充信号：点回宿主输入框（光标没变时只有这个回调）收起剪贴板/常用语面板。
+        if (PanelReturn.shouldCloseOnViewClicked(clipboardPanelOpen(), panelInternalFocus()))
+            keyboardViewModel.closeOverlay()
     }
 
     internal fun closeToolPanel() {
@@ -5639,6 +5652,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         endGlidePreview()
         super.onStartInput(attribute, restarting)
+        // A6：换输入框（非 restarting）面板收起，不带到新框。
+        if (!restarting && clipboardPanelOpen() && !panelInternalFocus()) keyboardViewModel.closeOverlay()
         keyRouter.selectedEnglishCompletion.clear()
         digitSeparatorGuess.reset()
         editorStartedAt = android.os.SystemClock.uptimeMillis()
@@ -6129,6 +6144,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         checkVoicePostCommitEdit()
         digitSeparatorGuess.selectionChanged(newSelStart, newSelEnd)
+        // A6：面板开着时宿主光标被外部移动（点输入框）→ 收起面板；自己上屏的回执忽略。
+        val selfEcho = (currentInputConnection as? TrackedInputConnection)?.memory
+            ?.isSelfCommitEcho(newSelStart, newSelEnd, candidatesStart, candidatesEnd) == true
+        if (PanelReturn.shouldCloseOnSelection(clipboardPanelOpen(), panelInternalFocus(),
+                oldSelStart, oldSelEnd, newSelStart, newSelEnd, selfEcho))
+            keyboardViewModel.closeOverlay()
         // 先对上回执，下面再问光标前文字时才知道记住的那份还算不算数。
         (currentInputConnection as? TrackedInputConnection)?.memory
             ?.selectionReported(newSelStart, newSelEnd, candidatesStart, candidatesEnd)

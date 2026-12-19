@@ -49,7 +49,6 @@ object AppUpdateCatalog {
     const val RELEASES_PAGE = "https://github.com/15482105zl-wq/DustOra/releases"
 
     /** 备用线路：仓库里的静态版本清单，经 jsDelivr 分发；GitHub API 查不到或不比已装的新时用（方案 A）。 */
-    const val STATIC_LATEST_URL = "https://fastly.jsdelivr.net/gh/15482105zl-wq/DustOra@main/update/latest.json"
 
     /** 同一份清单的四个 jsDelivr 域名，按顺序试，任一读到就用；全部只指向 DustOra 仓库。 */
     val STATIC_LATEST_URLS: List<String> = listOf(

@@ -72,6 +72,8 @@ data class SetupFacts(
     val usesCaption: Boolean = false,
     /** 已经在手机上的模型：id → 实际占用字节。 */
     val installed: Map<String, Long> = emptyMap(),
+    /** 全部已装模型真实总数（整理、翻译等不在 managedIds 里的也算，B3）；0 时退回 installed 合计。 */
+    val allInstalledBytes: Long = 0,
     /**
      * 轻量版必定要有一档整句模型（[SentenceModelGuarantee.required]，12-14 他）：不管现在用什么布局、打法都留一档，
      * 推荐配置不再把整句模型列进「可以删掉」。完整版安装包自带，为 false，照用不用拼音判断。
@@ -642,9 +644,9 @@ object SetupGuidePlanner {
             if (unpack > 0) add("从安装包取出 ${mbText(unpack)}")
             if (removed > 0) add("删掉 ${mbText(removed)}")
         }
-        if (steps.isEmpty()) return "模型现在占 ${mbText(now)}，不用下载，也不用删。"
+        if (steps.isEmpty()) return "全部已装模型现在占 ${mbText(now)}，不用下载，也不用删。"
         val after = now - removed + download + unpack
-        return "模型现在占 ${mbText(now)}。按推荐要${steps.joinToString("、")}，设好后共占 ${mbText(after)}" +
+        return "全部已装模型现在占 ${mbText(now)}。按推荐要${steps.joinToString("、")}，设好后共占 ${mbText(after)}" +
             (if (after < now) "，比现在少 ${mbText(now - after)}。" else "。")
     }
     fun gbText(bytes: Long): String = "%.1f GB".format(bytes.toDouble() / GIB)

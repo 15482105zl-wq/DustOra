@@ -686,7 +686,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
 /** 常说的词：上方输入框加保存，下面已保存列表每行编辑/删除（boss 模板）。
  *  只收 2 到 6 个汉字；英文当场提示走语音纠错，不悄悄丢。老版本存的不支持词标出来让用户改或删。 */
 @Composable
-private fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
+internal fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     var words by remember {
         mutableStateOf(SettingsPreferences.getSttManualWords(context)

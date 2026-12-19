@@ -123,11 +123,13 @@ object ModelManager {
     }
 
     /** 联网读网上模型目录，内置模型有新版本时列出来；读不到时保持原样，内置版本始终离线可用。 */
-    suspend fun loadFromRemote(context: Context) {
+    /** 返回是否真读到了网上目录（检查失败时为 false，不许报已是最新）。 */
+    suspend fun loadFromRemote(context: Context, force: Boolean = false): Boolean {
         val remote = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { RemoteModelVersions.refresh(context.applicationContext ?: context) }.getOrNull()
-        } ?: return
+            runCatching { RemoteModelVersions.refresh(context.applicationContext ?: context, force) }.getOrNull()
+        } ?: return false
         _modelsFlow.value = RemoteModelVersions.merge(BuiltinModelCatalog.models, remote)
+        return true
     }
 
 

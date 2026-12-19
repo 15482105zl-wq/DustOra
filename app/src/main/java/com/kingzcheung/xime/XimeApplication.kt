@@ -128,7 +128,10 @@ class XimeApplication : Application(), ImageLoaderFactory {
         }
         com.kingzcheung.xime.feedback.Feedbacks.init(this)
         // 先于任何下载、导入和词库准备列出上次中断的残留，后台删除。
-        applicationScope.launch { com.kingzcheung.xime.settings.StorageHousekeeping.sweepAtStartup(this@XimeApplication, applicationScope) }
+        // 同步列残留（删除在后台）：必须在 DefaultModelInstaller、词库准备和任何下载之前列完（A1）。
+        com.kingzcheung.xime.settings.StorageHousekeeping.sweepAtStartup(this, applicationScope)
+        // 锁屏时建的 Coil 加载器没有磁盘缓存且只建一次；解锁后重建带缓存的（A4）。
+        runCatching { coil.Coil.setImageLoader(newImageLoader()) }
         com.kingzcheung.xime.model.DeviceDefaults.initialize(this)
         // 网上模型目录存在本机的那份（没联网读过时没有，不花时间）：先于词库准备、自动更新认出已换上的新版模型。
         runCatching { com.kingzcheung.xime.model.ModelManager.loadCachedRemote(this) }

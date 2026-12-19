@@ -260,7 +260,7 @@ class AppUpdateCatalogTest {
         }
         // 两条线路都只指向 DustOra 仓库
         assertTrue(AppUpdateCatalog.RELEASES_API.contains("15482105zl-wq/DustOra"))
-        assertTrue(AppUpdateCatalog.STATIC_LATEST_URL.contains("15482105zl-wq/DustOra"))
+        assertTrue(AppUpdateCatalog.STATIC_LATEST_URLS.all { it.contains("15482105zl-wq/DustOra") })
     }
 
     @Test

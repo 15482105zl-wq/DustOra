@@ -118,6 +118,10 @@ object SetupGuide {
             usesCaption = com.kingzcheung.xime.BuildConfig.ELDER ||
                 runCatching { com.kingzcheung.xime.ui.caption.CaptionLauncherIcon.isEnabled(context) }.getOrDefault(false),
             installed = installed,
+            // B3：和模型管理页同一口径——全部模型里已下载的磁盘大小合计（含智能整理、离线翻译）。
+            allInstalledBytes = ModelManager.getAllModels()
+                .filter { ModelManager.isModelDownloaded(context, it) }
+                .sumOf { ModelManager.getModelSizeOnDisk(context, it.id) },
             sentenceModelRequired = SentenceModelGuarantee.required(),
             inPackage = inPackage,
             sizes = models.associate { it.id to catalogBytes(it) },

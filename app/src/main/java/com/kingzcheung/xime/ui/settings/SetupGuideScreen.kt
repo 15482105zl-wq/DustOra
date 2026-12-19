@@ -243,6 +243,7 @@ internal fun SetupGuideContent(
     onOpenMore: (() -> Unit)? = null,
     scroll: ScrollState = rememberScrollState(),
 ) {
+    var commonWordsOpen by remember { mutableStateOf(false) }
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
@@ -314,7 +315,7 @@ private object GuideText {
 }
 
 @Composable
-private fun GuideHeading(text: String) {
+internal fun GuideHeading(text: String) {
     Text(text, style = GuideText.heading(), color = MaterialTheme.colorScheme.onSurface)
 }
 
@@ -422,7 +423,7 @@ private fun CheckBadge(selected: Boolean) {
 
 /** 一个问题：标题（可带一段说明）＋竖排的大选项卡（不并排，手机上每张卡都够宽）。 */
 @Composable
-private fun <T> GuideQuestion(title: String, options: List<Triple<T, String, String>>, selected: T, tagPrefix: String,
+internal fun <T> GuideQuestion(title: String, options: List<Triple<T, String, String>>, selected: T, tagPrefix: String,
     note: String? = null, onSelect: (T) -> Unit) {
     GuideHeading(title)
     note?.let { Text(it, style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -656,7 +657,7 @@ private fun RemoveSection(items: List<SetupItem>, removeIds: Set<String>, onTogg
 
 @Composable
 private fun SummarySection(facts: SetupFacts, plan: SetupPlan, removeIds: Set<String>) {
-    val now = facts.installed.values.sum()
+    val now = facts.allInstalledBytes.takeIf { it > 0 } ?: facts.installed.values.sum()
     val removed = plan.remove.filter { it.id in removeIds && it.source == SetupSource.ON_PHONE }.sumOf { it.bytes }
     val download = plan.keep.filter { it.source == SetupSource.DOWNLOAD }.sumOf { it.bytes }
     val unpack = plan.keep.filter { it.source == SetupSource.IN_PACKAGE }.sumOf { it.bytes }
@@ -771,6 +772,7 @@ internal fun SetupMoreContent(
                 Text("已选中当前设置，点击其他选项可立即生效。",
                     style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 MoreQuestions(facts, answers, onAnswers)
+                SetupCommonWordsDialogHost(commonWordsOpen) { commonWordsOpen = false }
                 if (onOpenRoute != null) {
                     GuideHeading("其他设置")
                     GuideCard {
@@ -789,6 +791,19 @@ internal fun SetupMoreContent(
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                        }
+                        GuideDivider()
+                        Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).testTag("setup-more-open:common-words")
+                            .clickable(role = Role.Button) { commonWordsOpen = true }.padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("常说的词", style = GuideText.optionTitle())
+                                Text("人名、店名写进去，说的时候更容易认对。只收 2 到 6 个汉字",
+                                    style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -908,4 +923,6 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
         Triple(false, "不自动加", "停顿处插入空格，口述“逗号”“句号”时仍输入对应标点"),
         Triple(true, "自动加标点", "保留识别模型加上的标点"),
     ), answers.autoPunctuation, "setup-more-punctuation") { onAnswers(answers.copy(autoPunctuation = it)) }
+
+    if (SetupMore.smartTidyShown(facts)) SetupSmartTidyQuestion()
 }

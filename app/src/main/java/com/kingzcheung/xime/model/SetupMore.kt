@@ -157,6 +157,9 @@ object SetupMore {
         if (facts.sttEnabled) add(MoreQuestion.AUTO_PUNCTUATION)
     }
 
+    /** 智能整理题显示条件（B1）：只在语音转文本开着时出现。不进 MoreQuestion，原因见 SetupMoreExtras。 */
+    fun smartTidyShown(facts: SetupMoreFacts): Boolean = facts.sttEnabled
+
     fun textSizeOf(candidateSp: Int, keyScale: Float): TextSizeChoice = TextSizeChoice.entries.firstOrNull {
         it != TextSizeChoice.CUSTOM && it.candidateSp == candidateSp && abs(it.keyScale - keyScale) < 0.01f
     } ?: TextSizeChoice.CUSTOM

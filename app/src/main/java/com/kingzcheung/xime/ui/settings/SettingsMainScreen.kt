@@ -105,6 +105,15 @@ fun SettingsMainContent(
     val sentenceModel by com.kingzcheung.xime.model.SentenceModelGuarantee.status.collectAsState()
     LaunchedEffect(Unit) { com.kingzcheung.xime.model.SentenceModelGuarantee.ensure(context) }
     var showReleaseNotesNotice by remember { mutableStateOf(false) }
+    var modelUpdateCount by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        modelUpdateCount = withContext(Dispatchers.IO) {
+            com.kingzcheung.xime.model.ModelManager.getAllModels().count { model ->
+                val installed = com.kingzcheung.xime.model.ModelManager.installedVersionOf(context, model)?.version
+                installed != null && model.resolvedVersion()?.version?.let { it != installed } == true
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         showReleaseNotesNotice = withContext(Dispatchers.IO) {
             com.kingzcheung.xime.update.ReleaseNotes.shouldPromptNow(context)
@@ -192,6 +201,20 @@ fun SettingsMainContent(
                         )
                     }
                 }
+            // 首页顶部更新提示把模型更新也算进去（B2）。
+            if (modelUpdateCount > 0) item {
+                SettingsSection(title = "模型更新") {
+                    SettingsItem(
+                        icon = Icons.TwoTone.CloudDownload,
+                        title = "$modelUpdateCount 个模型有新版本",
+                        subtitle = "点击前往「模型管理」更新",
+                        status = "新版本",
+                        statusTone = SettingsStatusTone.OK,
+                        onClick = { onNavigateToRoute(SettingsRoutes.ModelLocal) },
+                        showArrow = true,
+                    )
+                }
+            }
             if (showReleaseNotesNotice) item {
                 ReleaseNotesHomeNotice(
                     onOpen = {

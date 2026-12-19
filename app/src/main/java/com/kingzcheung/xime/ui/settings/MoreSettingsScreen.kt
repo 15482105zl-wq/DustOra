@@ -140,7 +140,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                 SimpleDivider()
                 SimpleRow("界面语言", subtitle = "设置页面显示中文还是英文", anchor = "其他设置") { onNavigateToRoute(SettingsRoutes.Other) }
                 SimpleDivider()
-                SimpleRow("关于", subtitle = "版本、更新和应用说明", anchor = "关于") { onNavigateToRoute(SettingsRoutes.About) }
+                SimpleRow("关于", subtitle = "版本更新、存储空间、日志与反馈、隐私策略、开源许可证", anchor = "关于") { onNavigateToRoute(SettingsRoutes.About) }
             }
             Spacer(Modifier.height(16.dp))
         }
