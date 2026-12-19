@@ -27,6 +27,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
@@ -454,6 +456,7 @@ class KeyboardBottomEdgeRenderTest {
         }
         checkShared("symbol-compact", "translate", "phrases")
         for (pair in listOf("（）", "《》", "【】")) {
+            rule.onNodeWithTag("symbol-grid:common").performScrollToNode(hasText(pair))
             val layouts = mutableListOf<TextLayoutResult>()
             rule.onNodeWithText(pair, useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

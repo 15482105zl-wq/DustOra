@@ -59,7 +59,7 @@ class CandidatesComposeOnceTest {
             KeyboardView(viewModel, KeyboardUiState(currentSchemaId = "rime_ice", isDarkTheme = true), callbacks,
                 modifier = Modifier.width(600.dp).height(280.dp), candidateState = snapshot, inputSessionManagedByHost = true)
         }
-        rule.waitForIdle()
+        rule.waitForIdle(); rule.waitForIdle()
         var items = 0
         Composer.setTracer(object : CompositionTracer {
             override fun isTraceInProgress() = true

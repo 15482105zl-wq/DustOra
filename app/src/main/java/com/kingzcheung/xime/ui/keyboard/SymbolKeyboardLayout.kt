@@ -262,7 +262,7 @@ fun SymbolKeyboardLayout(
             CompositionLocalProvider(LocalKeyboardKeyVisualMetrics provides gridMetrics) {
             // 极矮窗口里符号网格可以滚动，固定功能列必须始终容纳三个键。
             Column(Modifier.width(functionWidthDp.dp).height((grid.rowHeightDp * 3).dp)) {
-                val cell = Modifier.fillMaxWidth().weight(1f)
+                val cell = Modifier.fillMaxWidth().height(grid.rowHeightDp.dp)
                 PanelDeleteKey(
                     onSelect = onSelect, onKeyPressDown = onKeyPressDown, onKeyRelease = onKeyRelease,
                     onHapticFeedback = onHapticFeedback,
