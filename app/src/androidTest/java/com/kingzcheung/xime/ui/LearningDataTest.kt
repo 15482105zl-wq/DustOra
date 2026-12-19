@@ -44,7 +44,8 @@ class LearningDataTest {
         }
         for (viewport in listOf(Triple(280,360,2f), Triple(360,600,1.3f), Triple(800,400,1f))) {
             rule.runOnIdle { size.value = viewport }
-            for ((label, action) in listOf("导出文件" to "export", "导入学习文件" to "import")  // 保存/刷新按钮已移除（自动学习）) {
+            // 保存/刷新按钮已移除（自动学习）
+            for ((label, action) in listOf("导出文件" to "export", "导入学习文件" to "import")) {
                 rule.onNodeWithText(label).performScrollTo().performClick()
                 rule.runOnIdle { assertEquals(action, clicked.last()) }
                 rule.assertGeometry("learning-host", "学习数据 $viewport $label")
