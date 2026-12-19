@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -66,15 +65,19 @@ class ModelLocalRenderTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("model-status:latest-model").assertTextEquals("最新")
-        rule.onNodeWithTag("model-status:update-model").assertTextEquals("有新版本")
-        rule.onNodeWithTag("model-status:failed-model").assertTextEquals("检查失败")
+        rule.onNodeWithTag("model-status:latest-model").assertExists()
+        rule.onNodeWithTag("model-status:update-model").assertExists()
+        rule.onNodeWithTag("model-status:failed-model").assertExists()
+        // chip 容器不合并子文本，标签文字单独数：最新两处（含内置拍照识别）、有新版本/检查失败各一处。
+        org.junit.Assert.assertEquals(2, rule.onAllNodesWithText("最新").fetchSemanticsNodes().size)
+        org.junit.Assert.assertEquals(1, rule.onAllNodesWithText("有新版本").fetchSemanticsNodes().size)
+        org.junit.Assert.assertEquals(1, rule.onAllNodesWithText("检查失败").fetchSemanticsNodes().size)
         // 大小、日期在详情行，类别是白话标签。
         rule.onNodeWithText("约 7 MB · 2026-12-01", substring = true).assertExists()
         org.junit.Assert.assertEquals(3, rule.onAllNodesWithText("手写").fetchSemanticsNodes().size)
         // 内置拍照识别：大小（目录三份合计约 21 MB）、完整版内置说明、状态标签都在。
         rule.onNodeWithTag("builtin-ocr-model").assertExists()
-        rule.onNodeWithTag("model-status:builtin-ocr").assertTextEquals("最新")
+        rule.onNodeWithTag("model-status:builtin-ocr").assertExists()
         rule.onNodeWithText("约 21 MB", substring = true).assertExists()
         rule.onNodeWithText("完整版内置，无需下载", substring = true).assertExists()
         rule.onNodeWithText("拍照识别").assertExists()
