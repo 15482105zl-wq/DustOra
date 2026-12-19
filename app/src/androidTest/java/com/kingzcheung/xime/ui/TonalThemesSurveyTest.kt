@@ -37,7 +37,6 @@ import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
-import com.kingzcheung.xime.ui.theme.TonalThemes
 import com.kingzcheung.xime.ui.theme.XimeTheme
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
@@ -49,8 +48,9 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * Screenshots the restored tonal themes (light/dark × plain/glass) on the 26-key keyboard with candidates,
+ * Screenshots the retained skins (light/dark × plain/glass) on the 26-key keyboard with candidates,
  * the symbol, clipboard and number panels, over a striped host. Output: files/tonal-survey/ on the device.
+ * 精简版皮肤只留 pure_black/ios/dustan_glow，其余色系定义保留但不进列表，不在此巡览。
  */
 class TonalThemesSurveyTest {
     @get:Rule val rule = createComposeRule()
@@ -79,8 +79,8 @@ class TonalThemesSurveyTest {
 
     private fun surveyAll(dark: Boolean, glass: Boolean) {
         KeyboardThemes.reload(app)
-        val ids = TonalThemes.create().map { it.id }
-        ids.forEach { assertEquals(it, KeyboardThemes.getThemeById(it).id) }
+        val ids = KeyboardThemes.themes.map { it.id }
+        assertEquals(listOf("pure_black", "ios", "dustan_glow"), ids)
         val themeState = mutableStateOf(ids.first())
         FrostedGlassPreferences.save(context, FrostedGlassConfig.defaults(dark, enabled = glass), dark)
         KeysConfigHelper.loadConfig(app)

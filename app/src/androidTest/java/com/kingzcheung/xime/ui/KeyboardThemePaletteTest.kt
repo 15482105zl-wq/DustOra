@@ -3,8 +3,7 @@ package com.kingzcheung.xime.ui
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kingzcheung.xime.ui.theme.DynamicThemes
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
-import com.kingzcheung.xime.ui.theme.SoftBlueTheme
-import com.kingzcheung.xime.ui.theme.softDarkKeyContainer
+import com.kingzcheung.xime.ui.theme.PureBlackTheme
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -15,8 +14,8 @@ class KeyboardThemePaletteTest {
     }
 
     @Test fun fixedThemeUsesItsCompletePaletteInsteadOfOldGlobalDefaults() {
-        val theme = KeyboardThemes.getThemeById(SoftBlueTheme.ID)
-        assertEquals(SoftBlueTheme.ID, theme.id)
+        val theme = KeyboardThemes.getThemeById(PureBlackTheme.ID)
+        assertEquals(PureBlackTheme.ID, theme.id)
         assertFalse(theme.isDynamic)
         for (dark in listOf(false, true)) {
             assertEquals(KeyboardThemes.getKeyBackgroundColor(theme.id, dark), KeyboardThemes.getKeyBgColorOverride(theme.id, dark))
@@ -25,24 +24,21 @@ class KeyboardThemePaletteTest {
         }
     }
 
-    @Test fun lavenderAndOtherStaticThemesShareOneFunctionContainerRule() {
-        // 10-18 旧主题每个色系恢复一套（如樱花粉黛）；未恢复的旧 id（海洋蔚蓝，蓝色由柔和蓝代表）仍回落到柔和蓝。
-        assertEquals("sakura_pink", KeyboardThemes.getThemeById("sakura_pink").id)
-        assertEquals(SoftBlueTheme.ID, KeyboardThemes.getThemeById("ocean_blue").id)
-        listOf("lavender_purple").forEach { id ->
-            val theme = KeyboardThemes.getThemeById(id)
-            assertEquals(id, theme.id)
-            assertEquals(softDarkKeyContainer(theme.accentDark), theme.specialKeyDark)
-            assertEquals(theme.specialKeyDark, theme.primaryContainerDark)
+    @Test fun catalogueKeepsThreeSkinsAndRemovedThemesFallBackToPureBlack() {
+        // 精简版皮肤只留 pure_black/ios/dustan_glow；已砍色系（樱花粉黛、柔和蓝、薰衣草紫、
+        // 海洋蔚蓝、iOS 渐变）定义保留但不进列表，旧 id 一律回落默认黑白。
+        assertEquals(listOf("pure_black", "ios", "dustan_glow"), KeyboardThemes.themes.map { it.id })
+        for (id in listOf("sakura_pink", "soft_blue", "lavender_purple", "ocean_blue", "transparent_glass")) {
+            assertEquals(id, PureBlackTheme.ID, KeyboardThemes.getThemeById(id).id)
         }
     }
 
-    @Test fun dynamicThemeKeepsAnExplicitSystemFollowingEntryAndSoftDarkKeys() {
+    @Test fun removedDynamicThemeFallsBackToPureBlack() {
+        // 莫奈取色不再进皮肤列表，旧 dynamic 选择回落默认黑白。
         val theme = KeyboardThemes.getThemeById(DynamicThemes.THEME_ID)
-        assertEquals(DynamicThemes.NAME, theme.name)
-        if (DynamicThemes.isSupported()) {
-            assertTrue(theme.isDynamic)
-            assertEquals(softDarkKeyContainer(theme.accentDark), theme.specialKeyDark)
-        }
+        assertEquals(PureBlackTheme.ID, theme.id)
+        assertEquals(KeyboardThemes.getThemeById(PureBlackTheme.ID).name, theme.name)
+        assertFalse(theme.isDynamic)
+        assertTrue(KeyboardThemes.themes.none { it.isDynamic })
     }
 }

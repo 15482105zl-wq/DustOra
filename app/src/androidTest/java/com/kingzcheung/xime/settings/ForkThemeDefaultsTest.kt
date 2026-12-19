@@ -24,7 +24,10 @@ class ForkThemeDefaultsTest {
         assertTrue(SettingsPreferences.shouldShowPressBubble(context))
         assertFalse(com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.read(context).keyGlowEnabled)
         assertFalse(SettingsPreferences.isVerboseLoggingEnabled(context))
-        assertTrue(KeyboardThemes.getThemeById("dynamic").isDynamic)
+        // 皮肤只留 pure_black/ios/dustan_glow，莫奈取色旧 id 回落默认黑白。
+        assertEquals(listOf("pure_black", "ios", "dustan_glow"), KeyboardThemes.themes.map { it.id })
+        assertEquals("pure_black", KeyboardThemes.getThemeById("dynamic").id)
+        assertFalse(KeyboardThemes.getThemeById("dynamic").isDynamic)
     }
     @Test fun existingPurpleAndLaterUserChoicesPersist() {
         SettingsPreferences.setKeyboardTheme(context, "lavender_purple")
@@ -48,13 +51,16 @@ class ForkThemeDefaultsTest {
         assertEquals(androidx.compose.ui.graphics.Color(0xFF191C22), fallback.keyboardBgDark)
         assertEquals(androidx.compose.ui.graphics.Color(0xFF495A7D), fallback.specialKeyDark)
     }
-    @Test fun existingDynamicThemeIsNotReplacedByNewDefault() {
+    @Test fun existingDynamicThemeChoiceFollowsDynamicSupportFallback() {
+        // 莫奈取色已不在皮肤列表里：不支持动态取色的系统上旧 dynamic 选择回落默认黑白，
+        // 支持的系统上存的选择不被新装默认覆盖（渲染时回落黑白）。
+        val expected = if (DynamicThemes.isSupported()) "dynamic" else "pure_black"
         SettingsPreferences.setKeyboardTheme(context, "dynamic")
         SettingsPreferences.applyForkThemeDefaults(context)
-        assertEquals("dynamic", SettingsPreferences.getKeyboardTheme(context))
+        assertEquals(expected, SettingsPreferences.getKeyboardTheme(context))
         SettingsPreferences.setKeyboardTheme(context, "dynamic")
         SettingsPreferences.applyForkThemeDefaults(context)
-        assertEquals("dynamic", SettingsPreferences.getKeyboardTheme(context))
+        assertEquals(expected, SettingsPreferences.getKeyboardTheme(context))
     }
 
 }

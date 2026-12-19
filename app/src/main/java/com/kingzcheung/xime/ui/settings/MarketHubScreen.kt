@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -1404,7 +1405,7 @@ private fun ModelDetailBody(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        modelCategoryLabel(model.category),
+                        modelPlainCategoryLabel(model),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1447,13 +1448,20 @@ private fun ModelDetailBody(
             }
         }
 
-        if (selectedVersionObj != null && selectedVersionObj.size.isNotEmpty()) {
+        val detailSize = modelFormatSizeLabel(
+            selectedVersionObj?.size.orEmpty(),
+            selectedVersionObj?.files?.sumOf { it.sizeBytes } ?: 0L,
+        ) ?: modelFormatSizeLabel(model.size)
+        if (detailSize != null) {
             item {
-                DetailMetaRow("大小", selectedVersionObj.size)
+                DetailMetaRow("大小", detailSize)
             }
-        } else if (model.size.isNotEmpty()) {
+        }
+
+        val versionHashes = modelVersionHashes(selectedVersionObj)
+        if (versionHashes.isNotEmpty()) {
             item {
-                DetailMetaRow("大小", model.size)
+                ModelHashRow(versionHashes)
             }
         }
 
@@ -1637,9 +1645,10 @@ private fun ModelVersionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (version.size.isNotEmpty()) {
+            val sizeLabel = modelFormatSizeLabel(version.size, version.files.sumOf { it.sizeBytes })
+            if (sizeLabel != null) {
                 Text(
-                    version.size,
+                    sizeLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline,
                 )
@@ -1739,6 +1748,92 @@ internal fun modelFormatSize(bytes: Long): String {
         bytes < 1024 -> "$bytes B"
         bytes < 1024 * 1024 -> "${bytes / 1024} KB"
         else -> "约 ${(bytes + 524_288) / 1_048_576} MB"
+    }
+}
+
+/**
+ * 目录里写死的大小字符串（「6.7 MB」「132.63MB」「约 397 MB」）也统一成 [modelFormatSize] 的写法；
+ * 字符串没写或认不出时退回文件大小合计 [fallbackBytes]。都没有时为 null，不显示大小行。
+ * 认不出的非空字符串原样保留，免得把已有的大小信息丢掉。
+ */
+internal fun modelFormatSizeLabel(size: String, fallbackBytes: Long = 0L): String? {
+    val match = Regex("""([0-9]+(?:\.[0-9]+)?)\s*(B|KB|MB|GB)""", RegexOption.IGNORE_CASE).find(size)
+    if (match != null) {
+        val multiplier = when (match.groupValues[2].uppercase()) {
+            "GB" -> 1024L * 1024 * 1024
+            "MB" -> 1024L * 1024
+            "KB" -> 1024L
+            else -> 1L
+        }
+        val bytes = (match.groupValues[1].toDouble() * multiplier).toLong()
+        if (bytes > 0) return modelFormatSize(bytes)
+    }
+    if (fallbackBytes > 0) return modelFormatSize(fallbackBytes)
+    return size.trim().ifEmpty { null }
+}
+
+/**
+ * 详情页要显示的版本哈希：归档版用版本自己的 sha256；逐文件下载的版本没有版本级哈希，
+ * 就逐个文件列（文件名 to 哈希）。都没有时为空，详情页不显示这一行。
+ */
+internal fun modelVersionHashes(version: ModelVersion?): List<Pair<String, String>> = when {
+    version == null -> emptyList()
+    version.sha256.isNotBlank() -> listOf("" to version.sha256.trim())
+    else -> version.files.filter { it.sha256.isNotBlank() }.map { it.name to it.sha256.trim() }
+}
+
+/** 哈希截断展示：至少前 12 位，完整值在详情页点开看。 */
+internal fun modelHashShort(hash: String): String =
+    if (hash.length > 12) hash.take(12) + "…" else hash
+
+/** 详情页版本哈希行：先截断显示，点开看完整值（可长按选中复制）。 */
+@Composable
+private fun ModelHashRow(hashes: List<Pair<String, String>>) {
+    var expanded by remember(hashes) { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("model-detail-sha256"),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            "SHA-256",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(96.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            hashes.forEach { (name, hash) ->
+                val shown = if (expanded) hash else modelHashShort(hash)
+                val text = if (name.isEmpty()) shown else "$name：$shown"
+                if (expanded) {
+                    SelectionContainer {
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                } else {
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            if (hashes.any { it.second.length > 12 }) {
+                Text(
+                    if (expanded) "收起" else "查看完整值",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable { expanded = !expanded }
+                        .testTag("model-detail-sha256-toggle"),
+                )
+            }
+        }
     }
 }
 

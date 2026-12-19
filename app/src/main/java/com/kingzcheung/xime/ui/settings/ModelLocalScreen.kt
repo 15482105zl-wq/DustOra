@@ -291,7 +291,7 @@ internal fun ModelMeteredDownloadDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val mb = if (pending.bytes > 0) "约 ${(pending.bytes + 512 * 1024) / (1024 * 1024)} MB" else ""
+    val mb = if (pending.bytes > 0) modelFormatSize(pending.bytes) else ""
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("用移动数据下载？") },

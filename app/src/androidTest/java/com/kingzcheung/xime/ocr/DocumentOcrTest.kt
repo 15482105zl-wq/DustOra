@@ -12,14 +12,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import kotlin.random.Random
 
 /** Runs the actual bundled native engine without taking a photo or reading personal images. */
 class DocumentOcrTest {
+    // 轻量版不带拍照识别模型和引擎，第一次用才下载；CI/隔离环境没备齐时跳过并写明缺什么，
+    // 模型和引擎都在（下载过或完整版内置）时照常真跑识别，不断言成假绿。
+    private fun assumeOcrAvailable(context: Context) {
+        assumeTrue("跳过：拍照识别模型未下载也未内置（PP-OCRv5），本机无模型不跑真识别",
+            OcrModelFiles.available(context))
+        assumeTrue("跳过：拍照识别引擎未下载也未内置（OpenCV libopencv_java4.so），本机无引擎不跑真识别",
+            OcrEngine.available(context))
+    }
+
     @Test fun reportedKeycapsAreRecognizedWithoutAssumingKeyboardLetters() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        assumeOcrAvailable(context)
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         withContext(Dispatchers.Default) {
             DocumentOcrEngine.Session(context).use { engine ->
@@ -35,6 +46,7 @@ class DocumentOcrTest {
     }
     @Test fun blankAndNoisyFramesReturnNothingThroughTheRealService() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        assumeOcrAvailable(context)
         withContext(Dispatchers.Main) {
             OcrRecognitionClient(context).use { client ->
                 val random = Random(77)
@@ -56,6 +68,7 @@ class DocumentOcrTest {
 
     @Test fun punctuationAndDarkBackgroundTextAreNotBlacklisted() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        assumeOcrAvailable(context)
         withContext(Dispatchers.Default) {
             DocumentOcrEngine.Session(context).use { engine ->
                 for (inverse in listOf(false, true)) {
@@ -76,6 +89,7 @@ class DocumentOcrTest {
     }
     @Test fun cameraCropIsRecognizedByTheRemoteWorkerWithoutOutsideText() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        assumeOcrAvailable(context)
         val bitmap = Bitmap.createBitmap(1000, 500, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).apply {
             drawColor(Color.WHITE)
@@ -97,6 +111,7 @@ class DocumentOcrTest {
     }
     @Test fun bundledModelsRecognizePrintedChineseAndEnglishOffline() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        assumeOcrAvailable(context)
         val bitmap = Bitmap.createBitmap(1000, 300, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).apply {
             drawColor(Color.WHITE)

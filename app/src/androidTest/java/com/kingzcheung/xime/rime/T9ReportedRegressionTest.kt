@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
@@ -14,6 +15,14 @@ class T9ReportedRegressionTest {
     @Test fun reportedRankingsAndEditing() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
+        // 用例资源不在 androidTest assets 里（现只有 regression_cases.json / t9_holdout_cases.json）时
+        // 开头就跳过并写明缺哪个文件，不先部署一遍 Rime 再 ENOENT；资源补进包后照常真跑。
+        val evidenceFile = InstrumentationRegistry.getArguments().getString("t9_fixture", "t9_reported_cases.json")!!
+        val evidencePresent = runCatching {
+            instrumentation.context.assets.open("ime_lab/$evidenceFile").use { true }
+        }.getOrDefault(false)
+        assumeTrue("跳过：缺测试资源 ime_lab/$evidenceFile（未进 androidTest assets 测试包），无用例不跑回放",
+            evidencePresent)
         val engine = RimeEngine.getInstance()
         val (user, shared) = RimeConfigHelper.initializeRimeDataAsync(context)
         engine.initialize(user, shared)
@@ -61,7 +70,6 @@ class T9ReportedRegressionTest {
                 if (source.isFile) source.copyTo(File(compiled, source.name))
             }
         }
-        val evidenceFile = InstrumentationRegistry.getArguments().getString("t9_fixture", "t9_reported_cases.json")!!
         val evidence = JSONObject(instrumentation.context.assets.open("ime_lab/$evidenceFile")
             .bufferedReader().use { it.readText() })
         val cases = evidence.getJSONArray("constructed_and_historical_replays")

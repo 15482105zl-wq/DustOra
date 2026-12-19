@@ -1,11 +1,13 @@
 package com.kingzcheung.xime.speech
 
+import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kingzcheung.xime.service.AsrInferenceClient
 import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.settings.SettingsPreferences
 import kotlinx.coroutines.*
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,8 +17,32 @@ import kotlin.system.measureTimeMillis
 
 /** Public WAVs only. Uses installed models, never copies over user files or opens a microphone. */
 class LocalSpeechServiceTest {
+    // 模型/音频是设备前置（CI 没备）：缺哪样跳过并写明缺什么；都齐时照常真跑识别。
+    private fun assumeSpeechEvalFiles(context: Context, vararg names: String) {
+        val root = File(context.getExternalFilesDir(null), "speech-eval")
+        for (name in names) assumeTrue(
+            "跳过：缺测试音频文件 speech-eval/$name（未推送到 $root），本机无音频不跑真识别",
+            File(root, name).isFile)
+    }
+
+    private fun assumeSpeechModels(context: Context, vararg required: Pair<String, InputLanguage>) {
+        val manager = AsrModelManager(context)
+        for ((mode, language) in required) assumeTrue(
+            "跳过：语音模型未下载完整：$mode（${language.displayName}），本机无模型不跑真识别",
+            runCatching { manager.selection(mode, language).ready }.getOrDefault(false))
+    }
+
+    private fun assumeConfiguredSpeechModel(context: Context, language: InputLanguage) {
+        assumeTrue(
+            "跳过：${language.displayName}语音模型未下载/未配置就绪，本机无可用模型不跑真识别",
+            runCatching { AsrModelManager(context).selectionForLanguage(language).ready }.getOrDefault(false))
+    }
+
     @Test fun japaneseEnglishJapaneseUsesSupportedModelsAndRecognizesRecordedSpeech() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeConfiguredSpeechModel(context, InputLanguage.ENGLISH)
+        assumeConfiguredSpeechModel(context, InputLanguage.JAPANESE)
+        assumeSpeechEvalFiles(context, "switch-ja.wav", "switch-en.wav", "switch-en-keywords.txt")
         val root = File(context.getExternalFilesDir(null), "speech-eval")
         val manager = AsrModelManager(context)
         val prefs = context.getSharedPreferences("asr_model", android.content.Context.MODE_PRIVATE)
@@ -63,6 +89,10 @@ class LocalSpeechServiceTest {
 
     @Test fun turningCorrectionOffStillRecognizesThroughConfiguredBackend() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeSpeechEvalFiles(context, "zh.wav")
+        assumeSpeechModels(context,
+            SpeechModelCatalog.ZIPFORMER to InputLanguage.CHINESE,
+            SpeechModelCatalog.PARAFORMER to InputLanguage.CHINESE)
         val prefs = context.getSharedPreferences("asr_model", android.content.Context.MODE_PRIVATE)
         val key = "selected_model_zh"
         val previous = prefs.getString(key, null)
@@ -101,6 +131,10 @@ class LocalSpeechServiceTest {
 
     @Test fun standaloneChineseModelsRecognizeWithoutSenseVoice() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeSpeechEvalFiles(context, "zh.wav")
+        assumeSpeechModels(context,
+            SpeechModelCatalog.ZIPFORMER to InputLanguage.CHINESE,
+            SpeechModelCatalog.PARAFORMER to InputLanguage.CHINESE)
         val root = File(context.getExternalFilesDir(null), "speech-eval")
         val pcm = readPcmWav(File(root, "zh.wav").readBytes())
         val reports = JSONArray()
@@ -204,6 +238,13 @@ class LocalSpeechServiceTest {
 
     @Test fun realServiceRecognizesLanguagesReusesModelsAndRestartsAfterCancel() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeSpeechEvalFiles(context, "zh.wav", "en.wav", "ja.wav")
+        // TWO_PASS 的 ready 同时查 Paraformer 与 SenseVoice 两份文件，日语那段用的 SenseVoice 已含在内；
+        // 不单独查 SENSEVOICE/JAPANESE：日语已砍、supports 为假，selection 会抛错，查了会永远跳过。
+        assumeSpeechModels(context,
+            SpeechModelCatalog.PARAFORMER to InputLanguage.CHINESE,
+            SpeechModelCatalog.TWO_PASS to InputLanguage.CHINESE,
+            SpeechModelCatalog.TWO_PASS to InputLanguage.ENGLISH)
         val verbose = SettingsPreferences.isVerboseLoggingEnabled(context)
         SettingsPreferences.setVerboseLoggingEnabled(context, true)
         com.kingzcheung.xime.util.FileLogger.setVerboseLoggingEnabled(true)

@@ -31,9 +31,11 @@ class ChineseDefaultsImeTest {
         val context = i.targetContext
         val engine = RimeEngine.getInstance()
         lateinit var editor: EditText
-        assertEquals("soft_blue", SettingsPreferences.getKeyboardTheme(context))
-        assertEquals(1, SettingsPreferences.getDarkMode(context))
-        assertTrue(KeyboardThemes.getThemeById("dynamic").isDynamic)
+        // 新装默认黑白 + 深浅跟随系统；皮肤只留 pure_black/ios/dustan_glow，莫奈取色旧 id 回落黑白。
+        assertEquals("pure_black", SettingsPreferences.getKeyboardTheme(context))
+        assertEquals(2, SettingsPreferences.getDarkMode(context))
+        assertEquals("pure_black", KeyboardThemes.getThemeById("dynamic").id)
+        assertFalse(KeyboardThemes.getThemeById("dynamic").isDynamic)
         val (user, shared) = RimeConfigHelper.initializeRimeDataAsync(context)
         engine.initialize(user, shared)
         assertTrue(RimeConfigHelper.ensureDeployment(context))
