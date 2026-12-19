@@ -38,7 +38,7 @@ class SchemaPanelResizeImeTest {
             SettingsPreferences.setKeyboardBottomPaddingDp(context, 0)
             SettingsPreferences.setToolbarButtons(context, listOf("schema", "float"))
             rule.setContent {
-                AndroidView(factory = { EditText(it).also { field -> editor = field; field.hint = "输入方式高度回归" } },
+                AndroidView(factory = { EditText(it).withoutAutofill().also { field -> editor = field; field.hint = "输入方式高度回归" } },
                     modifier = Modifier.fillMaxWidth().height(80.dp))
             }
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -51,6 +51,7 @@ class SchemaPanelResizeImeTest {
                     imm.restartInput(editor)
                     imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
                 }
+                assertTrue("屏幕键盘必须展开", rule.awaitSoftKeyboard())
                 rule.waitUntil(30_000) {
                     rule.onAllNodesWithContentDescription("输入方式").fetchSemanticsNodes().isNotEmpty() &&
                         rule.onAllNodesWithTag("fixed-keyboard-card").fetchSemanticsNodes().let { nodes ->

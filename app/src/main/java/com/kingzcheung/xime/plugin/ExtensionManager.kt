@@ -207,6 +207,9 @@ object ExtensionManager {
     }
     
     fun reload(context: Context): Boolean {
+        // 没初始化（或 release 后）不算 reload 成功：PluginManager 是全局单例，
+        // 它初始化过不代表本管理器还活着，照旧返回会把已释放状态报成可用。
+        if (!initialized) return false
         return try {
             managerScope.launch {
                 PluginManager.loadEnabledPlugins()

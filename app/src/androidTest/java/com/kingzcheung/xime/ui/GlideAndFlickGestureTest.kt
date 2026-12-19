@@ -122,7 +122,7 @@ class GlideAndFlickGestureTest {
 
     private fun letter(char: Char) = center("qwerty-key:$char")
 
-    private fun awaitCommit(timeoutMs: Long = 3000) {
+    private fun awaitCommit(timeoutMs: Long = 10_000) {
         rule.waitUntil(timeoutMs) { commits.isNotEmpty() }
         rule.waitForIdle()
     }

@@ -104,7 +104,7 @@ class RealGlassBackdropTest {
                 host = FrameLayout(originalActivity)
                 backdrop = TestBackdrop(originalActivity)
                 host.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
-                editor = EditText(originalActivity).apply {
+                editor = EditText(originalActivity).withoutAutofill().apply {
                     hint = "玻璃真实透底测试"
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                     setBackgroundColor(Color.WHITE)

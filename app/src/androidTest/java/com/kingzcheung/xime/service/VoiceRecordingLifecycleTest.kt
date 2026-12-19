@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.ui.withoutAutofill
+
 import android.content.Context
 import android.media.AudioManager
 import android.view.inputmethod.EditorInfo
@@ -21,6 +23,12 @@ class VoiceRecordingLifecycleTest {
 
     @Test fun stopRestartAndInputChangeReleaseTheRecorder() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        org.junit.Assume.assumeTrue(
+            "跳过：本地语音模型未下载/未配置就绪（中文），无模型不跑录音生命周期",
+            runCatching {
+                com.kingzcheung.xime.speech.AsrModelManager(context)
+                    .selectionForLanguage(com.kingzcheung.xime.settings.InputLanguage.CHINESE).ready
+            }.getOrDefault(false))
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val local = SettingsPreferences.isSttUseLocal(context)
         SettingsPreferences.setSttUseLocal(context, true)
@@ -29,7 +37,7 @@ class VoiceRecordingLifecycleTest {
         var state = InputUIState(inputSessionId = 1)
         var completed = 0
         var initialized = false
-        rule.setContent { AndroidView(factory = { EditText(it).also { view -> editor = view } }) }
+        rule.setContent { AndroidView(factory = { EditText(it).withoutAutofill().also { view -> editor = view } }) }
         try {
             rule.runOnUiThread {
                 editor.requestFocus()

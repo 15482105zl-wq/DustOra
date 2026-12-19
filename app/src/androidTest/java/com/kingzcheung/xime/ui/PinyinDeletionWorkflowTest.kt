@@ -56,7 +56,7 @@ class PinyinDeletionWorkflowTest {
             shell("ime enable $ime")
             shell("ime set $ime")
             rule.setContent {
-                AndroidView(factory = { EditText(it).also { view ->
+                AndroidView(factory = { EditText(it).withoutAutofill().also { view ->
                     view.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     view.imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION
                     editor = view; view.setText("正文"); view.setSelection(view.text.length)
@@ -64,6 +64,7 @@ class PinyinDeletionWorkflowTest {
             }
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             rule.runOnUiThread { editor.requestFocus(); imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
+            assertTrue("屏幕键盘必须展开", rule.awaitSoftKeyboard())
             rule.waitUntil(30000) { rule.onAllNodesWithTag("qwerty-key:g").fetchSemanticsNodes().isNotEmpty() }
             fun type() {
                 for (letter in "ggd") rule.onNodeWithTag("qwerty-key:$letter").performTouchInput { click() }

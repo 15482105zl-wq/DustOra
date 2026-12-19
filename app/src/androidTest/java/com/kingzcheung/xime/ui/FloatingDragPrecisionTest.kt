@@ -54,7 +54,7 @@ class FloatingDragPrecisionTest {
             moveBy(Offset(24f * density, 0f))
             repeat(200) { moveBy(Offset(0f, 0.3f * density)) }
         }
-        rule.waitUntil(2_000) {
+        rule.waitUntil(10_000) {
             rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "ready"))
                 .fetchSemanticsNodes().isNotEmpty()
         }

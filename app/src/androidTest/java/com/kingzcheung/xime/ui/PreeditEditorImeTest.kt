@@ -73,7 +73,7 @@ class PreeditEditorImeTest {
         shell("ime enable $imeId")
         shell("ime set $imeId")
         rule.setContent {
-            AndroidView(factory = { EditText(it).also { field ->
+            AndroidView(factory = { EditText(it).withoutAutofill().also { field ->
                 editor = field
                 field.hint = "字面输入回归"
                 field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -89,9 +89,7 @@ class PreeditEditorImeTest {
             assertTrue("测试输入框必须取得焦点", editor.requestFocus())
             inputMethodManager.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
         }
-        rule.waitUntil(30_000) {
-            rule.onAllNodesWithTag("language-key-control", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-        }
+        assertTrue("屏幕键盘必须展开（紧凑浮条时先点展开入口）", rule.awaitSoftKeyboard())
     }
 
     @After fun stopKeyboardAndRestoreSystemIme() {
@@ -135,7 +133,7 @@ class PreeditEditorImeTest {
     }
 
     private fun tap(label: String) {
-        rule.onNodeWithText(label, ignoreCase = true).performTouchInput { down(center); up() }
+        rule.onNodeWithText(label, ignoreCase = true).performTouchInput { down(center); advanceEventTime(60); up() }
     }
 
     private fun swipeUp(label: String) {

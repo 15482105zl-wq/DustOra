@@ -33,6 +33,14 @@ import java.io.File
 
 /** Actual image decoder/panel and ViewModel; system photo picker interaction is checked separately. */
 class OcrGalleryReturnTest {
+    // 相册预览确认走真识别：模型/引擎没备齐（CI）时跳过并写明缺什么，备齐时照常真跑。
+    private fun assumeOcrAvailable() {
+        org.junit.Assume.assumeTrue("跳过：拍照识别模型未下载也未内置（PP-OCRv5），无模型不跑相册识别确认",
+            OcrModelFiles.available(app))
+        org.junit.Assume.assumeTrue("跳过：拍照识别引擎未下载也未内置（OpenCV libopencv_java4.so），无引擎不跑相册识别确认",
+            OcrEngine.available(app))
+    }
+
     @get:Rule val rule = createComposeRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private var originalUri: Uri? = null
@@ -44,6 +52,7 @@ class OcrGalleryReturnTest {
     }
 
     @Test fun captureIsTheOnlyConfirmationAndPreviewFillsThePanel() {
+        assumeOcrAvailable()
         originalUri = OcrGallerySelection.uri.value
         val dir = File(app.cacheDir, "document_ocr").apply { mkdirs() }
         val file = File.createTempFile("ocr-confirmation-", ".png", dir).also { testImage = it }
@@ -85,6 +94,7 @@ class OcrGalleryReturnTest {
     }
 
     @Test fun blankImageStaysOpenForRetryAndFloatingButtonsAvoidTheScanStripAtMinimumHeight() {
+        assumeOcrAvailable()
         originalUri = OcrGallerySelection.uri.value
         val file = File.createTempFile("ocr-blank-", ".png", File(app.cacheDir, "document_ocr").apply { mkdirs() })
             .also { testImage = it }
@@ -118,6 +128,7 @@ class OcrGalleryReturnTest {
     }
 
     @Test fun selectedImageRemainsVisibleAfterLateEditorPreparationAndFrameDoesNotMove() {
+        assumeOcrAvailable()
         originalUri = OcrGallerySelection.uri.value
         val imageDirectory = File(app.cacheDir, "document_ocr").apply { mkdirs() }
         val file = File.createTempFile("ocr-gallery-return-", ".png", imageDirectory).also { testImage = it }

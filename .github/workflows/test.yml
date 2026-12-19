@@ -1,4 +1,4 @@
-﻿name: Full Test Suite
+name: Full Test Suite
 
 permissions:
   contents: read
@@ -113,6 +113,8 @@ jobs:
     runs-on: ubuntu-latest
     name: Instrumented Tests
     needs: unit-tests
+    # 全量约 900 个仪器测试单模拟器串行：给明确上限，挂死不吃满默认 6 小时。
+    timeout-minutes: 240
     
     steps:
       - name: Checkout code
@@ -174,7 +176,17 @@ jobs:
           profile: pixel_3a
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon
+          # 真 IME 前置（一次性模拟器，跑完即弃）：
+          # - show_ime_with_hard_keyboard=1：模拟器带虚拟 PC 键盘，不开这个系统不弹屏幕键盘，
+          #   真 IME 测试只能看到紧凑浮条、点按全部超时。
+          # - 关自动填充服务：建议栏会占候选栏、工具栏按钮消失（测试输入框另有 withoutAutofill 双保险）。
+          # - 关拼写检查：避免建议条干扰候选栏断言。
+          script: |
+            adb shell settings put secure show_ime_with_hard_keyboard 1
+            adb shell settings delete secure autofill_service
+            adb shell settings put secure spell_checker_enabled 0
+            adb shell settings get secure show_ime_with_hard_keyboard
+            ./gradlew :app:connectedDebugAndroidTest --no-daemon
         
       - name: Upload Instrumented Test Results
         if: always()

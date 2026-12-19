@@ -100,7 +100,7 @@ class HardwareEnglishCandidateImeTest {
                     LinearLayout(ctx).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(80, 160, 80, 0)
-                        editor = EditText(ctx).apply {
+                        editor = EditText(ctx).withoutAutofill().apply {
                             hint = "Hardware English regression — temporary editor"
                             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                             minLines = 2

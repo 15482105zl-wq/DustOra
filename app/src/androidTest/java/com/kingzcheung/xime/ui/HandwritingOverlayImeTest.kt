@@ -99,7 +99,7 @@ class HandwritingOverlayImeTest {
                 rule.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             }
             rule.setContent {
-                AndroidView(factory = { EditText(it).also { view ->
+                AndroidView(factory = { EditText(it).withoutAutofill().also { view ->
                     editor = view
                     editorReady = true
                     view.hint = "全屏手写菜单测试"

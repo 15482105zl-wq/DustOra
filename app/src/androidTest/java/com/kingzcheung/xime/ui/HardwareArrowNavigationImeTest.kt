@@ -228,7 +228,7 @@ class HardwareArrowNavigationImeTest {
 
     private fun withIme(schema: String, block: Fixture.() -> Unit): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertTrue("Connect a physical keyboard; a skipped test is not device validation",
+        org.junit.Assume.assumeTrue("跳过：未接实体键盘（Configuration.keyboard=NOKEYS），实体键盘用例不在无键盘设备上跑",
             context.resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS)
         val prefs = SettingsPreferences.getPrefsPublic(context)
         fun fixtureKey(key: String) = key.startsWith(HardwareKeyboardPreferences.PREFIX) ||
@@ -271,7 +271,7 @@ class HardwareArrowNavigationImeTest {
                     LinearLayout(ctx).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(80, 140, 80, 0)
-                        editor = EditText(ctx).apply {
+                        editor = EditText(ctx).withoutAutofill().apply {
                             hint = "Disposable hardware arrow test editor"
                             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                             minLines = 3

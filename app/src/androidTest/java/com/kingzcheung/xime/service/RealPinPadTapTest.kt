@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.ui.withoutAutofill
+
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.ContextWrapper
@@ -93,7 +95,7 @@ class RealPinPadTapTest {
                 rule.runOnUiThread {
                     if (field.secureWindow) rule.activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else rule.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    editor = (if (field.keyEventsOnly) KeyOnlyEditor(rule.activity) else EditText(rule.activity)).apply {
+                    editor = (if (field.keyEventsOnly) KeyOnlyEditor(rule.activity) else EditText(rule.activity).withoutAutofill()).apply {
                         id = ++fieldId; inputType = field.inputType; imeOptions = field.imeOptions
                     }
                     host.removeAllViews()

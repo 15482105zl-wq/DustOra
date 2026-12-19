@@ -49,8 +49,9 @@ class ChineseDefaultsImeTest {
         CyimeInputDefaults.recommended.forEach { assertTrue("$it 已编译", SchemaManager.isSchemaCompiled(context, it)) }
         shell("ime enable ${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService")
         shell("ime set ${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService")
-        rule.setContent { AndroidView(factory = { EditText(it).also { editor = it; it.hint = "全新安装中文输入验证" } }, modifier = Modifier.fillMaxWidth().height(120.dp)) }
+        rule.setContent { AndroidView(factory = { EditText(it).withoutAutofill().also { editor = it; it.hint = "全新安装中文输入验证" } }, modifier = Modifier.fillMaxWidth().height(120.dp)) }
         rule.runOnUiThread { editor.requestFocus(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
+        assertTrue("屏幕键盘必须展开", rule.awaitSoftKeyboard())
         rule.waitUntil(30_000) { rule.onAllNodesWithTag("language-key-control", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         fun chooseMode(id: String) {
             rule.chooseModeThroughLanguageAndPanel(id)

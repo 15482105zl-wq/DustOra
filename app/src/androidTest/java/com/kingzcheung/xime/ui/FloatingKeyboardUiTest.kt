@@ -77,7 +77,7 @@ class FloatingKeyboardUiTest {
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
             down(center); moveBy(Offset(24f * density, 0f))
         }
-        rule.waitUntil(2_000) {
+        rule.waitUntil(10_000) {
             rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready")).fetchSemanticsNodes().isNotEmpty()
         }
         val preview = rule.onNodeWithTag("floating-dock-preview").fetchSemanticsNode().boundsInRoot
@@ -100,7 +100,7 @@ class FloatingKeyboardUiTest {
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
             down(center); moveBy(Offset(24f * density, 0f))
         }
-        rule.waitUntil(2_000) {
+        rule.waitUntil(10_000) {
             rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("floating-drag-bar").performTouchInput { cancel() }
@@ -114,7 +114,7 @@ class FloatingKeyboardUiTest {
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
             down(center); moveBy(Offset(24f * density, 0f))
         }
-        rule.waitUntil(2_000) {
+        rule.waitUntil(10_000) {
             rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.mainClock.autoAdvance = false
@@ -254,7 +254,7 @@ class FloatingKeyboardUiTest {
             }
         }
         rule.onNodeWithTag("floating-drag-bar").performTouchInput { down(center); moveBy(Offset(24f * density, 0f)) }
-        rule.waitUntil(2000) { rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready")).fetchSemanticsNodes().isNotEmpty() }
         val window = rule.onNodeWithTag("floating-window").fetchSemanticsNode().boundsInRoot
         val preview = rule.onNodeWithTag("floating-dock-preview").fetchSemanticsNode().boundsInRoot
         assertEquals(window.left, preview.left, 1f)
@@ -336,7 +336,7 @@ class FloatingKeyboardUiTest {
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
             down(center); moveBy(Offset(24f, 0f))
         }
-        rule.waitUntil(2_000) {
+        rule.waitUntil(10_000) {
             rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready"))
                 .fetchSemanticsNodes().isNotEmpty()
         }

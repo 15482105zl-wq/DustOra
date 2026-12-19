@@ -22,6 +22,15 @@ import org.junit.Test
 class HandwritingTrainingEraserTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    // 侧键/笔尾橡皮是手写笔硬件行为：无手写笔输入设备的机器（CI 模拟器）跳过并写明，
+    // 有笔的真机照常真跑；粘贴题面等不用笔的用例不加此守卫。
+    private fun assumeStylus() {
+        val input = rule.activity.getSystemService(android.hardware.input.InputManager::class.java)
+        val hasStylus = input.inputDeviceIds.asSequence().mapNotNull(input::getInputDevice)
+            .any { it.supportsSource(InputDevice.SOURCE_STYLUS) }
+        org.junit.Assume.assumeTrue("跳过：本机无手写笔输入设备（SOURCE_STYLUS），侧键/笔尾橡皮不在无笔设备上跑", hasStylus)
+    }
+
     private fun stroke(
         fromX: Float, fromY: Float, toX: Float, toY: Float,
         toolType: Int, buttonState: Int = 0, source: Int = InputDevice.SOURCE_STYLUS,
@@ -48,6 +57,7 @@ class HandwritingTrainingEraserTest {
     }
 
     @Test fun sideButtonAndEraserTipEraseWholeStrokesAndUndoRestoresThem() {
+        assumeStylus()
         rule.activity.getSharedPreferences("handwriting_training", android.content.Context.MODE_PRIVATE)
             .edit().putString("type", "kana").commit()
         rule.setContent { MaterialTheme { HandwritingTrainingScreen(onBack = {}) } }
@@ -88,6 +98,7 @@ class HandwritingTrainingEraserTest {
     }
 
     @Test fun fastSideButtonSwipeErasesStrokesBetweenSamplesAndButtonMidStrokeSwitchesToErase() {
+        assumeStylus()
         rule.activity.getSharedPreferences("handwriting_training", android.content.Context.MODE_PRIVATE)
             .edit().putString("type", "kana").commit()
         rule.setContent { MaterialTheme { HandwritingTrainingScreen(onBack = {}) } }
@@ -134,6 +145,7 @@ class HandwritingTrainingEraserTest {
     }
 
     @Test fun holdSideButtonThenDragErasesEveryStrokeOnTheWay() {
+        assumeStylus()
         rule.activity.getSharedPreferences("handwriting_training", android.content.Context.MODE_PRIVATE)
             .edit().putString("type", "kana").commit()
         rule.setContent { MaterialTheme { HandwritingTrainingScreen(onBack = {}) } }

@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.ui.withoutAutofill
+
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
@@ -21,7 +23,7 @@ class EditorVerticalCursorTest {
     @androidx.test.filters.SdkSuppress(minSdkVersion = 31)
     @Test fun slidingDeleteUsesLiveCaretEvenWhenTheEditorRejectsSurroundingText() {
         lateinit var editor: EditText
-        rule.setContent { AndroidView(factory = { EditText(it).also { field -> editor = field } }) }
+        rule.setContent { AndroidView(factory = { EditText(it).withoutAutofill().also { field -> editor = field } }) }
         rule.runOnUiThread {
             editor.requestFocus()
             val connection = checkNotNull(editor.onCreateInputConnection(EditorInfo()))
@@ -48,7 +50,7 @@ class EditorVerticalCursorTest {
         lateinit var editor: EditText
         lateinit var connection: InputConnection
         val cursor = EditorCursor()
-        rule.setContent { AndroidView(factory = { EditText(it).also { view -> editor = view; view.setText("あいうえお\nかきくけこ\nさしすせそ") } }, modifier = Modifier.size(220.dp, 220.dp)) }
+        rule.setContent { AndroidView(factory = { EditText(it).withoutAutofill().also { view -> editor = view; view.setText("あいうえお\nかきくけこ\nさしすせそ") } }, modifier = Modifier.size(220.dp, 220.dp)) }
         rule.runOnUiThread {
             editor.requestFocus()
             assertTrue(editor.layout.lineCount >= 3)

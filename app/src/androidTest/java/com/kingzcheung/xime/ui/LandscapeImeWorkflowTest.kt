@@ -65,6 +65,7 @@ class LandscapeImeWorkflowTest {
             rule.setContent { AndroidView(factory = { EditText(it).withoutAutofill().also { editor = it; it.hint = "横屏悬浮输入回归" } }, modifier = Modifier.fillMaxWidth().height(60.dp)) }
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             rule.runOnUiThread { editor.requestFocus(); imm.restartInput(editor); imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
+            assertTrue("屏幕键盘必须展开", rule.awaitSoftKeyboard())
             rule.waitUntil(30000) { rule.onAllNodesWithTag("floating-drag-bar").fetchSemanticsNodes().isNotEmpty() }
             val density = context.resources.displayMetrics.density
             fun cardWidth(): Float = rule.onNodeWithTag("floating-keyboard-card").fetchSemanticsNode().size.width.toFloat()

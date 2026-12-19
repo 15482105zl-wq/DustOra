@@ -30,9 +30,7 @@ class T9EnglishImeTest {
     @Test fun nativeCandidatesLearnAndIdleSentencesReachTheRealKeyboard(): Unit = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        // 设备前置：带虚拟 PC 键盘的模拟器会进紧凑模式，跳过并写明，不算九键英文回归。
-        assumeTrue("跳过：需要触摸键盘设备（虚拟 PC 键盘会进紧凑模式）",
-            context.resources.configuration.keyboard == android.content.res.Configuration.KEYBOARD_NOKEYS)
+        // 模拟器带虚拟 PC 键盘会进紧凑浮条，不再断言无键盘：展开屏幕键盘后照常测（见 awaitSoftKeyboard）。
         val engine = RimeEngine.getInstance()
         assertTrue(RimeConfigHelper.prepareEngine(context))
         val previous = engine.getCurrentSchema()
@@ -44,7 +42,7 @@ class T9EnglishImeTest {
         shell("ime enable $ime"); shell("ime set $ime")
         lateinit var editor: EditText
         rule.setContent {
-            AndroidView(factory = { EditText(it).also { editor = it; it.hint = "T9 English regression" } },
+            AndroidView(factory = { EditText(it).withoutAutofill().also { editor = it; it.hint = "T9 English regression" } },
                 modifier = Modifier.fillMaxWidth().height(120.dp))
         }
         rule.runOnUiThread {
@@ -52,8 +50,10 @@ class T9EnglishImeTest {
             (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                 .showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
         }
-        rule.waitUntil(30_000) { rule.onAllNodesWithTag("language-key-control", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         try {
+            org.junit.Assume.assumeTrue(
+                "跳过：只有实体键盘紧凑浮条且无展开入口，屏幕键盘展开不了，不跑触摸键盘用例",
+                rule.awaitSoftKeyboard())
             rule.chooseModeThroughLanguageAndPanel("t9_pinyin")
             val labels = mapOf('2' to "ABC", '3' to "DEF", '4' to "GHI", '5' to "JKL", '6' to "MNO", '7' to "PQRS", '8' to "TUV", '9' to "WXYZ")
             val sentenceKeys = "48452474687445394942"

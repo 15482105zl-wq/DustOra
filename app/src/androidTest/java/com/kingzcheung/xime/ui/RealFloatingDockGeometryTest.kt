@@ -106,7 +106,7 @@ class RealFloatingDockGeometryTest {
                 rule.activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             rule.setContent {
-                AndroidView(factory = { EditText(it).also { view ->
+                AndroidView(factory = { EditText(it).withoutAutofill().also { view ->
                     editor = view; editorReady = true; view.hint = "悬浮恢复边界测试"
                 } }, modifier = Modifier.fillMaxWidth().height(80.dp))
             }

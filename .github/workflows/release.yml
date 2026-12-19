@@ -136,6 +136,8 @@ jobs:
           api-level: 29
           arch: x86_64
           profile: pixel_3a
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kingzcheung.xime.ui.LayoutGeometryGateTest,com.kingzcheung.xime.ui.PanelLayoutAuditTest,com.kingzcheung.xime.ui.ExpandedCandidateLayoutTest,com.kingzcheung.xime.ui.OfflineEditionTest,com.kingzcheung.xime.ui.VisualStyleIntegrationTest,com.kingzcheung.xime.ui.IconAppearanceTest --no-daemon
 
       - name: Keep layout gate reports
@@ -177,6 +179,8 @@ jobs:
           api-level: 29
           arch: x86_64
           profile: pixel_3a
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb install -r "app/build/outputs/apk/release/DustOra-${{ env.VERSION }}-x86_64.apk"
             adb shell ime enable com.dustan.dustora/com.kingzcheung.xime.service.XimeInputMethodService

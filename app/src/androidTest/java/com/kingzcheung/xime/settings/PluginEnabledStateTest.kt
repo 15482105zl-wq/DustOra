@@ -4,33 +4,40 @@ import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 
 class PluginEnabledStateTest {
 
     private lateinit var context: Context
+    private var snapshot: com.kingzcheung.xime.PrefsSnapshot? = null
 
     @Before
     fun setup() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
-        clearPluginPreferences()
+        // 只清本类用到的插件开关键，测完快照还原；不许 clear() 整个真实偏好文件连累后面的测试。
+        val prefs = context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
+        snapshot = com.kingzcheung.xime.PrefsSnapshot(prefs)
+        val edit = prefs.edit()
+        listOf("prediction-onnx", "meme-bunny", "kaomoji", "emoji-sticker", "unknown")
+            .forEach { edit.remove("plugin_enabled_$it") }
+        edit.commit()
     }
 
-    private fun clearPluginPreferences() {
-        context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
+    @After
+    fun tearDown() {
+        snapshot?.restore()
+        snapshot = null
     }
 
     @Test
-    fun pluginEnabledStateDefaultsToFalse() {
-        val pluginId = "prediction-onnx"
-        
-        val isEnabled = SettingsPreferences.isPluginEnabled(context, pluginId)
-        
-        assertFalse(isEnabled)
+    fun pluginEnabledStateDefaultsToInstalledDefault() {
+        // 没拨过开关时随安装默认值（未安装/未知插件默认启用，见 PluginEnablementStore 与
+        // SettingsPreferences.isPluginEnabled 的 installed?.enabled ?: true），不是一律 false。
+        assertTrue(SettingsPreferences.isPluginEnabled(context, "prediction-onnx"))
+        assertFalse(com.kingzcheung.xime.plugin.core.config.PluginEnablementStore
+            .hasChoice(context, "prediction-onnx"))
     }
 
     @Test
@@ -77,12 +84,12 @@ class PluginEnabledStateTest {
         SettingsPreferences.setPluginEnabled(context, pluginId, true)
         assertTrue(SettingsPreferences.isPluginEnabled(context, pluginId))
         
-        context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
-        
-        assertFalse("State should be cleared", SettingsPreferences.isPluginEnabled(context, pluginId))
+        com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.clear(context, pluginId)
+
+        assertFalse("Choice should be cleared",
+            com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.hasChoice(context, pluginId))
+        assertTrue("Cleared state returns to the installed default",
+            SettingsPreferences.isPluginEnabled(context, pluginId))
     }
 
     @Test
@@ -95,8 +102,8 @@ class PluginEnabledStateTest {
         val prefs = context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
         
         assertTrue(prefs.getBoolean("plugin_enabled_prediction-onnx", false))
-        assertFalse(prefs.getBoolean("plugin_enabled_kaomoji", true))
-        assertFalse(prefs.getBoolean("plugin_enabled_unknown", true))
+        assertFalse("kaomoji key must not be written", prefs.contains("plugin_enabled_kaomoji"))
+        assertFalse("unknown key must not be written", prefs.contains("plugin_enabled_unknown"))
     }
 
     @Test
@@ -108,7 +115,9 @@ class PluginEnabledStateTest {
         }
         
         assertTrue(SettingsPreferences.isPluginEnabled(context, "prediction-onnx"))
-        assertFalse(SettingsPreferences.isPluginEnabled(context, "emoji-sticker"))
+        assertFalse(SettingsPreferences.isPluginEnabled(context, "meme-bunny"))
         assertTrue(SettingsPreferences.isPluginEnabled(context, "kaomoji"))
+        // 没拨过开关的插件随安装默认值，不受其他插件开关影响。
+        assertTrue(SettingsPreferences.isPluginEnabled(context, "emoji-sticker"))
     }
 }

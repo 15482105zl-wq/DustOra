@@ -10,11 +10,13 @@ import com.kingzcheung.xime.settings.InputModes
 internal fun ComposeTestRule.chooseModeThroughLanguageAndPanel(id: String) {
     mainClock.autoAdvance = true
     waitForIdle()
+    // 实体键盘浮条状态下语言键不在屏幕键盘上：先展开，再走语言菜单（见 awaitSoftKeyboard）。
+    check(awaitSoftKeyboard()) { "屏幕键盘未展开，无法通过语言键切换到 $id" }
     val engine = RimeEngine.getInstance()
     val language = InputModes.languageOf(id)
     val globe = onAllNodesWithTag("language-key-control", useUnmergedTree = true).onLast()
     globe.performTouchInput { down(center) }
-    waitUntil(5000) { onAllNodesWithContentDescription("选择${language.displayName}").fetchSemanticsNodes().isNotEmpty() }
+    waitUntil(15_000) { onAllNodesWithContentDescription("选择${language.displayName}").fetchSemanticsNodes().isNotEmpty() }
     val target = onNodeWithContentDescription("选择${language.displayName}").performScrollTo().fetchSemanticsNode()
     val key = globe.fetchSemanticsNode()
     globe.performTouchInput {
@@ -29,7 +31,7 @@ internal fun ComposeTestRule.chooseModeThroughLanguageAndPanel(id: String) {
     if (id != InputModes.ENGLISH && engine.getCurrentSchema() != id) {
         onNodeWithContentDescription("输入方案").performClick()
         try {
-            waitUntil(5000) { onAllNodesWithTag("input-profile-panel", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(15_000) { onAllNodesWithTag("input-profile-panel", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         } catch (failure: Throwable) {
             onAllNodes(isRoot()).fetchSemanticsNodes().indices.forEach { index ->
                 println("MODE_NAVIGATION_ROOT $index " + onAllNodes(isRoot()).get(index).printToString())

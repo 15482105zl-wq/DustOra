@@ -43,7 +43,7 @@ class HardwareCursorTrackingImeTest {
                     LinearLayout(ctx).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(80, 140, 80, 0)
-                        editor = EditText(ctx).apply {
+                        editor = EditText(ctx).withoutAutofill().apply {
                             setText("Hardware cursor sample")
                             setSingleLine(true)
                         }

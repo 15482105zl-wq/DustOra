@@ -57,7 +57,7 @@ class RealFloatingImeTest {
             shell("ime enable $ime")
             shell("ime set $ime")
             rule.setContent {
-                AndroidView(factory = { EditText(it).also { view -> editor = view; view.hint = "真实输入法回归输入框" } },
+                AndroidView(factory = { EditText(it).withoutAutofill().also { view -> editor = view; view.hint = "真实输入法回归输入框" } },
                     modifier = Modifier.fillMaxWidth().height(80.dp))
             }
             val density = context.resources.displayMetrics.density
@@ -71,6 +71,7 @@ class RealFloatingImeTest {
                     imm.restartInput(editor)
                     imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
                 }
+                assertTrue("屏幕键盘必须展开", rule.awaitSoftKeyboard())
                 rule.waitUntil(30_000) {
                     rule.onAllNodesWithTag("floating-drag-bar").fetchSemanticsNodes().isNotEmpty()
                 }

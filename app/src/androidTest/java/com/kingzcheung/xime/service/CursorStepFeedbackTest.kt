@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.ui.withoutAutofill
+
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.activity.ComponentActivity
@@ -29,7 +31,7 @@ class CursorStepFeedbackTest {
         rule.setContent {
             density = LocalDensity.current.density
             Column {
-                AndroidView(factory = { EditText(it).also { v -> editor = v; v.setText("a😀bc"); v.showSoftInputOnFocus = false } }, modifier = Modifier.size(250.dp, 80.dp))
+                AndroidView(factory = { EditText(it).withoutAutofill().also { v -> editor = v; v.setText("a😀bc"); v.showSoftInputOnFocus = false } }, modifier = Modifier.size(250.dp, 80.dp))
                 CompositionLocalProvider(
                     LocalKeyboardInputPreferences provides KeyboardInputPreferences(cursorStepDp = 10f),
                     LocalKeyboardInputActions provides KeyboardInputActions(onCursorMove = { steps ->
@@ -39,6 +41,9 @@ class CursorStepFeedbackTest {
             }
         }
         rule.runOnUiThread { editor.requestFocus(); editor.setSelection(0) }
+        // 先等组合/布局完成再冻结主时钟，否则慢机器上注入触摸时语义树还没建好（No compose hierarchies）。
+        rule.waitForIdle()
+        rule.onNodeWithTag("space").assertExists()
         rule.mainClock.autoAdvance = false
         rule.onNodeWithTag("space").performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(320)

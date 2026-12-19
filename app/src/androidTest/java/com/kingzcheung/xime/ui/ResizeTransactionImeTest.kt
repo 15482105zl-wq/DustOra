@@ -103,9 +103,7 @@ class ResizeTransactionImeTest {
             assertTrue("测试输入框必须取得焦点", editor.requestFocus())
             inputMethodManager.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
         }
-        rule.waitUntil(30_000) {
-            rule.onAllNodesWithTag("language-key-control", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-        }
+        assertTrue("屏幕键盘必须展开", rule.awaitSoftKeyboard())
     }
 
     @Test fun aStylePreviewSwallowsKeysAndToolbarTapsButAllowsExplicitResize() {

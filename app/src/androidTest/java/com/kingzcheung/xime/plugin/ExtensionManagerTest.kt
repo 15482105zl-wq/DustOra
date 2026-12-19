@@ -10,12 +10,28 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.AfterClass
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
 
 class ExtensionManagerTest {
-    
+
     private lateinit var context: Context
+
+    companion object {
+        private var wasInitialized = false
+
+        /** 本类反复 release/initialize 全局管理器：记下进类前的状态，类后还原，不连累后面的测试。 */
+        @BeforeClass @JvmStatic fun rememberState() {
+            wasInitialized = ExtensionManager.isInitialized()
+        }
+
+        @AfterClass @JvmStatic fun restoreState() {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            if (wasInitialized) ExtensionManager.initialize(context) else ExtensionManager.release()
+        }
+    }
     
     @Before
     fun setup() {

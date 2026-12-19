@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.ui.withoutAutofill
+
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.activity.ComponentActivity
@@ -15,7 +17,7 @@ class StreamingVoiceTextTest {
 
     @Test fun manualDeletionAndPrefixRevisionDoNotPermanentlyBlockSpeech() {
         lateinit var editor: EditText
-        rule.setContent { AndroidView(factory = { EditText(it).also { view -> editor = view } }) }
+        rule.setContent { AndroidView(factory = { EditText(it).withoutAutofill().also { view -> editor = view } }) }
         rule.runOnUiThread {
             editor.requestFocus()
             val ic = editor.onCreateInputConnection(EditorInfo())!!
@@ -49,7 +51,7 @@ class StreamingVoiceTextTest {
 
     @Test fun selectionThenRevisedPrefixAllowsSubsequentSpeech() {
         lateinit var editor: EditText
-        rule.setContent { AndroidView(factory = { EditText(it).also { view -> editor = view } }) }
+        rule.setContent { AndroidView(factory = { EditText(it).withoutAutofill().also { view -> editor = view } }) }
         rule.runOnUiThread {
             editor.requestFocus()
             val ic = editor.onCreateInputConnection(EditorInfo())!!
@@ -67,7 +69,7 @@ class StreamingVoiceTextTest {
 
     @Test fun realEditorReceivesSpaceSeparatedSpeechPartialsAndFinals() {
         lateinit var editor: EditText
-        rule.setContent { AndroidView(factory = { EditText(it).also { view -> editor = view } }) }
+        rule.setContent { AndroidView(factory = { EditText(it).withoutAutofill().also { view -> editor = view } }) }
         rule.runOnUiThread {
             editor.requestFocus()
             val ic = editor.onCreateInputConnection(EditorInfo())!!
@@ -95,7 +97,7 @@ class StreamingVoiceTextTest {
 
     @Test fun partialsAreVisibleImmediatelyAndOnlyOwnedTextCanBeRevised() {
         lateinit var editor: EditText
-        rule.setContent { AndroidView(factory = { EditText(it).also { view -> editor = view } }) }
+        rule.setContent { AndroidView(factory = { EditText(it).withoutAutofill().also { view -> editor = view } }) }
         rule.runOnUiThread {
             editor.requestFocus()
             val ic = editor.onCreateInputConnection(EditorInfo())!!
@@ -122,7 +124,7 @@ class StreamingVoiceTextTest {
     }
     @Test fun movingToIdenticalEarlierTextDoesNotGiveVoiceOwnershipOfIt() {
         lateinit var editor: EditText
-        rule.setContent { AndroidView(factory = { EditText(it).also { view -> editor = view } }) }
+        rule.setContent { AndroidView(factory = { EditText(it).withoutAutofill().also { view -> editor = view } }) }
         rule.runOnUiThread {
             editor.requestFocus()
             editor.setText("你好，旧文字。")

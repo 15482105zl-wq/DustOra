@@ -79,6 +79,7 @@ class RoundThreeImeTest {
                     imm.restartInput(editor)
                     imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
                 }
+                assertTrue("屏幕键盘必须展开", rule.awaitSoftKeyboard())
                 rule.waitUntil(30_000) {
                     rule.onAllNodesWithTag("floating-drag-bar").fetchSemanticsNodes().isNotEmpty()
                 }

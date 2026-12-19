@@ -58,7 +58,7 @@ class FixedImeAvoidanceTest {
                 Column(Modifier.fillMaxSize().background(Color(0xFFECECEC))) {
                     Spacer(Modifier.weight(1f))
                     Row(Modifier.fillMaxWidth().height(56.dp).background(Color.White).testTag("host-send-row")) {
-                        AndroidView(factory = { EditText(it).also { editor = it; it.hint = "输入框与发送按钮应在工具栏上方" } }, modifier = Modifier.weight(1f).fillMaxHeight())
+                        AndroidView(factory = { EditText(it).withoutAutofill().also { editor = it; it.hint = "输入框与发送按钮应在工具栏上方" } }, modifier = Modifier.weight(1f).fillMaxHeight())
                         Text("发送", modifier = Modifier.padding(12.dp))
                     }
                 }

@@ -8,14 +8,48 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.AfterClass
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
 import java.io.File
 
 class RimeEngineTest {
-    
+
     private lateinit var context: android.content.Context
     private var rimeInitialized = false
+
+    companion object {
+        private var wasInitialized = false
+        private var savedSchema = ""
+        private var savedAscii = false
+
+        /**
+         * 本类测的是「未初始化」分支。全量跑时引擎已被先行测试初始化，不重置就全红（顺序污染）。
+         * 类开始前 destroy 到未初始化，类结束后 prepare 回来并还原方案/中英状态，后面的测试不受影响。
+         * 隔离跑时引擎本就未初始化，wasInitialized=false，类后不做多余准备。
+         */
+        @BeforeClass @JvmStatic fun destroyEngineForUninitializedTests() {
+            wasInitialized = RimeEngine.isInitialized()
+            if (wasInitialized) {
+                val engine = RimeEngine.getInstance()
+                savedSchema = engine.getCurrentSchema()
+                savedAscii = engine.isAsciiMode()
+                engine.destroy()
+            }
+        }
+
+        @AfterClass @JvmStatic fun restoreEngineAfterUninitializedTests() {
+            if (!wasInitialized) return
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            kotlinx.coroutines.runBlocking {
+                assertTrue("类后必须把引擎准备回来", RimeConfigHelper.prepareEngine(context))
+            }
+            val engine = RimeEngine.getInstance()
+            if (savedSchema.isNotBlank()) engine.switchSchema(savedSchema)
+            engine.setOption("ascii_mode", savedAscii)
+        }
+    }
     
     @Before
     fun setup() {

@@ -46,6 +46,12 @@ class PairingQrScannerTest {
     }
 
     @Test fun cameraStreamsInsideScannerAndReleasesForReopening() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val cameraManager = context.getSystemService(android.hardware.camera2.CameraManager::class.java)
+        org.junit.Assume.assumeTrue(
+            "跳过：本机无可用相机（FEATURE_CAMERA_ANY 或 cameraIdList 为空），扫码相机流不在无相机设备上跑",
+            context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY) &&
+                runCatching { cameraManager.cameraIdList.isNotEmpty() }.getOrDefault(false))
         val visible = mutableStateOf(true)
         val ocr = mutableStateOf(false)
         var connections = 0
@@ -56,7 +62,7 @@ class PairingQrScannerTest {
             }
         } }
         repeat(2) { round ->
-            rule.waitUntil(15000) { rule.onAllNodesWithTag("pairing-camera-ready").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
+            rule.waitUntil(30_000) { rule.onAllNodesWithTag("pairing-camera-ready").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
             rule.onNodeWithText("扫码连接").assertIsDisplayed()
             rule.onNodeWithText("从图片识别").assertIsDisplayed()
             rule.onNodeWithText("关闭").assertIsDisplayed()
@@ -67,7 +73,7 @@ class PairingQrScannerTest {
         }
         rule.runOnIdle { assertEquals(0, connections) }
         rule.runOnIdle { ocr.value = true }
-        rule.waitUntil(15000) {
+        rule.waitUntil(30_000) {
             rule.onAllNodesWithTag("ocr-capture").fetchSemanticsNodes(atLeastOneRootRequired = false).any {
                 !it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)
             }

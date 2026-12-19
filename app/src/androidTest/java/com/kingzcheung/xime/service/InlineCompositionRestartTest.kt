@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.ui.withoutAutofill
+
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.ParcelFileDescriptor
@@ -57,7 +59,7 @@ class InlineCompositionRestartTest {
         fun text(): String { var value = ""; rule.runOnUiThread { value = editor.text.toString() }; return value }
         fun openField() {
             rule.runOnUiThread {
-                editor = EditText(rule.activity).apply { id = ++fieldId; inputType = InputType.TYPE_CLASS_TEXT }
+                editor = EditText(rule.activity).withoutAutofill().apply { id = ++fieldId; inputType = InputType.TYPE_CLASS_TEXT }
                 host.removeAllViews()
                 host.addView(editor, FrameLayout.LayoutParams(-1, 180))
                 editor.requestFocus()

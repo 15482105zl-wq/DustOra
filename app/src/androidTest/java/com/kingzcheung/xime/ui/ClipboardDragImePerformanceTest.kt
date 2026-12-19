@@ -83,7 +83,7 @@ class ClipboardDragImePerformanceTest {
                 rule.activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             rule.setContent {
-                AndroidView(factory = { EditText(it).also { view ->
+                AndroidView(factory = { EditText(it).withoutAutofill().also { view ->
                     editor = view; editorReady = true; view.hint = "剪贴板拖动性能检查"
                 } }, modifier = Modifier.fillMaxWidth().height(80.dp))
             }

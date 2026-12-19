@@ -34,7 +34,7 @@ class InternalEditorCursorImeTest {
         val context = instrumentation.targetContext
         lateinit var host: EditText
         rule.setContent {
-            AndroidView(factory = { EditText(it).also { view -> host = view; view.setText("host stays here") } },
+            AndroidView(factory = { EditText(it).withoutAutofill().also { view -> host = view; view.setText("host stays here") } },
                 modifier = Modifier.fillMaxWidth().height(80.dp))
         }
         rule.runOnUiThread {

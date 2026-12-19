@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Test
@@ -12,14 +13,36 @@ import org.junit.Test
 class SettingsPreferencesTest {
 
     private lateinit var context: Context
+    private var snapshot: com.kingzcheung.xime.PrefsSnapshot? = null
+    private var savedPreviousSchema: String? = null
+    private var engineWasInitialized = false
 
     @Before
     fun setup() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
-        context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
+        // 测的是真实偏好文件：先快照、测完还原，不许清完就走连累后面的测试。
+        val prefs = context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
+        snapshot = com.kingzcheung.xime.PrefsSnapshot(prefs)
+        prefs.edit().clear().commit()
+        // 当前方案以 librime user.yaml 的 previously_selected_schema 为权威：先行测试切过方案
+        // （如 japanese）时清偏好也清不掉它，默认方案断言会被污染。存下并置空，测完还原。
+        engineWasInitialized = com.kingzcheung.xime.rime.RimeEngine.isInitialized()
+        if (engineWasInitialized) {
+            val engine = com.kingzcheung.xime.rime.RimeEngine.getInstance()
+            savedPreviousSchema = engine.getUserConfigString("var/previously_selected_schema")
+            engine.setUserConfigString("var/previously_selected_schema", "")
+        }
+    }
+
+    @After
+    fun tearDown() {
+        val previous = savedPreviousSchema
+        if (engineWasInitialized && previous != null) {
+            com.kingzcheung.xime.rime.RimeEngine.getInstance()
+                .setUserConfigString("var/previously_selected_schema", previous)
+        }
+        snapshot?.restore()
+        snapshot = null
     }
 
     @Test
