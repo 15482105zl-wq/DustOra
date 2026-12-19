@@ -263,14 +263,14 @@ fun SymbolKeyboardLayout(
             // 极矮窗口里符号网格可以滚动，固定功能列必须始终容纳三个键。
             Column(Modifier.width(functionWidthDp.dp).height((grid.rowHeightDp * 3).dp)) {
                 val cell = Modifier.fillMaxWidth().weight(1f)
-                PanelDeleteKey(
+                Box(cell) { PanelDeleteKey(
                     onSelect = onSelect, onKeyPressDown = onKeyPressDown, onKeyRelease = onKeyRelease,
                     onHapticFeedback = onHapticFeedback,
                     backgroundColor = specialKeyBackgroundColor, iconColor = specialKeyTextColor,
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
-                    modifier = cell,
-                )
-                IconKeyButton(
+                    modifier = Modifier.fillMaxSize(),
+                ) }
+                Box(cell) { IconKeyButton(
                     icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(
                         if (returnAfterPick) Icons.Filled.LockOpen else Icons.Filled.Lock),
                     onClick = {
@@ -283,9 +283,9 @@ fun SymbolKeyboardLayout(
                     iconColor = if (returnAfterPick) specialKeyTextColor.copy(alpha = 0.55f) else specialKeyTextColor,
                     contentDescription = if (returnAfterPick) "选完符号回打字键盘" else "锁定在符号页",
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
-                    modifier = cell.testTag("symbol-lock"),
-                )
-                IconKeyButton(
+                    modifier = Modifier.fillMaxSize().testTag("symbol-lock"),
+                ) }
+                Box(cell) { IconKeyButton(
                     icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Filled.SpaceBar),
                     onClick = { onSelect("space") },
                     onPress = { if (onKeyPressDown != null) onKeyPressDown("space") else onHapticFeedback?.invoke() },
@@ -293,8 +293,8 @@ fun SymbolKeyboardLayout(
                     iconColor = specialKeyTextColor,
                     contentDescription = "空格",
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
-                    modifier = cell.testTag("symbol-space"),
-                )
+                    modifier = Modifier.fillMaxSize().testTag("symbol-space"),
+                ) }
             }
             }
           }
