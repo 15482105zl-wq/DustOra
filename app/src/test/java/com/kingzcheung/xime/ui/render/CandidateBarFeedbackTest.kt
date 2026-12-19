@@ -178,13 +178,12 @@ class CandidateBarFeedbackTest {
             if (available < 600) {
                 assertEquals(hide.center.x, expand.center.x, 1f)
                 assertEquals(hide.center.y, expand.center.y, 1f)
-            } else if (available < 840) {
-                // 过渡段：收起键比展开键宽、比等分格窄，随宽度逐渐拉成胶囊。
-                assertTrue("收起键开始拉长: ${hide.width} > ${expand.width}", hide.width > expand.width + 1f)
-                assertTrue("还没到整格: ${hide.width} < $slot", hide.width < slot - 1f)
             } else {
-                assertEquals(slot, hide.width, 1f)
-                assertTrue("候选区不为宽工具格留白", expand.width < hide.width)
+                // 空闲工具栏已改固定格：宽屏两端与中间同为 44dp 封顶，不再等分整行拉成宽胶囊；
+                // 打字态展开键到 940dp 后才略拉长，所以不窄于收起键。
+                assertEquals(44f * rule.density.density, hide.width, 1f)
+                assertTrue("展开键不窄于固定格: ${expand.width} >= ${hide.width}",
+                    expand.width >= hide.width - 1f)
             }
         }
     }
