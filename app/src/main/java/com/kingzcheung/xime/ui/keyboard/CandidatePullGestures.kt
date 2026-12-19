@@ -197,6 +197,8 @@ private fun Modifier.rubberBandDrag(band: RubberBand, enabled: () -> Boolean, di
 /**
  * 包住候选栏里的候选行：往左或往右拉过门槛松手调 [onExpand]；给了 [onCollapse]（展开着）时改成两边拉过门槛松手调它（11-24 两边都认）。
  * [enabled] 为 false（没有更多候选、滑行预览）且没有 [onCollapse] 时不拉，行为和以前一样。
+ * [enabledGate] 在这一层里读（栏里候选已露全就关）：它读的数是候选行组合完才报上来的，
+ * 在候选栏那层读会让整排候选在词首多组合一遍；在这里读只重组拉动层，候选行跳过。
  */
 @Composable
 internal fun PullToExpandCandidates(
@@ -207,11 +209,13 @@ internal fun PullToExpandCandidates(
     onCollapse: (() -> Unit)? = null,
     /** 左边「<」和第一个候选之间的空白（4dp）：画在拉动区里，按在这里也拉得动；点一下照旧算点最近的候选（#274）。 */
     leadingGap: Dp = 0.dp,
+    enabledGate: (() -> Boolean)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val band = rememberRubberBand()
     val collapsing = onCollapse != null
-    val currentEnabled by rememberUpdatedState(enabled || collapsing)
+    val gateOpen = enabledGate?.invoke() ?: true
+    val currentEnabled by rememberUpdatedState((enabled && gateOpen) || collapsing)
     val currentCollapsing by rememberUpdatedState(collapsing)
     val currentExpand by rememberUpdatedState(onExpand)
     val currentCollapse by rememberUpdatedState(onCollapse)
@@ -256,7 +260,7 @@ internal fun PullToExpandCandidates(
             .nestedScroll(overscrollPull)
             .semantics {
                 if (collapsing) customActions = listOf(CustomAccessibilityAction("收回候选") { currentCollapse?.invoke(); true })
-                else if (enabled) customActions = listOf(CustomAccessibilityAction("展开候选") { currentExpand(); true })
+                else if (enabled && gateOpen) customActions = listOf(CustomAccessibilityAction("展开候选") { currentExpand(); true })
             }
             .rubberBandDrag(band, { currentEnabled }, { 0f }) {
                 if (currentCollapsing) currentCollapse?.invoke() else currentExpand()

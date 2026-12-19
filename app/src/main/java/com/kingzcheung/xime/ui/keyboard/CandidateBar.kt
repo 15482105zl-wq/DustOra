@@ -499,14 +499,16 @@ fun CandidateBar(
     var barShownCandidates by remember(state) { mutableStateOf(-1) }
     var barShownAssociations by remember(state) { mutableStateOf(-1) }
     var associationsAllFit by remember(state) { mutableStateOf(false) }
-    val barShowsAll = swipeExpand && when (state) {
+    // 这三个数是候选行组合/布局完才报上来的，词首必从 -1/false 翻一次。只能在拉动层
+    // （PullToExpandCandidates）里读：在这里读，翻一次整排候选就多组合一遍（词首 4 个变 8 次）。
+    fun barShowsAll(): Boolean = swipeExpand && when (state) {
         is CandidateBarState.ChineseCandidates -> !state.hasMore && barShownCandidates >= displayCandidates.size &&
             (displayAssociation.isEmpty() || barShownAssociations >= displayAssociation.size)
         is CandidateBarState.AssociationOnly -> associationsAllFit ||
             (barShownAssociations >= 0 && barShownAssociations >= displayAssociation.size)
         else -> false
     }
-    val pullExpands = swipeExpand && pullExpand != null && !candidatePageExpanded && hasAnyMore && !barShowsAll && !isGlidePreview
+    val pullExpands = swipeExpand && pullExpand != null && !candidatePageExpanded && hasAnyMore && !isGlidePreview
     val pullCollapse = callbacks.onCollapseCandidates?.takeIf { swipeExpand && candidatePageExpanded && !isGlidePreview }
     val associationHighlight = (state as? CandidateBarState.AssociationOnly)?.highlightIndex
         ?.takeIf { it in displayAssociation.indices }
@@ -809,7 +811,8 @@ fun CandidateBar(
                     onVisibleAssociationsChanged = { shown -> barShownAssociations = shown.size; callbacks.onVisibleAssociationsChanged?.invoke(shown) },
                 ) else callbacks
                 PullToExpandCandidates(pullExpands, { pullExpand?.invoke() }, protectedVisuals.textColor,
-                    Modifier.weight(1f).fillMaxHeight(), onCollapse = pullCollapse, leadingGap = pullLeadingGap) {
+                    Modifier.weight(1f).fillMaxHeight(), onCollapse = pullCollapse, leadingGap = pullLeadingGap,
+                    enabledGate = { !barShowsAll() }) {
                 FixedCandidateStrip(
                     candidates = if (previewAssociations) displayAssociation else displayCandidates,
                     associations = if (previewAssociations) emptyList() else displayAssociation,
@@ -839,7 +842,8 @@ fun CandidateBar(
                 )
                 }
             } else if (state !is CandidateBarState.Idle) PullToExpandCandidates(pullExpands, { pullExpand?.invoke() },
-                protectedVisuals.textColor, Modifier.weight(1f), leadingGap = pullLeadingGap) { BoxWithConstraints(Modifier.fillMaxWidth()) {
+                protectedVisuals.textColor, Modifier.weight(1f), leadingGap = pullLeadingGap,
+                enabledGate = { !barShowsAll() }) { BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val showComments = candidateCommentsVisible(maxWidth.value, density.fontScale,
                     candidateTextSize.toFloat(), commentsAllowed)
                 val showDividers = candidateDividersShown(4.dp, candidateItemPadding)
