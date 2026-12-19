@@ -48,6 +48,13 @@ class ModeNavigationTest {
     @After fun cleanup() { SettingsPreferences.getPrefsPublic(context).edit().clear().commit() }
 
     private fun mount(schema: String, english: Boolean = false, width: Int = 400, split: Boolean = false, floating: Boolean = false) {
+        // 底排显式钉成「只有逗号键、上滑出句号」：产品默认已改逗号/句号双键都开，
+        // 双开时逗号上滑副字符为空（英文）或半角逗号（中文），verifyComma 测的布局就不存在了（2.0.23 实测）。
+        SettingsPreferences.getPrefsPublic(context).edit()
+            .putBoolean("qwerty_comma_key", true)
+            .putBoolean("qwerty_period_key_v2", false)
+            .putBoolean("bottom_punctuation_swipe_up_v3", true)
+            .commit()
         SettingsPreferences.setSplitKeyboardEnabled(context, split)
         KeysConfigHelper.setActiveKeyboardSchema(schema)
         vm = KeyboardViewModel(app)
@@ -158,7 +165,9 @@ class ModeNavigationTest {
         mount("pinyin_14jian")
         val shift = rule.onNodeWithTag("shift-key")
         val origin = shift.fetchSemanticsNode().boundsInRoot.topLeft
-        val qw = rule.onNodeWithText("qw").fetchSemanticsNode().boundsInRoot
+        // 用键本身的 bounds 算左右半边，不能用「qw」文字 bounds：文字居中且比键窄，
+        // 75% 处可能还落在键的左半边，拖到 W 却选 Q（2.0.23 实测 [Q, Q]）。
+        val qw = rule.onNodeWithTag("qwerty-key:qw", true).fetchSemanticsNode().boundsInRoot
         val q = androidx.compose.ui.geometry.Offset(qw.left + qw.width * .25f, qw.center.y) - origin
         val w = androidx.compose.ui.geometry.Offset(qw.left + qw.width * .75f, qw.center.y) - origin
         shift.performTouchInput { down(center); moveTo(q); up() }
@@ -201,7 +210,12 @@ class ModeNavigationTest {
         assertTrue("zero must no longer take most of the bottom row", zero.width < first.width * 2.5f)
     }
 
-    private fun bounds(slot: Int): Rect = rule.onNodeWithTag("mode-slot-$slot", true).fetchSemanticsNode().boundsInRoot
+    private fun bounds(slot: Int): Rect = try {
+        rule.onNodeWithTag("mode-slot-$slot", true).fetchSemanticsNode().boundsInRoot
+    } catch (e: AssertionError) {
+        // 2.0.23 全量只有一句 assertExists，看不出卡在哪一步：把页面状态带上，下次红能直接定位。
+        throw AssertionError("mode-slot-$slot 不存在，page=${vm.page.value} state=${vm.keyboardState.value}", e)
+    }
     private fun same(expected: Rect, actual: Rect) {
         assertEquals("slot left", expected.left, actual.left, 1.5f)
         assertEquals("slot top", expected.top, actual.top, 1.5f)
@@ -214,7 +228,11 @@ class ModeNavigationTest {
         rule.waitForIdle()
     }
     private fun label(slot: Int, expected: String) {
-        rule.onNode(hasTestTag("mode-slot-$slot") and hasAnyDescendant(hasText(expected)), true).assertExists()
+        try {
+            rule.onNode(hasTestTag("mode-slot-$slot") and hasAnyDescendant(hasText(expected)), true).assertExists()
+        } catch (e: AssertionError) {
+            throw AssertionError("mode-slot-$slot 应为「$expected」，page=${vm.page.value} state=${vm.keyboardState.value}", e)
+        }
     }
     private fun verifyTriangle(label: String, screenshot: String) {
         val original = vm.keyboardState.value

@@ -63,34 +63,42 @@ class FlickDirectionDiscTest {
         rule.mainClock.advanceTimeBy(FLICK_DISC_HOLD_MS)
         rule.onNodeWithTag("letter-flick-preview").assertDoesNotExist()
         // Held without moving: after a moment the disc shows every direction, none selected.
+        // 方向盘窗口只有 180ms（出盘）到约 300ms（长按气泡接管）：时钟必须停在窗口里断言，
+        // 一放 autoAdvance，同步等待就会越过长按点、盘已被气泡替换（2.0.23 实测 not displayed）。
         rule.onNodeWithTag("t9-abc").performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(60)
         rule.onNodeWithTag("letter-flick-preview").assertDoesNotExist()
-        rule.mainClock.advanceTimeBy(FLICK_DISC_HOLD_MS)
-        rule.mainClock.autoAdvance = true
+        rule.mainClock.advanceTimeBy(FLICK_DISC_HOLD_MS - 60 + 20)
         rule.onNodeWithTag("letter-flick-preview").assertIsDisplayed()
         rule.onNodeWithTag("letter-preview-choice:LEFT", useUnmergedTree = true).assertIsNotSelected()
         save("t9-held")
         rule.onNodeWithTag("t9-abc").performTouchInput { moveBy(Offset(-90f, 0f)) }
+        rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithTag("letter-preview-choice:LEFT", useUnmergedTree = true).assertIsSelected()
         save("t9-left")
         rule.onNodeWithTag("t9-abc").performTouchInput { moveBy(Offset(90f, -110f)) }
+        rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithTag("letter-preview-choice:UP", useUnmergedTree = true).assertIsSelected()
         rule.onNodeWithTag("t9-abc").performTouchInput { moveBy(Offset(-90f, 110f)) }
         rule.onNodeWithTag("t9-abc").performTouchInput { up() }
+        rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithTag("letter-flick-preview").assertDoesNotExist()
 
         // A flick shows the disc at once, without waiting for the hold delay.
         rule.onNodeWithTag("fourteen-qw").performTouchInput { down(center); moveBy(Offset(90f, 0f)) }
+        rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithTag("letter-preview-choice:RIGHT", useUnmergedTree = true).assertIsSelected()
         save("fourteen-right")
         // Straight across to the neighbouring direction, without pausing at the centre.
         // The corner "1" sits on the pull-down side under the default symbol direction.
         rule.onNodeWithTag("fourteen-qw").performTouchInput { moveBy(Offset(-90f, 110f)) }
+        rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithTag("letter-preview-choice:DOWN", useUnmergedTree = true).assertIsSelected()
         rule.onNodeWithTag("fourteen-qw").performTouchInput { moveBy(Offset(90f, -110f)) }
+        rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithTag("letter-preview-choice:RIGHT", useUnmergedTree = true).assertIsSelected()
         rule.onNodeWithTag("fourteen-qw").performTouchInput { up() }
+        rule.mainClock.advanceTimeByFrame()
         rule.runOnIdle { assertEquals("same results as before the disc", listOf("tap", "A", "w"), committed) }
 
         // Long press: the digit is offered, not entered, until the finger lifts; the disc gives way.
@@ -107,7 +115,8 @@ class FlickDirectionDiscTest {
     }
 
     private fun save(name: String) {
-        rule.waitForIdle()
+        // 时钟停在方向盘窗口里时不能 waitForIdle（动画冻住永远不 idle），推一帧就够截图。
+        if (rule.mainClock.autoAdvance) rule.waitForIdle() else rule.mainClock.advanceTimeByFrame()
         Thread.sleep(400)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())

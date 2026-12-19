@@ -51,7 +51,11 @@ class GlideAndFlickGestureTest {
     private val prefs = SettingsPreferences.getPrefsPublic(app)
     private val preferenceKeys = listOf("cursor_gesture_mode", "symbol_input_mode", "reverse_symbol_swipe",
         "neighbor_correction", "glide_typing", "t9_flick_letters", "fourteen_letter_swipe_dp",
-        SettingsPreferences.KEY_SPLIT_KEYBOARD, SettingsPreferences.KEY_SHOW_PRESS_BUBBLE)
+        SettingsPreferences.KEY_SPLIT_KEYBOARD, SettingsPreferences.KEY_SHOW_PRESS_BUBBLE,
+        // 键上滑动五选一与旧开关：英文滑行旧键 glide_typing 已退役，只写它滑行根本没开（2.0.23 两条超时）。
+        "key_slide_chinese_letters", "key_slide_merged", "key_slide_t9", "key_slide_other_letters",
+        "glide_typing_v2", "glide_typing_chinese", "t9_glide_typing", "fourteen_letter_swipe",
+        "stroke_assist_slide", "keyboard_handwriting")
     private var originalPreferences: Map<String, Any?> = emptyMap()
     private val schema = mutableStateOf("rime_ice")
     private val ascii = mutableStateOf(true)
@@ -62,7 +66,14 @@ class GlideAndFlickGestureTest {
         prefs.edit().putString("cursor_gesture_mode", "SPACE")
             .putString("symbol_input_mode", SymbolInputMode.SWIPE_UP.name)
             .putBoolean("reverse_symbol_swipe", true).putBoolean("neighbor_correction", false)
-            .putBoolean("glide_typing", true).putBoolean("t9_flick_letters", true)
+            .putString("key_slide_chinese_letters", "CORNER")
+            .putString("key_slide_merged", "KEY_LETTERS")
+            .putString("key_slide_t9", "KEY_LETTERS")
+            .putString("key_slide_other_letters", "GLIDE")
+            .putBoolean("glide_typing", true).putBoolean("glide_typing_v2", true)
+            .putBoolean("glide_typing_chinese", false).putBoolean("t9_glide_typing", false)
+            .putBoolean("t9_flick_letters", true).putBoolean("fourteen_letter_swipe", true)
+            .putBoolean("stroke_assist_slide", false).putBoolean("keyboard_handwriting", false)
             .putFloat("fourteen_letter_swipe_dp", 24f)
             .putBoolean(SettingsPreferences.KEY_SPLIT_KEYBOARD, false)
             .putBoolean(SettingsPreferences.KEY_SHOW_PRESS_BUBBLE, false).commit()
@@ -210,7 +221,10 @@ class GlideAndFlickGestureTest {
     }
 
     @Test fun keyboardCursorModeDisablesGlide() {
-        prefs.edit().putString("cursor_gesture_mode", "KEYBOARD").commit()
+        // 五选一选 CURSOR 就没有滑行；旧滑行开关一并关掉，免得 reconcile 把 GLIDE 打开盖过 CURSOR。
+        prefs.edit().putString("cursor_gesture_mode", "KEYBOARD")
+            .putString("key_slide_other_letters", "CURSOR")
+            .putBoolean("glide_typing_v2", false).commit()
         show()
         val path = "hello".map(::letter)
         rule.onNodeWithTag("glide-host").performTouchInput {

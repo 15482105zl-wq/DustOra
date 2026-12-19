@@ -42,18 +42,33 @@ class GlideSplitVisualTest {
     @get:Rule val rule = createComposeRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val prefs = SettingsPreferences.getPrefsPublic(app)
-    private val keys = listOf(SettingsPreferences.KEY_SPLIT_KEYBOARD, "glide_typing", "cursor_gesture_mode")
+    private val keys = listOf(SettingsPreferences.KEY_SPLIT_KEYBOARD, "glide_typing", "cursor_gesture_mode",
+        "key_slide_other_letters", "glide_typing_v2", SettingsPreferences.KEY_EVEN_MERGED_KEYS,
+        SettingsPreferences.KEY_NUMBER_ROW, SettingsPreferences.KEY_SPLIT_GAP_PORTRAIT,
+        SettingsPreferences.KEY_SPLIT_GAP_LANDSCAPE, SettingsPreferences.KEY_SPLIT_OUTER_PORTRAIT,
+        SettingsPreferences.KEY_SPLIT_OUTER_LANDSCAPE)
     private var original: Map<String, Any?> = emptyMap()
 
     @Before fun before() {
         original = keys.associateWith { prefs.all[it] }
-        prefs.edit().putBoolean("glide_typing", true).putString("cursor_gesture_mode", "SPACE").commit()
+        // 分体几何与英文滑行都显式钉死，不吃全量顺序留下的偏好（2.0.23 分体条 assertExists 无上下文）。
+        prefs.edit().putBoolean("glide_typing", true).putBoolean("glide_typing_v2", true)
+            .putString("key_slide_other_letters", "GLIDE")
+            .putString("cursor_gesture_mode", "SPACE")
+            .putBoolean(SettingsPreferences.KEY_EVEN_MERGED_KEYS, false)
+            .putBoolean(SettingsPreferences.KEY_NUMBER_ROW, false)
+            .remove(SettingsPreferences.KEY_SPLIT_GAP_PORTRAIT)
+            .remove(SettingsPreferences.KEY_SPLIT_GAP_LANDSCAPE)
+            .remove(SettingsPreferences.KEY_SPLIT_OUTER_PORTRAIT)
+            .remove(SettingsPreferences.KEY_SPLIT_OUTER_LANDSCAPE)
+            .commit()
         KeysConfigHelper.loadConfig(app)
     }
 
     @After fun after() {
         prefs.edit().also { edit -> original.forEach { (name, value) ->
-            when (value) { is String -> edit.putString(name, value); is Boolean -> edit.putBoolean(name, value); else -> edit.remove(name) }
+            when (value) { is String -> edit.putString(name, value); is Boolean -> edit.putBoolean(name, value)
+                is Float -> edit.putFloat(name, value); else -> edit.remove(name) }
         } }.commit()
         KeysConfigHelper.setActiveKeyboardSchema("rime_ice")
     }
@@ -85,7 +100,11 @@ class GlideSplitVisualTest {
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun bounds(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    private fun bounds(tag: String) = try {
+        rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    } catch (e: AssertionError) {
+        throw AssertionError("节点 $tag 不存在（分体没生效时只有 qwerty-key:ty、没有 t/y/gap）", e)
+    }
 
     @Test fun fourteenKeySplitBreaksTheMidlinePairs() {
         prefs.edit().putBoolean(SettingsPreferences.KEY_SPLIT_KEYBOARD, true).commit()

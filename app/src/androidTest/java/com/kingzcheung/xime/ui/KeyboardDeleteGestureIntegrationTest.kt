@@ -43,6 +43,7 @@ class KeyboardDeleteGestureIntegrationTest {
     private var originalPreferences: Map<String, Any?> = emptyMap()
     private val schema = mutableStateOf("rime_ice")
     private val actions = mutableListOf<String>()
+    private val pressDowns = mutableListOf<String>()
     private val cursorMoves = mutableListOf<Int>()
     private var activeCallbacks: KeyboardCallbacks? = null
     private val layouts = listOf("rime_ice", "pinyin_14jian", "t9_pinyin")
@@ -84,6 +85,9 @@ class KeyboardDeleteGestureIntegrationTest {
                             val callbacks = remember {
                                 KeyboardCallbacks(onKeyPress = { text, _ -> actions += text },
                                     onCandidateSelect = {}, onCommitText = { actions += "literal:$it" },
+                                    // 连删每轮都派发 onPressDown("delete")：在宿主边界数它，
+                                    // 不靠 onPreeditKeyInput（那回调归 KeyboardView 所有，重组就被覆盖，2.0.23 九键连删测不到）。
+                                    onKeyPressDown = { pressDowns += it },
                                     onCursorMove = { cursorMoves += it }, startDeleteDrag = startDrag)
                             }
                             activeCallbacks = callbacks
@@ -111,7 +115,7 @@ class KeyboardDeleteGestureIntegrationTest {
             // KeyboardView owns this callback during composition. Install the test editor after it
             // is settled, so a real T9 delete is observed before its native-engine fallback.
             activeCallbacks!!.onPreeditKeyInput = { key -> actions += key; true }
-            actions.clear(); cursorMoves.clear()
+            actions.clear(); pressDowns.clear(); cursorMoves.clear()
         }
     }
 
@@ -194,20 +198,26 @@ class KeyboardDeleteGestureIntegrationTest {
             activate(layout, reverse, mode)
             val origin = start()
             rule.onNodeWithTag("delete-host").performTouchInput { down(origin); up() }
-            rule.runOnIdle { assertEquals(listOf("delete"), actions); actions.clear() }
+            rule.runOnIdle {
+                assertEquals(listOf("delete"), pressDowns.filter { it == "delete" })
+                actions.clear(); pressDowns.clear()
+            }
             rule.mainClock.autoAdvance = false
             rule.onNodeWithTag("delete-host").performTouchInput { down(origin); moveTo(origin + Offset(20f, 20f)) }
             rule.mainClock.advanceTimeBy(750L)
             var beforeMove = 0
-            rule.runOnIdle { beforeMove = actions.size; assertTrue("$layout must repeat", beforeMove > 1) }
+            rule.runOnIdle { beforeMove = pressDowns.count { it == "delete" }; assertTrue("$layout must repeat", beforeMove > 1) }
             rule.onNodeWithTag("delete-host").performTouchInput { moveTo(origin + Offset(25f, -35f)) }
             rule.mainClock.advanceTimeBy(200L)
-            rule.runOnIdle { assertTrue("small movement must not stop repeat", actions.size > beforeMove) }
+            rule.runOnIdle { assertTrue("small movement must not stop repeat", pressDowns.count { it == "delete" } > beforeMove) }
             rule.onNodeWithTag("delete-host").performTouchInput { up() }
             var stopped = 0
-            rule.runOnIdle { stopped = actions.size; assertTrue(actions.all { it == "delete" }); assertTrue(cursorMoves.isEmpty()) }
+            rule.runOnIdle {
+                stopped = pressDowns.count { it == "delete" }
+                assertTrue(actions.all { it == "delete" }); assertTrue(cursorMoves.isEmpty())
+            }
             rule.mainClock.advanceTimeBy(200L)
-            rule.runOnIdle { assertEquals("release must neither tap again nor leave queued repeats", stopped, actions.size) }
+            rule.runOnIdle { assertEquals("release must neither tap again nor leave queued repeats", stopped, pressDowns.count { it == "delete" }) }
             rule.mainClock.autoAdvance = true
         }
     }

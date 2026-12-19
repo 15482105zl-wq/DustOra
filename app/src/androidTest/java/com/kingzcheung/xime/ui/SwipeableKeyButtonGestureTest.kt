@@ -79,7 +79,10 @@ class SwipeableKeyButtonGestureTest {
                 }
             } else Modifier
             CompositionLocalProvider(LocalKeyboardInputPreferences provides
-                KeyboardInputPreferences(symbolInputMode = symbolMode, reverseSymbolSwipe = reverseSymbols)) {
+                // 角标长按时长显式钉 0.3 秒：产品默认 11-15 已改 0.5 秒，下面的 300ms 时序断言
+                // 测的是「到点提交、不重复」，不能再靠默认值（默认一改整组红，2.0.23 实测）。
+                KeyboardInputPreferences(symbolInputMode = symbolMode, reverseSymbolSwipe = reverseSymbols,
+                    symbolLongPressSeconds = 0.3f)) {
             Box(Modifier.size(200.dp).then(parentInput)) {
                 SwipeableKeyButton(
                     text = "q",
@@ -101,6 +104,9 @@ class SwipeableKeyButtonGestureTest {
                     onRelease = { events.releases++ },
                     onSwipeStateChange = { state, _ -> events.state = state },
                     longPressItems = longPressItems,
+                    // 和真实字母键一样传中心项（大写在前）：11-24 菜单改版后默认项是中心项第一项、
+                    // 锚在手指下；不传的话默认项变成 items 第一项 q，长按松手出小写（2.0.23 实测）。
+                    longPressCenterItems = listOf("Q", "q"),
                     onLongPressSelect = { events.commits += "long:$it" },
                     shadowEnabled = false,
                 )
@@ -434,16 +440,17 @@ class SwipeableKeyButtonGestureTest {
         rule.mainClock.advanceTimeBy(450L)
         rule.runOnIdle {
             assertTrue(events.state.isLongPress)
-            // 三项以上按画出来的格选：条以键为中心、每格一个键宽，长按到点就选手指下面的中间那格。
-            assertEquals(1, events.state.selectedLongPressIndex)
+            // 11-24 菜单改版：默认项（中心项第一项 Q）锚在手指下，下标 0；其余项往外排。
+            assertEquals(0, events.state.selectedLongPressIndex)
+            assertEquals("Q", events.state.longPressItems.firstOrNull())
             assertTrue(events.commits.isEmpty())
         }
-        // 挪不到半个键宽还在同一格（以前三项挤在一个键宽里，这一下就换格了）。
+        // 文字菜单每格约 34dp，挪不到半格还在同一格。
         rule.onNodeWithTag("key").performTouchInput {
-            moveTo(center + Offset(70f * events.density, 0f))
+            moveTo(center + Offset(10f * events.density, 0f))
         }
         rule.runOnIdle {
-            assertEquals(1, events.state.selectedLongPressIndex)
+            assertEquals(0, events.state.selectedLongPressIndex)
             assertTrue(events.commits.isEmpty())
         }
         rule.onNodeWithTag("key").performTouchInput { up() }

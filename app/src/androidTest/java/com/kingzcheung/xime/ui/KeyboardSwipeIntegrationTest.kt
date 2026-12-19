@@ -38,7 +38,13 @@ class KeyboardSwipeIntegrationTest {
     private val prefs = SettingsPreferences.getPrefsPublic(app)
     private val preferenceKeys = listOf("cursor_gesture_mode", "symbol_input_mode", "reverse_symbol_swipe",
         "neighbor_correction", "fourteen_letter_swipe", SettingsPreferences.KEY_SPLIT_KEYBOARD,
-        SettingsPreferences.KEY_SHOW_PRESS_BUBBLE)
+        SettingsPreferences.KEY_SHOW_PRESS_BUBBLE,
+        // 键上滑动五选一（KeySlides）与它会 reconcile 的旧开关、角标长按时长、字母长按菜单：
+        // 都要保存/恢复并显式写死，否则全量顺序或产品默认值一变整组红（2.0.23 实测）。
+        "key_slide_chinese_letters", "key_slide_merged", "key_slide_t9", "key_slide_other_letters",
+        "glide_typing_v2", "glide_typing_chinese", "t9_glide_typing", "t9_flick_letters",
+        "stroke_assist_slide", "keyboard_handwriting",
+        "symbol_long_press_seconds_v2", "letter_long_press_menu")
     private var originalPreferences: Map<String, Any?> = emptyMap()
     private val schema = mutableStateOf("rime_ice")
     private val commits = mutableListOf<String>()
@@ -49,10 +55,25 @@ class KeyboardSwipeIntegrationTest {
 
     @Before fun before() {
         originalPreferences = preferenceKeys.associateWith { prefs.all[it] }
-        prefs.edit().putString("cursor_gesture_mode", "KEYBOARD")
+        // 12-13 起键上滑动按键盘五选一：角标滑动只在选 CORNER（合并键 KEY_LETTERS）时存在，
+        // 选 CURSOR 时角标改长按。旧写法 cursor_gesture_mode=KEYBOARD 会被 reconcile 成
+        // 所有键盘 CURSOR，斜向竖滑就不再出角标（2.0.23 三条同源）。这里显式选角标，
+        // 旧开关写成与选择一致的样子，免得 reconcile 又把选择改回去；横滑移光标单独那条再切 CURSOR。
+        prefs.edit().putString("cursor_gesture_mode", "NONE")
+            .putString("key_slide_chinese_letters", "CORNER")
+            .putString("key_slide_merged", "KEY_LETTERS")
+            .putString("key_slide_t9", "CORNER")
+            .putString("key_slide_other_letters", "CORNER")
+            .putBoolean("glide_typing_v2", false).putBoolean("glide_typing_chinese", false)
+            .putBoolean("t9_glide_typing", false).putBoolean("t9_flick_letters", false)
+            .putBoolean("stroke_assist_slide", false).putBoolean("keyboard_handwriting", false)
             .putString("symbol_input_mode", SymbolInputMode.SWIPE_UP.name)
             .putBoolean("reverse_symbol_swipe", false).putBoolean("neighbor_correction", false)
             .putBoolean("fourteen_letter_swipe", true)
+            // 角标长按显式 0.3 秒（产品默认已改 0.5 秒），320ms 到点断言不靠默认值。
+            .putFloat("symbol_long_press_seconds_v2", 0.3f)
+            // 字母长按菜单默认关，长按弹窗那条要显式开。
+            .putBoolean("letter_long_press_menu", true)
             .putBoolean(SettingsPreferences.KEY_SPLIT_KEYBOARD, false)
             .putBoolean(SettingsPreferences.KEY_SHOW_PRESS_BUBBLE, false).commit()
         KeysConfigHelper.loadConfig(app)
@@ -65,6 +86,7 @@ class KeyboardSwipeIntegrationTest {
             when (value) {
                 is String -> edit.putString(name, value)
                 is Boolean -> edit.putBoolean(name, value)
+                is Float -> edit.putFloat(name, value)
                 else -> edit.remove(name)
             }
         } }.commit()
@@ -158,6 +180,10 @@ class KeyboardSwipeIntegrationTest {
     }
 
     @Test fun deliberateHorizontalQwertyGestureStillMovesTheCursor() {
+        // 横滑移光标是五选一里的 CURSOR，和角标滑动不能在同一键盘同时选：这条单独切过去。
+        // cursor_gesture_mode 一并写 KEYBOARD，和选择一致，免得 reconcile 把 CURSOR 关回去。
+        prefs.edit().putString("key_slide_chinese_letters", "CURSOR")
+            .putString("cursor_gesture_mode", "KEYBOARD").commit()
         show(); activate(layouts.first())
         val start = startOf(layouts.first())
         rule.onNodeWithTag("swipe-host").performTouchInput {
@@ -192,12 +218,12 @@ class KeyboardSwipeIntegrationTest {
         rule.onNodeWithTag("swipe-host").performTouchInput { down(start) }
         rule.mainClock.advanceTimeBy(450L)
         rule.onNodeWithTag("key-choice-popup").assertIsDisplayed()
-        val popup = rule.onNodeWithTag("key-choice-popup").fetchSemanticsNode()
-        val host = rule.onNodeWithTag("swipe-host").fetchSemanticsNode()
-        val upperChoice = popup.positionOnScreen + Offset(popup.size.width * .8f, popup.size.height * .3f) - host.positionOnScreen
         rule.runOnIdle { assertTrue(commits.isEmpty()) }
-        // Continue the original down on the keyboard's owner even though the popup is a new window.
-        rule.onNodeWithTag("swipe-host").performTouchInput { moveTo(upperChoice); up() }
+        // 11-24 菜单改版：默认项 Q 锚在手指下、每格约 34dp，不再是旧的「弹窗右侧 80% 处选大写」。
+        // 横挪一格再挪回锚点松手，仍是同一根手指的原始触摸流，松手只提交一次大写。
+        rule.onNodeWithTag("swipe-host").performTouchInput {
+            moveTo(start + Offset(40f, 0f)); moveTo(start); up()
+        }
         rule.runOnIdle { assertEquals(listOf("literal:Q"), commits); assertTrue(cursorMoves.isEmpty()) }
         // Release already cleared the bubble state; with the clock paused, removing the popup needs one frame.
         rule.mainClock.advanceTimeByFrame()
