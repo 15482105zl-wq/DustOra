@@ -20,6 +20,8 @@ object BuiltinModelCatalog {
     const val JAPANESE_DICTIONARY = "japanese-dictionary"
     const val JAPANESE_ENGINE = "japanese-engine"
     /** 智能整理语言模型（Qwen3-0.6B GGUF Q4_K_M）。推理在 :inference 进程跑，见 TidyLlmEngine。 */
+    /** 只听拿手机的人（VoxLock int8 目标说话人隔离）。约 74 MiB，只按需下载，不进安装包。 */
+    const val VOXLOCK_MODEL = "voxlock-int8"
     const val TIDY_MODEL = "tidy-qwen3-0.6b"
     const val TIDY_MODEL_FILE = "Qwen3-0.6B-Q4_K_M.gguf"
 
@@ -138,6 +140,16 @@ object BuiltinModelCatalog {
                     // 钉住新文件的哈希和大小；ModelScope 镜像里还是旧文件，留作备用。
                     ModelFile("3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx", "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx", "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25", 28281139L,
                         mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx")),
+                )))),
+        // 只听拿手机的人：VoxLock 1.2.0 int8（arbazsiddiqui/voxlock，Apache-2.0），
+        // sherpa-onnx 2.0.1 起内置 offline/online 隔离；本应用走 offline 无样本
+        // （自动选最响 3 秒当目标，不预录声纹）。两文件合计 77,585,672 字节，
+        // sha256 按上游 sherpa-onnx-models-v2 Release 文件实算核对。只按需下载。
+        ModelInfo(VOXLOCK_MODEL, "只听拿手机的人 · VoxLock", "旁边有人说话或放着电影时，只输入离手机最近、声音最大的人。", ModelCategory.SPEAKER,
+            versions = listOf(ModelVersion(version = "1.2.0-int8", size = "约 74 MB",
+                files = listOf(
+                    ModelFile("voxlock_enroll.onnx", "https://github.com/arbazsiddiqui/voxlock/releases/download/sherpa-onnx-models-v2/voxlock_enroll.onnx", "850ed19ec52ff80421e4746b0028647f36ffba4997ab776b5180c49bd948f41e", 21024406L),
+                    ModelFile("voxlock_chunk_int8.onnx", "https://github.com/arbazsiddiqui/voxlock/releases/download/sherpa-onnx-models-v2/voxlock_chunk_int8.onnx", "2d1716a0df324188ec43e134ec72ba22d8ae13a7f2ce3a976a81113db844a65a", 56561266L),
                 )))),
         // 2026-11-03 起不再提供下载：中文边说边出字用 Paraformer，定稿用 SenseVoice / X-ASR（效果更好）。
         // 已经下载、正在用的照旧能用；条目留着，模型管理里可以删。

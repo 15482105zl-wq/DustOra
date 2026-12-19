@@ -7,7 +7,7 @@ import java.io.File
 /** 0.25 s; X-ASR fails below 1440 samples (see [SherpaSpeechEngine.createXasr]). */
 private const val XASR_MIN_SAMPLES = 4000
 
-/** Official sherpa-onnx 1.13.8, matching ASRInput. Each recognizer has one owning worker. */
+/** Official sherpa-onnx 2.0.4 (1.13.8 升上来，为 VoxLock 隔离；历史实测数字仍是 1.13.8 的）。Each recognizer has one owning worker. */
 internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManager.Selection) : LocalSpeechEngine {
     private val appContext: Context = context.applicationContext ?: context
     private val filesDir: File = context.filesDir

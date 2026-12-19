@@ -4,7 +4,7 @@ import java.util.zip.ZipOutputStream
 import java.util.zip.ZipEntry
 
 // Match ASRInput's runtime. Static ORT avoids replacing the IME/handwriting runtime.
-val speechAar = layout.buildDirectory.file("speech-runtime/sherpa-onnx-1.13.8.aar")
+val speechAar = layout.buildDirectory.file("speech-runtime/sherpa-onnx-2.0.4.aar")
 val speechAssets = layout.buildDirectory.dir("generated/speech-assets")
 val prepareSpeechRuntime = tasks.register("prepareSpeechRuntime") {
     outputs.file(speechAar)
@@ -22,8 +22,10 @@ val prepareSpeechRuntime = tasks.register("prepareSpeechRuntime") {
             check(digest() == sha) { "Speech dependency checksum mismatch: ${file.name}" }
         }
         val source = layout.buildDirectory.file("speech-runtime/original.aar").get().asFile
-        fetch("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar",
-            source, "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471")
+        // 2.0.4（2026-12-09）：VoxLock 目标说话人隔离 2.0.1 起才有（只听拿手机的人），
+        // 1.13.8 没有，故升大版本。sha256 按官方 Release 文件实算核对。
+        fetch("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar",
+            source, "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087")
         ZipInputStream(source.inputStream()).use { input ->
             ZipOutputStream(speechAar.get().asFile.outputStream()).use { output ->
                 var entry = input.nextEntry

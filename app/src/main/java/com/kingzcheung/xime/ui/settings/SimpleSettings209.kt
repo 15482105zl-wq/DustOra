@@ -421,7 +421,9 @@ private fun VerificationCodeSimpleRow() {
 }
 
 /**
- * 语音页：高准确模式、常说的词、标点、说完即发、整理、屏蔽外放音、蓝牙耳机麦克风。
+ * 语音页：高准确模式、只听拿手机的人、常说的词、标点、说完即发、整理、屏蔽外放音、蓝牙耳机麦克风。
+ * 只听拿手机的人默认关；没下载时开开关先提示下载约 74MB，下载好再开。开启后说话时
+ * 不边说边出字，停顿或说完才出；说满约 3 秒才生效，太短的一句可能混入旁人声音。
  * 高准确 = 中文说完后用 X-ASR 再认一遍；没下载时开开关先提示下载约 136MB，
  * 下载好默认启用，用户自己选过识别方式的不改。整理默认关，行下可直接下载
  * Qwen3-0.6B 智能整理语言模型（约397MB）；下载后本地模型整理，超时回退规则版。
@@ -436,6 +438,9 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
     var finalizer by remember { mutableStateOf(SettingsPreferences.getSttWholeFinalizer(context)) }
     var wholeSentence by remember { mutableStateOf(SettingsPreferences.isSttWholeSentence(context)) }
     var confirmingDownload by remember { mutableStateOf(false) }
+    var speakerIsolation by remember { mutableStateOf(SettingsPreferences.isSttSpeakerIsolation(context)) }
+    var voxlockReady by remember { mutableStateOf<Boolean?>(null) }
+    var confirmingVoxlockDownload by remember { mutableStateOf(false) }
     var editingWords by remember { mutableStateOf(false) }
     var punctuationOpen by remember { mutableStateOf(false) }
     val voiceFocus = SettingsSearchFocus.request
@@ -490,6 +495,21 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                 .getOrDefault(false)
         }
     }
+    // 只听拿手机的人的模型下没下好：下载状态一变就重查（只查文件大小，不哈希整文件）。
+    LaunchedEffect(downloads) {
+        val ready = withContext(Dispatchers.IO) {
+            runCatching { ModelManager.isModelDownloaded(context, BuiltinModelCatalog.VOXLOCK_MODEL) }
+                .getOrDefault(false)
+        }
+        voxlockReady = ready
+    }
+    val voxlockDownloadState = downloads[BuiltinModelCatalog.VOXLOCK_MODEL]
+    val voxlockDownloading = voxlockDownloadState is ModelDownloadState.Downloading
+    val speakerIsolationSubtitle = when {
+        voxlockDownloading -> "正在下载 ${((voxlockDownloadState as ModelDownloadState.Downloading).progress * 100).toInt()}%"
+        voxlockReady == false -> "旁边有人说话或放着电影时，只输入离手机最近、声音最大的人。需下载约 74MB，建议 Wi-Fi"
+        else -> "旁边有人说话或放着电影时，只输入离手机最近、声音最大的人。开启后停顿或说完才出字；说满约 3 秒才生效，太短的一句可能混入旁人声音"
+    }
     val tidyDownloadState = downloads[BuiltinModelCatalog.TIDY_MODEL]
     val downloadState = downloads[SpeechModelCatalog.XASR]
     val downloading = downloadState is ModelDownloadState.Downloading
@@ -512,6 +532,19 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                 if (!checked) applyHighAccuracy(false)
                 else if (xasrReady == true) applyHighAccuracy(true)
                 else confirmingDownload = true
+            }
+            SimpleDivider()
+            SimpleToggleRow(
+                "只听拿手机的人", subtitle = speakerIsolationSubtitle,
+                checked = speakerIsolation && voxlockReady == true, anchor = "只听拿手机的人",
+            ) { checked ->
+                if (!checked) {
+                    speakerIsolation = false
+                    SettingsPreferences.setSttSpeakerIsolation(context, false)
+                } else if (voxlockReady == true) {
+                    speakerIsolation = true
+                    SettingsPreferences.setSttSpeakerIsolation(context, true)
+                } else confirmingVoxlockDownload = true
             }
             SimpleDivider()
             SimpleRow("常说的词", subtitle = "人名、店名写进去，说的时候更容易认对。只收 2 到 6 个汉字", anchor = "常说的词") { editingWords = true }
@@ -660,6 +693,22 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
         },
         dismissButton = {
             TextButton(onClick = { confirmingDownload = false }) { Text("取消") }
+        },
+    )
+    if (confirmingVoxlockDownload) AlertDialog(
+        onDismissRequest = { confirmingVoxlockDownload = false },
+        title = { Text("只听拿手机的人") },
+        text = { Text("需下载约 74MB，建议 Wi-Fi。下载后回到这里打开。开启后说话时不边说边出字，停顿或说完才出；说满约 3 秒才生效，太短的一句可能混入旁人声音。") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmingVoxlockDownload = false
+                ModelManager.getModel(BuiltinModelCatalog.VOXLOCK_MODEL)?.let {
+                    ModelManager.downloadModelInBackground(context, it)
+                }
+            }) { Text("下载") }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmingVoxlockDownload = false }) { Text("取消") }
         },
     )
     if (confirmingTidyDownload) AlertDialog(

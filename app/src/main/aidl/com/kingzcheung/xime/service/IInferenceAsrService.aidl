@@ -30,6 +30,8 @@ interface IInferenceAsrService {
     oneway void setIdleLadder(int refinerIdleSeconds, int engineIdleSeconds);
     /** 整句定稿：SenseVoice 在真停顿或结束时校正一整句，不再每 6 秒切一次。 */
     oneway void setWholeSentenceFinal(boolean enabled);
+    /** 只听拿手机的人：定稿前 VoxLock offline 无样本隔离；下一次录音开始时生效。 */
+    oneway void setSpeakerIsolation(boolean enabled);
     /** 键盘收起：系统缺内存时卸掉空闲的语音模型（常驻设置也卸），见 AsrMemoryPressure。 */
     oneway void onKeyboardHidden();
     /** 设置 › 存储空间 点「释放」：没在说话、字幕没开时立刻卸掉全部语音模型；卸了返回 true。 */

@@ -145,6 +145,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("深浅色", "$main › 皮肤", SettingsRoutes.Theme, "深色 浅色 夜间 跟随系统 显示模式 暗色 黑色 白色 明暗 日间 深色模式 浅色模式 暗黑模式 夜间模式 dark mode light mode"),
         SettingsSearchEntry("候选字号", "$main › 皮肤", SettingsRoutes.SimpleSkin, "候选 字号 大小 候选字大小"),
         SettingsSearchEntry("高准确模式", speech, SettingsRoutes.SimpleVoice, "高准确 准确 识别 X-ASR 下载 136MB"),
+        SettingsSearchEntry("只听拿手机的人", speech, SettingsRoutes.SimpleVoice, "只听拿手机的人 声纹 隔离 旁边人 电影 串字 VoxLock 下载 74MB"),
         SettingsSearchEntry("常说的词", speech, SettingsRoutes.SimpleVoice, "常说的词 热词 人名 地名 专有名词"),
         SettingsSearchEntry("标点", speech, SettingsRoutes.SimpleVoice, "标点 逗号 句号 语音标点"),
         SettingsSearchEntry("智能整理", speech, SettingsRoutes.SimpleVoice, "智能整理 整理 整理一下 口水词 撤回修改 语音整理 整理模型 Qwen Qwen3 语言模型 下载"),

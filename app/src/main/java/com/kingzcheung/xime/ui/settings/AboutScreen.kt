@@ -137,6 +137,11 @@ object AppInfo {
             url = "https://github.com/k2-fsa/sherpa-onnx"
         ),
         LicenseItem(
+            name = "VoxLock（只听拿手机的人，目标说话人隔离模型，按需下载）",
+            license = "Apache-2.0",
+            url = "https://github.com/arbazsiddiqui/voxlock"
+        ),
+        LicenseItem(
             name = "X-ASR zh-en（GilgameshWind，高准确模式模型，sherpa-onnx 导出）",
             license = "Apache-2.0",
             url = "https://huggingface.co/GilgameshWind/X-ASR-zh-en"

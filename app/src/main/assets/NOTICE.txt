@@ -70,9 +70,10 @@ Translation runs on the device; no text is sent anywhere.
 Offline speech recognition runtime and models
 ================================================================================
 
-sherpa-onnx 1.13.8 (k2-fsa), Apache-2.0: https://github.com/k2-fsa/sherpa-onnx
+sherpa-onnx 2.0.4 (k2-fsa), Apache-2.0: https://github.com/k2-fsa/sherpa-onnx
 Full license text: licenses/sherpa-onnx-Apache-2.0.txt. Used for on-device speech
-recognition, voice activity detection and speaker embeddings (caption mode).
+recognition, voice activity detection, speaker embeddings (caption mode) and
+target-speaker voice isolation (VoxLock, below).
 Silero VAD (snakers4/silero-vad), MIT: licenses/silero-vad-MIT.txt.
 
 Models are downloaded on first use, or bundled in the offline edition only:
@@ -87,6 +88,12 @@ Models are downloaded on first use, or bundled in the offline edition only:
 - 3D-Speaker CAM++ speaker embedding zh-cn 16k-common (Alibaba 3D-Speaker), Apache-2.0;
   ONNX export published by sherpa-onnx. Used only to tell speakers apart in caption mode;
   voiceprints stay on the device.
+- VoxLock 1.2.0 target-speaker voice isolation, int8 ONNX models
+  (arbazsiddiqui/voxlock), Apache-2.0: https://github.com/arbazsiddiqui/voxlock
+  Full license text: licenses/sherpa-onnx-Apache-2.0.txt (Apache License 2.0).
+  Downloaded on request (about 74 MB), not bundled. Used only for the optional
+  "only listen to the person holding the phone" dictation mode; no voiceprint
+  is enrolled or stored, the target speaker is picked from each recording.
 - Qwen3-ASR-0.6B (Alibaba Cloud Qwen team), Apache License 2.0:
   https://huggingface.co/Qwen/Qwen3-ASR-0.6B
   The app downloads the sherpa-onnx (k2-fsa) ONNX int8 export of that model

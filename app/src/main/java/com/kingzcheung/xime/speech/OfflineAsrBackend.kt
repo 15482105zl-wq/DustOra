@@ -182,9 +182,12 @@ class OfflineAsrBackend(
             // 定稿模型只查一遍调度表（要看模型文件在不在），整句定稿开没开和发给 :asr 的定稿模型都用它。
             val finalizer = SettingsPreferences.getSttWholeFinalizer(context)
             val wholeSentence = SettingsPreferences.isSttWholeSentence(context, finalizer)
-            finishTimeoutMs = if (SpeechModelCatalog.isJapaneseZipformer(selection.mode))
+            val speakerIsolation = SettingsPreferences.isSttSpeakerIsolation(context)
+            finishTimeoutMs = (if (SpeechModelCatalog.isJapaneseZipformer(selection.mode))
                 JapaneseZipformerDecoding.backendTimeoutMs
-                else if (wholeSentence) WHOLE_SENTENCE_DECODE_TIMEOUT_MS + WHOLE_SESSION_BUDGET_MS + 3000L else 8000L
+                else if (wholeSentence) WHOLE_SENTENCE_DECODE_TIMEOUT_MS + WHOLE_SESSION_BUDGET_MS + 3000L else 8000L) +
+                // 隔离定稿（整段隔离 + 最后一句保险定稿）单独留一份余量，免得收尾先超时。
+                if (speakerIsolation) ISOLATION_FINISH_ALLOWANCE_MS else 0L
             // 每次会话开始都重新 startAsr：服务端会重置语音会话并重设回调，
             // 否则 preload 预热时 stop() 清空的 callback 会导致 partial 结果丢失
             runBlocking {
@@ -196,6 +199,7 @@ class OfflineAsrBackend(
                 client.setSaveTuningAudio(SettingsPreferences.isSttDebugRecord(context))
                 client.setWholeSentenceFinal(wholeSentence)
                 client.setWholeSentenceFinalizer(finalizer)
+                client.setSpeakerIsolation(speakerIsolation)
                 client.startAsr(selection.mode, asrCallback, language).also { if (!it) problem = client.startProblem }
             }
         } catch (e: InterruptedException) {

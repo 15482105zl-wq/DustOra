@@ -158,6 +158,7 @@ object SettingsPreferences {
     const val KEY_STT_ENGINE_IDLE_MINUTES = "stt_engine_idle_minutes"
     const val KEY_STT_DEBUG_RECORD = "stt_debug_record"
     const val KEY_STT_WHOLE_SENTENCE = "stt_whole_sentence"
+    const val KEY_STT_SPEAKER_ISOLATION = "stt_speaker_isolation"
     const val KEY_STT_AUTO_PUNCTUATION = "stt_auto_punctuation"
     const val KEY_STT_PUNCTUATION_COMMA = "stt_punctuation_comma"
     const val KEY_STT_PUNCTUATION_PERIOD = "stt_punctuation_period"
@@ -1517,6 +1518,17 @@ object SettingsPreferences {
 
     fun setSttWholeSentence(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_STT_WHOLE_SENTENCE, enabled).apply()
+    }
+
+    /**
+     * 只听拿手机的人（VoxLock 真分离声纹）：默认关。开启后录音全程缓冲、压住预览，
+     * 停顿或说完定稿前整段隔离再识别；模型约 74 MB 按需下载，没下载时语音页先确认下载。
+     */
+    fun isSttSpeakerIsolation(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_STT_SPEAKER_ISOLATION, false)
+
+    fun setSttSpeakerIsolation(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_STT_SPEAKER_ISOLATION, enabled).apply()
     }
 
     /** 整句定稿用哪个模型：调度器按已下载的模型和实测定（[com.kingzcheung.xime.speech.AsrModelManager.plannedFinalizer]），不再手选。 */

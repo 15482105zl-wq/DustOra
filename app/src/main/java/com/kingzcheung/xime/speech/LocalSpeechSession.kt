@@ -135,6 +135,12 @@ internal class LocalSpeechSession(
      * 还停着就照旧马上改，停下来核对名字的人能看到改好的字。
      */
     private val holdLateCorrections: Boolean = false,
+    /**
+     * 只听拿手机的人（[SpeakerIsolator]，VoxLock offline 无样本）：录音全程缓冲、压住预览，
+     * 停顿/结束定稿前整段隔离再识别，失败/超时回退原音频。null = 关，和以前完全一样。
+     * 只有有离线定稿（第二遍或纯离线模型）时才生效：纯流式没有定稿可隔离，预览照常出。
+     */
+    private val isolator: SpeakerIsolator? = null,
 ) : ResidentSession {
     // SenseVoice alone (no streaming or rolling preview, e.g. the 完整版 without Paraformer) keeps punctuation and gets
     // the same end-of-input re-read; its segments stay at the engine's 6 s so text still appears while speaking.
@@ -144,6 +150,9 @@ internal class LocalSpeechSession(
      * 整句定稿时保留模型标点，但不保留停顿处的：第二遍只听到这一段，段尾总会补一个标点，说话停一下就是一个逗号、句号。
      * 说话中只显示段内的标点，结束时整段重识别按整句的意思重新加。
      */
+    private val isolationActive = isolator != null && (engine.hasRefinement || !engine.isStreaming)
+    /** 整句定稿或隔离开启时全程缓冲原始音频（隔离要整段音频选参考声、从头隔离）。 */
+    private val buffering = wholeSentenceActive || isolationActive
     private val transcript = SpeechTranscript(keepMarks = wholeSentenceActive, pauseMarks = false)
     private val decodeTimeoutMs = if (wholeSentenceActive) maxOf(engine.decodeTimeoutMs, WHOLE_SENTENCE_DECODE_TIMEOUT_MS)
         else engine.decodeTimeoutMs
@@ -213,7 +222,8 @@ internal class LocalSpeechSession(
             if (engine.isStreaming) {
                 val text = engine.accept(samples)
                 segmenter.charactersPerSecond = cleanSpeechText(text).length / (segmentSamples / 16000f).coerceAtLeast(.5f)
-                publish(id, text)
+                // 隔离开启时预览听的是未隔离音频，旁边人的话会先上屏：压住不显示，停顿定稿才出字。
+                if (!isolationActive) publish(id, text)
             } else if (engine.hasRollingPreview) {
                 previewAudio.add(samples)
             }
@@ -224,7 +234,7 @@ internal class LocalSpeechSession(
 
     /** Called after a capture chunk, including all VAD pre-roll; no timer or minimum audio window. */
     private fun previewLatestAudio() {
-        if (!engine.hasRollingPreview || previewAudio.isEmpty() || !previewBusy.compareAndSet(false, true)) return
+        if (isolationActive || !engine.hasRollingPreview || previewAudio.isEmpty() || !previewBusy.compareAndSet(false, true)) return
         val snapshot = FloatArray(segmentSamples)
         var offset = 0
         previewAudio.forEach { it.copyInto(snapshot, offset); offset += it.size }
@@ -259,7 +269,7 @@ internal class LocalSpeechSession(
             try {
                 audio.execute {
                     if (!abandoned.get() && !failed.get()) try {
-                        if (wholeSentenceActive && !sessionOverflow) {
+                        if (buffering && !sessionOverflow) {
                             if (sessionSamples + samples.size > WHOLE_SESSION_MAX_SAMPLES) { sessionOverflow = true; sessionAudio.clear() }
                             else { sessionAudio.add(samples); sessionSamples += samples.size; lift.accept(samples) }
                         }
@@ -278,30 +288,43 @@ internal class LocalSpeechSession(
         synchronized(outputLock) { ended[id] = boundary }
         heardSpeech = true
         // The region ends inside the current capture chunk, after at least 1 s of quiet.
-        if (wholeSentenceActive && boundary == SpeechBoundary.PAUSE) sessionPauses.add(sessionSamples)
+        if (buffering && boundary == SpeechBoundary.PAUSE) sessionPauses.add(sessionSamples)
         onRegion(id, samples.size, boundary)
         previewAudio.clear()
         val preview = if (engine.isStreaming) engine.finishStream() else ""
         if (wholeSentenceActive && engine.isStreaming) previewEnds.add(sessionSamples to preview)
-        if (engine.isStreaming) publish(id, preview, boundary, confirmed = !engine.hasRefinement)
+        if (engine.isStreaming && !isolationActive) publish(id, preview, boundary, confirmed = !engine.hasRefinement)
         // 整句定稿: the end-of-input re-read covers the last sentence, so the stop region is not decoded twice
         // (saves up to one 30 s decode of waiting). If the re-read is cancelled or over budget, its preview stays.
         // Without a streaming preview there is nothing to keep, so the stop region is still decoded.
-        if (wholeSentenceActive && engine.isStreaming && boundary == SpeechBoundary.STOP && !sessionOverflow) return
+        // 隔离开启时预览被压住、不能当兜底：最后一句照常隔离定稿，整段重识别成功再覆盖它，
+        // 整段失败/超时也不丢最后一句（代价是结束时多等一次定稿）。
+        if (wholeSentenceActive && engine.isStreaming && boundary == SpeechBoundary.STOP && !sessionOverflow && !isolationActive) return
         if (engine.hasRefinement || !engine.isStreaming) {
             synchronized(outputLock) { pending.add(id) }
-            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(decodeTimeoutMs)
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(
+                decodeTimeoutMs + if (isolationActive) isolationBudgetMs(samples.size) else 0L)
             try {
                 refinement.execute {
                     if (abandoned.get()) return@execute
                     try {
                         check(System.nanoTime() < deadline) { "离线识别积压" }
-                        val fused = if (engine.isStreaming && engine.lockedChinese && preview.isNotBlank())
-                            engine.refineAgainst(samples, preview, wholeSentenceActive) else null
-                        val refined = fused ?: if (wholeSentenceActive) engine.refinePunctuated(samples) else engine.refine(samples)
-                        val second = keepChinese(preview, refined, engine.lockedChinese)
-                        val text = if (engine.isStreaming && secondPassLostText(preview, second)) preview else second
-                        check(System.nanoTime() < deadline) { "离线识别超时" }
+                        // 定稿前隔离；失败/超时/输出异常回退原音频（isolateOrOriginal），绝不丢字。
+                        // 只记走了哪条路和耗时，不记文字。
+                        val audio = if (isolationActive) {
+                            val iso = isolateOrOriginal(isolator, samples)
+                            android.util.Log.i("CyIME-AsrTiming", "isolation region outcome=${iso.outcome} " +
+                                "elapsedMs=${iso.elapsedMs} audio=${samples.size / 16000}s")
+                            iso.samples
+                        } else samples
+                        // 隔离时不和未隔离预览逐处融合、也不拿预览兜底：预览里可能有旁边人的话。
+                        val fused = if (!isolationActive && engine.isStreaming && engine.lockedChinese && preview.isNotBlank())
+                            engine.refineAgainst(audio, preview, wholeSentenceActive) else null
+                        val refined = fused ?: if (wholeSentenceActive) engine.refinePunctuated(audio) else engine.refine(audio)
+                        val second = keepChinese(if (isolationActive) "" else preview, refined, engine.lockedChinese)
+                        val text = if (!isolationActive && engine.isStreaming && secondPassLostText(preview, second)) preview else second
+                        // 隔离慢不该把已经认出的字丢掉：隔离开启时超时也照常给字。
+                        if (!isolationActive) check(System.nanoTime() < deadline) { "离线识别超时" }
                         synchronized(outputLock) {
                             pending.remove(id)
                             if (holdLateCorrections && engine.isStreaming && latestRegion > id && !abandoned.get()) {
@@ -346,7 +369,10 @@ internal class LocalSpeechSession(
         }
     }
 
-    override fun finish(): String = finish(decodeTimeoutMs + 2000 + if (wholeSentenceActive) wholeSessionBudgetMs else 0)
+    override fun finish(): String = finish(decodeTimeoutMs + 2000 +
+        (if (wholeSentenceActive) wholeSessionBudgetMs else 0) +
+        // 隔离的整段/最后一句定稿预算单列，免得收尾先超时把字丢了。
+        (if (isolationActive) ISOLATION_FINISH_ALLOWANCE_MS else 0))
 
     /**
      * 整句定稿的最后一步：整次输入的原始音频按停顿切成 ≤28 s 的块交给 SenseVoice。只在按停顿定稿都已
@@ -365,14 +391,22 @@ internal class LocalSpeechSession(
         val pcm = FloatArray(sessionSamples)
         var offset = 0
         sessionAudio.forEach { it.copyInto(pcm, offset); offset += it.size }
+        // 整段先隔离再切块识别：参考声按整次输入选（最响 3 秒），从头隔离；
+        // 失败/超时回退原始整段。隔离耗时不占整段重识别预算，两个预算分开算。
+        val audio = if (isolationActive) {
+            val iso = isolateOrOriginal(isolator, pcm)
+            android.util.Log.i("CyIME-AsrTiming", "isolation whole outcome=${iso.outcome} " +
+                "elapsedMs=${iso.elapsedMs} audio=${sessionSamples / 16000}s")
+            iso.samples
+        } else pcm
         val budgetEnd = minOf(deadline, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wholeSessionBudgetMs))
         val whole = SpeechTranscript(keepMarks = true)
         var id = 0L
-        val canFuse = engine.isStreaming && engine.lockedChinese
+        val canFuse = !isolationActive && engine.isStreaming && engine.lockedChinese
         for ((start, end) in wholeSessionChunks(sessionSamples, sessionPauses)) {
             if (abandoned.get() || failed.get() || System.nanoTime() > budgetEnd)
                 return skip(if (System.nanoTime() > budgetEnd) "over-budget(${sessionSamples / 16000}s audio)" else "cancelled")
-            val chunk = pcm.copyOfRange(start, end)
+            val chunk = audio.copyOfRange(minOf(start, audio.size), minOf(end, audio.size))
             val chunkFirst = if (canFuse) previewFor(start, end) else ""
             val fused = if (chunkFirst.isNotBlank()) engine.refineAgainst(chunk, chunkFirst, punctuated = true) else null
             val part = fused ?: engine.refinePunctuated(chunk)
@@ -384,7 +418,8 @@ internal class LocalSpeechSession(
         val shown = synchronized(outputLock) { transcript.text() }
         val merged = whole.text()
         // 整段重识别的字数不到已显示的一半（噪音里常见）：保留按停顿定稿和预览的文字。
-        if (secondPassLostText(shown, merged)) return skip("lost-text")
+        // 隔离开启时已显示的可能混着旁边人的话（短段没隔离成），不拿它拦整段隔离结果。
+        if (!isolationActive && secondPassLostText(shown, merged)) return skip("lost-text")
         if (merged.isEmpty()) return skip("empty")
         // VAD 没听到、只靠响度放行时，只认出一个字（敲桌、咳嗽上编出的「我。」）不算数。
         if (loudWithoutVad && spokenUnits(merged) < 2) return skip("no-speech-short")
@@ -425,7 +460,7 @@ internal class LocalSpeechSession(
         } catch (e: Exception) { wholeOutcome = "error ${e.javaClass.simpleName}"; null } finally { wholeSettled.countDown() }
         // 只记走了哪条路和耗时，不记文字。整句没用上时，最后一句留的是边说边出的预览（离线定稿没跑），平板慢时会这样。
         android.util.Log.i("CyIME-AsrTiming", "finish whole=$wholeSentenceActive outcome=$wholeOutcome " +
-            "audio=${sessionSamples / 16000}s streaming=${engine.isStreaming} refine=${engine.hasRefinement}")
+            "audio=${sessionSamples / 16000}s streaming=${engine.isStreaming} refine=${engine.hasRefinement} isolation=$isolationActive")
         synchronized(outputLock) {
             if (!drained || !refined) {
                 pending.forEach { transcript.update(it, "", ended[it]) }
@@ -462,3 +497,6 @@ internal class LocalSpeechSession(
     }
     override val isIdle: Boolean get() = audio.isTerminated && refinement.isTerminated
 }
+
+/** 隔离开启时收尾多等的预算：整段隔离（至多 60 秒预算）与最后一句保险定稿共用这一份余量。 */
+internal const val ISOLATION_FINISH_ALLOWANCE_MS = 60_000L

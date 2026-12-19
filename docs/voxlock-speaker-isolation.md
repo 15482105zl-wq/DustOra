@@ -127,3 +127,27 @@
   在这三样齐之前把未验证的引擎升级 + 74 MiB 模型塞进听写链路，不安全。
 - 未解决：短句（<3 秒）隔离、电影声大过人声时选错目标、预览压制与边说边出字的取舍、
   隔离后音频对 SenseVoice/X-ASR 字错率的影响（隔离可能伤目标声，需 A/B）。
+
+## 落地状态（2026-12-19，boss 已批准做进去）
+
+已按上面定版路线实现（未推送）：
+
+- 引擎升 sherpa-onnx 2.0.4 static-link AAR（sha256 0a8a733a…，按官方 Release
+  文件实算），保留 x86 去重打包逻辑。
+- 模型目录加 `voxlock-int8`（enroll 21,024,406 字节 sha256 850ed19e… +
+  chunk_int8 56,561,266 字节 sha256 2d1716a0…，合计约 74 MiB，Category=SPEAKER），
+  按需下载，不进安装包、不进完整版内置清单。
+- 语音设置现有样式加「只听拿手机的人」开关，默认关；没下载先确认下载约 74MB；
+  说明写清停顿/说完才出字、说满约 3 秒才生效、太短可能混入旁人声音。
+- 通路：SettingsPreferences → OfflineAsrBackend.start() 同步 →
+  AIDL `setSpeakerIsolation` → AsrInferenceService 懒加载 VoxLock 隔离器
+  （空闲随语音模型阶梯释放）→ LocalSpeechSession。
+- LocalSpeechSession：隔离开启强制全程缓冲、压预览（含滚动预览）、
+  停顿/结束定稿前 offline 无样本隔离、整段重识别前整段隔离再切块、
+  不和未隔离预览融合/兜底、最后一句保险定稿；失败/超时/异常/输出异常
+  一律回退原音频；日志只记 outcome 与耗时，不记文字。
+- NOTICE 与关于页补 VoxLock Apache-2.0；单测 SpeakerIsolationTest 覆盖
+  回退、短句、超时、压预览、隔离音频进定稿、关开关行为不变。
+
+待验：本地编译/单测、真机（旁边人同时说话、电影同时响、换人拿手机、短句、
+电影声大过人声、长句结束等待、发热/耗电、原有听写/字幕不回退）。
