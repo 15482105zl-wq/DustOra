@@ -793,7 +793,7 @@ internal fun SetupMoreContent(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if (MoreExtra.COMMON_WORDS in SetupMore.shownExtras(facts)) {
+                        if (MoreExtra.COMMON_WORDS in SetupMore.shown(facts)) {
                             GuideDivider()
                             Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).testTag("setup-more-open:common-words")
                                 .clickable(role = Role.Button) { commonWordsOpen = true }.padding(20.dp),
@@ -927,5 +927,5 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
         Triple(true, "自动加标点", "保留识别模型加上的标点"),
     ), answers.autoPunctuation, "setup-more-punctuation") { onAnswers(answers.copy(autoPunctuation = it)) }
 
-    if (MoreExtra.SMART_TIDY in SetupMore.shownExtras(facts)) SetupSmartTidyQuestion()
+    if (MoreExtra.SMART_TIDY in SetupMore.shown(facts)) SetupSmartTidyQuestion()
 }

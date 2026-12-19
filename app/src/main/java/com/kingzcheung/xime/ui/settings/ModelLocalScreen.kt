@@ -162,7 +162,7 @@ fun ModelLocalContent(
             }
             item(key = "models") {
                 SettingsSection(title = "已安装模型(${localModels.size + if (builtinOcr) 1 else 0})") {
-                    if (builtinOcr) BuiltinOcrModelRow()
+                    if (builtinOcr) BuiltinOcrModelRow(checkState = uiState.checkState)
                     localModels.forEachIndexed { index, item ->
                         if (builtinOcr || index > 0) ModelRowDivider()
                         ModelLocalRow(item = item, autoUpdate = autoUpdate, checkState = uiState.checkState, onUpdate = { viewModel.downloadModel(item.model.id) }, onDelete = { pendingDelete = item })
@@ -441,19 +441,69 @@ private fun ModelImportSection(
     }
 }
 
-/** 内置 OCR 与下载的模型用同一种行样式，只是没有删除按钮。 */
+/** 模型行状态标签的文字：检查中/检查失败/有新版本/最新，失败时绝不写最新。 */
+internal fun modelStatusLabel(
+    checkState: com.kingzcheung.xime.viewmodel.ModelCheckState,
+    hasUpdate: Boolean,
+): String = when {
+    checkState is com.kingzcheung.xime.viewmodel.ModelCheckState.Checking -> "检查中"
+    checkState is com.kingzcheung.xime.viewmodel.ModelCheckState.Failed -> "检查失败"
+    hasUpdate -> "有新版本"
+    else -> "最新"
+}
+
+/**
+ * 内置拍照识别与下载的模型用同一种行样式，只是没有删除按钮。
+ * 大小是安装包里三份文件的真实大小（读不到时用目录登记大小），日期是这个安装包的更新日期
+ * （模型随包来，包更新它就更新），状态和别的行一样走检查状态标签。
+ */
 @Composable
-private fun BuiltinOcrModelRow() {
+internal fun BuiltinOcrModelRow(
+    checkState: com.kingzcheung.xime.viewmodel.ModelCheckState =
+        com.kingzcheung.xime.viewmodel.ModelCheckState.Idle,
+) {
+    val context = LocalContext.current
+    val model = com.kingzcheung.xime.model.ModelManager
+        .getModel(com.kingzcheung.xime.model.BuiltinModelCatalog.OCR_MODEL)
+    val detail = remember(context) {
+        val catalogBytes = model?.resolvedVersion()?.files?.sumOf { it.sizeBytes } ?: 0L
+        val assetBytes = runCatching {
+            listOf(
+                com.kingzcheung.xime.ocr.OcrModelFiles.DETECTION,
+                com.kingzcheung.xime.ocr.OcrModelFiles.RECOGNITION,
+                com.kingzcheung.xime.ocr.OcrModelFiles.CHARACTERS,
+            ).sumOf { name ->
+                context.assets.openFd("ocr/ppocr-v5/$name").use { it.declaredLength }
+            }
+        }.getOrDefault(0L)
+        val bytes = if (assetBytes > 0) assetBytes else catalogBytes
+        val dateMs = runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (info.lastUpdateTime > 0) info.lastUpdateTime else info.firstInstallTime
+        }.getOrDefault(0L)
+        buildString {
+            if (bytes > 0) append(modelFormatSize(bytes))
+            if (dateMs > 0) {
+                if (isNotEmpty()) append(" · ")
+                append(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
+                    .format(java.util.Date(dateMs)))
+            }
+            if (isNotEmpty()) append(" · ")
+            append("中文、英文 · 完整版内置，无需下载")
+        }
+    }
     ModelRow(
-        name = "拍照识别模型",
-        tag = "文字识别",
-        detail = "中文、英文 · 完整版内置，无需下载",
+        name = model?.name ?: "拍照识别模型",
+        tag = model?.let(::modelPlainCategoryLabel) ?: "拍照识别",
+        status = modelStatusLabel(checkState, hasUpdate = false),
+        statusTag = "model-status:builtin-ocr",
+        detail = detail,
         modifier = Modifier.testTag("builtin-ocr-model"),
     )
 }
 
 @Composable
-private fun ModelLocalRow(
+internal fun ModelLocalRow(
     item: ModelItemState,
     autoUpdate: Boolean,
     checkState: com.kingzcheung.xime.viewmodel.ModelCheckState =
@@ -472,23 +522,21 @@ private fun ModelLocalRow(
     val dateText = releaseDate ?: item.installedAtMs.takeIf { it > 0 }?.let {
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA).format(java.util.Date(it))
     }
-    val status = when {
-        checkState is com.kingzcheung.xime.viewmodel.ModelCheckState.Checking -> "检查中"
-        checkState is com.kingzcheung.xime.viewmodel.ModelCheckState.Failed -> "检查失败"
-        item.hasUpdate -> "有新版本"
-        else -> "最新"
-    }
+    // 状态走标签 chip（B2），详情行只留大小、日期和补充说明，不再把状态混在文字里。
     val detail = buildString {
         if (item.diskSize > 0) append(modelFormatSize(item.diskSize))
         dateText?.let { if (isNotEmpty()) append(" · "); append(it) }
-        if (isNotEmpty()) append(" · ")
-        append(status)
-        updateNote?.let { append(" · $it") }
-        if (keeps) append(" · 必须留一档，可下载别的档替换")
+        updateNote?.let { if (isNotEmpty()) append(" · "); append(it) }
+        if (keeps) {
+            if (isNotEmpty()) append(" · ")
+            append("必须留一档，可下载别的档替换")
+        }
     }
     ModelRow(
         name = item.model.name,
         tag = modelPlainCategoryLabel(item.model),
+        status = modelStatusLabel(checkState, item.hasUpdate),
+        statusTag = "model-status:${item.model.id}",
         detail = detail,
     ) {
         if (item.hasUpdate) TextButton(onClick = onUpdate,
@@ -510,7 +558,9 @@ private fun UnknownFileRow(
     val files = item.unknownFiles.joinToString("、")
     ModelRow(
         name = files,
-        tag = "认不出版本",
+        tag = modelPlainCategoryLabel(item.model),
+        status = "认不出版本",
+        statusTag = "model-status:unknown:${item.model.id}",
         detail = "和「${item.model.name}」同名，挡着它安装",
         modifier = Modifier.testTag("model-unknown-file"),
     ) {
@@ -527,6 +577,9 @@ private fun ModelRow(
     tag: String,
     detail: String,
     modifier: Modifier = Modifier,
+    /** 状态标签 chip（最新/有新版本/检查中/检查失败…）；为空不显示。 */
+    status: String? = null,
+    statusTag: String? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
@@ -546,6 +599,19 @@ private fun ModelRow(
                 )
                 Spacer(Modifier.width(8.dp))
                 TagText(tag, MaterialTheme.colorScheme.primary)
+                if (status != null) {
+                    Spacer(Modifier.width(6.dp))
+                    TagText(
+                        status,
+                        when (status) {
+                            "检查失败", "认不出版本" -> MaterialTheme.colorScheme.error
+                            "有新版本" -> MaterialTheme.colorScheme.tertiary
+                            "检查中" -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        modifier = if (statusTag != null) Modifier.testTag(statusTag) else Modifier,
+                    )
+                }
             }
             if (detail.isNotEmpty()) {
                 Text(detail, style = MaterialTheme.typography.bodySmall,
@@ -574,10 +640,11 @@ private fun ModelRowDivider() {
 
 
 @Composable
-private fun TagText(text: String, color: Color) {
+private fun TagText(text: String, color: Color, modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = color.copy(alpha = 0.12f),
+        modifier = modifier,
     ) {
         Text(
             text,

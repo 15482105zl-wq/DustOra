@@ -42,6 +42,8 @@ internal fun updateFailureAdvice(
     error: Throwable,
     subject: String = "DustOra 的安装包放在 GitHub 上",
     unreachable: String = "GitHub",
+    /** 下载的东西叫什么（安装包/模型）：Wi-Fi 改移动数据时写清会用多少流量。 */
+    itemLabel: String = "安装包",
 ): UpdateFailureAdvice {
     val verb = if (stage == UpdateFailureStage.CHECK) "检查" else "下载"
     val size = sizeBytes.takeIf { it > 0 }?.let { "约 ${(it + 524_288) / 1_048_576} MB" }
@@ -49,7 +51,7 @@ internal fun updateFailureAdvice(
         UpdateNetworkKind.WIFI ->
             "${verb}失败。$subject，国内网络有时连得上、有时连不上，" +
                 "和当时的网络有关，可能不是手机或应用坏了。可以关掉 Wi-Fi 改用移动数据再试" +
-                (if (stage == UpdateFailureStage.DOWNLOAD && size != null) "（安装包$size，会用流量）" else "") +
+                (if (stage == UpdateFailureStage.DOWNLOAD && size != null) "（$itemLabel$size，会用流量）" else "") +
                 "，或者稍后再试。"
         UpdateNetworkKind.CELLULAR ->
             "${verb}失败。$subject，国内网络有时连得上、有时连不上，" +

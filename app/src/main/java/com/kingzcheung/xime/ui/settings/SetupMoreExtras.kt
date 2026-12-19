@@ -10,7 +10,7 @@ import com.kingzcheung.xime.settings.SettingsPreferences
 
 /**
  * 「更多配置」立即生效的两项（B1，单独小文件）：智能整理开/关卡、常说的词跳转行。
- * 显示条件统一登记在 SetupMore.shownExtras；这两项不走 SetupMoreChoices 暂存，
+ * 显示条件统一登记在 SetupMore.shown（只传 facts 的重载）；这两项不走 SetupMoreChoices 暂存，
  * 直接读写语音页同一份设置、打开语音页同一个对话框，点了立即生效。
  */
 @Composable

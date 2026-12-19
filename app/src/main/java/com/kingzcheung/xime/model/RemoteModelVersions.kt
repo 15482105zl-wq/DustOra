@@ -71,14 +71,15 @@ internal object RemoteModelVersions {
         File(context.filesDir, CACHE).takeIf { it.isFile }?.readText()?.let(ModelIndexLoader::parseModelsIndex)
     }.getOrNull().orEmpty()
 
-    /** 联网读一次目录并存下来；刚读过、读不到时返回 null（照旧用手上的）。 */
+    /** 联网读一次目录并存下来；刚读过返回 null（照旧用手上的）；读不到把真实失败抛出去，不吞。 */
     fun refresh(context: Context, force: Boolean = false): List<ModelInfo>? {
         val now = SystemClock.elapsedRealtime()
         if (!force && lastFetch != 0L && now - lastFetch < MIN_INTERVAL_MS) return null
         lastFetch = now
         // 模型目录跟上游（boss 定版），不读本仓库 store/models 那份旧拷贝。
-        val text = ModelIndexLoader.fetchIndexText(com.kingzcheung.xime.settings.UPSTREAM_STORE_BASE_URLS) ?: return null
-        val models = ModelIndexLoader.parseModelsIndex(text).takeIf { it.isNotEmpty() } ?: return null
+        val text = ModelIndexLoader.fetchIndexText(com.kingzcheung.xime.settings.UPSTREAM_STORE_BASE_URLS)
+        val models = ModelIndexLoader.parseModelsIndex(text).takeIf { it.isNotEmpty() }
+            ?: throw java.io.IOException("网上模型目录内容无法解析")
         runCatching {
             val file = File(context.filesDir, CACHE)
             val tmp = File(context.filesDir, "$CACHE.tmp")

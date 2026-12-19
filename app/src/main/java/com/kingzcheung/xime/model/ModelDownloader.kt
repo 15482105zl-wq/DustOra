@@ -50,6 +50,44 @@ internal fun modelFailureText(error: Throwable): String {
     }
 }
 
+/** 这次失败是不是网络类（连不上、超时、被重置、HTTP 错误、限流）：是才给换网络的建议。 */
+internal fun isModelNetworkFailure(error: Throwable): Boolean {
+    val chain = generateSequence(error) { it.cause }.take(8).toList()
+    val text = chain.mapNotNull { it.message }.joinToString(" ")
+    return chain.any {
+        it is java.net.UnknownHostException || it is java.net.SocketException ||
+            it is java.net.SocketTimeoutException || it is java.net.ProtocolException ||
+            it is java.io.EOFException || it is javax.net.ssl.SSLException
+    } || Regex("""HTTP \d{3}""").containsMatchIn(text) ||
+        "Connection reset" in text || "connection reset" in text || "rate-limited" in text
+}
+
+/**
+ * 模型下载失败的用户文案：网络类复用更新失败建议（NetworkFailureAdvice，按当前网络给下一步），
+ * 真实异常原样传给建议生成技术详情，不新造异常把原因丢掉；存储不够、校验不过等非网络失败
+ * 照旧走 [modelFailureText]，不给换网络的建议。
+ */
+internal fun modelDownloadFailureText(
+    kind: com.kingzcheung.xime.update.UpdateNetworkKind,
+    error: Throwable,
+    sizeBytes: Long,
+): String {
+    if (!isModelNetworkFailure(error)) return modelFailureText(error)
+    val advice = com.kingzcheung.xime.update.updateFailureAdvice(
+        kind,
+        com.kingzcheung.xime.update.UpdateFailureStage.DOWNLOAD,
+        sizeBytes,
+        error,
+        subject = "模型要从网上下载",
+        unreachable = "下载服务器",
+        itemLabel = "模型",
+    )
+    return advice.message + (advice.detail?.let { "\n$it" } ?: "")
+}
+
+internal fun modelDownloadFailureText(context: Context, error: Throwable, sizeBytes: Long): String =
+    modelDownloadFailureText(com.kingzcheung.xime.update.updateNetworkKind(context), error, sizeBytes)
+
 /** 下到一半断了：[written] 是这次请求新写进 .part 的字节数，大于 0 说明有进展、值得接着续。 */
 internal class ResumableInterruption(cause: IOException, val written: Long) : IOException(cause.message, cause)
 
@@ -144,7 +182,7 @@ object ModelDownloader {
             throw e
         } catch (e: Exception) {
             FileLogger.e(TAG, "Download failed: ${modelInfo.id}: ${e.message}", e)
-            onProgress(ModelDownloadState.Error(modelFailureText(e)))
+            onProgress(ModelDownloadState.Error(modelDownloadFailureText(context, e, target.files.sumOf { it.sizeBytes })))
         } finally {
             staging.deleteRecursively()
         }

@@ -131,15 +131,28 @@ object ModelManager {
 
     /** 联网读网上模型目录，内置模型有新版本时列出来；读不到时保持原样，内置版本始终离线可用。 */
     /** 返回是否真读到了网上目录（检查失败时为 false，不许报已是最新）。 */
-    suspend fun loadFromRemote(context: Context, force: Boolean = false): Boolean {
-        val remote = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { RemoteModelVersions.refresh(context.applicationContext ?: context, force) }.getOrNull()
-        } ?: return false
+    suspend fun loadFromRemote(context: Context, force: Boolean = false): Boolean =
+        loadFromRemoteResult(context, force).getOrDefault(false)
+
+    /**
+     * 同 [loadFromRemote]，但读不到目录时把真实异常带回来（模型管理检查失败给建议用）；
+     * 成功但为 false 是刚读过被节流、照旧用手上的目录。取消照旧往外抛，不包进 Result。
+     */
+    suspend fun loadFromRemoteResult(context: Context, force: Boolean = false): Result<Boolean> {
+        val remote = try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                RemoteModelVersions.refresh(context.applicationContext ?: context, force)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Result.failure(e)
+        } ?: return Result.success(false)
         synchronized(this) {
             remoteCatalogLoaded = true
             _modelsFlow.value = RemoteModelVersions.merge(BuiltinModelCatalog.models, remote)
         }
-        return true
+        return Result.success(true)
     }
 
 
@@ -330,7 +343,7 @@ object ModelManager {
                 }
                 throw cancelled
             } catch (error: Exception) {
-                val state = ModelDownloadState.Error(modelFailureText(error))
+                val state = ModelDownloadState.Error(modelDownloadFailureText(context, error, target?.files?.sumOf { it.sizeBytes } ?: 0L))
                 _downloadStates.update { it + (model.id to state) }
                 onProgress(state)
             }

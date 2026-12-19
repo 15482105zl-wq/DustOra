@@ -1,0 +1,82 @@
+package com.kingzcheung.xime.ui.render
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kingzcheung.xime.model.ModelCategory
+import com.kingzcheung.xime.model.ModelInfo
+import com.kingzcheung.xime.model.ModelVersion
+import com.kingzcheung.xime.ui.settings.BuiltinOcrModelRow
+import com.kingzcheung.xime.ui.settings.ModelLocalRow
+import com.kingzcheung.xime.ui.theme.XimeTheme
+import com.kingzcheung.xime.viewmodel.ModelCheckState
+import com.kingzcheung.xime.viewmodel.ModelItemState
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * B2 模型管理行：名称、类别白话、大小、日期齐，状态是标签 chip（最新/有新版本/检查失败），
+ * 内置拍照识别行同样有大小、日期和状态标签，不再只有一句说明。
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34], application = android.app.Application::class, qualifiers = "zh-rCN-w460dp-h900dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ModelLocalRenderTest {
+    @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    private fun item(id: String, installed: String, sizeMb: Long = 7) = ModelItemState(
+        model = ModelInfo(
+            id, "手写模型", "", ModelCategory.HANDWRITING,
+            versions = listOf(
+                ModelVersion(version = "v2", date = "2026-12-01"),
+                ModelVersion(version = "v1", date = "2026-11-01"),
+            ),
+        ),
+        isDownloaded = true,
+        diskSize = sizeMb * 1024 * 1024,
+        installedVersion = installed,
+    )
+
+    @Test fun statusIsAChipAndBuiltinOcrHasSizeDateStatus() {
+        rule.setContent {
+            XimeTheme(darkTheme = false) {
+                Box(Modifier.fillMaxSize().padding(16.dp)) {
+                    Column {
+                        ModelLocalRow(item("latest-model", "v2"), autoUpdate = false, onDelete = {})
+                        ModelLocalRow(item("update-model", "v1"), autoUpdate = false, onDelete = {})
+                        ModelLocalRow(
+                            item("failed-model", "v2", sizeMb = 9), autoUpdate = false,
+                            checkState = ModelCheckState.Failed("检查失败"), onDelete = {},
+                        )
+                        BuiltinOcrModelRow()
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("model-status:latest-model").assertTextEquals("最新")
+        rule.onNodeWithTag("model-status:update-model").assertTextEquals("有新版本")
+        rule.onNodeWithTag("model-status:failed-model").assertTextEquals("检查失败")
+        // 大小、日期在详情行，类别是白话标签。
+        rule.onNodeWithText("约 7 MB · 2026-12-01", substring = true).assertExists()
+        org.junit.Assert.assertEquals(3, rule.onAllNodesWithText("手写").fetchSemanticsNodes().size)
+        // 内置拍照识别：大小（目录三份合计约 21 MB）、完整版内置说明、状态标签都在。
+        rule.onNodeWithTag("builtin-ocr-model").assertExists()
+        rule.onNodeWithTag("model-status:builtin-ocr").assertTextEquals("最新")
+        rule.onNodeWithText("约 21 MB", substring = true).assertExists()
+        rule.onNodeWithText("完整版内置，无需下载", substring = true).assertExists()
+        rule.onNodeWithText("拍照识别").assertExists()
+    }
+}

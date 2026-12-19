@@ -33,26 +33,38 @@ object ModelIndexLoader {
         val baseUrls = UPSTREAM_STORE_BASE_URLS
 
         FileLogger.i(TAG, "Loading model index from ${baseUrls.size} mirrors")
-        fetchIndexText(baseUrls)?.let(::parseModelsIndex).orEmpty()
+        runCatching { fetchIndexText(baseUrls) }.getOrNull()?.let(::parseModelsIndex).orEmpty()
     }
 
-    /** 依次试各条线路，返回第一份能解析出模型的目录原文；都不行时为 null。 */
-    internal fun fetchIndexText(baseUrls: List<String>): String? {
+    /**
+     * 依次试各条线路，返回第一份能解析出模型的目录原文；全都不行时把最后一条线路的真实失败抛出去，
+     * 不吞成 null——模型管理检查失败要拿真实异常给建议（超时/HTTP 码/域名解析），编造原因不行。
+     * [fetch] 只给单测注入假线路用，生产照旧走 [fetchText]。
+     */
+    internal fun fetchIndexText(
+        baseUrls: List<String>,
+        fetch: (String) -> String = ::fetchText,
+    ): String {
+        var lastError: Exception? = null
         for (base in baseUrls) {
             val host = base.substringAfter("://").substringBefore("/")
             try {
                 val url = base.trimEnd('/') + "/" + MODELS_INDEX_PATH
-                val text = fetchText(url)
-                if (text != null && parseModelsIndex(text).isNotEmpty()) {
+                val text = fetch(url)
+                if (parseModelsIndex(text).isNotEmpty()) {
                     FileLogger.i(TAG, "Loaded model index from $host")
                     return text
                 }
+                lastError = java.io.IOException("网上模型目录内容无法解析（$host）")
+                Log.w(TAG, "Unparsable model index from $host")
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                lastError = e
                 Log.w(TAG, "Failed to fetch from $host: ${e.message}")
             }
         }
         FileLogger.w(TAG, "All mirrors failed for model index")
-        return null
+        throw lastError ?: java.io.IOException("没有可用的模型目录线路")
     }
 
     internal fun parseModelsIndex(modelsText: String): List<ModelInfo> {
@@ -146,19 +158,13 @@ object ModelIndexLoader {
         }
     }
 
-    private fun fetchText(url: String): String? {
-        return try {
-            val request = Request.Builder().url(url).build()
-            val response = client.newCall(request).execute()
-            if (response.isSuccessful) {
-                response.body?.string()?.takeIf { it.isNotBlank() }
-            } else {
-                Log.w(TAG, "HTTP ${response.code} fetching $url")
-                null
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to fetch $url: ${e.message}")
-            null
+    /** 拉一份目录原文；HTTP 错误、空响应都抛真实失败，不吞成 null（见 [fetchIndexText]）。 */
+    private fun fetchText(url: String): String {
+        val request = Request.Builder().url(url).build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code} fetching $url")
+            return response.body?.string()?.takeIf { it.isNotBlank() }
+                ?: throw java.io.IOException("网上模型目录响应为空（$url）")
         }
     }
 }

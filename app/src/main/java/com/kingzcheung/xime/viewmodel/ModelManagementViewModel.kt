@@ -165,13 +165,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
 
     private suspend fun refreshFromRemote(force: Boolean = false) {
         _uiState.update { it.copy(isLoading = true, checkState = ModelCheckState.Checking) }
-        // 真实异常原样留着给失败建议，不新造 IOException 把原因丢掉。
-        // 注意：loadFromRemote 内部读不到目录时只回 false、异常在更下层已被吞掉，
-        // 那条路拿不到真实异常，只能按网络类型给提示，不编造技术原因。
-        val result = runCatching { ModelManager.loadFromRemote(context, force) }
-        result.exceptionOrNull()?.let {
-            if (it is kotlinx.coroutines.CancellationException) throw it
-        }
+        // 真实异常从目录拉取一路透传回来给失败建议，不新造 IOException 把原因丢掉。
+        val result = ModelManager.loadFromRemoteResult(context, force)
         val ok = result.getOrDefault(false)
         if (ok) {
             val now = System.currentTimeMillis()
@@ -182,8 +177,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             // 打开页面时的例行刷新被节流/没网不算检查失败，不打扰。
             _uiState.update { it.copy(checkState = ModelCheckState.Idle) }
         } else {
-            // 检查失败不显示已是最新。有真实异常时复用更新失败建议（NetworkFailureAdvice）
-            // 并带上技术详情；没有时只说没读到目录和换网络再试，不编原因。
+            // 检查失败不显示已是最新。真实异常复用更新失败建议（NetworkFailureAdvice）并带技术详情；
+            // 只有节流等没异常的失败才按网络类型给提示，不编原因。
             val kind = com.kingzcheung.xime.update.updateNetworkKind(context)
             val error = result.exceptionOrNull()
             val message = if (error != null) {

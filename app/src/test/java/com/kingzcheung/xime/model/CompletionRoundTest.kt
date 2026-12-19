@@ -21,19 +21,20 @@ class CompletionRoundTest {
 
     private fun src(path: String) = File("src/main/java/com/kingzcheung/xime/$path").readText()
 
-    @Test fun shownExtrasRegistersSmartTidyAndCommonWords() {
+    @Test fun shownRegistersSmartTidyAndCommonWords() {
         assertEquals(
             setOf(MoreExtra.SMART_TIDY, MoreExtra.COMMON_WORDS),
-            SetupMore.shownExtras(SetupMoreFacts(choices, sttEnabled = true)),
+            SetupMore.shown(SetupMoreFacts(choices, sttEnabled = true)),
         )
         assertEquals(
             setOf(MoreExtra.COMMON_WORDS),
-            SetupMore.shownExtras(SetupMoreFacts(choices, sttEnabled = false)),
+            SetupMore.shown(SetupMoreFacts(choices, sttEnabled = false)),
         )
         val guide = src("ui/settings/SetupGuideScreen.kt")
-        assertTrue(guide.contains("MoreExtra.SMART_TIDY in SetupMore.shownExtras(facts)"))
-        assertTrue(guide.contains("MoreExtra.COMMON_WORDS in SetupMore.shownExtras(facts)"))
+        assertTrue(guide.contains("MoreExtra.SMART_TIDY in SetupMore.shown(facts)"))
+        assertTrue(guide.contains("MoreExtra.COMMON_WORDS in SetupMore.shown(facts)"))
         assertFalse(guide.contains("smartTidyShown"))
+        assertFalse(guide.contains("shownExtras"))
     }
 
     @Test fun unlockDeferredWorkKeepsOrderAndSweepFirst() {

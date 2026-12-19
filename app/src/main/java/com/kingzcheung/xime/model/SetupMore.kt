@@ -106,7 +106,7 @@ enum class MoreQuestion(val field: String) {
 
 /**
  * 「更多配置」里不走 [SetupMoreChoices] 暂存、点了立即生效或直接打开对话框的两项（B1）。
- * 它们和上面每一题一样登记显示条件，界面只照 [SetupMore.shownExtras] 显示，不再各写一份判断。
+ * 它们和上面每一题一样登记显示条件，界面只照 [SetupMore.shown]（只传 facts 的重载）显示，不再各写一份判断。
  * 不塞进 [MoreQuestion]：那张表每个字段都要经 SetupGuide.applyMore 暂存后统一应用，
  * 而智能整理是点选即写语音页同一份设置，常说的词是打开语音页同一个对话框，硬塞会改掉已定行为。
  */
@@ -172,7 +172,7 @@ object SetupMore {
      * 立即生效的两项显示条件（B1）：智能整理只在语音转文本开着时出现；
      * 常说的词是语音词表入口，语音关着也能先把人名、店名写进去，所以一直出现。
      */
-    fun shownExtras(facts: SetupMoreFacts): Set<MoreExtra> = buildSet {
+    fun shown(facts: SetupMoreFacts): Set<MoreExtra> = buildSet {
         if (facts.sttEnabled) add(MoreExtra.SMART_TIDY)
         add(MoreExtra.COMMON_WORDS)
     }

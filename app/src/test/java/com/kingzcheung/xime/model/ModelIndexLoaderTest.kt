@@ -2,6 +2,11 @@ package com.kingzcheung.xime.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import java.io.IOException
+import java.net.SocketTimeoutException
 import org.junit.Test
 
 class ModelIndexLoaderTest {
@@ -128,5 +133,46 @@ class ModelIndexLoaderTest {
 
         assertEquals(1, models.size)
         assertEquals("valid", models.first().id)
+    }
+
+    // B2：检查失败把真实异常透传出来，不吞成 null 让上层编原因。
+    @Test
+    fun `all mirrors fail throws last real error`() {
+        val timeout = SocketTimeoutException()
+        val http = IOException("HTTP 503 fetching index")
+        try {
+            ModelIndexLoader.fetchIndexText(listOf("https://a.example", "https://b.example")) { url ->
+                throw if (url.startsWith("https://a.")) timeout else http
+            }
+            fail("全失败应抛真实异常")
+        } catch (e: IOException) {
+            assertSame(http, e)
+        }
+    }
+
+    @Test
+    fun `second mirror success returns its text`() {
+        val yaml = """
+            models:
+              - id: demo
+                name: Demo
+                category: other
+                versions:
+                  - version: "v1"
+        """.trimIndent()
+        val text = ModelIndexLoader.fetchIndexText(listOf("https://a.example", "https://b.example")) { url ->
+            if (url.startsWith("https://a.")) throw SocketTimeoutException() else yaml
+        }
+        assertEquals(yaml, text)
+    }
+
+    @Test
+    fun `unparsable index is a failure not an empty catalog`() {
+        try {
+            ModelIndexLoader.fetchIndexText(listOf("https://a.example")) { "not a catalog" }
+            fail("解析不出模型应算失败")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("无法解析"))
+        }
     }
 }

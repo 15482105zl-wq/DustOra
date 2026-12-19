@@ -38,6 +38,8 @@ import java.io.File
  *    在哪个文件监听或每次现读（文件里真有那个名字，测试会去源码里找）——否则就是「要重启才生效」；
  * 4. [SetupGuide.readMoreChoices]（设置页读的同一处）读回来就是选的值。
  * [SetupMoreChoices] 多一个字段却没登记到 [MoreQuestion]、或 [MoreQuestion] 多一题这里没写怎么查，都会失败。
+ * 立即生效的两项（智能整理、常说的词）登记在 [SetupMore.shown] 只传 facts 的重载里，同样在这里查：
+ * 显示条件对不对、点了是不是真写进语音页同一份设置、常说的词是不是真进语音词表。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class)
@@ -159,6 +161,49 @@ class SetupGuideEffectGateTest {
             }
         }
         if (failures.isNotEmpty()) fail(failures.joinToString("\n"))
+    }
+
+    /**
+     * B1 立即生效两项的门禁：登记表是 [SetupMore.shown]（只传 facts 的重载），界面照表显示；
+     * 智能整理只在语音转文本开着时出现、点选即写语音页同一份设置；常说的词一直出现，
+     * 保存后真进语音词表派生文件（下一次说话生效），不是只存了个字符串。
+     */
+    @Test fun everyShownExtraReallyTakesEffect() {
+        for (sttEnabled in listOf(true, false)) {
+            prefs.edit().clear().commit()
+            SettingsPreferences.setSttEnabled(context, sttEnabled)
+            val facts = SetupGuide.readMore(context)
+            assertEquals("sttEnabled=$sttEnabled", sttEnabled, facts.sttEnabled)
+            val shown = SetupMore.shown(facts)
+            assertEquals(
+                "sttEnabled=$sttEnabled",
+                if (sttEnabled) setOf(MoreExtra.SMART_TIDY, MoreExtra.COMMON_WORDS)
+                else setOf(MoreExtra.COMMON_WORDS),
+                shown,
+            )
+            if (MoreExtra.SMART_TIDY in shown) {
+                // 界面点选走的正是这一句（SetupMoreExtras.kt），写完语音页读的是同一份。
+                SettingsPreferences.setSttTidyEnabled(context, true)
+                assertTrue(SettingsPreferences.isSttTidyEnabled(context))
+                SettingsPreferences.setSttTidyEnabled(context, false)
+                assertTrue(!SettingsPreferences.isSttTidyEnabled(context))
+            }
+            if (MoreExtra.COMMON_WORDS in shown) {
+                // 对话框保存走 setSttManualWords + VoiceUserWords.refreshNow；这里查同步写派生文件那半。
+                SettingsPreferences.setSttManualWords(context, "尘安")
+                com.kingzcheung.xime.service.VoiceUserWords.writeManual(context)
+                val derived = File(context.filesDir, com.kingzcheung.xime.speech.VoiceWords.MANUAL_FILE)
+                assertTrue("常说的词没进语音词表派生文件", derived.isFile && "尘安" in derived.readText())
+            }
+        }
+        // 界面只照登记表显示，不许再各写一份判断（旧 shownExtras 名字也不许回来）。
+        val guide = File("src/main/java/com/kingzcheung/xime/ui/settings/SetupGuideScreen.kt").readText()
+        assertTrue(guide.contains("MoreExtra.SMART_TIDY in SetupMore.shown(facts)"))
+        assertTrue(guide.contains("MoreExtra.COMMON_WORDS in SetupMore.shown(facts)"))
+        assertTrue(!guide.contains("shownExtras"))
+        val extras = File("src/main/java/com/kingzcheung/xime/ui/settings/SetupMoreExtras.kt").readText()
+        assertTrue(extras.contains("SettingsPreferences.setSttTidyEnabled(context, it)"))
+        assertTrue(extras.contains("ManualVoiceWordsDialog(onDismiss = onDismiss)"))
     }
 
     /** 「经典」时不问左边取消键（问了也不生效），其余两种问。 */
