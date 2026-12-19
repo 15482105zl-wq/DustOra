@@ -34,7 +34,7 @@ class InstalledSizeBenchmarkTest {
             .put("app_bytes", stats.appBytes)
             .put("data_bytes", stats.dataBytes)
             .put("cache_bytes", stats.cacheBytes)
-            .put("total_bytes", stats.totalBytes)
+            .put("total_bytes", stats.appBytes + stats.dataBytes + stats.cacheBytes)
         val out = File(context.getExternalFilesDir(null), "installed-size.json")
         out.writeText(result.toString(2))
         Log.i("DustOraBenchmark", result.toString())
