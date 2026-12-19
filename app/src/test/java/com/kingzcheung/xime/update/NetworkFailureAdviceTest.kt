@@ -27,6 +27,16 @@ class NetworkFailureAdviceTest {
         assertTrue(a.detail!!.contains("超时"))
     }
 
+    @Test fun modelCatalogCheckDoesNotCallItInstallPackage() {
+        val a = updateFailureAdvice(
+            UpdateNetworkKind.WIFI, UpdateFailureStage.CHECK, 0, SocketTimeoutException(),
+            subject = "网上模型目录放在网上", unreachable = "网上模型目录",
+        )
+        assertTrue(a.message.contains("网上模型目录放在网上"))
+        assertFalse(a.message.contains("安装包"))
+        assertFalse(a.message.contains("已是最新"))
+    }
+
     @Test fun cellularSuggestsWifi() {
         for (stage in UpdateFailureStage.entries) {
             val a = updateFailureAdvice(UpdateNetworkKind.CELLULAR, stage, size, IOException("Connection reset"))

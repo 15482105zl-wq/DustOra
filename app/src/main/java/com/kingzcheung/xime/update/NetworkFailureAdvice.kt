@@ -40,20 +40,22 @@ internal fun updateFailureAdvice(
     stage: UpdateFailureStage,
     sizeBytes: Long,
     error: Throwable,
+    subject: String = "DustOra 的安装包放在 GitHub 上",
+    unreachable: String = "GitHub",
 ): UpdateFailureAdvice {
     val verb = if (stage == UpdateFailureStage.CHECK) "检查" else "下载"
     val size = sizeBytes.takeIf { it > 0 }?.let { "约 ${(it + 524_288) / 1_048_576} MB" }
     val message = when (kind) {
         UpdateNetworkKind.WIFI ->
-            "${verb}失败。DustOra 的安装包放在 GitHub 上，国内网络有时连得上、有时连不上，" +
+            "${verb}失败。$subject，国内网络有时连得上、有时连不上，" +
                 "和当时的网络有关，可能不是手机或应用坏了。可以关掉 Wi-Fi 改用移动数据再试" +
                 (if (stage == UpdateFailureStage.DOWNLOAD && size != null) "（安装包$size，会用流量）" else "") +
                 "，或者稍后再试。"
         UpdateNetworkKind.CELLULAR ->
-            "${verb}失败。DustOra 的安装包放在 GitHub 上，国内网络有时连得上、有时连不上，" +
+            "${verb}失败。$subject，国内网络有时连得上、有时连不上，" +
                 "和当时的网络有关。可以连上 Wi-Fi 再试，或者稍后再试。"
         UpdateNetworkKind.UNKNOWN ->
-            "${verb}失败。网络有时连不上 GitHub，稍后再试。"
+            "${verb}失败。网络有时连不上 $unreachable，稍后再试。"
     }
     return UpdateFailureAdvice(message, updateFailureDetail(error))
 }

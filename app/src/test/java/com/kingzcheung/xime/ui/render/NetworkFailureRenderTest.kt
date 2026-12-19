@@ -66,6 +66,12 @@ class NetworkFailureRenderTest {
         UpdateNetworkKind.WIFI, UpdateFailureStage.DOWNLOAD, asset.sizeBytes, SocketTimeoutException(),
     )
     private val failed = AppUpdateState.Failed(advice.message, release, advice.detail)
+    // 模型管理查的是网上目录，不是安装包；截图照生产调用的检查阶段和说法。
+    private val modelAdvice = updateFailureAdvice(
+        UpdateNetworkKind.WIFI, UpdateFailureStage.CHECK, 0, SocketTimeoutException(),
+        subject = "网上模型目录放在网上", unreachable = "网上模型目录",
+    )
+    private val modelFailed = modelAdvice.message + "\n" + modelAdvice.detail
 
     private fun shot(name: String) {
         val out = System.getenv("CYIME_RENDER_OUT")?.takeIf { it.isNotBlank() } ?: return
@@ -106,7 +112,7 @@ class NetworkFailureRenderTest {
                             )
                         }
                         else -> ModelCheckSection(
-                            checking = false, failed = advice.message, lastCheckMs = 0L,
+                            checking = false, failed = modelFailed, lastCheckMs = 0L,
                             hasUpdates = false, onRefresh = {}, onUpdateAll = {},
                         )
                     }
@@ -137,7 +143,7 @@ class NetworkFailureRenderTest {
 
         rule.runOnIdle { page.intValue = 3 }
         rule.waitForIdle()
-        rule.onNodeWithTag("model-check-status").assertTextEquals(advice.message)
+        rule.onNodeWithTag("model-check-status").assertTextEquals(modelFailed)
         rule.onNodeWithTag("model-check-update").assertExists()
         rule.onNodeWithText("已是最新", substring = true).assertDoesNotExist()
         shot("model")

@@ -165,7 +165,14 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
 
     private suspend fun refreshFromRemote(force: Boolean = false) {
         _uiState.update { it.copy(isLoading = true, checkState = ModelCheckState.Checking) }
-        val ok = ModelManager.loadFromRemote(context, force)
+        // 真实异常原样留着给失败建议，不新造 IOException 把原因丢掉。
+        // 注意：loadFromRemote 内部读不到目录时只回 false、异常在更下层已被吞掉，
+        // 那条路拿不到真实异常，只能按网络类型给提示，不编造技术原因。
+        val result = runCatching { ModelManager.loadFromRemote(context, force) }
+        result.exceptionOrNull()?.let {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+        }
+        val ok = result.getOrDefault(false)
         if (ok) {
             val now = System.currentTimeMillis()
             context.getSharedPreferences("model_check", android.content.Context.MODE_PRIVATE)
@@ -175,12 +182,29 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             // 打开页面时的例行刷新被节流/没网不算检查失败，不打扰。
             _uiState.update { it.copy(checkState = ModelCheckState.Idle) }
         } else {
-            // 复用更新失败建议（NetworkFailureAdvice）；检查失败不显示已是最新。
-            val advice = com.kingzcheung.xime.update.updateFailureAdvice(
-                com.kingzcheung.xime.update.updateNetworkKind(context),
-                com.kingzcheung.xime.update.UpdateFailureStage.CHECK, 0,
-                java.io.IOException("model index unreachable"))
-            _uiState.update { it.copy(checkState = ModelCheckState.Failed(advice.message)) }
+            // 检查失败不显示已是最新。有真实异常时复用更新失败建议（NetworkFailureAdvice）
+            // 并带上技术详情；没有时只说没读到目录和换网络再试，不编原因。
+            val kind = com.kingzcheung.xime.update.updateNetworkKind(context)
+            val error = result.exceptionOrNull()
+            val message = if (error != null) {
+                val advice = com.kingzcheung.xime.update.updateFailureAdvice(
+                    kind,
+                    com.kingzcheung.xime.update.UpdateFailureStage.CHECK, 0,
+                    error,
+                    subject = "网上模型目录放在网上",
+                    unreachable = "网上模型目录")
+                advice.message + (advice.detail?.let { "\n$it" } ?: "")
+            } else when (kind) {
+                com.kingzcheung.xime.update.UpdateNetworkKind.WIFI ->
+                    "检查失败。暂时没能读到网上模型目录，可能是当前网络连不上。" +
+                        "可以关掉 Wi-Fi 改用移动数据再试，或者稍后再试。"
+                com.kingzcheung.xime.update.UpdateNetworkKind.CELLULAR ->
+                    "检查失败。暂时没能读到网上模型目录，可能是当前网络连不上。" +
+                        "可以连上 Wi-Fi 再试，或者稍后再试。"
+                com.kingzcheung.xime.update.UpdateNetworkKind.UNKNOWN ->
+                    "检查失败。暂时没能读到网上模型目录，可以检查网络后稍后再试。"
+            }
+            _uiState.update { it.copy(checkState = ModelCheckState.Failed(message)) }
         }
         loadModels()
     }
