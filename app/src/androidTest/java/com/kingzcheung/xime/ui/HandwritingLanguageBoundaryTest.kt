@@ -19,7 +19,7 @@ class HandwritingLanguageBoundaryTest {
     @get:Rule val rule = createComposeRule()
 
     @Test fun unsupportedLanguageHasNoChineseCanvasAndReturnActionStaysReachable() {
-        var language by mutableStateOf(InputLanguage.JAPANESE)
+        var language by mutableStateOf(InputLanguage.SPANISH)
         var exits = 0
         rule.setContent {
             val density = LocalDensity.current.density
@@ -30,7 +30,8 @@ class HandwritingLanguageBoundaryTest {
                 }
             }
         }
-        for (lang in listOf(InputLanguage.JAPANESE, InputLanguage.UNSPECIFIED)) {
+        // 西班牙语在支持列表里但没有手写识别，未标注语言同样没有：两者都走不可用页。
+        for (lang in listOf(InputLanguage.SPANISH, InputLanguage.UNSPECIFIED)) {
             rule.runOnIdle { language = lang }
             rule.onNodeWithTag("handwriting-canvas").assertDoesNotExist()
             rule.onNodeWithTag("handwriting-unavailable").assertExists()
@@ -51,7 +52,7 @@ class HandwritingLanguageBoundaryTest {
         rule.onNodeWithText("英文手写").assertExists()
         rule.onNodeWithTag("handwriting-unavailable").assertDoesNotExist()
 
-        rule.runOnIdle { language = InputLanguage.JAPANESE }
+        rule.runOnIdle { language = InputLanguage.SPANISH }
         rule.onNodeWithTag("handwriting-canvas").assertDoesNotExist()
         rule.onNodeWithTag("handwriting-unavailable").assertExists()
 

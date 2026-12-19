@@ -121,12 +121,14 @@ class JapaneseLayoutActionsTest {
     @Test fun fourEqualRowsWithConversionFlickAndContextModifier() {
         val actions = mutableListOf<String>()
         var composing by mutableStateOf(false)
-        rule.setContent { MaterialTheme { JapaneseKanaKeyboardLayout(
+        rule.setContent { MaterialTheme { CompositionLocalProvider(
+            LocalKeyboardInputPreferences provides KeyboardInputPreferences(reverseSymbolSwipe = false)) {
+            JapaneseKanaKeyboardLayout(
             onKanaAction = { if (it is JapaneseKanaAction.Modify) actions += "modify" },
             onKeyPress = { actions += it }, keyBackgroundColor = Color.DarkGray,
             keyTextColor = Color.White, specialKeyBackgroundColor = Color.Blue,
             modifier = Modifier.size(360.dp, 260.dp), hasKanaInput = composing,
-        ) } }
+        ) } } }
         val left = listOf(rule.onNodeWithTag("kana-convert"), rule.onNodeWithTag("kana-left"), rule.onNodeWithTag("kana-number"), rule.onNodeWithTag("kana-symbol"))
         val right = listOf(rule.onNodeWithTag("kana-delete"), rule.onNodeWithTag("kana-right"), rule.onNodeWithTag("kana-space"), rule.onNodeWithTag("kana-enter"))
         left.zip(right).forEach { (a, b) ->
@@ -144,7 +146,9 @@ class JapaneseLayoutActionsTest {
         assertTrue(punct.right <= wa.left)
         rule.onNodeWithTag("kana-convert").performClick()
         assertEquals("japanese_convert", actions.last())
-        rule.onNodeWithTag("kana-convert").performTouchInput { down(center); moveTo(center + Offset(0f, 50f)); moveTo(center + Offset(0f, 100f)); up() }
+        // 無変換跟角标滑动方向走，默认上滑（reverseSymbolSwipe=false 时 onSwipe 是上滑）；
+        // 旧断言下滑触发，已与现行方向约定相反。
+        rule.onNodeWithTag("kana-convert").performTouchInput { down(center); moveTo(center + Offset(0f, -50f)); moveTo(center + Offset(0f, -100f)); up() }
         assertEquals("japanese_undo", actions.last())
         rule.onNodeWithTag("kana-left").performTouchInput { longClick(durationMillis = 850) }
         assertTrue(actions.count { it == "japanese_left" } > 1)

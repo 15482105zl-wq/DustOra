@@ -53,7 +53,10 @@ class ChineseSchemasTest {
         assertEquals("个人双指", CustomKeyboardLayouts.find(QwjrtkLayout.ID)?.name)
         val old = listOf("my_custom", "japanese_kana")
         val updated = ChineseSchemas.addOnFirstUpgrade(context, old)
-        assertEquals(old + CyimeInputDefaults.recommended, updated)
+        // 首装默认是 26 键、小鹤双拼、九键、14 键加小鹤 14 键组合（firstDefaults+companion），
+        // 不是只有 recommended 的 26 键+九键；原有顺序保留，新方案接在后面。
+        assertEquals(old + listOf("rime_ice", "double_pinyin_flypy", "t9_pinyin",
+            "pinyin_14jian", "double_pinyin_flypy_14jian"), updated)
         assertFalse(updated.contains("wubi86"))
         assertFalse(updated.contains(QwjrtkLayout.ID))
         val disabledAgain = updated - "t9_pinyin"
@@ -66,9 +69,11 @@ class ChineseSchemasTest {
         assertEquals(defaults, LanguagePreferences.enabled(context))
         LanguagePreferences.initialize(context)
         assertEquals(defaults, LanguagePreferences.enabled(context))
+        // 老版本存下的 ja 也不再启用日语（2026-12-10 精简改版砍掉整套）。
         SettingsPreferences.getPrefsPublic(context).edit()
             .putStringSet(LanguagePreferences.KEY, setOf("zh", "ja")).commit()
-        assertEquals(defaults + InputLanguage.JAPANESE, LanguagePreferences.enabled(context))
+        assertEquals(defaults, LanguagePreferences.enabled(context))
+        assertFalse(InputLanguage.JAPANESE in LanguagePreferences.enabled(context))
     }
     @Test(expected = IllegalArgumentException::class)
     fun englishCannotBeDisabled() {
@@ -95,7 +100,10 @@ class ChineseSchemasTest {
         val config = File(rime, "default.custom.yaml")
         config.writeText("patch:\n  schema_list:\n    - schema: pinyin_simp\n")
         val original = config.readText()
-        assertEquals(CyimeInputDefaults.recommended, SchemaManager.getEnabledSchemas(context))
+        // 早期读到的是首装默认全集（26 键、小鹤、九键、14 键及组合），不是 recommended 两项。
+        val fresh = listOf("rime_ice", "double_pinyin_flypy", "t9_pinyin",
+            "pinyin_14jian", "double_pinyin_flypy_14jian")
+        assertEquals(fresh, SchemaManager.getEnabledSchemas(context))
         assertEquals(original, config.readText())
         assertFalse(SettingsPreferences.isBuiltinSchemasMerged(context))
         assertFalse(SettingsPreferences.getPrefsPublic(context).getBoolean("cyime_chinese_defaults_v1", false))
@@ -103,9 +111,10 @@ class ChineseSchemasTest {
         File(rime, SchemaManager.ASSET_INSTALL_MARKER).delete()
         val available = SchemaManager.discoverSchemas(context).map { it.schemaId }
         assertTrue(available.containsAll(BuiltinLetterLayouts.ids))
-        assertEquals(CyimeInputDefaults.recommended, SchemaManager.getEnabledSchemas(context))
+        assertEquals(fresh, SchemaManager.getEnabledSchemas(context))
+        // 默认集不带日语方案，也不带各字母语言的入口方案（那些要用户自己打开）。
         assertFalse(SchemaManager.getEnabledSchemas(context).any {
-            it in JapaneseSchemas.ids || it == "pinyin_14jian" || it in BuiltinLetterLayouts.ids
+            it in JapaneseSchemas.ids || it in BuiltinLetterLayouts.ids
         })
         SchemaManager.setEnabledSchemas(context, listOf("t9_pinyin", "japanese"))
         assertEquals(listOf("t9_pinyin", "japanese"), SchemaManager.getEnabledSchemas(context))

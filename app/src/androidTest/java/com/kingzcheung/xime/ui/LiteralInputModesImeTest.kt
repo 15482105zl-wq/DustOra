@@ -62,10 +62,10 @@ class LiteralInputModesImeTest {
         stopKeyboardService()
         val (user, shared) = RimeConfigHelper.initializeRimeDataAsync(context)
         engine.initialize(user, shared)
-        // This isolated IME test exercises optional Japanese schemes as well as the defaults.
+        // 日语方案已砍，这里只启用中文各布局（含双拼）做字面输入回归。
         previousEnabledSchemas = com.kingzcheung.xime.settings.SchemaManager.getEnabledSchemas(context)
         com.kingzcheung.xime.settings.SchemaManager.setEnabledSchemas(context,
-            previousEnabledSchemas.orEmpty() + listOf("rime_ice", "t9_pinyin", "pinyin_14jian", "japanese", "japanese_kana"))
+            previousEnabledSchemas.orEmpty() + listOf("rime_ice", "t9_pinyin", "pinyin_14jian", "double_pinyin_flypy"))
         assertTrue(RimeConfigHelper.ensureDeployment(context))
         assertTrue(engine.ensureSession())
         previousAsciiPunct = engine.getUserConfigBool("var/option/ascii_punct")
@@ -218,26 +218,30 @@ class LiteralInputModesImeTest {
         rule.waitUntil(5000) { text().endsWith("a", ignoreCase = true) }
         assertFalse(text().contains('ａ'))
     }
-    @Test fun punctuationWidthWorksInJapaneseFlick() = verifyPunctuationWidth("japanese_kana", "、")
-    @Test fun punctuationWidthWorksInJapanese26() = verifyPunctuationWidth("japanese", "、")
+    @Test fun punctuationWidthWorksInDoublePinyin26() = verifyPunctuationWidth("double_pinyin_flypy", "，")
 
-    @Test fun japaneseSpaceAndDigitsFollowFullWidthIn26Keys() = verifyJapaneseSpaceAndDigits("japanese")
-    @Test fun japaneseSpaceAndDigitsFollowFullWidthInKanaKeys() = verifyJapaneseSpaceAndDigits("japanese_kana")
+    @Test fun chineseSpaceAndDigitsStayHalfWidthIn26Keys() = verifyChineseSpaceAndDigits("rime_ice")
+    @Test fun chineseSpaceAndDigitsStayHalfWidthInNineKeys() = verifyChineseSpaceAndDigits("t9_pinyin")
+    @Test fun chineseSpaceAndDigitsStayHalfWidthIn14Keys() = verifyChineseSpaceAndDigits("pinyin_14jian")
 
-    private fun verifyJapaneseSpaceAndDigits(schema: String) {
+    /**
+     * 全角只管中文标点：空格和数字不跟着变全角（那是已砍的日语行为，
+     * 见 keyboardLiteralWidth 的 japanese 分支）。三种中文布局同一规矩。
+     */
+    private fun verifyChineseSpaceAndDigits(schema: String) {
         chooseMode(schema)
         setWidthFromMenu(true)
-        rule.onNodeWithTag(if (schema == "japanese_kana") "kana-space" else "space-key").performTouchInput { click() }
-        assertSettled("　")
-        rule.onNodeWithTag(if (schema == "japanese_kana") "kana-number" else "mode-slot-2").performTouchInput { click() }
-        tap("１")
-        tap("．")
-        tap("２")
-        assertSettled("　１．２")
+        rule.onNodeWithTag("space-key").performTouchInput { click() }
+        assertSettled(" ")
+        rule.onNodeWithTag("mode-slot-2").performTouchInput { click() }
+        tap("1")
+        tap(".")
+        tap("2")
+        assertSettled(" 1.2")
         setWidthFromMenu(false)
         tap("3")
         rule.onNodeWithTag("space-key").performTouchInput { click() }
-        assertSettled("　１．２3 ")
+        assertSettled(" 1.23 ")
     }
 
     private fun setWidthFromMenu(full: Boolean) {
@@ -258,7 +262,7 @@ class LiteralInputModesImeTest {
         rule.onAllNodesWithText(",").onLast().performTouchInput { click() }
         assertSettled(",")
         setWidthFromMenu(true)
-        val fullComma = if (schema.startsWith("japanese")) "、" else "，"
+        val fullComma = "，"
         rule.onAllNodesWithText(fullComma).onLast().performTouchInput { click() }
         assertSettled("," + fullComma)
         setWidthFromMenu(false)
@@ -266,12 +270,10 @@ class LiteralInputModesImeTest {
         assertSettled("," + fullComma + ",")
         rule.onNodeWithTag("candidate-expansion").assertDoesNotExist()
         // A separate symbol-page path uses onCommitText and must obey the same switch.
-        if (schema != "japanese_kana") {
-            rule.onNodeWithTag("mode-slot-1", true).performTouchInput { click() }
-            rule.onNodeWithText("?", useUnmergedTree = true).performTouchInput { click() }
-            assertSettled("," + fullComma + ",?")
-            rule.onNodeWithTag("mode-slot-1", true).performTouchInput { click() }
-        }
+        rule.onNodeWithTag("mode-slot-1", true).performTouchInput { click() }
+        rule.onNodeWithText("?", useUnmergedTree = true).performTouchInput { click() }
+        assertSettled("," + fullComma + ",?")
+        rule.onNodeWithTag("mode-slot-1", true).performTouchInput { click() }
     }
 
     @Test fun mergedKeySwipeDigitsAndSymbolsNeverStartPredictionsOrTypeLetters() {
@@ -351,16 +353,19 @@ class LiteralInputModesImeTest {
         assertEquals("", engine.getInput())
     }
 
-    @Test fun japaneseUppercaseKatakanaSurvivesFollowingSwipeDigit() {
-        chooseMode("japanese")
-        rule.onNodeWithText("q", ignoreCase = false).assertExists()
-        rule.onNodeWithTag("shift-key").performTouchInput { down(center); up() }
-        "KATA".forEach { tap(it.toString()) }
-        rule.waitUntil(10_000) { engine.getComposition().preedit.replace(" ", "") == "カタ" }
-        swipeUp("Q")
-        assertSettled("カタ1")
-        tap("K"); tap("A")
-        rule.waitUntil(5000) { engine.getComposition().preedit.replace(" ", "") == "カ" }
+    /**
+     * 中文组词中上滑数字：先把当前候选上屏再出数字，编码不残留、
+     * 下一段拼音照常组词（原日语片假名版的等价覆盖）。
+     */
+    @Test fun pinyinCompositionThenSwipeDigitCommitsCandidateAndDigitIn26Keys() {
+        chooseMode("rime_ice")
+        tap("n"); tap("i")
+        rule.waitUntil(5000) { engine.getInput() == "ni" && engine.getCandidates().isNotEmpty() }
+        val candidate = engine.getCandidates().first()
+        swipeUp("q")
+        assertSettled(candidate + "1")
+        tap("h"); tap("a"); tap("o")
+        rule.waitUntil(5000) { engine.getInput() == "hao" && engine.getCandidates().isNotEmpty() }
         assertFalse("上滑不能混入 q 编码", engine.getInput().contains("q", ignoreCase = true))
         engine.clearQueuedComposition()
     }

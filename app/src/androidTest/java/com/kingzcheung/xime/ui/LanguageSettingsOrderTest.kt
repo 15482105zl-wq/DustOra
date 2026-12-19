@@ -69,27 +69,40 @@ class LanguageSettingsOrderTest {
         val context = isolatedContext()
         val prefs = SettingsPreferences.getPrefsPublic(context)
         SettingsPreferences.setSetupCompleted(context, true)
-        assertEquals(setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH), LanguagePreferences.enabled(context))
+        // 未标注语言恒启用：没标语言的导入方案照样能用（LanguagePreferences.enabled）。
+        assertEquals(setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH, InputLanguage.UNSPECIFIED),
+            LanguagePreferences.enabled(context))
         LanguagePreferences.initialize(context)
-        assertEquals(setOf("zh", "en"), prefs.getStringSet(LanguagePreferences.KEY, emptySet()))
+        assertEquals(setOf("zh", "en", "und"), prefs.getStringSet(LanguagePreferences.KEY, emptySet()))
 
+        // 日语整套已砍：老版本存下的 ja 不再算启用，初始化时被英文+未标注取代。
         prefs.edit().putStringSet(LanguagePreferences.KEY, setOf("zh", "ja")).commit()
-        assertEquals(setOf(InputLanguage.CHINESE, InputLanguage.JAPANESE, InputLanguage.ENGLISH), LanguagePreferences.enabled(context))
+        assertEquals(setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH, InputLanguage.UNSPECIFIED),
+            LanguagePreferences.enabled(context))
         LanguagePreferences.initialize(context)
-        assertEquals(setOf("zh", "ja", "en"), prefs.getStringSet(LanguagePreferences.KEY, emptySet()))
+        assertEquals(setOf("zh", "en", "und"), prefs.getStringSet(LanguagePreferences.KEY, emptySet()))
     }
 
-    @Test fun oldJapaneseOnlyChoiceKeepsChineseOffAndAddsRequiredEnglish() {
+    @Test fun nonChineseOnlyChoiceKeepsChineseOffAndAddsRequiredEnglish() {
         val context = isolatedContext()
         val prefs = SettingsPreferences.getPrefsPublic(context)
+        // 只开一种非中文语言（西班牙语）：中文保持关，英文被强制补上。
+        prefs.edit().putStringSet(LanguagePreferences.KEY, setOf("es")).commit()
+        LanguagePreferences.initialize(context)
+        assertEquals(setOf("es", "en", "und"), prefs.getStringSet(LanguagePreferences.KEY, emptySet()))
+        assertEquals(setOf(InputLanguage.SPANISH, InputLanguage.ENGLISH, InputLanguage.UNSPECIFIED),
+            LanguagePreferences.enabled(context))
+        assertEquals(listOf(InputLanguage.ENGLISH, InputLanguage.SPANISH), InputModes.languageOrder(context))
+
+        // 老版本只存了日语：日语已砍，只剩强制的英文（和未标注），中文不会被自动打开。
         prefs.edit().putStringSet(LanguagePreferences.KEY, setOf("ja")).commit()
         LanguagePreferences.initialize(context)
-        assertEquals(setOf("ja", "en"), prefs.getStringSet(LanguagePreferences.KEY, emptySet()))
-        assertEquals(setOf(InputLanguage.JAPANESE, InputLanguage.ENGLISH), LanguagePreferences.enabled(context))
-        assertEquals(listOf(InputLanguage.JAPANESE, InputLanguage.ENGLISH), InputModes.languageOrder(context))
+        assertEquals(setOf("en", "und"), prefs.getStringSet(LanguagePreferences.KEY, emptySet()))
+        assertEquals(setOf(InputLanguage.ENGLISH, InputLanguage.UNSPECIFIED), LanguagePreferences.enabled(context))
+        assertEquals(listOf(InputLanguage.ENGLISH), InputModes.languageOrder(context))
 
         prefs.edit().putStringSet(LanguagePreferences.KEY, setOf("en")).commit()
-        assertEquals(setOf(InputLanguage.ENGLISH), LanguagePreferences.enabled(context))
+        assertEquals(setOf(InputLanguage.ENGLISH, InputLanguage.UNSPECIFIED), LanguagePreferences.enabled(context))
         assertEquals(listOf(InputLanguage.ENGLISH), InputModes.languageOrder(context))
         val choices = InputModes.languageChoices(listOf(
             SchemaInfo("rime_ice", "中文26键", "", "", ""),
@@ -109,14 +122,17 @@ class LanguageSettingsOrderTest {
         }
         rule.onNodeWithTag("language-toggle:en").assertIsNotEnabled()
         rule.onNodeWithTag("language-toggle:zh").assertIsEnabled()
-        rule.onNodeWithTag("language-toggle:ja").assertIsEnabled()
+        // 日语已砍，设置页不再列日语行；其他语言收在「更多语言」里，展开后开关可用。
+        rule.onNodeWithTag("language-toggle:ja").assertDoesNotExist()
+        rule.onNodeWithTag("language-more").performScrollTo().performClick()
+        rule.onNodeWithTag("language-toggle:es").performScrollTo().assertIsEnabled()
     }
 
     @Test fun languageManagementOrderSurvivesOpeningSchemePanel() {
         val context = isolatedContext()
         SettingsPreferences.getPrefsPublic(context).edit()
-            .putStringSet(LanguagePreferences.KEY, setOf("zh", "ja", "en")).commit()
-        InputModes.saveLanguageOrder(context, listOf("en", "ja", "zh"))
+            .putStringSet(LanguagePreferences.KEY, setOf("zh", "es", "en")).commit()
+        InputModes.saveLanguageOrder(context, listOf("en", "es", "zh"))
         val showSettings = mutableStateOf(true)
         val schemas = listOf(SchemaInfo("rime_ice", "中文26键", "", "", ""))
         rule.setContent {
@@ -135,25 +151,28 @@ class LanguageSettingsOrderTest {
             val tops = ids.map { rule.onNodeWithTag("language-$it").fetchSemanticsNode().boundsInRoot.top }
             assertTrue("语言管理排列应为 $ids: $tops", tops.zipWithNext().all { (a, b) -> a < b })
         }
-        assertManagementOrder(listOf("en", "ja", "zh"))
+        assertManagementOrder(listOf("en", "es", "zh"))
         rule.onAllNodesWithText("顺序 1").assertCountEquals(0)
         rule.onAllNodesWithTag("language-order-up:zh").assertCountEquals(0)
-        dragCardOver("language-drag:zh", "language-drag:ja")
-        assertEquals(listOf("en", "zh", "ja"), InputModes.languageOrder(context).map { it.id })
-        assertEquals(InputLanguage.entries.toSet(), LanguagePreferences.enabled(context))
+        dragCardOver("language-drag:zh", "language-drag:es")
+        assertEquals(listOf("en", "zh", "es"), InputModes.languageOrder(context).map { it.id })
+        assertEquals(setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH, InputLanguage.SPANISH,
+            InputLanguage.UNSPECIFIED), LanguagePreferences.enabled(context))
 
         rule.runOnIdle { showSettings.value = false }
         rule.onAllNodesWithTag("profile-language").assertCountEquals(0)
         rule.onNodeWithTag("panel-scheme:rime_ice").assertIsSelected()
-        assertEquals(listOf("en", "zh", "ja"), InputModes.languageOrder(context).map { it.id })
+        assertEquals(listOf("en", "zh", "es"), InputModes.languageOrder(context).map { it.id })
         rule.runOnIdle { showSettings.value = true }
-        assertManagementOrder(listOf("en", "zh", "ja"))
+        assertManagementOrder(listOf("en", "zh", "es"))
     }
 
     @Test fun narrowLargeTextKeepsWholeCardDragUsable() {
         val context = isolatedContext()
         SettingsPreferences.getPrefsPublic(context).edit()
-            .putStringSet(LanguagePreferences.KEY, setOf("zh", "ja", "en")).commit()
+            .putStringSet(LanguagePreferences.KEY, setOf("zh", "es", "en")).commit()
+        // 默认顺序是中、英、西；先排成中、西、英，拖动互换才和原来中、日、英同形。
+        InputModes.saveLanguageOrder(context, listOf("zh", "es", "en"))
         val fontScale = mutableStateOf(1f)
         rule.setContent {
             CompositionLocalProvider(LocalContext provides context,
@@ -170,10 +189,10 @@ class LanguageSettingsOrderTest {
             val bounds = card.fetchSemanticsNode().boundsInRoot
             assertTrue("${font}x 语言卡片拖动区域高度不足: $bounds", bounds.height >= 71f)
             assertTrue("${font}x 语言卡片拖动区域宽度不足: $bounds", bounds.width >= 247f)
-            dragCardOver("language-drag:zh", "language-drag:ja")
-            assertEquals("font=$font", listOf("ja", "zh", "en"), InputModes.languageOrder(context).map { it.id })
-            dragCardOver("language-drag:zh", "language-drag:ja")
-            assertEquals(listOf("zh", "ja", "en"), InputModes.languageOrder(context).map { it.id })
+            dragCardOver("language-drag:zh", "language-drag:es")
+            assertEquals("font=$font", listOf("es", "zh", "en"), InputModes.languageOrder(context).map { it.id })
+            dragCardOver("language-drag:zh", "language-drag:es")
+            assertEquals(listOf("zh", "es", "en"), InputModes.languageOrder(context).map { it.id })
         }
     }
 }

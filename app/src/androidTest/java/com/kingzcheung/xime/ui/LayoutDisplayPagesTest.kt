@@ -17,7 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /** 「键盘布局」页：各布局入口、自定义布局、按键符号、分体键盘、数字框。候选词、按键与手势从首页直接进入，返回回首页。
- *  14 键、九键、假名提示和拂动圆盘合在「九键与 14 键」一页。 */
+ *  14 键、九键和拂动圆盘合在「九键与 14 键」一页（假名方向提示随日语整套砍掉）。 */
 class LayoutDisplayPagesTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
@@ -71,13 +71,13 @@ class LayoutDisplayPagesTest {
         save("page-gestures-corner")
     }
 
-    @Test fun nineKeyPageHoldsFourteenKeyFlickAndKanaSettings() = withJapaneseOn(
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext) {
+    @Test fun nineKeyPageHoldsFourteenKeyAndFlickSettings() {
         rule.setContent { MaterialTheme { LayoutInputSettingsContent(LayoutInputCategory.Nine, onBack = {}) } }
         rule.onNodeWithText("拂动选字母").assertExists()
         rule.onNodeWithText("左右滑动选字母").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("flick-direction-disc").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("kana-direction-hints").performScrollTo().assertIsDisplayed()
+        // 假名方向提示随日语整套砍掉，九键页不再有这一项。
+        rule.onNodeWithTag("kana-direction-hints").assertDoesNotExist()
         save("page-nine-fourteen")
     }
 

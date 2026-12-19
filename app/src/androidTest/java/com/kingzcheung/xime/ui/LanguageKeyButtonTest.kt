@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.test.platform.app.InstrumentationRegistry
@@ -37,6 +38,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -48,7 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.SchemaInfo
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputActions
+import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.LanguageKeyButton
+import com.kingzcheung.xime.ui.keyboard.LocalKeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.LocalKeyboardInputActions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -66,14 +70,37 @@ class LanguageKeyButtonTest {
     private val events = mutableListOf<String>()
     private var density = 1f
 
+    /**
+     * 日语整套已砍（2026-12-10），菜单的第二语言改用西班牙语：它在支持列表里，
+     * 但默认不开，所以夹具必须自己把启用语言写进隔离的偏好存储，
+     * 不能再靠设备上残留的偏好把第二行带出来。
+     */
+    private fun isolatedContext(): android.content.Context {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        preferences.getSharedPreferences().edit().putStringSet(
+            com.kingzcheung.xime.settings.LanguagePreferences.KEY,
+            setOf(com.kingzcheung.xime.settings.InputLanguage.CHINESE.id,
+                com.kingzcheung.xime.settings.InputLanguage.ENGLISH.id,
+                com.kingzcheung.xime.settings.InputLanguage.SPANISH.id)).commit()
+        return object : ContextWrapper(base) {
+            override fun getSharedPreferences(name: String, mode: Int) = preferences.getSharedPreferences()
+        }
+    }
+
+    private fun fixtureSchemas() = listOf(
+        SchemaInfo("first", "中文九键", "", "", "",
+            language = com.kingzcheung.xime.settings.InputLanguage.CHINESE),
+        SchemaInfo("second", "西班牙语模式", "", "", "",
+            language = com.kingzcheung.xime.settings.InputLanguage.SPANISH))
+
     @Test fun menuIsCenteredAnchoredAndBoundedAtExtremePanelSizes() {
         var panelSize by androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.DpSize(200.dp, 160.dp))
+        val fixtureContext = isolatedContext()
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(1f),
+            CompositionLocalProvider(LocalContext provides fixtureContext,
+                LocalDensity provides androidx.compose.ui.unit.Density(1f),
                 LocalKeyboardInputActions provides KeyboardInputActions(
-                    schemas = listOf(
-                        SchemaInfo("first", "中文九键", "", "", ""),
-                        SchemaInfo("second", "日语26键", "", "", "", language = com.kingzcheung.xime.settings.InputLanguage.JAPANESE)),
+                    schemas = fixtureSchemas(),
                     currentInputModeId = "first", onSwitchSchema = {})) {
                 androidx.compose.material3.MaterialTheme {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -117,17 +144,9 @@ class LanguageKeyButtonTest {
     }
 
     @Test fun glassLanguageMenuOwnsOpaqueReadingSurfaceEvenWithZeroBackgroundOpacity() {
-        val base = InstrumentationRegistry.getInstrumentation().targetContext
-        val context = object : ContextWrapper(base) {
-            override fun getSharedPreferences(name: String, mode: Int) = preferences.getSharedPreferences()
-        }
-        // The isolated store defaults to Chinese/English; explicitly enable the Japanese fixture.
-        preferences.getSharedPreferences().edit().putStringSet(
-            com.kingzcheung.xime.settings.LanguagePreferences.KEY,
-            setOf(com.kingzcheung.xime.settings.InputLanguage.CHINESE.id,
-                com.kingzcheung.xime.settings.InputLanguage.JAPANESE.id,
-                com.kingzcheung.xime.settings.InputLanguage.ENGLISH.id)).commit()
-        SettingsPreferences.setKeyboardTheme(context, "transparent_glass")
+        val context = isolatedContext()
+        // transparent_glass 已不在保留的 3 套皮肤里，改用保留的 iOS 主题走同一条玻璃取色路径。
+        SettingsPreferences.setKeyboardTheme(context, "ios")
         val saved = FrostedGlassProfiles(FrostedGlassConfig(true, 7f, .31f, .68f),
             FrostedGlassConfig(true, 23f, .68f, .31f))
         FrostedGlassPreferences.saveProfiles(context, saved)
@@ -137,17 +156,17 @@ class LanguageKeyButtonTest {
         val lightSurface = Color(0xFFF2F2F2)
         val darkSurface = Color(0xFF191C22)
         rule.setContent {
-            val glass = FrostedGlassConfig(true, 10f, opacity, .29f)
+            // 模糊半径压到 1 以下：菜单走「没有实时模糊就用不透明底」的回退，
+            // 这样在支持跨窗口模糊的系统上结果也一样，不随设备变。
+            val glass = FrostedGlassConfig(true, 0.5f, opacity, .29f)
             CompositionLocalProvider(LocalContext provides context,
                 LocalDensity provides androidx.compose.ui.unit.Density(1f),
                 LocalFrostedGlassPreview provides FrostedGlassProfiles(glass, glass),
-                // A custom gradient's representative first color can be bright in dark appearance.
-                LocalKeyboardPalette provides resolveKeyboardPalette("transparent_glass", dark)
+                LocalKeyboardInputPreferences provides KeyboardInputPreferences(frostedGlass = glass),
+                LocalKeyboardPalette provides resolveKeyboardPalette("ios", dark)
                     .copy(background = Color(0xFF9CACCC)),
                 LocalKeyboardInputActions provides KeyboardInputActions(
-                    schemas = listOf(SchemaInfo("first", "中文九键", "", "", "",
-                        language = com.kingzcheung.xime.settings.InputLanguage.CHINESE),
-                        SchemaInfo("second", "日语模式", "", "", "", language = com.kingzcheung.xime.settings.InputLanguage.JAPANESE)),
+                    schemas = fixtureSchemas(),
                     currentInputModeId = "first", onSwitchSchema = {})) {
                 MaterialTheme(colorScheme = if (dark) darkColorScheme(surface = darkSurface, onSurface = Color.White)
                     else lightColorScheme(surface = lightSurface, onSurface = Color(0xFF202020))) {
@@ -173,16 +192,17 @@ class LanguageKeyButtonTest {
             // Popup initially draws at alpha=0 until placement is calculated. Its follow-up
             // composition needs frames after the long-press timing check has completed.
             rule.mainClock.autoAdvance = true
-            // 菜单底取键盘自己的功能键与字母键之间的颜色（不透明），不是 Material surface。
-            val themed = resolveKeyboardPalette("transparent_glass", appearance)
-            val expected = androidx.compose.ui.graphics.lerp(themed.function.copy(alpha = 1f),
-                themed.key.copy(alpha = 1f), 0.5f).toArgb()
+            // 菜单底取主题的字母键色（不透明，半透明键色先叠在 Material surface 上），
+            // 不是 Material surface 本身，也不再取功能键与字母键的中间色。
+            val themed = resolveKeyboardPalette("ios", appearance)
+            val expected = themed.key.compositeOver(
+                (if (appearance) darkSurface else lightSurface).copy(alpha = 1f)).toArgb()
             try {
                 awaitPopupEvidence("language-$appearance-$alpha-opened", expected)
                 rule.onNodeWithTag("language-schema:second").assertIsDisplayed()
                 rule.onNodeWithTag("language-schema:first").assertIsSelected()
                 rule.onNodeWithText("中文").assertIsDisplayed()
-                rule.onNodeWithText("日语").assertIsDisplayed()
+                rule.onNodeWithText("西班牙语").assertIsDisplayed()
                 for (underlay in listOf(Color.Black, Color.White)) {
                     rule.runOnIdle { beneath = underlay }
                     rule.mainClock.advanceTimeByFrame()
@@ -195,7 +215,7 @@ class LanguageKeyButtonTest {
                             expected, image.getPixel(x, y))
                     }
                 }
-                assertEquals("transparent_glass", SettingsPreferences.getKeyboardTheme(context))
+                assertEquals("ios", SettingsPreferences.getKeyboardTheme(context))
                 assertEquals(saved, FrostedGlassPreferences.readProfiles(context))
             } finally {
                 rule.onNodeWithTag("language-key").performTouchInput { cancel() }
@@ -256,14 +276,13 @@ class LanguageKeyButtonTest {
     }
 
     private fun setKey(currentModeId: String = "first") {
+        val fixtureContext = isolatedContext()
         rule.setContent {
             density = LocalDensity.current.density
             CompositionLocalProvider(
+                LocalContext provides fixtureContext,
                 LocalKeyboardInputActions provides KeyboardInputActions(
-                    schemas = listOf(
-                        SchemaInfo("first", "同名方案", "", "", ""),
-                        SchemaInfo("second", "日语模式", "", "", "", language = com.kingzcheung.xime.settings.InputLanguage.JAPANESE),
-                    ),
+                    schemas = fixtureSchemas(),
                     currentInputModeId = currentModeId,
                     onSwitchSchema = { events += "schema:$it" },
                 )
@@ -316,7 +335,7 @@ class LanguageKeyButtonTest {
         setKey(); holdKey()
         rule.onNodeWithTag("language-schema:first").assertIsSelected()
         rule.onNodeWithText("中文").assertIsDisplayed()
-        rule.onNodeWithText("日语").assertIsDisplayed()
+        rule.onNodeWithText("西班牙语").assertIsDisplayed()
         rule.onNodeWithTag("language-key").performTouchInput { cancel() }
     }
 
@@ -338,11 +357,11 @@ class LanguageKeyButtonTest {
     }
 
     @Test
-    fun menuWaitsFor200msThenOpensWithoutAnInstructionHeading() {
+    fun menuWaitsForTheHoldThenOpensWithoutAnInstructionHeading() {
         setKey()
         rule.mainClock.autoAdvance = false
         rule.onNodeWithTag("language-key").performTouchInput { down(center) }
-        rule.mainClock.advanceTimeBy(150L)
+        rule.mainClock.advanceTimeBy(100L)
         rule.onNodeWithTag("language-schema:first").assertDoesNotExist()
         rule.mainClock.advanceTimeBy(100L)
         rule.onNodeWithTag("language-schema:first").assertIsDisplayed()
@@ -364,13 +383,18 @@ class LanguageKeyButtonTest {
     @Test
     fun upSwipeIsCancelledWithoutTypingOrOpeningMenu() {
         setKey()
+        // 手动时钟：注入触摸的真实耗时不能把长按菜单顺带打开，
+        // 这条只测「键内上滑既不打字也不开菜单」。
+        rule.mainClock.autoAdvance = false
         rule.onNodeWithTag("language-key").performTouchInput {
             down(Offset(center.x, height * 0.85f))
             moveTo(Offset(center.x, height * 0.85f - 65f * density))
             up()
         }
+        rule.mainClock.advanceTimeByFrame()
         rule.runOnIdle { assertTrue(events.isEmpty()) }
         rule.onNodeWithTag("language-schema:first").assertDoesNotExist()
+        rule.mainClock.autoAdvance = true
     }
 
     @Test
@@ -432,31 +456,46 @@ class LanguageKeyButtonTest {
         rule.onNodeWithTag("language-key").performTouchInput { moveTo(target - key.positionOnScreen); up() }
         rule.runOnIdle { assertEquals(listOf("schema:$englishId"), events) }
     }
-    @Test fun draggingAboveMenuKeepsChineseInsteadOfReturningToEnglish() {
+    /**
+     * 12-14 新规矩：进过列表又滑出去（上下左右哪边都一样）松手是取消，
+     * 不再钳制到第一/最后一行。旧断言期望滑到菜单上方仍选中文、下方仍选英文，
+     * 与现行 languageMenuRelease 的 Cancel 语义相反，这里按新规矩重写，
+     * 手势覆盖保留：进入列表、滑出、松手不切换、菜单关闭。
+     */
+    @Test fun draggingAboveMenuAfterEnteringCancelsInsteadOfSwitching() {
         setKey(com.kingzcheung.xime.settings.InputModes.ENGLISH)
         holdKey()
         moveToSecondSchema()
+        rule.onNodeWithTag("language-schema:second").assertIsSelected()
         val key = rule.onNodeWithTag("language-key").fetchSemanticsNode()
-        val first = rule.onNodeWithTag("language-schema:first").fetchSemanticsNode()
-        val target = first.positionOnScreen + Offset(first.size.width / 2f, -200f)
+        val menu = rule.onNodeWithTag("language-menu").fetchSemanticsNode()
+        val target = Offset(menu.positionOnScreen.x + menu.size.width / 2f,
+            menu.positionOnScreen.y - 40f * density)
         rule.onNodeWithTag("language-key").performTouchInput { moveTo(target - key.positionOnScreen) }
         rule.mainClock.advanceTimeByFrame()
-        rule.onNodeWithTag("language-schema:first").assertIsSelected()
+        // 滑出列表后没有一行被指着，松手取消：不换语言，菜单关掉。
+        rule.onNodeWithTag("language-schema:second").assertIsNotSelected()
         rule.onNodeWithTag("language-key").performTouchInput { up() }
-        rule.runOnIdle { assertEquals(listOf("schema:first"), events) }
+        rule.mainClock.advanceTimeByFrame()
+        rule.runOnIdle { assertTrue(events.isEmpty()) }
+        rule.onNodeWithTag("language-schema:second").assertDoesNotExist()
     }
 
-    @Test fun draggingBelowMenuKeepsLastLanguageAndReleaseCommitsIt() {
+    @Test fun draggingBelowMenuAfterEnteringCancelsInsteadOfSwitching() {
         setKey()
         holdKey()
         moveToSecondSchema()
+        rule.onNodeWithTag("language-schema:second").assertIsSelected()
         val key = rule.onNodeWithTag("language-key").fetchSemanticsNode()
-        val englishId = com.kingzcheung.xime.settings.InputModes.ENGLISH
-        val last = rule.onNodeWithTag("language-schema:$englishId").fetchSemanticsNode()
-        val target = last.positionOnScreen + Offset(last.size.width / 2f, last.size.height + 20f)
+        val menu = rule.onNodeWithTag("language-menu").fetchSemanticsNode()
+        val target = Offset(menu.positionOnScreen.x + menu.size.width / 2f,
+            menu.positionOnScreen.y + menu.size.height + 40f * density)
         rule.onNodeWithTag("language-key").performTouchInput { moveTo(target - key.positionOnScreen) }
         rule.mainClock.advanceTimeByFrame()
-        rule.onNodeWithTag("language-schema:$englishId").assertIsSelected()
+        rule.onNodeWithTag("language-schema:second").assertIsNotSelected()
         rule.onNodeWithTag("language-key").performTouchInput { up() }
-        rule.runOnIdle { assertEquals(listOf("schema:$englishId"), events) }
-    }}
+        rule.mainClock.advanceTimeByFrame()
+        rule.runOnIdle { assertTrue(events.isEmpty()) }
+        rule.onNodeWithTag("language-schema:second").assertDoesNotExist()
+    }
+}
