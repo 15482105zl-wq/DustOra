@@ -44,9 +44,10 @@ class KeyColorRolesTest {
     @Before fun before() {
         SettingsPreferences.getPrefsPublic(context).edit().clear().commit()
         File(folder, "rime").mkdirs()
+        // 精简版自定义 color_schemes 不再进皮肤目录，覆盖项只对保留的皮肤生效：挂在 pure_black 上验显式颜色。
         File(folder, "rime/xime.custom.yaml").writeText("""
             color_schemes:
-              test_color_roles:
+              pure_black:
                 name: Test roles
                 primary_color: 0xC3CDDF
                 special_key_bg_color: 0x6D717C
@@ -92,7 +93,7 @@ class KeyColorRolesTest {
         listOf(Mode("light-english", ascii = true), Mode("light-kana", "japanese_kana")))
 
     private fun verifyModes(dark: Boolean, modes: List<Mode>) {
-        val palette = com.kingzcheung.xime.ui.theme.resolveKeyboardPalette("test_color_roles", dark)
+        val palette = com.kingzcheung.xime.ui.theme.resolveKeyboardPalette("pure_black", dark)
         val current = mutableStateOf(modes.first())
         var currentVm: KeyboardViewModel? = null
         rule.setContent {
@@ -102,10 +103,10 @@ class KeyColorRolesTest {
             }
             CompositionLocalProvider(LocalConfiguration provides config, LocalContext provides context,
                 LocalDensity provides Density(1f)) {
-                XimeTheme(darkTheme = dark, themeId = "test_color_roles") {
+                XimeTheme(darkTheme = dark, themeId = "pure_black") {
                     // Fixed IME draws one background behind KeyboardView in the service.
                     // Reproduce that real container; KeyboardView deliberately stays transparent.
-                    val theme = KeyboardThemes.getThemeById("test_color_roles")
+                    val theme = KeyboardThemes.getThemeById("pure_black")
                     Box(Modifier.size(640.dp, 360.dp).testTag("key-colors-root")
                         .keyboardBackground(theme.keyboardBackground, dark,
                             KeyboardThemes.getKeyboardBackgroundColor(theme.id, dark))) {
@@ -113,7 +114,7 @@ class KeyColorRolesTest {
                         val vm = remember { KeyboardViewModel(app) }
                         SideEffect { currentVm = vm }
                         KeyboardView(vm, KeyboardUiState(currentSchemaId = mode.schema, isAsciiMode = mode.ascii,
-                            isDarkTheme = dark, themeId = "test_color_roles", keyboardHeightDp = 320, enterKeyText = "回车"),
+                            isDarkTheme = dark, themeId = "pure_black", keyboardHeightDp = 320, enterKeyText = "回车"),
                             KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}),
                             modifier = Modifier.fillMaxSize())
                     }

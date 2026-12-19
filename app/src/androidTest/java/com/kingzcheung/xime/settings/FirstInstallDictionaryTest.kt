@@ -54,7 +54,8 @@ class FirstInstallDictionaryTest {
             for ((code, word) in cases) {
                 engine.clearQueuedComposition()
                 engine.setInput(code)
-                val candidates = engine.getCandidates().toList()
+                // 只看第一页会漏：14 键一页 5 个、合并键读音多，怎么这类常用词可能排在页外；查全候选。
+                val candidates = engine.getAllCandidates(100).map { it.text }
                 assertTrue("$schema $code -> $candidates; missing $word", candidates.any { it == word })
             }
         }

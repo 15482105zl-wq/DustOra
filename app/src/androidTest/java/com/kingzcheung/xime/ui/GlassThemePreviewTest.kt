@@ -10,8 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -36,7 +35,7 @@ import org.junit.Test
 import java.io.File
 
 class GlassThemePreviewTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val rule = createComposeRule()
     @get:Rule val preferences = SharedPreferencesTestRule()
     private val context by lazy {
         object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
@@ -142,11 +141,13 @@ class GlassThemePreviewTest {
         assertNotEquals(0.64f, changedDark)
         assertEquals(0.27f, sliderValue("按键不透明度"))
         selectAppearance(false)
-        assertEquals(0.27f, sliderValue("背景不透明度"))
-        assertEquals(changedDark, sliderValue("按键不透明度"))
+        // 浅色、深色各存各的（不再互换一对值）：浅色是它自己的默认值。
+        assertEquals(0.2f, sliderValue("背景不透明度"))
+        assertEquals(0.8f, sliderValue("按键不透明度"))
         val changedLight = changeSlider("背景不透明度", 0.71f)
+        assertNotEquals(0.2f, changedLight)
         selectAppearance(true)
-        assertEquals(changedLight, sliderValue("按键不透明度"))
+        assertEquals(0.27f, sliderValue("按键不透明度"))
         assertEquals(changedDark, sliderValue("背景不透明度"))
         rule.runOnIdle { assertEquals(original, FrostedGlassPreferences.readProfiles(context)) }
         rule.onNodeWithText("取消").performScrollTo().performClick()
@@ -164,8 +165,9 @@ class GlassThemePreviewTest {
             assertEquals("pure_black", SettingsPreferences.getKeyboardTheme(context))
             assertEquals(background, FrostedGlassPreferences.read(context).backgroundOpacity)
             assertEquals(key, FrostedGlassPreferences.read(context).keyOpacity)
-            assertEquals(key, FrostedGlassPreferences.read(context, false).backgroundOpacity)
-            assertEquals(background, FrostedGlassPreferences.read(context, false).keyOpacity)
+            // 浅色没在这次草稿里动过，保持它自己的默认值，不被深色的一对值覆盖。
+            assertEquals(0.2f, FrostedGlassPreferences.read(context, false).backgroundOpacity)
+            assertEquals(0.8f, FrostedGlassPreferences.read(context, false).keyOpacity)
             assertEquals(original.light.blurRadiusDp, FrostedGlassPreferences.read(context, false).blurRadiusDp)
             assertEquals(original.dark.blurRadiusDp, FrostedGlassPreferences.read(context, true).blurRadiusDp)
             owner.viewModelStore.clear()
@@ -177,8 +179,8 @@ class GlassThemePreviewTest {
         rule.setContent { MaterialTheme {
             FrostedThemeControls(config, isDark = true, blurAvailable = false) { config = it }
         } }
-        // Blur slider stays editable while system blur is temporarily off; value is preserved.
-        rule.onNodeWithText("17 dp · 现在没有模糊").assertIsDisplayed()
+        rule.onNodeWithContentDescription("模糊强度").assertIsNotEnabled()
+        rule.onNodeWithText("17 dp · 当前系统不可用").assertIsDisplayed()
         rule.onNodeWithContentDescription("背景不透明度").assertIsEnabled()
             .performTouchInput {
                 swipe(Offset(width * 0.25f, centerY), Offset(width * 0.7f, centerY), durationMillis = 250)
@@ -191,6 +193,8 @@ class GlassThemePreviewTest {
     }
 
     @Test fun catalogueIncludesFixedIosGradientWithOriginalPalette() {
+        // 精简版皮肤只留 3 个（默认黑白、iOS、夜光机械）；transparent_glass 的定义保留但不进目录，
+        // 预览直接用 TransparentGlassTheme.create() 挂载（见 fixedGradientPreview）。
         assertEquals(listOf("pure_black", "ios", "dustan_glow"),
             KeyboardThemes.themes.map { it.id })
         val gradient = TransparentGlassTheme.create()
@@ -202,7 +206,7 @@ class GlassThemePreviewTest {
         val blackWhite = KeyboardThemes.getThemeById("pure_black")
         assertNotEquals(blackWhite.keyboardBackground, gradient.keyboardBackground)
         assertEquals(blackWhite.keyBgLight, gradient.keyBgLight)
-        assertNotEquals(blackWhite.keyBgDark, gradient.keyBgDark)
+        assertEquals(blackWhite.keyBgDark, gradient.keyBgDark)
         assertEquals(blackWhite.keyTextColorLight, gradient.keyTextColorLight)
         assertEquals(blackWhite.keyTextColorDark, gradient.keyTextColorDark)
     }

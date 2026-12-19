@@ -185,27 +185,32 @@ class LocalSpeechServiceTest {
 
     @Test fun delayedManagerReleaseKeepsNewRecordingUsable() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        // 日语已随精简砍掉（InputLanguage.supported 不再列），连接生命周期与语言无关，改用中文真跑。
+        assumeSpeechEvalFiles(context, "zh.wav")
+        assumeConfiguredSpeechModel(context, InputLanguage.CHINESE)
         val backend = OfflineAsrBackend(context)
         val result = java.util.concurrent.atomic.AtomicReference("")
         val errors = Collections.synchronizedList(mutableListOf<String>())
         backend.setCallbacks({ result.set(it) }, {}, {}, { errors.add(it) })
         try {
-            assertTrue(backend.prepareForRecording(InputLanguage.JAPANESE))
-            assertTrue(backend.start(InputLanguage.JAPANESE))
+            assertTrue(backend.prepareForRecording(InputLanguage.CHINESE))
+            assertTrue(backend.start(InputLanguage.CHINESE))
             backend.release() // A retired manager's delayed cleanup of the shared instance.
-            val pcm = readPcmWav(File(context.getExternalFilesDir(null), "speech-eval/ja.wav").readBytes())
+            val pcm = readPcmWav(File(context.getExternalFilesDir(null), "speech-eval/zh.wav").readBytes())
             for (offset in pcm.indices step 3200) {
                 backend.processAudioChunk(pcm.copyOfRange(offset, (offset + 3200).coerceAtMost(pcm.size)))
                 Thread.sleep(100)
             }
             backend.stop()
             assertTrue(errors.toString(), errors.isEmpty())
-            assertTrue(result.get(), result.get().any { it in '\u3040'..'\u30ff' })
+            assertTrue(result.get(), result.get().any { it in '\u3400'..'\u9fff' })
         } finally { backend.releaseModel() }
     }
 
     @Test fun retiredConnectionCannotStopOrFeedANewerRecording() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeSpeechEvalFiles(context, "zh.wav")
+        assumeSpeechModels(context, SpeechModelCatalog.SENSEVOICE to InputLanguage.CHINESE)
         val older = AsrInferenceClient(context)
         val current = AsrInferenceClient(context)
         val errors = Collections.synchronizedList(mutableListOf<String>())
@@ -215,21 +220,21 @@ class LocalSpeechServiceTest {
             override fun onError(message: String) { errors.add(message) }
         }
         try {
-            assertTrue(older.startAsr(SpeechModelCatalog.SENSEVOICE, callback, InputLanguage.JAPANESE))
+            assertTrue(older.startAsr(SpeechModelCatalog.SENSEVOICE, callback, InputLanguage.CHINESE))
             // The newer recording supersedes an old connection still holding its session.
-            assertTrue(current.startAsr(SpeechModelCatalog.SENSEVOICE, callback, InputLanguage.JAPANESE))
+            assertTrue(current.startAsr(SpeechModelCatalog.SENSEVOICE, callback, InputLanguage.CHINESE))
             assertThrows(IllegalStateException::class.java) { older.pushAsrAudio(ByteArray(3200)) }
             older.stopAsr()
             older.cancelAsr()
             older.releaseAsr()
-            val pcm = readPcmWav(File(context.getExternalFilesDir(null), "speech-eval/ja.wav").readBytes())
+            val pcm = readPcmWav(File(context.getExternalFilesDir(null), "speech-eval/zh.wav").readBytes())
             for (offset in pcm.indices step 3200) {
                 current.pushAsrAudio(pcm.copyOfRange(offset, (offset + 3200).coerceAtMost(pcm.size)))
                 delay(100)
             }
             val result = current.stopAsr()
             assertTrue(errors.toString(), errors.isEmpty())
-            assertTrue("Old connection erased the active recording: $result", result.any { it in '\u3040'..'\u30ff' })
+            assertTrue("Old connection erased the active recording: $result", result.any { it in '\u3400'..'\u9fff' })
         } finally {
             older.unbind()
             current.releaseAsr(); current.unbind()

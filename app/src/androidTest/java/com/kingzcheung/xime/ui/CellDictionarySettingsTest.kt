@@ -41,10 +41,11 @@ class CellDictionarySettingsTest {
         }
         for (scale in listOf(1f, 1.5f, 2f)) {
             rule.runOnIdle { fontScale = scale; state = state.copy(dictionaries = state.dictionaries.copy(selected = emptySet())) }
-            rule.onNodeWithText("词库已同步").assertIsNotEnabled()
-            rule.onNodeWithText("搜索词库或分类").performScrollTo().performTextReplacement(offer.name)
+            // 没有待应用更改时不挂应用按钮（不再有禁用的「词库已同步」）。
+            rule.onNodeWithText("应用更改").assertDoesNotExist()
+            rule.onNodeWithText("搜索词库").performScrollTo().performTextReplacement(offer.name)
             rule.onNodeWithContentDescription("启用${offer.name}").performScrollTo().assertIsOff().performClick().assertIsOn()
-            rule.onNodeWithText("应用词库更改").assertIsDisplayed().assertIsEnabled().performClick()
+            rule.onNodeWithText("应用更改").assertIsDisplayed().assertIsEnabled().performClick()
             rule.runOnIdle { assertTrue(state.dictionaries.applied.isEmpty()) }
             val layouts = mutableListOf<TextLayoutResult>()
             rule.onNodeWithText(offer.name).performScrollTo()

@@ -60,14 +60,14 @@ class TabletSplitResizeTest {
             }
             CompositionLocalProvider(LocalConfiguration provides config, LocalContext provides context,
                 LocalDensity provides Density(1f, 1.15f)) {
-                XimeTheme(darkTheme = true, themeId = "lavender_purple") {
+                XimeTheme(darkTheme = true, themeId = "dustan_glow") {
                     // Keep the existing font-scale stress condition inside the production theme.
                     CompositionLocalProvider(LocalDensity provides Density(1f, 1.15f)) {
                     // FloatingKeyboardContainer draws its own themed card, over a dark host surface.
                     Box(Modifier.size(1000.dp, 360.dp).testTag("tablet-real-keyboard")
                         .background(Color(0xFF101010))) {
                         KeyboardView(vm, KeyboardUiState(currentSchemaId = "rime_ice", isAsciiMode = true,
-                            isDarkTheme = true, themeId = "lavender_purple", isFloatingMode = true,
+                            isDarkTheme = true, themeId = "dustan_glow", isFloatingMode = true,
                             keyboardHeightDp = 330, floatingOffsetY = 0, floatingScreenHeightDp = 800),
                             KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}),
                             modifier = Modifier.fillMaxSize())
@@ -101,14 +101,14 @@ class TabletSplitResizeTest {
             }
             CompositionLocalProvider(LocalConfiguration provides config, LocalContext provides context,
                 LocalDensity provides Density(1f)) {
-                XimeTheme(darkTheme = true, themeId = "soft_blue") {
-                    val theme = KeyboardThemes.getThemeById("soft_blue")
+                XimeTheme(darkTheme = true, themeId = "ios") {
+                    val theme = KeyboardThemes.getThemeById("ios")
                     // Fixed IME background is drawn once by the service behind KeyboardView.
                     Box(Modifier.size(1000.dp, 360.dp).testTag("tablet-real-keyboard")
                         .keyboardBackground(theme.keyboardBackground, true,
                             KeyboardThemes.getKeyboardBackgroundColor(theme.id, true))) {
                         KeyboardView(vm, KeyboardUiState(currentSchemaId = "rime_ice", isAsciiMode = true,
-                            isDarkTheme = true, themeId = "soft_blue", keyboardHeightDp = 300),
+                            isDarkTheme = true, themeId = "ios", keyboardHeightDp = 300),
                             KeyboardCallbacks(onKeyPress = { key, _ -> keys.add(key) }, onCandidateSelect = {}),
                             modifier = Modifier.fillMaxSize())
                     }

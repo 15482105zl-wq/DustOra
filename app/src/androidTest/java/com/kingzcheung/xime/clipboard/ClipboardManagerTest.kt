@@ -386,11 +386,14 @@ class ClipboardManagerTest {
 
     @Test
     fun maxItemsLimitEnforced() {
+        // 上限是保存的数量上限设置，列表只读一页窗口（300 条）；总数看 unpinnedCount。
+        clipboardManager.setHistoryLimits(ClipboardHistoryLimits(1000, 0))
         for (i in 1..1010) {
             clipboardManager.addItem("Item $i")
         }
 
-        awaitCondition({ clipboardManager.clipboardItems.value.size in 990..1000 })
-        assertTrue("Should cap at 1000 items", clipboardManager.clipboardItems.value.size in 990..1000)
+        awaitCondition({ clipboardManager.unpinnedCount.value in 990..1000 })
+        assertTrue("Should cap at 1000 items", clipboardManager.unpinnedCount.value in 990..1000)
+        assertTrue("Window reads one page", clipboardManager.clipboardItems.value.size <= 300)
     }
 }
