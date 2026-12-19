@@ -138,6 +138,8 @@ class OfflineAsrStartupTest {
             eq(com.kingzcheung.xime.settings.SettingsPreferences.KEY_STT_ENGINE_IDLE_MINUTES), any())).thenReturn(engineIdleMinutes)
         // 整句定稿 keeps its own default (off) here; this test covers the normal finish limit.
         whenever(preferences.getBoolean(eq(com.kingzcheung.xime.settings.SettingsPreferences.KEY_STT_WHOLE_SENTENCE), any())).thenReturn(false)
+        // 只听拿手机的人 keeps its own default (off) here; isolation allowance is covered elsewhere.
+        whenever(preferences.getBoolean(eq(com.kingzcheung.xime.settings.SettingsPreferences.KEY_STT_SPEAKER_ISOLATION), any())).thenReturn(false)
 
         mockConstruction(AsrInferenceClient::class.java) { client, _ ->
             runBlocking {

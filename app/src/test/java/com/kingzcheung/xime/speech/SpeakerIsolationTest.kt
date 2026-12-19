@@ -50,7 +50,8 @@ class SpeakerIsolationTest {
     }
 
     @Test fun `budget scales with audio and is bounded`() {
-        assertEquals(5_000L, isolationBudgetMs(3 * 16000))
+        assertEquals(5_000L, isolationBudgetMs(1 * 16000))
+        assertEquals(6_000L, isolationBudgetMs(3 * 16000))
         assertEquals(20_000L, isolationBudgetMs(10 * 16000))
         assertEquals(60_000L, isolationBudgetMs(5 * 60 * 16000))
     }
