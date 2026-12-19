@@ -26,8 +26,14 @@ object DirectBoot {
 
     @Volatile private var unlockedCached: Boolean = false
 
+    /** 单测由 Gradle 注入（unitTests.systemProperty），真机上恒为 false；锁屏用例用 override 压过它。 */
+    private val unlockedForUnitTests: Boolean by lazy {
+        System.getProperty("dustora.test.unlocked") == "true"
+    }
+
     fun isUserUnlocked(context: Context): Boolean {
         unlockedOverrideForTest?.let { return it }
+        if (unlockedForUnitTests) return true
         if (unlockedCached) return true
         val unlocked = runCatching {
             context.getSystemService(UserManager::class.java)?.isUserUnlocked

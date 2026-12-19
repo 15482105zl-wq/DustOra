@@ -135,6 +135,8 @@ android {
         unitTests.all {
             it.maxHeapSize = "2g"
             it.forkEvery = 80L
+            // 单测默认已解锁；锁屏用例在 @Before 设 DirectBoot.unlockedOverrideForTest=false 压过。
+            it.systemProperty("dustora.test.unlocked", "true")
         }
     }
 
