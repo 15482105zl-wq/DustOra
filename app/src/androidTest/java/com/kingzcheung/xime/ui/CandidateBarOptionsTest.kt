@@ -160,9 +160,11 @@ class CandidateBarOptionsTest {
         SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR)
         val showPreview = mutableStateOf(true)
         var edits = 0
+        var expectedFontSize: androidx.compose.ui.unit.TextUnit? = null
         rule.setContent {
             CompositionLocalProvider(LocalContext provides context) {
                 MaterialTheme {
+                    expectedFontSize = PreeditStyle.FontSize
                     Box(Modifier.fillMaxSize().padding(top = 100.dp)) {
                         CandidateBar(composing.copy(inputText = "nihao", preeditText = "ni hao"), visuals = visuals,
                             callbacks = CandidateBarCallbacks(onCandidateSelect = {}), modifier = Modifier.width(300.dp),
@@ -173,7 +175,7 @@ class CandidateBarOptionsTest {
         }
         val layouts = mutableListOf<TextLayoutResult>()
         rule.onNodeWithText("ni hao", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertEquals(PreeditStyle.FontSize, layouts.single().layoutInput.style.fontSize)
+        assertEquals(expectedFontSize, layouts.single().layoutInput.style.fontSize)
         rule.onNodeWithTag("candidate-preedit").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, edits); showPreview.value = false }
         rule.onNodeWithTag("candidate-preedit").assertDoesNotExist()
