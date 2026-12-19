@@ -9,10 +9,9 @@ import androidx.compose.ui.platform.LocalContext
 import com.kingzcheung.xime.settings.SettingsPreferences
 
 /**
- * 「更多配置」新增两项（B1，单独小文件）：智能整理开/关卡、常说的词跳转行。
- * 不进 SetupMoreChoices/MoreQuestion：门禁测试 SetupGuideEffectGateTest 对 MoreQuestion 穷举，
- * 新增一题必须改测试，而本轮要求不改测试；这两项直接读写语音页同一份设置，点了立即生效。
- * 显示条件登记在 SetupMore.smartTidyShown（语音转文本开着才出现）。
+ * 「更多配置」立即生效的两项（B1，单独小文件）：智能整理开/关卡、常说的词跳转行。
+ * 显示条件统一登记在 SetupMore.shownExtras；这两项不走 SetupMoreChoices 暂存，
+ * 直接读写语音页同一份设置、打开语音页同一个对话框，点了立即生效。
  */
 @Composable
 internal fun SetupSmartTidyQuestion() {

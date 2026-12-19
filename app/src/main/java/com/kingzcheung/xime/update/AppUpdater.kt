@@ -80,7 +80,16 @@ object AppUpdater {
     var storeManaged: Boolean = false
         private set
 
+    @Volatile private var initialized = false
+
+    /**
+     * 恢复安装来源、跳过版本和上次查到的新版。A5 起进程启动时在后台调用；
+     * 用户抢先打开键盘或设置页时入口会再叫一次，这里保证只真正读一次。
+     */
+    @Synchronized
     fun init(context: Context) {
+        if (initialized) return
+        initialized = true
         storeManaged = AppUpdateCatalog.isStoreInstaller(installerOf(context))
         _skipped.value = prefs(context).getString(KEY_SKIPPED, null)
         // 上次查到的新版落了盘：进程重启后先恢复，键盘弹出就能提示，不等下一次检查。
@@ -231,8 +240,9 @@ object AppUpdater {
      * 自动检查关了就不查不弹；敏感输入框（密码/支付）不弹；检查失败不打扰。
      */
     fun onKeyboardShown(context: Context, sensitiveEditor: Boolean = false) {
-        if (!supported) return
         val app = context.applicationContext
+        init(app)
+        if (!supported) return
         if (!isAutoCheckEnabled(app)) {
             _keyboardPrompt.value = null
             return
@@ -306,6 +316,7 @@ object AppUpdater {
     /** 打开设置/弹出键盘时调用：清掉已经装上的旧安装包；开了自动检查且离上次超过一天才去查。 */
     fun checkIfDue(context: Context) {
         val app = context.applicationContext
+        init(app)
         scope.launch { cleanupInstalled(app) }
         if (!supported || !isAutoCheckEnabled(app)) return
         val last = prefs(app).getLong(KEY_LAST_CHECK, 0L)
@@ -323,8 +334,9 @@ object AppUpdater {
 
     /** 自动检查失败时不打扰，保持原状态；手动检查把失败原因显示出来。 */
     fun check(context: Context, manual: Boolean = true) {
-        if (!supported || checkJob?.isActive == true) return
         val app = context.applicationContext
+        init(app)
+        if (!supported || checkJob?.isActive == true) return
         checkJob = scope.launch {
             if (manual) _state.value = AppUpdateState.Checking
             try {

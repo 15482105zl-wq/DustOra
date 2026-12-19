@@ -91,11 +91,12 @@ private fun updateStatus(state: AppUpdateState): Pair<String, SettingsStatusTone
 
 /** 关于页「版本更新」：手动检查更新随时可点；自动检查默认开；更新后提示更新内容默认开（自用版默认关）。 */
 @Composable
-internal fun AppUpdateSection() {
+internal fun AppUpdateSection(stateOverride: AppUpdateState? = null) {
     if (!AppUpdater.supported) return
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val state by AppUpdater.state.collectAsState()
+    val liveState by AppUpdater.state.collectAsState()
+    val state = stateOverride ?: liveState
     var autoCheck by remember { mutableStateOf(AppUpdater.isAutoCheckEnabled(context)) }
     val prompt = rememberAppUpdatePrompt()
     // 点「检查更新」查到新版本时直接弹出更新内容；自动检查查到的不弹，只在首页和这一行提示。

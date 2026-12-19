@@ -104,6 +104,17 @@ enum class MoreQuestion(val field: String) {
     AUTO_PUNCTUATION("autoPunctuation"),
 }
 
+/**
+ * 「更多配置」里不走 [SetupMoreChoices] 暂存、点了立即生效或直接打开对话框的两项（B1）。
+ * 它们和上面每一题一样登记显示条件，界面只照 [SetupMore.shownExtras] 显示，不再各写一份判断。
+ * 不塞进 [MoreQuestion]：那张表每个字段都要经 SetupGuide.applyMore 暂存后统一应用，
+ * 而智能整理是点选即写语音页同一份设置，常说的词是打开语音页同一个对话框，硬塞会改掉已定行为。
+ */
+enum class MoreExtra {
+    SMART_TIDY,
+    COMMON_WORDS,
+}
+
 object SetupMore {
     /** 滑行列哪几项：「只中文滑行」只在现在就是它时列出。 */
     fun glideChoices(current: GlideChoice): List<GlideChoice> =
@@ -157,8 +168,14 @@ object SetupMore {
         if (facts.sttEnabled) add(MoreQuestion.AUTO_PUNCTUATION)
     }
 
-    /** 智能整理题显示条件（B1）：只在语音转文本开着时出现。不进 MoreQuestion，原因见 SetupMoreExtras。 */
-    fun smartTidyShown(facts: SetupMoreFacts): Boolean = facts.sttEnabled
+    /**
+     * 立即生效的两项显示条件（B1）：智能整理只在语音转文本开着时出现；
+     * 常说的词是语音词表入口，语音关着也能先把人名、店名写进去，所以一直出现。
+     */
+    fun shownExtras(facts: SetupMoreFacts): Set<MoreExtra> = buildSet {
+        if (facts.sttEnabled) add(MoreExtra.SMART_TIDY)
+        add(MoreExtra.COMMON_WORDS)
+    }
 
     fun textSizeOf(candidateSp: Int, keyScale: Float): TextSizeChoice = TextSizeChoice.entries.firstOrNull {
         it != TextSizeChoice.CUSTOM && it.candidateSp == candidateSp && abs(it.keyScale - keyScale) < 0.01f

@@ -151,35 +151,14 @@ fun ModelLocalContent(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "model-check") {
-                val checking = uiState.checkState is com.kingzcheung.xime.viewmodel.ModelCheckState.Checking
-                val failed = (uiState.checkState as? com.kingzcheung.xime.viewmodel.ModelCheckState.Failed)?.message
-                val hasUpdates = localModels.any { it.hasUpdate }
-                SettingsSection(title = "模型更新") {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            when {
-                                checking -> "正在检查更新…"
-                                failed != null -> failed
-                                uiState.lastCheckMs > 0 -> "上次检查：" + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
-                                    .format(java.util.Date(uiState.lastCheckMs))
-                                else -> "还没检查过更新"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (failed != null) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("model-check-status"),
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            OutlinedButton(onClick = { viewModel.refresh() }, enabled = !checking,
-                                modifier = Modifier.testTag("model-check-update")) {
-                                Text(if (checking) "检查中" else "检查更新")
-                            }
-                            if (hasUpdates) OutlinedButton(onClick = { viewModel.updateAll() },
-                                modifier = Modifier.testTag("model-update-all")) { Text("全部更新") }
-                        }
-                    }
-                }
+                ModelCheckSection(
+                    checking = uiState.checkState is com.kingzcheung.xime.viewmodel.ModelCheckState.Checking,
+                    failed = (uiState.checkState as? com.kingzcheung.xime.viewmodel.ModelCheckState.Failed)?.message,
+                    lastCheckMs = uiState.lastCheckMs,
+                    hasUpdates = localModels.any { it.hasUpdate },
+                    onRefresh = { viewModel.refresh() },
+                    onUpdateAll = { viewModel.updateAll() },
+                )
             }
             item(key = "models") {
                 SettingsSection(title = "已安装模型(${localModels.size + if (builtinOcr) 1 else 0})") {
@@ -231,6 +210,44 @@ fun ModelLocalContent(
                     onImportFiles = viewModel::importDocuments,
                     onImportFolder = viewModel::importTree,
                 )
+            }
+        }
+    }
+}
+
+/** 模型管理页顶部「模型更新」：检查失败只说失败原因和重试入口，绝不写已是最新。 */
+@Composable
+internal fun ModelCheckSection(
+    checking: Boolean,
+    failed: String?,
+    lastCheckMs: Long,
+    hasUpdates: Boolean,
+    onRefresh: () -> Unit,
+    onUpdateAll: () -> Unit,
+) {
+    SettingsSection(title = "模型更新") {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                when {
+                    checking -> "正在检查更新…"
+                    failed != null -> failed
+                    lastCheckMs > 0 -> "上次检查：" + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+                        .format(java.util.Date(lastCheckMs))
+                    else -> "还没检查过更新"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (failed != null) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("model-check-status"),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onRefresh, enabled = !checking,
+                    modifier = Modifier.testTag("model-check-update")) {
+                    Text(if (checking) "检查中" else "检查更新")
+                }
+                if (hasUpdates) OutlinedButton(onClick = onUpdateAll,
+                    modifier = Modifier.testTag("model-update-all")) { Text("全部更新") }
             }
         }
     }

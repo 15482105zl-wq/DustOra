@@ -48,6 +48,7 @@ import com.kingzcheung.xime.model.SetupMore
 import com.kingzcheung.xime.model.SetupMoreChoices
 import com.kingzcheung.xime.model.SetupMoreFacts
 import com.kingzcheung.xime.model.TextSizeChoice
+import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.SpaceHoldAction
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.ui.theme.XimeTheme
@@ -275,6 +276,7 @@ class SetupGuideRenderTest {
      */
     @Test fun moreStartsFromCurrentSettings() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        SettingsPreferences.setSttTidyEnabled(context, false)
         KeyboardThemes.initFromConfig(context)
         val facts = SetupMoreFacts(moreNow)
         rule.setContent {
@@ -292,6 +294,16 @@ class SetupGuideRenderTest {
         rule.onNodeWithTag("setup-more-text:STANDARD").assertIsSelected()
         rule.onNodeWithTag("setup-more-text:CUSTOM").assertDoesNotExist()
         rule.onNodeWithTag("setup-more-feedback:SOUND_ONLY").assertDoesNotExist()
+        // B1 登记表里的两项：智能整理点选立即写语音页同一份设置，常说的词入口在其他设置里。
+        rule.onNodeWithTag("setup-more-tidy:false").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("setup-more-tidy:true").performClick()
+        rule.waitForIdle()
+        assertTrue(SettingsPreferences.isSttTidyEnabled(context))
+        rule.onNodeWithTag("setup-more-tidy:true").assertIsSelected()
+        rule.onNodeWithTag("setup-more-tidy:false").performClick()
+        rule.waitForIdle()
+        assertTrue(!SettingsPreferences.isSttTidyEnabled(context))
+        rule.onNodeWithTag("setup-more-open:common-words").performScrollTo().assertExists()
         rule.onNodeWithTag("setup-more-apply").performScrollTo().assertTextEquals("跳过")
         for (tag in listOf("setup-more-space:REPEAT", "setup-more-feedback:NONE", "setup-more-glass:true")) {
             val bounds = rule.onNodeWithTag(tag).getBoundsInRoot()
@@ -325,6 +337,7 @@ class SetupGuideRenderTest {
         rule.onNodeWithTag("setup-more-feedback:SOUND_ONLY").assertIsSelected()
         rule.onNodeWithTag("setup-more-delete:true").assertDoesNotExist()
         rule.onNodeWithTag("setup-more-punctuation:true").assertDoesNotExist()
+        rule.onNodeWithTag("setup-more-tidy:true").assertDoesNotExist()
         // 没给跳转（如测试、以后别处复用）就不列那几行。
         rule.onNodeWithTag("setup-more-open:clipboard_sync").assertDoesNotExist()
     }

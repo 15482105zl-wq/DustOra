@@ -95,7 +95,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
             AdvancedGroup("皮肤", subtitle = "主题颜色、深浅色、玻璃、背景图片、键盘布局", anchors = setOf("主题与外观", "布局与显示")) {
                 SimpleRow("主题颜色、深浅色和玻璃", subtitle = "全部外观设置都在这一页", anchor = "主题与外观") { onNavigateToRoute(SettingsRoutes.Theme) }
                 SimpleDivider()
-                SimpleRow("键盘布局", subtitle = "各布局、布局与符号、分体与键宽、尺寸与位置都在里面", anchor = "布局与显示") {
+                SimpleRow("键盘布局", subtitle = "各布局、布局与符号、分体与键宽、底部留白都在里面", anchor = "布局与显示") {
                     onNavigateToRoute(SettingsRoutes.LayoutDisplay)
                 }
             }

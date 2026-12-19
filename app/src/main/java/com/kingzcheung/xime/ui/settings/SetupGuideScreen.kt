@@ -51,6 +51,7 @@ import com.kingzcheung.xime.model.CandidateModelCatalog
 import com.kingzcheung.xime.model.FuzzyHabit
 import com.kingzcheung.xime.model.InputPlan
 import com.kingzcheung.xime.model.KeyboardWay
+import com.kingzcheung.xime.model.MoreExtra
 import com.kingzcheung.xime.model.MoreQuestion
 import com.kingzcheung.xime.model.SetupAnswers
 import com.kingzcheung.xime.model.SetupFacts
@@ -792,18 +793,20 @@ internal fun SetupMoreContent(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        GuideDivider()
-                        Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).testTag("setup-more-open:common-words")
-                            .clickable(role = Role.Button) { commonWordsOpen = true }.padding(20.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("常说的词", style = GuideText.optionTitle())
-                                Text("人名、店名写进去，说的时候更容易认对。只收 2 到 6 个汉字",
-                                    style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (MoreExtra.COMMON_WORDS in SetupMore.shownExtras(facts)) {
+                            GuideDivider()
+                            Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).testTag("setup-more-open:common-words")
+                                .clickable(role = Role.Button) { commonWordsOpen = true }.padding(20.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("常说的词", style = GuideText.optionTitle())
+                                    Text("人名、店名写进去，说的时候更容易认对。只收 2 到 6 个汉字",
+                                        style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -924,5 +927,5 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
         Triple(true, "自动加标点", "保留识别模型加上的标点"),
     ), answers.autoPunctuation, "setup-more-punctuation") { onAnswers(answers.copy(autoPunctuation = it)) }
 
-    if (SetupMore.smartTidyShown(facts)) SetupSmartTidyQuestion()
+    if (MoreExtra.SMART_TIDY in SetupMore.shownExtras(facts)) SetupSmartTidyQuestion()
 }

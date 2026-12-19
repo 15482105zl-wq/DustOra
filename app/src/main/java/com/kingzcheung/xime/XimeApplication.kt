@@ -126,17 +126,17 @@ class XimeApplication : Application(), ImageLoaderFactory {
         if (com.kingzcheung.xime.platform.AndroidPlatform.processExitReasons) applicationScope.launch {
             com.kingzcheung.xime.platform.LastProcessExit.log(this@XimeApplication)
         }
-        com.kingzcheung.xime.feedback.Feedbacks.init(this)
         // 先于任何下载、导入和词库准备列出上次中断的残留，后台删除。
         // 同步列残留（删除在后台）：必须在 DefaultModelInstaller、词库准备和任何下载之前列完（A1）。
         com.kingzcheung.xime.settings.StorageHousekeeping.sweepAtStartup(this, applicationScope)
         // 锁屏时建的 Coil 加载器没有磁盘缓存且只建一次；解锁后重建带缓存的（A4）。
         runCatching { coil.Coil.setImageLoader(newImageLoader()) }
         com.kingzcheung.xime.model.DeviceDefaults.initialize(this)
-        // 网上模型目录存在本机的那份（没联网读过时没有，不花时间）：先于词库准备、自动更新认出已换上的新版模型。
-        runCatching { com.kingzcheung.xime.model.ModelManager.loadCachedRemote(this) }
+        // A5：反馈记录、本机缓存的模型目录、更新状态和默认模型启动都不决定解锁后第一帧键盘长什么样，
+        // 放到同一条后台顺序里，免得锁屏输完密码后主线程还要读几份文件和偏好。顺序不能乱：
+        // 缓存目录先读完，DefaultModelInstaller 才启动；同步残留清扫仍在它们之前列完。
+        scheduleDeferredUnlockedWork()
         com.kingzcheung.xime.settings.LanguagePreferences.initialize(this)
-        com.kingzcheung.xime.update.AppUpdater.init(this)
         com.kingzcheung.xime.ui.theme.VisualStyles.current = SettingsPreferences.getVisualStyle(this)
         com.kingzcheung.xime.ui.theme.KeyShapes.current = SettingsPreferences.getKeyShape(this)
         applicationScope.launch {
@@ -218,10 +218,27 @@ class XimeApplication : Application(), ImageLoaderFactory {
         // 初始化模型运行时（内存管理 + 生命周期）
         ModelRuntime.attach(this)
 
-        com.kingzcheung.xime.model.DefaultModelInstaller.start(this)
         preInitializeRimeEngine()
     }
-    
+
+    /**
+     * 解锁后不挡第一帧的初始化（A5）。每一项单独兜底：一项失败不能拖住后面的默认模型启动。
+     * 首帧要用的语言、视觉样式、字体、主题、插件上下文和模型运行时仍在 [ensureUnlockedInitialized] 同步完成。
+     */
+    private fun scheduleDeferredUnlockedWork() {
+        applicationScope.launch {
+            runCatching { com.kingzcheung.xime.feedback.Feedbacks.init(this@XimeApplication) }
+                .onFailure { FileLogger.e(TAG, "反馈记录初始化失败", it) }
+            // 网上模型目录存在本机的那份：先于默认模型启动，自动更新才能认出已换上的新版模型。
+            runCatching { com.kingzcheung.xime.model.ModelManager.loadCachedRemote(this@XimeApplication) }
+                .onFailure { FileLogger.e(TAG, "本机缓存的模型目录读取失败", it) }
+            runCatching { com.kingzcheung.xime.update.AppUpdater.init(this@XimeApplication) }
+                .onFailure { FileLogger.e(TAG, "更新状态恢复失败", it) }
+            runCatching { com.kingzcheung.xime.model.DefaultModelInstaller.start(this@XimeApplication) }
+                .onFailure { FileLogger.e(TAG, "默认模型启动失败", it) }
+        }
+    }
+
     private fun preInitializeRimeEngine() {
         if (RimeEngine.isInitialized()) {
             return

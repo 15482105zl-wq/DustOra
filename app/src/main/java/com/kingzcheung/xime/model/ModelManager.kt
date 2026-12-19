@@ -116,10 +116,17 @@ object ModelManager {
     fun getModelsByCategory(category: ModelCategory): List<ModelInfo> =
         allModels().filter { it.category == category }
 
+    /** 本机缓存或联网目录已经进过内存；A5 后台读缓存不能再盖掉用户抢先联网读到的新目录。 */
+    @Volatile private var remoteCatalogLoaded = false
+
     /** 启动时用本机存的网上模型目录（[RemoteModelVersions]）补上内置模型的新版本；没有时只用内置版本。 */
     fun loadCachedRemote(context: Context) {
-        val remote = RemoteModelVersions.cached(context)
-        if (remote.isNotEmpty()) _modelsFlow.value = RemoteModelVersions.merge(BuiltinModelCatalog.models, remote)
+        synchronized(this) {
+            if (remoteCatalogLoaded) return
+            remoteCatalogLoaded = true
+            val remote = RemoteModelVersions.cached(context)
+            if (remote.isNotEmpty()) _modelsFlow.value = RemoteModelVersions.merge(BuiltinModelCatalog.models, remote)
+        }
     }
 
     /** 联网读网上模型目录，内置模型有新版本时列出来；读不到时保持原样，内置版本始终离线可用。 */
@@ -128,7 +135,10 @@ object ModelManager {
         val remote = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { RemoteModelVersions.refresh(context.applicationContext ?: context, force) }.getOrNull()
         } ?: return false
-        _modelsFlow.value = RemoteModelVersions.merge(BuiltinModelCatalog.models, remote)
+        synchronized(this) {
+            remoteCatalogLoaded = true
+            _modelsFlow.value = RemoteModelVersions.merge(BuiltinModelCatalog.models, remote)
+        }
         return true
     }
 

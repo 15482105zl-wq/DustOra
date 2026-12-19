@@ -74,6 +74,20 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # C3：只给这一项开出图目录，存四处网络失败态的真实渲染图；全量单测不带这个变量，免得所有渲染测试一起出图。
+      - name: Render network failure screenshots
+        env:
+          CYIME_RENDER_OUT: ${{ github.workspace }}/render-out
+        run: ./gradlew :app:testDebugUnitTest --tests "com.kingzcheung.xime.ui.render.NetworkFailureRenderTest" --no-daemon
+
+      - name: Upload network failure screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: network-failure-screenshots
+          path: render-out/
+          retention-days: 30
+
       - name: Run Unit Tests
         run: ./gradlew :app:testDebugUnitTest :plugin-core:testDebugUnitTest --no-daemon
         

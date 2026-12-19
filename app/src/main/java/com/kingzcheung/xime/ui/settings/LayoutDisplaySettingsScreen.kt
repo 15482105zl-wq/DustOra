@@ -17,7 +17,6 @@ import androidx.compose.material.icons.twotone.Dialpad
 import androidx.compose.material.icons.twotone.FormatListNumbered
 import androidx.compose.material.icons.twotone.FormatBold
 import androidx.compose.material.icons.twotone.FormatColorFill
-import androidx.compose.material.icons.twotone.AspectRatio
 import androidx.compose.material.icons.twotone.DataObject
 import androidx.compose.material.icons.twotone.RecordVoiceOver
 import androidx.compose.material.icons.twotone.Spellcheck
@@ -229,11 +228,8 @@ private fun LayoutDisplayPage(
                 })
             }
             if (page == null) item {
-                SettingsSection(title = "尺寸与位置", content = {
-                    SettingsItem(Icons.TwoTone.AspectRatio, keyboardPanelTitle(com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Panel.RESIZE),
-                        "高度、宽度、悬浮、透明度",
-                        onClick = { onOpenLayout(SettingsRoutes.KeyboardResize) }, showArrow = true)
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                // 键盘尺寸与位置只留高级设置「键盘」组那一个入口（C11），这里不再重复放同一页。
+                SettingsSection(title = "底部留白与工具栏", content = {
                     SettingsItem(Icons.TwoTone.VerticalAlignBottom, "底部留白校准", "调整键盘底排的高度",
                         onClick = { openPage("bottom_gap") }, showArrow = true)
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))

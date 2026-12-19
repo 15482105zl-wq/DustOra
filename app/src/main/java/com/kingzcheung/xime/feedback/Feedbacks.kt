@@ -63,7 +63,8 @@ object Feedbacks {
     /** 键盘菜单「录日志」要页面打开后做的事（结束手动录、存下刚才这段）；页面取走后清掉。 */
     @Volatile var pendingAction: Action? = null
 
-    /** 主进程启动时调用（XimeApplication，FileLogger.init 之后）。 */
+    /** 主进程启动时调用（XimeApplication，FileLogger.init 之后；A5 起在后台，用户先打开反馈页时也会叫到）。 */
+    @Synchronized
     fun init(context: Context) {
         if (appContext != null) return
         val app = context.applicationContext ?: context

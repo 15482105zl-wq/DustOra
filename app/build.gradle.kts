@@ -150,8 +150,8 @@ android {
         // 按发布批次定号：兼容修复升 PATCH，兼容功能升 MINOR 并归零 PATCH。
         // 不兼容变更升 MAJOR；日常编辑不逐次升号。完整规则见 docs/packaging.md。
         // versionCode 是独立递增的交付序号；同批普通版与内置版共用。
-        versionCode = 20272300
-        versionName = "2.0.23"
+        versionCode = 20272400
+        versionName = "2.0.24"
 
 
         // Isolated Compose rendering on a local x86 emulator; ordinary device tests keep the full app.
@@ -264,7 +264,8 @@ android {
     packaging {
         dex {
             // minSdk 28 默认将 classes*.dex 不压缩存入 APK（约 16.3 MiB），开启压缩后轻量版与完整版均立减约 10–11 MB。
-            useLegacyPackaging = true
+            // -PdexLegacyPackaging=false 只给 benchmark.yml 做同代码 A/B 对照，正式包不传、照旧压缩。
+            useLegacyPackaging = providers.gradleProperty("dexLegacyPackaging").orNull != "false"
         }
         jniLibs {
             useLegacyPackaging = true
