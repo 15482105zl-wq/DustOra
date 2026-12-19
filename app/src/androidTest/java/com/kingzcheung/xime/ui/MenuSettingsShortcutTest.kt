@@ -23,7 +23,7 @@ import org.junit.Test
 class MenuSettingsShortcutTest {
     @get:Rule val rule = createComposeRule()
 
-    @Test fun translateAndSettingsAreOnTheFirstPage() {
+    @Test fun translateAndSettingsAreOnTheSecondPage() {
         val opened = mutableListOf<ToolbarButton>()
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
@@ -33,13 +33,16 @@ class MenuSettingsShortcutTest {
                 }
             }
         }
+        // 豆包式默认菜单第一页 8 项（语音…手写找字），翻译排第 9、在第二页。
+        rule.onNodeWithTag("menu-item:phrases").assertIsDisplayed()
+        rule.onNodeWithTag("menu-pages").performTouchInput { swipeLeft() }
         rule.onNodeWithTag("menu-item:translate").assertIsDisplayed().performClick()
         rule.onNodeWithTag("menu-item:settings").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf(ToolbarButton.TRANSLATE, ToolbarButton.SETTINGS), opened) }
-        rule.assertGeometry("menu-host", "翻译首屏入口")
+        rule.assertGeometry("menu-host", "翻译第二页入口")
     }
 
-    @Test fun eightDefaultItemsFitOnePageAtMinimumNormalFontHeight() {
+    @Test fun thirteenDefaultItemsPageByEightAtMinimumNormalFontHeight() {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
                 Box(Modifier.requiredSize(320.dp, 144.dp).testTag("menu-host")) {
@@ -47,15 +50,21 @@ class MenuSettingsShortcutTest {
                 }
             }
         }
-        ToolbarButton.DEFAULT_MENU.forEach { rule.onNodeWithTag("menu-item:${it.id}").assertIsDisplayed() }
-        rule.assertGeometry("menu-host", "八项菜单单页")
+        ToolbarButton.DEFAULT_MENU.take(8).forEach { rule.onNodeWithTag("menu-item:${it.id}").assertIsDisplayed() }
+        rule.onNodeWithTag("menu-pages").performTouchInput { swipeLeft() }
+        ToolbarButton.DEFAULT_MENU.drop(8).forEach { rule.onNodeWithTag("menu-item:${it.id}").assertIsDisplayed() }
+        rule.assertGeometry("menu-host", "十三项菜单两页")
     }
 
     @Test fun themeShortcutOpensRealPageAndBackReturnsToSettingsHome() {
         rule.setContent {
             androidx.compose.material3.MaterialTheme { SettingsScreen(initialRoute = SettingsRoutes.Theme) }
         }
+        rule.onNodeWithText("主题与外观").assertIsDisplayed()
         rule.onNodeWithContentDescription("返回").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText("DustOra 设置").fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithText("DustOra 设置").assertIsDisplayed()
     }
 
@@ -75,10 +84,14 @@ class MenuSettingsShortcutTest {
             rule.runOnIdle { viewport.value = size }
             for (button in ToolbarButton.DEFAULT_MENU) {
                 // A compact panel paginates instead of squeezing or dropping entries.
+                // Pager 预排下一页：屏外项 bounds 也有宽高，要按是否落在面板内判断。
+                val host = rule.onNodeWithTag("menu-host").fetchSemanticsNode().boundsInRoot
+                fun shown() = rule.onAllNodesWithTag("menu-item:${button.id}").fetchSemanticsNodes()
+                    .any { it.boundsInRoot.width > 0 && it.boundsInRoot.left >= host.left - 1f &&
+                        it.boundsInRoot.right <= host.right + 1f }
                 rule.onNodeWithTag("menu-pages").performScrollToIndex(0)
                 var page = 0
-                while (rule.onAllNodesWithTag("menu-item:${button.id}").fetchSemanticsNodes()
-                        .none { it.boundsInRoot.width > 0 && it.boundsInRoot.height > 0 } && page < 7) {
+                while (!shown() && page < 20) {
                     rule.onNodeWithTag("menu-pages").performScrollToIndex(++page)
                 }
                 rule.onNodeWithTag("menu-item:${button.id}").assertIsDisplayed().performClick()

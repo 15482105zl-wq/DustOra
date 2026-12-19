@@ -29,11 +29,12 @@ class PluginSettingsNavigationTest {
         try {
             SettingsPreferences.setClipboardSyncEnabled(rule.activity, false)
             rule.setContent { XimeTheme { ClipboardSyncSettingsContent({}, { manages++ }) } }
-            rule.onNodeWithText("附近电脑").assertExists()
+            rule.onNodeWithText("连接状态").assertExists()
             rule.onNodeWithText("安装插件").assertDoesNotExist()
-            rule.onNodeWithText("其他服务与旧版兼容连接").performScrollTo().performClick()
+            // 其他服务收在「备用」展开项里，同步没启用也能先去管理。
+            rule.onNodeWithText("备用：手动连接与其他服务").performScrollTo().performClick()
+            rule.onNodeWithText("同步服务").performScrollTo().assertExists()
             rule.onNodeWithText("管理其他同步服务").performScrollTo().performClick()
-            rule.onNodeWithText("同步服务").assertExists()
             assertEquals(1, manages)
         } finally { SettingsPreferences.setClipboardSyncEnabled(rule.activity, original) }
     }

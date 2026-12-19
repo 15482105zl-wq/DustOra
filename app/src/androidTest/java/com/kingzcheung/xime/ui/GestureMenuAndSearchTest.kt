@@ -71,7 +71,7 @@ class GestureMenuAndSearchTest {
             }
         }
         rule.onNodeWithTag("settings-search").performTextInput("长按")
-        rule.onNodeWithTag("settings-search-result:拂动选字母").assertIsDisplayed()
+        rule.onNodeWithTag("settings-search-result:拂动选字母").performScrollTo().assertIsDisplayed()
         save("search-long-press")
         rule.onNodeWithTag("settings-search-result:拂动选字母").performClick()
         rule.runOnIdle { assertEquals("layout_input_nine", opened) }

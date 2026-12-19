@@ -21,13 +21,15 @@ class SetupWizardTest {
         rule.setContent { MaterialTheme {
             SetupWizardContent(state.value, {}, {}, {}, { finished++ })
         } }
-        listOf("启用 CyIME", "准备输入方案", "切换到 CyIME").forEach { rule.onNodeWithText(it).assertExists() }
-        rule.onNodeWithText("选择 CyIME").assertIsNotEnabled()
-        rule.onNodeWithText("完成三项后即可开始使用").assertIsNotEnabled()
+        // 豆包式两步：启用 + 切换；准备输入方案在后台自动进行，不占一张卡。
+        listOf("启用 DustOra", "切换到 DustOra").forEach { rule.onNodeWithText(it).assertExists() }
+        rule.onNodeWithText("准备输入方案").assertDoesNotExist()
+        rule.onNodeWithText("选择 DustOra").assertIsNotEnabled()
+        rule.onNodeWithText("完成两项后即可开始使用").assertIsNotEnabled()
         rule.runOnIdle { state.value = SetupStatus(imeEnabled = true, preparing = false, schemas = listOf("中文26键", "中文九键")) }
         rule.onNodeWithText("已启用").assertExists()
-        rule.onNodeWithText("已就绪").assertExists()
-        rule.onNodeWithText("选择 CyIME").assertIsEnabled()
+        rule.onNodeWithText("待切换").assertExists()
+        rule.onNodeWithText("选择 DustOra").assertIsEnabled()
         rule.onNodeWithText("✓ 设置成功，可以开始输入了").assertDoesNotExist()
         rule.runOnIdle { state.value = state.value.copy(imeSelected = true) }
         rule.onNodeWithText("✓ 设置成功，可以开始输入了").performScrollTo().assertIsDisplayed()
@@ -41,17 +43,17 @@ class SetupWizardTest {
         bitmap.recycle()
         rule.runOnIdle { state.value = state.value.copy(imeEnabled = false) }
         rule.onNodeWithText("✓ 设置成功，可以开始输入了").assertDoesNotExist()
-        rule.onNodeWithText("完成三项后即可开始使用").assertIsNotEnabled()
+        rule.onNodeWithText("完成两项后即可开始使用").assertIsNotEnabled()
     }
     @Test fun preparationFailureHasRetryAndCannotClaimSuccess() {
         var retries = 0
         rule.setContent { MaterialTheme {
-            SetupWizardContent(SetupStatus(true, true, false, listOf("中文九键"), "词库准备失败，请重试"), {}, { retries++ }, {}, {})
+            SetupWizardContent(SetupStatus(true, false, false, listOf("中文九键"), "词库准备失败，请重试"), {}, { retries++ }, {}, {})
         } }
-        rule.onNodeWithText("需要处理").assertExists()
+        rule.onNodeWithText("词库准备失败，请重试").assertExists()
         rule.onNodeWithText("重试准备").performScrollTo().performClick()
         assertEquals(1, retries)
-        rule.onNodeWithText("完成三项后即可开始使用").assertIsNotEnabled()
+        rule.onNodeWithText("完成两项后即可开始使用").assertIsNotEnabled()
         rule.onNodeWithText("✓ 设置成功，可以开始输入了").assertDoesNotExist()
     }
     @Test fun pickerFallbackOpensSystemSettingsAndKeepsPickerAsSecondary() {
@@ -62,7 +64,7 @@ class SetupWizardTest {
                 {}, {}, { picker++ }, {}, pickerFallbackHint = "vivo 提示", onOpenImeSettings = { settings++ })
         } }
         rule.onNodeWithText("vivo 提示").assertExists()
-        rule.onNodeWithText("去系统设置选择 CyIME").performScrollTo().assertIsEnabled().performClick()
+        rule.onNodeWithText("去系统设置选择 DustOra").performScrollTo().assertIsEnabled().performClick()
         rule.onNodeWithText("仍用输入法选择框").performScrollTo().performClick()
         assertEquals(1, settings)
         assertEquals(1, picker)
@@ -77,9 +79,7 @@ class SetupWizardTest {
                 progress = PreparationProgress.State(PreparationProgress.Step.COMPILE, "正在写 rime_ice.table.bin（38 MB）", done = 1, total = 3),
                 stepElapsedMs = 42_000L, stall = stall.value, onExportLog = { exports++ }, onRestart = { restarts++ })
         } }
-        rule.onNodeWithText("第 3/3 步：编译词库（42 秒）").assertExists()
-        rule.onNodeWithText("已编译词典 1/3").assertExists()
-        rule.onNodeWithText("正在写 rime_ice.table.bin（38 MB）").assertExists()
+        rule.onNodeWithText("正在准备词库…第 3/3 步：编译词库（42 秒）").assertExists()
         rule.onNodeWithText("导出日志").assertDoesNotExist()
         rule.runOnIdle { stall.value = PreparationStall(200, "编译词库", listOf("23:10:00 [W] RimeConfigHelper: full deploy"),
             listOf("别切到别的应用")) }

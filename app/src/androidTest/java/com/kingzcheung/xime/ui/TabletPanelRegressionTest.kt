@@ -40,10 +40,17 @@ class TabletPanelRegressionTest {
         }
         for (wide in listOf(true, false)) {
             rule.runOnIdle { landscape = wide }
-            val cards = com.kingzcheung.xime.keyboard.ToolbarButton.DEFAULT_MENU
+            // 默认菜单 13 项两页（4×2）：平板上同样分页，卡片尺寸两页一致。
+            val menu = com.kingzcheung.xime.keyboard.ToolbarButton.DEFAULT_MENU
+            val firstPage = menu.take(8)
                 .map { rule.onNodeWithTag("menu-item:${it.id}").assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+            assertTrue(firstPage[4].top > firstPage[0].bottom)
+            rule.onNodeWithTag("menu-pages").performTouchInput { swipeLeft() }
+            val secondPage = menu.drop(8)
+                .map { rule.onNodeWithTag("menu-item:${it.id}").assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+            val cards = firstPage + secondPage
             cards.forEach { assertTrue(it.width <= 145); assertTrue(it.height <= 105); assertTrue(it.width / it.height in 0.7f..1.5f) }
-            assertTrue(cards[4].top > cards[0].bottom)
+            assertEquals(firstPage[0].top, secondPage[0].top, 1f)
             val file = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "tablet-menu-$wide.png")
             file.outputStream().use { rule.onNodeWithTag("tablet-menu").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it) }
         }

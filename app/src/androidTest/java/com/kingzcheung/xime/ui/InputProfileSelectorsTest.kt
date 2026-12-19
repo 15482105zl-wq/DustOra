@@ -96,13 +96,17 @@ class InputProfileSelectorsTest {
         assertTrue(abs(selected.center.y - viewport.center.y) < 2f)
         selectChoice("layout-choice:zh", "t9")
         rule.runOnIdle { assertEquals("t9_pinyin", current.schemaId) }
+        // 方案行只列当前布局能打的方案：小鹤在 26 键行里，先切回 26 键再选。
+        selectChoice("layout-choice:zh", "qwerty")
+        rule.runOnIdle { assertEquals("rime_ice", current.schemaId) }
         selectChoice("scheme-choice:zh", "double_pinyin_flypy")
         rule.runOnIdle {
             assertEquals("double_pinyin_flypy", current.schemaId)
             assertEquals(InputLayout.QWERTY.id, current.profile.layout.id)
             assertEquals(InputScheme.DOUBLE_PINYIN, current.profile.scheme)
         }
-        rule.onNodeWithTag("layout-choice:zh:option:t9").assertDoesNotExist()
+        rule.onNodeWithTag("layout-choice:zh:list").performScrollToKey("t9")
+        rule.onNodeWithTag("layout-choice:zh:option:t9").assertIsDisplayed()
     }
 
     @Test fun narrowDarkLargeTextStacksCardsAndKeepsBothListsReachable() {
@@ -124,6 +128,8 @@ class InputProfileSelectorsTest {
         saveUiEvidence("input-layout-narrow-large-text", rule.onNodeWithTag("profile-settings-selectors"))
         selectChoice("layout-choice:zh", "t9")
         rule.runOnIdle { assertEquals("t9_pinyin", current.schemaId) }
+        selectChoice("layout-choice:zh", "qwerty")
+        rule.runOnIdle { assertEquals("rime_ice", current.schemaId) }
         selectChoice("scheme-choice:zh", "double_pinyin_flypy", scrollParent = true)
         rule.runOnIdle { assertEquals("double_pinyin_flypy", current.schemaId) }
         rule.onNodeWithTag("scheme-choice:zh").performScrollTo()

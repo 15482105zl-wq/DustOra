@@ -59,6 +59,12 @@ class ToolbarUiTest {
     @get:Rule
     val rule = createComposeRule()
 
+    /** 工具栏图标的读屏名按状态显示（简繁→简体输入/繁体输入），其余用按钮名。 */
+    private fun toolbarLabel(button: ToolbarButton, active: Boolean = false): String = when (button) {
+        ToolbarButton.TRADITIONAL -> if (active) "繁体输入" else "简体输入"
+        else -> button.label
+    }
+
     @Test fun toolbarEdgesStayAlignedAndDefaultActionsFitPhoneAndTablet() {
         var width by mutableStateOf(360.dp)
         val buttons = ToolbarButton.DEFAULT_VISIBLE.toList()
@@ -85,15 +91,19 @@ class ToolbarUiTest {
             assertEquals(8f, left.left - bar.left, 0.1f)
             assertEquals(8f, bar.right - right.right, 0.1f)
             buttons.forEach {
-                val bounds = rule.onNodeWithContentDescription(it.label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                val bounds = rule.onNodeWithContentDescription(toolbarLabel(it)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
                 assertTrue("${it.label} must fit without scrolling at $size", bounds.width >= 22f && bounds.left >= left.right && bounds.right <= right.left)
             }
         }
     }
 
     @Test
-    fun aFewToolbarButtonsSpreadAcrossTheBar() {
+    fun aFewToolbarButtonsClusterToTheRightByDefault() {
         val buttons = listOf(ToolbarButton.CLIPBOARD, ToolbarButton.TRANSLATE, ToolbarButton.SCHEMA)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val savedAlign = SettingsPreferences.isToolbarAlignRight(context)
+        SettingsPreferences.setToolbarAlignRight(context, true)
+        try {
         rule.setContent {
             MaterialTheme {
                 CandidateBar(
@@ -106,11 +116,14 @@ class ToolbarUiTest {
             }
         }
         val centers = buttons.map {
-            rule.onNodeWithContentDescription(it.label).fetchSemanticsNode().boundsInRoot.center.x
+            rule.onNodeWithContentDescription(toolbarLabel(it)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center.x
         }
-        val barWidth = rule.onNodeWithTag("bar").fetchSemanticsNode().boundsInRoot.width
+        val bar = rule.onNodeWithTag("bar").fetchSemanticsNode().boundsInRoot
+        // 豆包式默认靠右吸附：按钮不满一行时贴右等距排，不再摊满整栏。
         assertEquals(centers[1] - centers[0], centers[2] - centers[1], 2f)
-        assertTrue("Buttons should use the available space", centers.last() - centers.first() > barWidth * 0.4f)
+        assertTrue("Buttons should cluster at the right edge", bar.right - centers.last() < bar.width * 0.2f)
+        assertTrue("Buttons should not spread across the bar", centers.last() - centers.first() < bar.width * 0.6f)
+        } finally { SettingsPreferences.setToolbarAlignRight(context, savedAlign) }
     }
 
     @Test
@@ -249,8 +262,11 @@ class ToolbarUiTest {
         rule.runOnIdle { assertEquals(listOf(0, 1), pasted) }
         for (tag in listOf("clipboard-extracted-pill", "clipboard-preview-scroll")) {
             val scroll = rule.onNodeWithTag(tag, useUnmergedTree = true)
-            scroll.performTouchInput { swipeLeft() }
-            assertTrue("$tag 可以左右拖", scroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value() > 0f)
+            val range = scroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+            assertTrue("$tag 内容比胶囊长、可以左右拖", range.maxValue() > 0f)
+            scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(100_000f, 0f) }
+            assertTrue("$tag 可以左右拖", scroll.fetchSemanticsNode()
+                .config[SemanticsProperties.HorizontalScrollAxisRange].value() > 0f)
         }
         // 拖动不算点选。
         rule.runOnIdle { assertEquals(listOf(0, 1), pasted) }
@@ -293,7 +309,7 @@ class ToolbarUiTest {
                     state = CandidateBarState.Idle,
                     isVoiceSticky = true,
                     voiceRecognitionState = com.kingzcheung.xime.speech.RecognitionState.LISTENING,
-                    toolbarActions = ToolbarButton.DEFAULT_VISIBLE.map { button ->
+                    toolbarActions = (ToolbarButton.DEFAULT_VISIBLE + ToolbarButton.VOICE).map { button ->
                         ToolbarAction(ToolbarButtonItem.Builtin(button), active = button == ToolbarButton.VOICE) { clicks++ }
                     },
                     visuals = CandidateBarVisuals(Color.Black, Color.White, Color.Gray),
@@ -302,17 +318,21 @@ class ToolbarUiTest {
                 )
             }
         }
-        ToolbarButton.DEFAULT_VISIBLE.forEach { rule.onNodeWithContentDescription(it.label).assertIsDisplayed() }
-        rule.onNodeWithContentDescription("语音").assertIsSelected().performClick()
+        (ToolbarButton.DEFAULT_VISIBLE + ToolbarButton.VOICE).forEach {
+            rule.onNodeWithContentDescription(toolbarLabel(it, it == ToolbarButton.VOICE)).assertIsDisplayed()
+        }
+        rule.onNodeWithContentDescription("语音输入").assertIsSelected().performClick()
         rule.runOnIdle { assertEquals(1, clicks) }
     }
 
-    @Test fun handwritingToggleRemainsReachableAlongsideRecognitionCandidates() {
+    @Test fun handwritingToggleShowsInIdleBarAndCandidatesKeepTheWholeBar() {
         var clicks = 0
+        var idle by mutableStateOf(false)
         rule.setContent {
             MaterialTheme {
                 CandidateBar(
-                    state = CandidateBarState.AssociationOnly(listOf("你", "好")),
+                    state = if (idle) CandidateBarState.Idle
+                        else CandidateBarState.AssociationOnly(listOf("你", "好")),
                     toolbarActions = listOf(ToolbarAction(ToolbarButtonItem.Builtin(ToolbarButton.HANDWRITING_LOOKUP), true) { clicks++ }),
                     visuals = CandidateBarVisuals(Color.Black, Color.White, Color.Gray),
                     callbacks = CandidateBarCallbacks(onCandidateSelect = {}),
@@ -320,8 +340,11 @@ class ToolbarUiTest {
                 )
             }
         }
+        // 打字时候选栏只放候选，亮着的开关不挤到候选右边；回到空闲工具栏才显示并可点。
         rule.onNodeWithText("你").assertIsDisplayed()
-        rule.onNodeWithContentDescription("手写").assertIsSelected().performClick()
+        rule.onNodeWithContentDescription("手写找字").assertDoesNotExist()
+        rule.runOnIdle { idle = true }
+        rule.onNodeWithContentDescription("手写找字").assertIsSelected().performClick()
         rule.runOnIdle { assertEquals(1, clicks) }
     }
     @Test fun compositionCancelArrowPrecedesCandidatesAndDoesNotSelectOne() {
@@ -375,7 +398,7 @@ class ToolbarUiTest {
         rule.runOnIdle { assertEquals(listOf(buttons[1].id), clicks) }
     }
 
-    @Test fun activeModesRemainReachableWithCandidates() {
+    @Test fun activeModesReturnToIdleBarAndCandidatesKeepTheWholeBar() {
         val clicked = mutableListOf<String>()
         rule.setContent {
             MaterialTheme {
@@ -390,11 +413,12 @@ class ToolbarUiTest {
                 )
             }
         }
-        for (button in listOf(ToolbarButton.HANDWRITING_LOOKUP, ToolbarButton.VOICE)) {
-            rule.onNodeWithContentDescription(button.label).assertIsDisplayed().assertIsSelected().performClick()
-        }
+        // 联想态只放候选；亮着的模式按钮不在候选栏里占位。
         rule.onNodeWithText("一").assertIsDisplayed()
-        rule.runOnIdle { assertEquals(listOf(ToolbarButton.HANDWRITING_LOOKUP.id, ToolbarButton.VOICE.id), clicked) }
+        for (button in listOf(ToolbarButton.HANDWRITING_LOOKUP, ToolbarButton.VOICE)) {
+            rule.onNodeWithContentDescription(toolbarLabel(button, true)).assertDoesNotExist()
+        }
+        rule.runOnIdle { assertTrue(clicked.isEmpty()) }
     }
 
 }

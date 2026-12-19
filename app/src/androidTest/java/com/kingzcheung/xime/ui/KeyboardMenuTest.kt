@@ -19,7 +19,7 @@ import org.junit.Test
 class KeyboardMenuTest {
     @get:Rule val rule = createComposeRule()
 
-    @Test fun defaultMenuFitsOnePageAndTogglesShowTheirState() {
+    @Test fun defaultMenuPagesByEightAndTogglesShowTheirState() {
         var sound by mutableStateOf(true)
         var resized = 0
         var settings = 0
@@ -38,7 +38,11 @@ class KeyboardMenuTest {
                 keyBgColor = Color(0xFF525252), keyTextColor = Color.White),
                 actions, Modifier.width(360.dp).height(260.dp))
         }
-        ToolbarButton.DEFAULT_MENU.forEach { rule.onNodeWithTag("menu-item:${it.id}").assertIsDisplayed() }
+        // 豆包式默认菜单 13 项、4×2 一页：第一页 8 项，翻译/简繁/键盘调节/更多设置/帮助在第二页。
+        assertEquals(13, ToolbarButton.DEFAULT_MENU.size)
+        ToolbarButton.DEFAULT_MENU.take(8).forEach { rule.onNodeWithTag("menu-item:${it.id}").assertIsDisplayed() }
+        rule.onNodeWithTag("menu-pages").performTouchInput { swipeLeft() }
+        ToolbarButton.DEFAULT_MENU.drop(8).forEach { rule.onNodeWithTag("menu-item:${it.id}").assertIsDisplayed() }
         rule.onNodeWithTag("menu-item:float").performClick()
         rule.onNodeWithTag("menu-item:settings").performClick()
         assertEquals(1, resized); assertEquals(1, settings)

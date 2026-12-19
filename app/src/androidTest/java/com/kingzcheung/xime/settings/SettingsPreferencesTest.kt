@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Test
 
@@ -23,8 +24,10 @@ class SettingsPreferencesTest {
 
     @Test
     fun currentSchemaUsesDefaultThenMigratesLegacy() {
-        // 引擎未初始化（测试环境）且无历史数据时使用默认方案
-        assertEquals("wubi86", SettingsPreferences.getCurrentSchema(context))
+        // 引擎已初始化时 user.yaml 是权威（全量跑会被先行测试污染），只在未初始化时验默认/迁移。
+        assumeFalse(com.kingzcheung.xime.rime.RimeEngine.isInitialized())
+        // 引擎未初始化且无历史数据时使用默认方案
+        assertEquals("rime_ice", SettingsPreferences.getCurrentSchema(context))
         // 模拟旧版本 SharedPreferences 数据：一次性迁移读取
         context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
             .edit()
@@ -130,7 +133,8 @@ class SettingsPreferencesTest {
     fun keyboardThemeAndToolbarButtonsPersist() {
         assertEquals(SettingsPreferences.defaultKeyboardTheme, SettingsPreferences.getKeyboardTheme(context))
         assertEquals(
-            listOf("schema", "emoji", "edit", "clipboard", "handwriting_lookup", "voice"),
+            // 豆包式默认工具栏（快览行）：简繁、剪贴板、常用语、翻译、表情。
+            listOf("traditional", "clipboard", "phrases", "translate", "emoji"),
             SettingsPreferences.getToolbarButtons(context),
         )
 
@@ -200,30 +204,35 @@ class SettingsPreferencesTest {
     
     @Test
     fun smartPredictionSettings() {
-        assertFalse("Smart prediction should be disabled by default", 
+        assertTrue("Smart prediction should be enabled by default",
             SettingsPreferences.isSmartPredictionEnabled(context))
-        
-        SettingsPreferences.setSmartPredictionEnabled(context, true)
-        assertTrue("Smart prediction should be enabled", 
-            SettingsPreferences.isSmartPredictionEnabled(context))
-        
+
         SettingsPreferences.setSmartPredictionEnabled(context, false)
-        assertFalse("Smart prediction should be disabled", 
+        assertFalse("Smart prediction should be disabled",
+            SettingsPreferences.isSmartPredictionEnabled(context))
+
+        SettingsPreferences.setSmartPredictionEnabled(context, true)
+        assertTrue("Smart prediction should be enabled",
             SettingsPreferences.isSmartPredictionEnabled(context))
     }
     
     @Test
     fun sttSettings() {
-        assertFalse("STT should be disabled by default", 
+        assertTrue("STT should be enabled by default",
             SettingsPreferences.isSttEnabled(context))
-        
+
+        SettingsPreferences.setSttEnabled(context, false)
+        assertFalse("STT should be disabled",
+            SettingsPreferences.isSttEnabled(context))
+
         SettingsPreferences.setSttEnabled(context, true)
-        assertTrue("STT should be enabled", 
+        assertTrue("STT should be enabled",
             SettingsPreferences.isSttEnabled(context))
     }
     
     @Test
     fun schemaLegacyMigration() {
+        assumeFalse(com.kingzcheung.xime.rime.RimeEngine.isInitialized())
         val schemas = listOf("wubi86", "wubi98", "wubi_pinyin")
 
         // 方案状态以 librime user.yaml 为准；引擎未初始化时回退读取旧 SharedPreferences 数据
@@ -260,7 +269,9 @@ class SettingsPreferencesTest {
             .clear()
             .commit()
         
-        assertEquals("wubi86", SettingsPreferences.getCurrentSchema(context))
+        if (!com.kingzcheung.xime.rime.RimeEngine.isInitialized()) {
+            assertEquals("rime_ice", SettingsPreferences.getCurrentSchema(context))
+        }
         assertEquals(defaultDarkMode, SettingsPreferences.getDarkMode(context))
         assertTrue(SettingsPreferences.isSoundEnabled(context))
     }

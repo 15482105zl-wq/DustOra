@@ -47,17 +47,14 @@ class SchemaGridLayoutTest {
         rule.onAllNodesWithTag("apply-input-profile").assertCountEquals(0)
         rule.onNodeWithTag("panel-scheme:double_pinyin_flypy").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(listOf("double_pinyin_flypy"), selected) }
+        // 点布局就切换：九键没有小鹤双拼，换成九键拼音并提示（不再停在原地不动）。
         rule.onNodeWithTag("panel-layout:t9").performScrollTo().performClick()
-        rule.runOnIdle { assertEquals("A missing layout/scheme pair must not silently change encoding",
-            listOf("double_pinyin_flypy"), selected) }
-        rule.onNodeWithTag("panel-layout:t9").assertIsNotSelected()
-        rule.onNodeWithTag("panel-layout:qwerty").assertIsSelected()
+        rule.runOnIdle { assertEquals(listOf("double_pinyin_flypy", "t9_pinyin"), selected) }
+        rule.onNodeWithTag("panel-layout:t9").assertIsSelected()
         val target = rule.onNodeWithTag("panel-scheme:t9_pinyin").performScrollTo().assertIsDisplayed()
         val targetBounds = target.fetchSemanticsNode().boundsInRoot
         val panel = rule.onNodeWithTag("schema-panel").fetchSemanticsNode().boundsInRoot
         assertTrue(targetBounds.top >= panel.top && targetBounds.bottom <= panel.bottom)
-        target.performClick()
-        rule.runOnIdle { assertEquals(listOf("double_pinyin_flypy", "t9_pinyin"), selected) }
         rule.onNodeWithTag("panel-scheme:t9_pinyin").assertIsSelected()
         rule.onNodeWithTag("panel-layout:qwerty").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(listOf("double_pinyin_flypy", "t9_pinyin", "rime_ice"), selected) }
@@ -77,15 +74,15 @@ class SchemaGridLayoutTest {
                 abs(bounds.center.y - parent.center.y) <= 2f)
         }
         rule.onNodeWithTag("panel-layout:t9").assertIsSelected()
-        assertCentered("panel-layout:t9", "profile-layout-list-viewport")
-        assertCentered("panel-scheme:t9_pinyin", "profile-scheme-list-viewport")
+        assertCentered("panel-layout:t9", "profile-layout-list:list")
+        assertCentered("panel-scheme:t9_pinyin", "profile-scheme-list:list")
         rule.runOnIdle { current.value = "double_pinyin_flypy" }
         rule.onNodeWithTag("panel-scheme:double_pinyin_flypy").assertIsSelected()
-        assertCentered("panel-scheme:double_pinyin_flypy", "profile-scheme-list-viewport")
+        assertCentered("panel-scheme:double_pinyin_flypy", "profile-scheme-list:list")
         rule.onAllNodesWithTag("apply-input-profile").assertCountEquals(0)
     }
 
-    @Test fun managementKeepsCustomLayoutsWithoutTheObsoleteCombinationOrder() {
+    @Test fun managementCardsOpenLayoutAndSchemeManagement() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val launches = mutableListOf<Intent>()
         val context = object : ContextWrapper(app) {
@@ -97,26 +94,23 @@ class SchemaGridLayoutTest {
                     {}, modifier = Modifier.size(360.dp, 260.dp))
             } }
         }
-        repeat(4) {
-            rule.onNodeWithTag("profile-more").assertHasClickAction().performClick()
-            rule.onNodeWithTag("profile-management").assertIsDisplayed()
-            rule.onAllNodes(isPopup()).assertCountEquals(0)
-            rule.onNodeWithTag("profile-edit-order").assertDoesNotExist()
-            rule.onNodeWithText("组合顺序").assertDoesNotExist()
-            rule.onNodeWithTag("add-layout-tile").assertIsDisplayed()
-            rule.onNodeWithTag("profile-management-back").performClick()
-            rule.onNodeWithTag("panel-scheme:t9_pinyin").assertIsSelected()
-        }
-        rule.onNodeWithTag("profile-more").performClick()
-        rule.onNodeWithTag("add-layout-tile").performScrollTo().performClick()
+        // 管理入口是两行末尾的卡片，不再有单独的管理页/组合顺序。
+        rule.onNodeWithTag("profile-edit-order").assertDoesNotExist()
+        rule.onNodeWithText("组合顺序").assertDoesNotExist()
+        rule.onAllNodes(isPopup()).assertCountEquals(0)
+        rule.onNodeWithTag("profile-layout-list:list").performScrollToKey("layout-management")
+        rule.onNodeWithTag("profile-layout-management").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("profile-scheme-list:list").performScrollToKey("scheme-management")
+        rule.onNodeWithTag("profile-scheme-management").assertIsDisplayed().performClick()
         rule.runOnIdle {
-            assertEquals(1, launches.size)
-            assertEquals("com.kingzcheung.xime.CustomLayoutActivity", launches.single().component?.className)
-            assertTrue(launches.single().getBooleanExtra("create_layout", false))
-            assertTrue(launches.single().flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            assertEquals(2, launches.size)
+            assertEquals("com.kingzcheung.xime.CustomLayoutActivity", launches[0].component?.className)
+            assertEquals("zh", launches[0].getStringExtra("layout_menu_language"))
+            assertTrue(launches[0].flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            assertEquals("com.kingzcheung.xime.MainActivity", launches[1].component?.className)
+            assertEquals("schema", launches[1].getStringExtra("open_fragment"))
         }
-        rule.onNodeWithTag("profile-management-back").performClick()
-        rule.onNodeWithTag("panel-layout:t9").assertIsSelected()
+        rule.onNodeWithTag("panel-layout:t9").performScrollTo().assertIsSelected()
     }
 
     @Test fun shortLargeTextManagementActionsStayScrollableAndCanReturn() {
@@ -126,11 +120,12 @@ class SchemaGridLayoutTest {
                     {}, modifier = Modifier.size(280.dp, 184.dp))
             } }
         }
-        rule.onNodeWithTag("profile-more").performClick()
         rule.onNodeWithTag("profile-edit-order").assertDoesNotExist()
-        rule.onNodeWithTag("add-layout-tile").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("profile-layout-list:list").performScrollToKey("layout-management")
+        rule.onNodeWithTag("profile-layout-management").assertIsDisplayed()
+        rule.onNodeWithTag("profile-scheme-list:list").performScrollToKey("scheme-management")
+        rule.onNodeWithTag("profile-scheme-management").assertIsDisplayed()
         rule.onAllNodes(isPopup()).assertCountEquals(0)
-        rule.onNodeWithTag("profile-management-back").assertIsDisplayed().performClick()
         rule.onNodeWithTag("panel-scheme:t9_pinyin").performScrollTo().assertIsDisplayed()
     }
 
@@ -155,9 +150,11 @@ class SchemaGridLayoutTest {
         rule.setContent { MaterialTheme {
             InputProfileSelectors(variants, selected, Modifier.size(360.dp, 300.dp)) { selected = it }
         } }
-        rule.onNodeWithTag("layout-choice:zh").assertIsNotEnabled()
-        rule.onNodeWithTag("variant-choice:zh").performScrollTo()
-        rule.onNodeWithTag("variant-choice:zh:option:double_pinyin_abc").performClick()
+        // 两个双拼变体同属 26 键布局：布局行只有一张 26 键卡，不重复。
+        rule.onNodeWithTag("layout-choice:zh:option:qwerty").assertIsSelected()
+        rule.onAllNodesWithTag("layout-choice:zh:option:t9").assertCountEquals(0)
+        rule.onNodeWithTag("scheme-choice:zh:list").performScrollToKey("double_pinyin_abc")
+        rule.onNodeWithTag("scheme-choice:zh:option:double_pinyin_abc").assertIsDisplayed().performClick()
         rule.runOnIdle {
             assertEquals("double_pinyin_abc", selected.schemaId)
             assertEquals(InputScheme.DOUBLE_PINYIN, selected.profile.scheme)

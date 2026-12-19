@@ -24,8 +24,9 @@ class StreamingVoiceTextTest {
             VoiceRecognitionHandler::class.java.getDeclaredField("toolbarSession")
                 .apply { isAccessible = true }.setBoolean(handler, true)
             fun partial(text: String) {
-                VoiceRecognitionHandler::class.java.getDeclaredMethod("handlePartialResult", String::class.java)
-                    .apply { isAccessible = true }.invoke(handler, text)
+                VoiceRecognitionHandler::class.java
+                    .getDeclaredMethod("handlePartialResult", String::class.java, List::class.java)
+                    .apply { isAccessible = true }.invoke(handler, text, null)
             }
             partial("今天去公园")
             editor.setSelection(2)
@@ -39,8 +40,9 @@ class StreamingVoiceTextTest {
             assertEquals("今散步去公园", editor.text.toString())
             partial("明天到公园散步吧")
             assertEquals("今散步吧去公园", editor.text.toString())
-            VoiceRecognitionHandler::class.java.getDeclaredMethod("handleSpeechResult", String::class.java)
-                .apply { isAccessible = true }.invoke(handler, "明天到公园散步吧")
+            VoiceRecognitionHandler::class.java
+                .getDeclaredMethod("handleSpeechResult", String::class.java, List::class.java)
+                .apply { isAccessible = true }.invoke(handler, "明天到公园散步吧", null)
             assertEquals("最终结果不得重复写入", "今散步吧去公园", editor.text.toString())
         }
     }
@@ -73,7 +75,9 @@ class StreamingVoiceTextTest {
             val handler = VoiceRecognitionHandler(rule.activity, { state = it }, { state }, { ic })
             VoiceRecognitionHandler::class.java.getDeclaredField("toolbarSession").apply { isAccessible = true }.setBoolean(handler, true)
             fun emit(method: String, text: String) {
-                VoiceRecognitionHandler::class.java.getDeclaredMethod(method, String::class.java).apply { isAccessible = true }.invoke(handler, text)
+                VoiceRecognitionHandler::class.java
+                    .getDeclaredMethod(method, String::class.java, List::class.java)
+                    .apply { isAccessible = true }.invoke(handler, text, null)
             }
             emit("handlePartialResult", "你好，wor")
             assertEquals("你好 wor", editor.text.toString())

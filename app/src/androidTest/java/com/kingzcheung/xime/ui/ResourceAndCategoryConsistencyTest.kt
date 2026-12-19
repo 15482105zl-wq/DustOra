@@ -92,7 +92,7 @@ class ResourceAndCategoryConsistencyTest {
         }
         rule.runOnIdle { assertEquals(listOf("!", "2", "2", "!"), commits) }
     }
-    @Test fun quickActionEditorShowsOneClipboardAndDragsAcrossTheMenuDivider() {
+    @Test fun quickActionEditorShowsOneClipboardAndTogglesToolbarOnly() {
         val layout = mutableStateOf(com.kingzcheung.xime.keyboard.QuickActionLayout(
             listOf("clipboard", "copy", "voice"), listOf("settings", "sound")))
         rule.setContent { CompositionLocalProvider(LocalDensity provides Density(1f)) {
@@ -105,22 +105,21 @@ class ResourceAndCategoryConsistencyTest {
                 }
             }
         } }
+        // 豆包式点选：顶部是现在的工具栏，下面网格点一下上/下工具栏；菜单原样留着。
         rule.onNodeWithText("固定内容").assertDoesNotExist()
-        rule.onNodeWithText("剪贴板").assertIsDisplayed()
-        // Sections read top to bottom: toolbar entries, the menu divider, menu entries, then unused entries.
-        val y = { tag: String -> rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top }
-        val menuHeader = rule.onNodeWithText("菜单").fetchSemanticsNode().boundsInRoot.top
-        assertTrue(y("quick-action:voice") < menuHeader && menuHeader < y("quick-action:settings"))
+        rule.onAllNodesWithText("剪贴板").assertCountEquals(1)
+        rule.onNodeWithTag("quick-action-top:clipboard").assertIsDisplayed()
+        rule.onNodeWithTag("quick-action-top:voice").assertIsDisplayed()
         saveUiEvidence("quick-action-editor", rule.onNodeWithTag("toolbar-customize"))
-        // Long-press the last toolbar entry and drag it past the menu divider.
-        rule.onNodeWithTag("quick-action:voice").performTouchInput {
-            down(center); advanceEventTime(800)
-            repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 8f)); advanceEventTime(16) }
-            up()
-        }
+        rule.onNodeWithTag("quick-action:voice").performClick()
         rule.runOnIdle {
-            assertEquals(listOf("clipboard", "copy"), layout.value.toolbar)
-            assertEquals("voice", layout.value.menu.first())
+            assertEquals(listOf("clipboard", "edit"), layout.value.toolbar)
+            assertEquals(listOf("settings", "sound"), layout.value.menu)
+        }
+        rule.onNodeWithTag("quick-action:voice").performClick()
+        rule.runOnIdle {
+            assertEquals(listOf("clipboard", "edit", "voice"), layout.value.toolbar)
+            assertEquals(listOf("settings", "sound"), layout.value.menu)
         }
     }
 

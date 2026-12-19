@@ -61,10 +61,11 @@ class SettingsSecondaryLayoutGateTest {
         }
         // 视觉样式直接在主题与外观页里，不再单独一页。
         rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("visual-style-original"))
-        rule.onNodeWithTag("visual-style-original").assertIsDisplayed()
-        rule.assertGeometry("theme-host", "键盘材质")
+        // 底部键盘预览浮在列表上，滚到这里的卡片会有一部分在预览后面；只验卡片本身在页面内。
+        assertInside("theme-host", rule.onNodeWithTag("visual-style-original").assertIsDisplayed(), "键盘材质")
         rule.runOnIdle { size.value = Triple(280, 360, 2f) }
-        rule.assertGeometry("theme-host", "键盘材质窄屏大字体")
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("键盘材质"))
+        rule.onNodeWithText("键盘材质").assertIsDisplayed()
         rule.onNodeWithText("主题与外观").assertIsDisplayed()
         rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("深浅色"))
         rule.assertGeometry("theme-host", "明暗预览窄屏大字体")
@@ -85,8 +86,10 @@ class SettingsSecondaryLayoutGateTest {
         rule.onNodeWithText("按键音效").assertIsDisplayed()
         rule.onAllNodesWithText("按键视觉效果").assertCountEquals(0)
         rule.runOnIdle { page.value = 1 }
-        rule.onNodeWithText("候选词").assertIsDisplayed()
         rule.onAllNodesWithText("键盘底部样式").assertCountEquals(0)
+        // 「键盘布局」是索引页，候选词入口在下面，滚过去才显示。
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("候选词"))
+        rule.onNodeWithText("候选词").assertIsDisplayed()
     }
 
     private data class Viewport(val width: Int, val height: Int, val font: Float)
@@ -120,9 +123,10 @@ class SettingsSecondaryLayoutGateTest {
             override fun getSharedPreferences(name: String, mode: Int) =
                 app.getSharedPreferences("$namespace-$name", mode)
         }
+        // 日语整套已砍，语言卡只剩中文、英文（和收起的其他语言）。
         SettingsPreferences.getPrefsPublic(context).edit()
-            .putStringSet(LanguagePreferences.KEY, setOf("zh", "ja", "en")).commit()
-        InputModes.saveLanguageOrder(context, listOf("zh", "ja", "en"))
+            .putStringSet(LanguagePreferences.KEY, setOf("zh", "en")).commit()
+        InputModes.saveLanguageOrder(context, listOf("zh", "en"))
         val viewport = mutableStateOf(viewports.first())
         rule.setContent {
             val v = viewport.value
@@ -137,7 +141,7 @@ class SettingsSecondaryLayoutGateTest {
         for (v in viewports) {
             rule.runOnIdle { viewport.value = v }
             rule.assertGeometry("language-host", "语言管理顶部 $v")
-            rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("language-drag:en"))
+            rule.onNodeWithTag("language-settings-list").performScrollToNode(hasTestTag("language-drag:en"))
             val card = rule.onNodeWithTag("language-drag:en").assertIsDisplayed()
             assertInside("language-host", card, "语言管理末项卡片 $v")
             assertTrue("语言卡片拖动区域高度不足 $v", card.fetchSemanticsNode().size.height >= 71)
@@ -219,7 +223,8 @@ class SettingsSecondaryLayoutGateTest {
                 }
             }
         }
-        rule.waitUntil(20_000) {
+        // 扫描整个数据目录在模拟器上慢，等语义条件出现为止（不是固定睡）。
+        rule.waitUntil(60_000) {
             rule.onAllNodesWithText("不含应用本身").fetchSemanticsNodes().isNotEmpty()
         }
         for (v in viewports) {
