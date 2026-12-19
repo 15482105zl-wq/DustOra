@@ -77,7 +77,8 @@ class GlideSplitVisualTest {
         KeysConfigHelper.setActiveKeyboardSchema(schema)
         rule.setContent {
             val configuration = Configuration(LocalConfiguration.current).apply {
-                screenWidthDp = 1000; screenHeightDp = 1400; orientation = Configuration.ORIENTATION_PORTRAIT
+                // 分体只在横屏生效（竖屏自动回退完整键盘），夹具必须是横屏。
+                screenWidthDp = 1400; screenHeightDp = 1000; orientation = Configuration.ORIENTATION_LANDSCAPE
             }
             CompositionLocalProvider(LocalDensity provides Density(1f), LocalConfiguration provides configuration) {
                 MaterialTheme {

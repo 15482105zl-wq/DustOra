@@ -196,8 +196,11 @@ class ClipboardBoardCompactTest {
             hasAnyAncestor(hasTestTag("clipboard-pin:text:${pinnedText.id}")), useUnmergedTree = true)
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("small lock belongs inside the card", lock.width <= 18f && lock.height <= 18f)
-        assertTrue("lock belongs in the upper trailing corner", lock.top >= repinned.top &&
-            lock.top - repinned.top <= 12f && repinned.right - lock.right in 0f..12f)
+        // 现行设计：文字卡固定锁在左侧居中（文字左留白避开它），不再是右上角。
+        assertTrue("lock belongs at the leading centre of the card",
+            lock.left - repinned.left in 0f..12f &&
+            kotlin.math.abs(lock.center.y - repinned.center.y) <= 12f &&
+            lock.right <= repinned.right && lock.top >= repinned.top && lock.bottom <= repinned.bottom)
         rule.onNodeWithTag(textTag).performClick()
         rule.runOnIdle { assertEquals(listOf(pinnedText.text), pastedText) }
     }

@@ -82,7 +82,15 @@ class QwertyExpandedRailGeometryTest {
         var enters = 0
         var filters = 0
         rule.setContent {
+            val configuration = android.content.res.Configuration(
+                androidx.compose.ui.platform.LocalConfiguration.current).apply {
+                screenWidthDp = window.width; screenHeightDp = window.height
+                orientation = if (window.width > window.height)
+                    android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                else android.content.res.Configuration.ORIENTATION_PORTRAIT
+            }
             CompositionLocalProvider(LocalDensity provides Density(.5f),
+                androidx.compose.ui.platform.LocalConfiguration provides configuration,
                 LocalKeyboardExplicitWidth provides window.explicit,
                 LocalKeyboardInputPreferences provides KeyboardInputPreferences(
                     splitKeyboardEnabled = window.split,

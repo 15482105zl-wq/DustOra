@@ -143,7 +143,12 @@ class KeyColorRolesTest {
             }
             assertTrue("${mode.name} toolbar needs visible gray icons on its dark background",
                 countColor(bitmap, palette.candidateText.toArgb(), 0, 0, bitmap.width, 40) >= 10)
-            val spaces = rule.onAllNodesWithContentDescription("空格", useUnmergedTree = true).fetchSemanticsNodes()
+            // 语音开着时空格中央是麦克风，描述是「空格，按住说话」；关着是「空格」。两种都算空格键。
+            val spaces = rule.onAllNodes(
+                androidx.compose.ui.test.SemanticsMatcher("space control") { node ->
+                    node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { emptyList() }
+                        .any { it == "空格" || it.startsWith("空格，") }
+                }, useUnmergedTree = true).fetchSemanticsNodes()
             assertTrue("${mode.name} has no space control", spaces.isNotEmpty())
             spaces.forEach { assertColorNear(bitmap, it.boundsInRoot.center - origin, palette.key.toArgb(), "${mode.name} space") }
             val enterText = if (mode.layout is KeyboardLayoutState.Number || mode.schema == "stroke") "确定" else "回车"

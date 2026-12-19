@@ -150,9 +150,10 @@ class CandidateBarOptionsTest {
         val tagged = hasTestTag("candidate-cancel-setting") or hasTestTag("settings-search-anchor:显示 ‹ 取消键")
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(tagged)
         val setting = rule.onNode(tagged)
-        setting.assertIsOn().performClick().assertIsOff()
+        // 坐标点击可能命中别处把页面关掉；用语义 OnClick 点开关本身。
+        setting.assertIsOn().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick).assertIsOff()
         rule.runOnIdle { assertFalse(SettingsPreferences.shouldShowCandidateCancelButton(context)) }
-        setting.performClick().assertIsOn()
+        setting.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick).assertIsOn()
         rule.runOnIdle { assertTrue(SettingsPreferences.shouldShowCandidateCancelButton(context)) }
     }
 
@@ -193,6 +194,16 @@ class CandidateBarOptionsTest {
                     }
                 }
             }
+        }
+        // 气泡是异步子窗口定位，抓太早还没落进屏内；等它定位完再断言。
+        rule.waitUntil(10_000) {
+            val node = rule.onNodeWithTag("candidate-preedit").fetchSemanticsNode()
+            val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            val inside = node.positionOnScreen.x >= 0f &&
+                node.positionOnScreen.x + node.size.width <= shot.width + 1f &&
+                node.positionOnScreen.y >= 0f &&
+                node.positionOnScreen.y + node.size.height <= shot.height + 1f
+            shot.recycle(); inside
         }
         val preview = rule.onNodeWithTag("candidate-preedit").fetchSemanticsNode()
         val screen = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()

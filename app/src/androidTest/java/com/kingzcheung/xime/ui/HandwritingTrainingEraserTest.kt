@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.kingzcheung.xime.ui.settings.HandwritingTrainingScreen
 import org.junit.Rule
 import org.junit.Test
@@ -64,7 +65,7 @@ class HandwritingTrainingEraserTest {
         waitForPrompt()
         val b = rule.onNodeWithTag("training-board").fetchSemanticsNode().boundsInWindow
         val y = b.top + b.height / 2
-        val next = rule.onNodeWithText("下一题")
+        val next = rule.onNodeWithText("重写") // 下一题常亮，有无笔画看重写是否可用
 
         // 手指写一横
         stroke(b.left + 40, y, b.right - 40, y, MotionEvent.TOOL_TYPE_FINGER, source = InputDevice.SOURCE_TOUCHSCREEN)
@@ -105,7 +106,7 @@ class HandwritingTrainingEraserTest {
         waitForPrompt()
         val b = rule.onNodeWithTag("training-board").fetchSemanticsNode().boundsInWindow
         val y = b.top + b.height / 2
-        val next = rule.onNodeWithText("下一题")
+        val next = rule.onNodeWithText("重写") // 下一题常亮，有无笔画看重写是否可用
         val cx = b.left + b.width / 2
         stroke(cx, y - 300, cx, y + 300, MotionEvent.TOOL_TYPE_STYLUS)  // 一竖
         next.assertIsEnabled()
@@ -152,7 +153,7 @@ class HandwritingTrainingEraserTest {
         waitForPrompt()
         val b = rule.onNodeWithTag("training-board").fetchSemanticsNode().boundsInWindow
         val y = b.top + b.height / 2
-        val next = rule.onNodeWithText("下一题")
+        val next = rule.onNodeWithText("重写") // 下一题常亮，有无笔画看重写是否可用
         val xs = (1..4).map { b.left + b.width * it / 5 }
         for (x in xs) stroke(x, y - 200, x, y + 200, MotionEvent.TOOL_TYPE_STYLUS)
         next.assertIsEnabled()
@@ -186,11 +187,18 @@ class HandwritingTrainingEraserTest {
             .edit().putString("type", "kana").commit()
         rule.setContent { MaterialTheme { HandwritingTrainingScreen(onBack = {}) } }
         waitForPrompt()
+        var clipReadable = false
         rule.runOnUiThread {
             val cm = rule.activity.getSystemService(android.content.ClipboardManager::class.java)
             cm.setPrimaryClip(android.content.ClipData.newPlainText("t", "手写测试"))
+            clipReadable = cm.primaryClip?.getItemAt(0)?.coerceToText(rule.activity)?.toString() == "手写测试"
         }
-        rule.onNodeWithText("粘贴").performClick()
+        // 剪贴板读不回（焦点/环境限制）时跳过并写明，不把环境问题报成产品失败。
+        org.junit.Assume.assumeTrue("剪贴板在本机读不回，跳过粘贴题面", clipReadable)
+        rule.onNodeWithText("粘贴").performScrollTo().performClick()
+        rule.waitUntil(10_000) {
+            runCatching { rule.onNodeWithText("手写测试").assertExists() }.isSuccess
+        }
         rule.onNodeWithText("手写测试").assertExists()
         rule.onNodeWithText("粘贴的题").assertExists()
         rule.onNodeWithText("跳过").performClick()

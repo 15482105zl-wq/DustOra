@@ -43,6 +43,16 @@ import org.junit.Test
 /** Exercises the real keyboard panels, not merely the material modifier. */
 class KeyboardPanelGlassTest {
     @get:Rule val rule = createComposeRule()
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext
+    private var savedTheme: String? = null
+    @org.junit.Before fun pinTheme() {
+        // keyboardPanelBackground 读真实主题偏好：渐变/图片主题会让玻璃关断言失效，钉黑白并恢复。
+        savedTheme = com.kingzcheung.xime.settings.SettingsPreferences.getKeyboardTheme(app)
+        com.kingzcheung.xime.settings.SettingsPreferences.setKeyboardTheme(app, "pure_black")
+    }
+    @org.junit.After fun restoreTheme() {
+        savedTheme?.let { com.kingzcheung.xime.settings.SettingsPreferences.setKeyboardTheme(app, it) }
+    }
 
     @Test fun keyboardPanelsKeepTheKeyboardBackdropAndTheirActions() {
         var panel by mutableIntStateOf(0)
@@ -67,8 +77,11 @@ class KeyboardPanelGlassTest {
                     else lightColorScheme(surface = background, onSurface = foreground)) {
                     CompositionLocalProvider(LocalContentColor provides foreground) {
                         Column {
-                            Box(Modifier.requiredSize(360.dp, 240.dp).testTag("reference-backdrop")
-                                .keyboardPanelBackground(background))
+                            // 参考块垫与面板相同的红衬底，半透明玻璃透出红色才可比。
+                            Box(Modifier.requiredSize(360.dp, 240.dp).background(Color.Red)
+                                .testTag("reference-backdrop")) {
+                                Box(Modifier.fillMaxSize().keyboardPanelBackground(background))
+                            }
                             Box(Modifier.requiredSize(360.dp, 240.dp).background(Color.Red).testTag("actual-panel")) {
                                 when (panel) {
                                     0 -> SchemaListView(schemas, "rime_ice", background, Color.Blue, foreground,

@@ -69,12 +69,13 @@ class FlickDirectionDiscTest {
         rule.mainClock.advanceTimeBy(60)
         rule.onNodeWithTag("letter-flick-preview").assertDoesNotExist()
         rule.mainClock.advanceTimeBy(FLICK_DISC_HOLD_MS - 60 + 20)
-        rule.onNodeWithTag("letter-flick-preview").assertIsDisplayed()
-        rule.onNodeWithTag("letter-preview-choice:LEFT", useUnmergedTree = true).assertIsNotSelected()
-        save("t9-held")
+        // 九键长按出数字的键：按住不出方向盘（11-09 定），拂出去才出。
+        rule.onNodeWithTag("letter-flick-preview").assertDoesNotExist()
         rule.onNodeWithTag("t9-abc").performTouchInput { moveBy(Offset(-90f, 0f)) }
         rule.mainClock.advanceTimeByFrame()
+        rule.onNodeWithTag("letter-flick-preview").assertIsDisplayed()
         rule.onNodeWithTag("letter-preview-choice:LEFT", useUnmergedTree = true).assertIsSelected()
+        save("t9-held")
         save("t9-left")
         rule.onNodeWithTag("t9-abc").performTouchInput { moveBy(Offset(90f, -110f)) }
         rule.mainClock.advanceTimeByFrame()

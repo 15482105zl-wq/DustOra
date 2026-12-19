@@ -75,7 +75,7 @@ class FloatingKeyboardUiTest {
     @Test fun edgePreviewExpandsThenReleaseRestoresWithoutLeavingTheDragRow() {
         showFloating()
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
-            down(center); moveBy(Offset(24f * density, 0f))
+            down(center); moveBy(Offset(0f, 24f * density))
         }
         rule.waitUntil(10_000) {
             rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready")).fetchSemanticsNodes().isNotEmpty()
@@ -98,7 +98,7 @@ class FloatingKeyboardUiTest {
     @Test fun cancellingAnArmedDockKeepsTheFloatingKeyboard() {
         showFloating()
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
-            down(center); moveBy(Offset(24f * density, 0f))
+            down(center); moveBy(Offset(0f, 24f * density))
         }
         rule.waitUntil(10_000) {
             rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready")).fetchSemanticsNodes().isNotEmpty()
@@ -112,7 +112,7 @@ class FloatingKeyboardUiTest {
     @Test fun leavingTheEdgeAndReleasingBeforeRecompositionDoesNotDock() {
         showFloating()
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
-            down(center); moveBy(Offset(24f * density, 0f))
+            down(center); moveBy(Offset(0f, 24f * density))
         }
         rule.waitUntil(10_000) {
             rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready")).fetchSemanticsNodes().isNotEmpty()
@@ -130,12 +130,12 @@ class FloatingKeyboardUiTest {
         showFloating()
         rule.mainClock.autoAdvance = false
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
-            down(center); moveBy(Offset(24f * density, 0f))
+            down(center); moveBy(Offset(0f, 24f * density))
         }
         rule.mainClock.advanceTimeBy(400L)
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
             moveBy(Offset(0f, -80f * density))
-            moveBy(Offset(0f, 80f * density))
+            moveBy(Offset(0f, 104f * density))
         }
         rule.mainClock.advanceTimeBy(160L)
         rule.onNodeWithTag("floating-drag-bar").performTouchInput { up() }
@@ -253,7 +253,7 @@ class FloatingKeyboardUiTest {
                     dockTarget = KeyboardDockTarget(340, 240, 0, 0, 48)) { Box(Modifier.fillMaxSize()) }
             }
         }
-        rule.onNodeWithTag("floating-drag-bar").performTouchInput { down(center); moveBy(Offset(24f * density, 0f)) }
+        rule.onNodeWithTag("floating-drag-bar").performTouchInput { down(center); moveBy(Offset(0f, 24f * density)) }
         rule.waitUntil(10_000) { rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready")).fetchSemanticsNodes().isNotEmpty() }
         val window = rule.onNodeWithTag("floating-window").fetchSemanticsNode().boundsInRoot
         val preview = rule.onNodeWithTag("floating-dock-preview").fetchSemanticsNode().boundsInRoot
@@ -301,7 +301,7 @@ class FloatingKeyboardUiTest {
             }
         }
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
-            down(center); moveBy(Offset(24f, 0f))
+            down(center); moveBy(Offset(0f, 24f))
         }
         rule.onNodeWithTag("floating-dock-preview").assertDoesNotExist()
         // The production dwell coroutine uses elapsed time; do not merely advance pointer timestamps.
@@ -334,7 +334,7 @@ class FloatingKeyboardUiTest {
         assertEquals("floating placement keeps its own 61dp navigation clearance", 61f,
             window.bottom.value - bar.bottom.value, 1f)
         rule.onNodeWithTag("floating-drag-bar").performTouchInput {
-            down(center); moveBy(Offset(24f, 0f))
+            down(center); moveBy(Offset(0f, 24f))
         }
         rule.waitUntil(10_000) {
             rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "ready"))

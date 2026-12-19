@@ -87,7 +87,12 @@ class ToolbarSlotSizingTest {
         save("$name-idle")
         // 长按两秒进入拖动：外框与按钮胶囊同尺寸。
         rule.mainClock.autoAdvance = false
-        rule.onNodeWithTag("toolbar-order-row").performTouchInput { down(centerLeft.copy(x = leading.width / 2f)) }
+        // 固定格子贴右排，行左端是空的：按第一个实际格子的中心长按。
+        val row = bounds("toolbar-order-row")
+        val firstSlot = slots.first().boundsInRoot
+        rule.onNodeWithTag("toolbar-order-row").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(firstSlot.center.x - row.left, firstSlot.center.y - row.top))
+        }
         rule.mainClock.advanceTimeBy(2100L)
         rule.waitForIdle()
         val outline = bounds("toolbar-drag-outline")

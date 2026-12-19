@@ -153,7 +153,7 @@ class TabletSplitResizeTest {
         rule.onNodeWithTag("keyboard-resize-position-handle").assertDoesNotExist()
         assertTrue(panel.top >= root.top + 24f)
         assertTrue(panel.bottom <= floating.top)
-        assertTrue(floating.bottom < split.top)
+        assertEquals("悬浮/分体同一行", floating.center.y, split.center.y, 1f)
         assertTrue(split.bottom <= root.bottom)
         for (label in listOf("分体", "悬浮", "0%")) {
             val layout = textLayout(label)
@@ -210,7 +210,12 @@ class TabletSplitResizeTest {
         val gap = mutableIntStateOf(0)
         val height = mutableIntStateOf(240)
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+            val baseViewConfiguration = androidx.compose.ui.platform.LocalViewConfiguration.current
+            CompositionLocalProvider(LocalDensity provides Density(1f),
+                androidx.compose.ui.platform.LocalViewConfiguration provides
+                    object : androidx.compose.ui.platform.ViewConfiguration by baseViewConfiguration {
+                        override val touchSlop: Float = 18f
+                    }) {
                 MaterialTheme {
                     Box(Modifier.size(360.dp, 600.dp).testTag("moving-resize-root")) {
                         KeyboardResizeOverlay(240, 240, 0, false,
@@ -255,7 +260,12 @@ class TabletSplitResizeTest {
     private fun setResize(floating: Boolean = false, heights: MutableList<Int>, gaps: MutableList<Int>,
         onMove: ((Float, Float) -> Unit)? = null, onEnd: (() -> Unit)? = null) {
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+            val baseViewConfiguration = androidx.compose.ui.platform.LocalViewConfiguration.current
+            CompositionLocalProvider(LocalDensity provides Density(1f),
+                androidx.compose.ui.platform.LocalViewConfiguration provides
+                    object : androidx.compose.ui.platform.ViewConfiguration by baseViewConfiguration {
+                        override val touchSlop: Float = 18f
+                    }) {
                 MaterialTheme {
                     KeyboardResizeOverlay(240, 240, 0, floating,
                         onHeightChange = { heights.add(it) }, onBottomPaddingChange = { gaps.add(it) },

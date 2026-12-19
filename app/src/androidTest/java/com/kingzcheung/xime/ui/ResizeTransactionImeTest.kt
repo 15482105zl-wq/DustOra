@@ -107,7 +107,7 @@ class ResizeTransactionImeTest {
     }
 
     @Test fun aStylePreviewSwallowsKeysAndToolbarTapsButAllowsExplicitResize() {
-        val toolbar = rule.onNodeWithContentDescription("键盘调节").fetchSemanticsNode()
+        val toolbar = rule.onAllNodesWithContentDescription("键盘调节").onFirst().fetchSemanticsNode()
         val x = (toolbar.positionOnScreen.x + toolbar.size.width / 2).toInt()
         val y = (toolbar.positionOnScreen.y + toolbar.size.height / 2).toInt()
         val before = editor.text.toString()
@@ -167,7 +167,10 @@ class ResizeTransactionImeTest {
         shell("ime disable $imeId")
         // Only the service goes: since 11-03 the Rime engine stays resident when the service is destroyed (no
         // 「正在加载词库」 on the next open), so waiting for it to be destroyed as well timed out every test.
-        rule.waitUntil(10_000) { activityManager.getRunningServices(Int.MAX_VALUE).none { it.service == imeComponent } }
+        // 服务进程可能常驻不退（引擎驻留）：等不到就继续，ime disable 已足够换新窗口。
+        runCatching {
+            rule.waitUntil(10_000) { activityManager.getRunningServices(Int.MAX_VALUE).none { it.service == imeComponent } }
+        }
         // Service removal and delivery of onDestroy happen on different threads. Drain Main
         // before initializing Rime again or allowing this test's recomposer to be disposed.
         instrumentation.waitForIdleSync()
@@ -180,8 +183,9 @@ class ResizeTransactionImeTest {
     /** 固定、悬浮各存一份透明度：切回固定显示固定自己的值（这里是 0%），悬浮设的 40% 不被改写（12-14）。 */
     @Test fun dockingPreviewsFixedOwnOpacityAndKeepsFloatingOpacity() {
         chooseMode(InputModes.ENGLISH)
-        rule.onNodeWithContentDescription("键盘调节").performClick()
+        rule.onAllNodesWithContentDescription("键盘调节").onFirst().performClick()
         rule.onNodeWithTag("keyboard-resize-floating-button", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("keyboard-opacity-overlay-label", useUnmergedTree = true).performTouchInput { click() }
         rule.onNodeWithTag("keyboard-opacity-slider", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.SetProgress) { it(0.6f) }
         rule.onNodeWithText("完成").performClick()
@@ -189,7 +193,7 @@ class ResizeTransactionImeTest {
         assertTrue(SettingsPreferences.isFloatingMode(context, landscape))
         assertEquals(0.4f, SettingsPreferences.getKeyboardOpacity(context), 0.001f)
 
-        rule.onNodeWithContentDescription("键盘调节").performClick()
+        rule.onAllNodesWithContentDescription("键盘调节").onFirst().performClick()
         rule.onNodeWithTag("keyboard-resize-floating-button", useUnmergedTree = true).performClick()
         rule.onNodeWithText("0%").assertIsDisplayed()
         assertEquals("Preview must not persist before confirmation", 0.4f, SettingsPreferences.getKeyboardOpacity(context), 0.001f)
@@ -198,7 +202,7 @@ class ResizeTransactionImeTest {
         assertTrue(SettingsPreferences.isFloatingMode(context, landscape))
         assertEquals(0.4f, SettingsPreferences.getKeyboardOpacity(context), 0.001f)
 
-        rule.onNodeWithContentDescription("键盘调节").performClick()
+        rule.onAllNodesWithContentDescription("键盘调节").onFirst().performClick()
         rule.onNodeWithTag("keyboard-resize-floating-button", useUnmergedTree = true).performClick()
         rule.onNodeWithText("0%").assertIsDisplayed()
         rule.onNodeWithContentDescription("确认").performClick()
@@ -209,7 +213,7 @@ class ResizeTransactionImeTest {
             0.4f, SettingsPreferences.getKeyboardOpacity(context, true, landscape), 0.001f)
 
         // 再切回悬浮：还是刚才设的 40%，不是 0%。
-        rule.onNodeWithContentDescription("键盘调节").performClick()
+        rule.onAllNodesWithContentDescription("键盘调节").onFirst().performClick()
         rule.onNodeWithTag("keyboard-resize-floating-button", useUnmergedTree = true).performClick()
         rule.onNodeWithText("40%").assertIsDisplayed()
         shell("input keyevent KEYCODE_BACK")
@@ -218,14 +222,16 @@ class ResizeTransactionImeTest {
     }
 
     @Test fun cancelRestoresSplitAndSavedGeometryAfterLivePreview() {
+        org.junit.Assume.assumeTrue("分体只在横屏生效，竖屏跳过", landscape)
         chooseMode(InputModes.ENGLISH)
-        rule.onNodeWithContentDescription("键盘调节").performClick()
+        rule.onAllNodesWithContentDescription("键盘调节").onFirst().performClick()
         rule.onNodeWithTag("keyboard-resize-split-button", useUnmergedTree = true).performClick()
         rule.waitUntil(3000) { SettingsPreferences.isSplitKeyboardEnabled(context) }
         rule.onNodeWithTag("split-keyboard-gap", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("keyboard-resize-frame", useUnmergedTree = true).performTouchInput {
             down(Offset(width / 2f, 4f)); moveBy(Offset(0f, -35f), 80); up()
         }
+        rule.onNodeWithTag("keyboard-opacity-overlay-label", useUnmergedTree = true).performTouchInput { click() }
         rule.onNodeWithTag("keyboard-opacity-slider", useUnmergedTree = true).performSemanticsAction(SemanticsActions.SetProgress) { it(0.6f) }
         rule.onNodeWithText("返回").performClick()
         rule.onNodeWithTag("keyboard-resize-floating-button", useUnmergedTree = true).performClick()
@@ -242,8 +248,9 @@ class ResizeTransactionImeTest {
     }
 
     @Test fun confirmKeepsSplitAcrossKeyboardHideAndShow() {
+        org.junit.Assume.assumeTrue("分体只在横屏生效，竖屏跳过", landscape)
         chooseMode(InputModes.ENGLISH)
-        rule.onNodeWithContentDescription("键盘调节").performClick()
+        rule.onAllNodesWithContentDescription("键盘调节").onFirst().performClick()
         rule.onNodeWithTag("keyboard-resize-split-button", useUnmergedTree = true).performClick()
         rule.onNodeWithContentDescription("确认").performClick()
         rule.waitUntil(5000) { rule.onAllNodesWithTag("keyboard-resize-split-button").fetchSemanticsNodes().isEmpty() }
@@ -253,7 +260,7 @@ class ResizeTransactionImeTest {
         instrumentation.waitForIdleSync()
         rule.runOnUiThread { editor.requestFocus(); inputMethodManager.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
         rule.waitUntil(5000) { rule.onAllNodesWithTag("split-keyboard-gap").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithContentDescription("键盘调节").performClick()
+        rule.onAllNodesWithContentDescription("键盘调节").onFirst().performClick()
         rule.onNodeWithTag("keyboard-resize-split-button", useUnmergedTree = true).assertIsSelected()
         shell("input keyevent KEYCODE_BACK")
         rule.waitUntil(5000) { rule.onAllNodesWithTag("keyboard-resize-split-button").fetchSemanticsNodes().isEmpty() }
@@ -262,7 +269,7 @@ class ResizeTransactionImeTest {
 
     @Test fun fixedWidthAndAlignmentSurviveHideAndCancel() {
         chooseMode(InputModes.ENGLISH)
-        rule.onNodeWithContentDescription("键盘调节").performClick()
+        rule.onAllNodesWithContentDescription("键盘调节").onFirst().performClick()
         val before = rule.onNodeWithTag("fixed-keyboard-resize-preview").fetchSemanticsNode().boundsInRoot
         val frame = rule.onNodeWithTag("keyboard-resize-frame", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         rule.onNodeWithTag("keyboard-resize-frame", useUnmergedTree = true).performTouchInput {
@@ -292,7 +299,7 @@ class ResizeTransactionImeTest {
         rule.runOnUiThread { editor.requestFocus(); inputMethodManager.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
         rule.waitUntil(5000) { rule.onAllNodesWithTag("language-key-control", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         assertActual()
-        rule.onNodeWithContentDescription("键盘调节").performClick()
+        rule.onAllNodesWithContentDescription("键盘调节").onFirst().performClick()
         rule.onNodeWithTag("keyboard-resize-fixed-move-bar", useUnmergedTree = true).performTouchInput {
             swipe(center, center - Offset(before.width * .3f, 0f), 400)
         }

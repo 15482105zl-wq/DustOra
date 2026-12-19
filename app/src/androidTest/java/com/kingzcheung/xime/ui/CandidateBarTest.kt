@@ -13,7 +13,6 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -254,12 +253,12 @@ class CandidateBarTest {
             }
             composeTestRule.onNodeWithText("你好").assertIsDisplayed()
             composeTestRule.onNodeWithText("1 你好").assertDoesNotExist()
-            saveUiEvidence("candidate-numbers-$schema-touch", composeTestRule.onRoot())
+            saveUiEvidence("candidate-numbers-$schema-touch", composeTestRule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst())
             // Physical input can coexist with the full onscreen keyboard; do not key this on compact mode.
             composeTestRule.runOnIdle { connected.value = true }
             composeTestRule.onNodeWithText("1 你好").assertIsDisplayed()
             composeTestRule.onNodeWithText("2 世界").assertIsDisplayed().performClick()
-            saveUiEvidence("candidate-numbers-$schema-hardware", composeTestRule.onRoot())
+            saveUiEvidence("candidate-numbers-$schema-hardware", composeTestRule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst())
             composeTestRule.runOnIdle { assertEquals(1, selected); connected.value = false }
             composeTestRule.onNodeWithText("你好").assertIsDisplayed()
             composeTestRule.onNodeWithText("1 你好").assertDoesNotExist()

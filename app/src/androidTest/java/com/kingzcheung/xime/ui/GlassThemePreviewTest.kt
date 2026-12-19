@@ -10,7 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -35,7 +35,8 @@ import org.junit.Test
 import java.io.File
 
 class GlassThemePreviewTest {
-    @get:Rule val rule = createComposeRule()
+    // 设置页里有 rememberLauncherForActivityResult（自定义图片），需要 ActivityResultRegistryOwner。
+    @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
     @get:Rule val preferences = SharedPreferencesTestRule()
     private val context by lazy {
         object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
@@ -179,8 +180,9 @@ class GlassThemePreviewTest {
         rule.setContent { MaterialTheme {
             FrostedThemeControls(config, isDark = true, blurAvailable = false) { config = it }
         } }
-        rule.onNodeWithContentDescription("模糊强度").assertIsNotEnabled()
-        rule.onNodeWithText("17 dp · 当前系统不可用").assertIsDisplayed()
+        // 系统关模糊时滑条照样可调（值先存着），文案提示现在没有模糊。
+        rule.onNodeWithContentDescription("模糊强度").assertIsEnabled()
+        rule.onNodeWithText("17 dp · 现在没有模糊").assertIsDisplayed()
         rule.onNodeWithContentDescription("背景不透明度").assertIsEnabled()
             .performTouchInput {
                 swipe(Offset(width * 0.25f, centerY), Offset(width * 0.7f, centerY), durationMillis = 250)
@@ -206,7 +208,9 @@ class GlassThemePreviewTest {
         val blackWhite = KeyboardThemes.getThemeById("pure_black")
         assertNotEquals(blackWhite.keyboardBackground, gradient.keyboardBackground)
         assertEquals(blackWhite.keyBgLight, gradient.keyBgLight)
-        assertEquals(blackWhite.keyBgDark, gradient.keyBgDark)
+        // iOS 渐变深色键是故意的中灰（0x55555A），不跟黑白的近黑走。
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF55555A), gradient.keyBgDark)
+        assertNotEquals(blackWhite.keyBgDark, gradient.keyBgDark)
         assertEquals(blackWhite.keyTextColorLight, gradient.keyTextColorLight)
         assertEquals(blackWhite.keyTextColorDark, gradient.keyTextColorDark)
     }

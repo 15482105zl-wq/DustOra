@@ -25,6 +25,26 @@ import kotlin.math.abs
 
 class SchemaGridLayoutTest {
     @get:Rule val rule = createComposeRule()
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext
+    private var savedMenu: Map<String, Any?> = emptyMap()
+    @org.junit.Before fun clearLayoutMenu() {
+        // 布局一行按用户菜单偏好过滤隐藏项：别的用例藏过九键/26键会让这里找不到卡片。
+        val prefs = SettingsPreferences.getPrefsPublic(app)
+        val keys = listOf("layout_menu_hidden_zh", "layout_menu_order_zh")
+        savedMenu = keys.associateWith { prefs.all[it] }
+        prefs.edit().remove(keys[0]).remove(keys[1]).commit()
+    }
+    @org.junit.After fun restoreLayoutMenu() {
+        val edit = SettingsPreferences.getPrefsPublic(app).edit()
+        savedMenu.forEach { (key, value) ->
+            when (value) {
+                is String -> edit.putString(key, value)
+                is Set<*> -> @Suppress("UNCHECKED_CAST") edit.putStringSet(key, value as Set<String>)
+                else -> edit.remove(key)
+            }
+        }
+        edit.commit()
+    }
     private val schemas = listOf("rime_ice", "t9_pinyin", "pinyin_14jian", "double_pinyin_flypy", "japanese")
         .map { SchemaInfo(it, it, "", "", "") }
 

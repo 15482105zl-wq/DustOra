@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
@@ -132,9 +131,8 @@ internal fun KeyboardKeySpacingScope(
                 bottomClearance.floatValue = clearance * outerScale
                 capInset?.floatValue = (capPadding.value + metrics.extraInsetY) * outerScale
             }
-            DisposableEffect(bottomClearance) {
-                onDispose { bottomClearance.floatValue = 0f; capInset?.floatValue = 0f }
-            }
+            // 键格离开组合（进调节/切面板）时不清零：底部拖动条高度按上次的键帽内缩保持，
+            // 横条位置不跳；新键格进来 SideEffect 会写新值。
         }
         CompositionLocalProvider(
             // 符号页等嵌套网格不能覆盖整张键盘的底部留白。

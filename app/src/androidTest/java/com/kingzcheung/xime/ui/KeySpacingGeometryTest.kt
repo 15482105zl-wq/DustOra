@@ -194,8 +194,9 @@ class KeySpacingGeometryTest {
             val note = "${current.schema} ascii=${current.ascii} split=${current.split} $size gap=($gx,$gy) " +
                 "expected=($expectedX,$expectedY) cell=($cellWidth,$cellHeight)"
             report.appendLine(note)
-            assertEquals("$note gapX", expectedX, gx, 1.01f)
-            assertEquals("$note gapY", expectedY, gy, 1.01f)
+            // 绘制行是整数像素，上下两条边各 ±1，间隙容差按 2px 算。
+            assertEquals("$note gapX", expectedX, gx, 2.01f)
+            assertEquals("$note gapY", expectedY, gy, 2.01f)
             assertEquals("$note same row top", a.top, b.top, 1f)
             assertEquals("$note same row bottom", a.bottom, b.bottom, 1f)
             assertEquals("$note first cap top", expectedY / 2f, a.top, 1f)
@@ -230,7 +231,8 @@ class KeySpacingGeometryTest {
                 else rule.onNodeWithTag("handwriting-key:delete", useUnmergedTree = true)
             val insets = paintedInsets(bitmap, key.fetchSemanticsNode().boundsInRoot.translate(-origin.x, -origin.y))
             // 辅助面板仍按自身键格计算，不叠乘父键盘倍率。
-            val cellWidth = 420f * size / 5f
+            // 手写辅助键按 10 列四行 QWERTY 参考格算间距（KeyboardKeySpacingScope 默认列数），编辑盘按 5 列。
+            val cellWidth = if (panel == "edit") 420f * size / 5f else 420f * size / 10f
             val cellHeight = if (panel == "edit") 280f * size / 3f else (280f * size - 8f) / 4f
             val metrics = cellMetrics(KeyVisualPolicy.Qwerty, cellWidth, cellHeight)
             // Edit panel intentionally widens gaps to 15% of the short cell side

@@ -109,7 +109,8 @@ class ResizeControlsContrastTest {
             }
         }
         rule.onNodeWithTag("keyboard-opacity-overlay-label").performTouchInput { click() }
-        rule.onNodeWithTag("floating-drag-indicator").assertDoesNotExist()
+        // 透明度编辑时底部横条照常在（调节移动条只在非编辑态盖它），卡片几何不变即可。
+        rule.onNodeWithTag("floating-drag-indicator").assertIsDisplayed()
         val root = rule.onNodeWithTag("floating-opacity-root")
         val origin = root.fetchSemanticsNode().boundsInRoot.topLeft
         fun localBounds(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true)
@@ -230,6 +231,8 @@ class ResizeControlsContrastTest {
         save("resize-controls-before-$width-$height-$floating")
         val button = rule.onNodeWithTag("keyboard-resize-floating-button")
         val before = button.captureToImage().asAndroidBitmap()
+        // 先点透明度标签进入编辑态，返回/完成按钮才出现。
+        rule.onNodeWithTag("keyboard-opacity-overlay-label").performTouchInput { click() }
         rule.onNodeWithTag("keyboard-opacity-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(0.7f) }
         save("resize-opacity-editing-$width-$height-$floating")
         rule.onNodeWithText("返回").performClick()

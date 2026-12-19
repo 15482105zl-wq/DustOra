@@ -72,10 +72,8 @@ class WideQwertyRenderingTest {
                 val aOffset = (aCenter - q.center.x) / pitch
                 assertEquals("A retains its outside touch gutter", (1f + aOffset) * pitch, bounds("a").width, 1f)
                 assertEquals("L retains its outside touch gutter", (2f - aOffset) * pitch, bounds("l").width, 1f)
-                if (width == 360) {
-                    assertEquals(.5f * pitch, aCenter - q.center.x, 1f)
-                    assertEquals(1.5f * pitch, z.center.x - q.center.x, 1f)
-                } else if (width >= calibratedWidth) {
+                // 所有宽度都按产品函数推导错位（小 target 模拟器上 360 宽也已开始错位）。
+                run {
                     // Calibrated width is where stagger finishes only after gutters/max-key
                     // sizing; derive progress from the actual pitch via the product function.
                     val progress = wideQwertyStagger(pitch, target)

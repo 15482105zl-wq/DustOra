@@ -44,7 +44,8 @@ class KeyboardSwipeIntegrationTest {
         "key_slide_chinese_letters", "key_slide_merged", "key_slide_t9", "key_slide_other_letters",
         "glide_typing_v2", "glide_typing_chinese", "t9_glide_typing", "t9_flick_letters",
         "stroke_assist_slide", "keyboard_handwriting",
-        "symbol_long_press_seconds_v2", "letter_long_press_menu")
+        "symbol_long_press_seconds_v2", "letter_long_press_menu",
+        "symbol_swipe_dp", "fourteen_letter_swipe_dp")
     private var originalPreferences: Map<String, Any?> = emptyMap()
     private val schema = mutableStateOf("rime_ice")
     private val commits = mutableListOf<String>()
@@ -74,6 +75,9 @@ class KeyboardSwipeIntegrationTest {
             .putFloat("symbol_long_press_seconds_v2", 0.3f)
             // 字母长按菜单默认关，长按弹窗那条要显式开。
             .putBoolean("letter_long_press_menu", true)
+            // 上下滑角标距离显式 50dp、14 键左右选字母 24dp：别的用例改过的值不能带进来，
+            // 否则斜向竖滑够不着角标阈值、被左右选字母抢走。
+            .putFloat("symbol_swipe_dp", 50f).putFloat("fourteen_letter_swipe_dp", 24f)
             .putBoolean(SettingsPreferences.KEY_SPLIT_KEYBOARD, false)
             .putBoolean(SettingsPreferences.KEY_SHOW_PRESS_BUBBLE, false).commit()
         KeysConfigHelper.loadConfig(app)

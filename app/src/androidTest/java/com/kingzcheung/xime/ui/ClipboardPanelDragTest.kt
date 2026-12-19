@@ -32,7 +32,13 @@ class ClipboardPanelDragTest {
 
     private fun show() {
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+            // Density 钉 1f 时真机 touchSlop(px) 换算成约 47dp，20px 快滑够不着阈值；把 slop 一并钉住。
+            val baseViewConfiguration = androidx.compose.ui.platform.LocalViewConfiguration.current
+            CompositionLocalProvider(LocalDensity provides Density(1f),
+                androidx.compose.ui.platform.LocalViewConfiguration provides
+                    object : androidx.compose.ui.platform.ViewConfiguration by baseViewConfiguration {
+                        override val touchSlop: Float = 18f
+                    }) {
                 val expansion = rememberClipboardPanelExpansion(open.value, 0L,
                     ClipboardPanelBounds(140, 300), expanded.value) { expanded.value = it }
                 panel = expansion
@@ -59,7 +65,13 @@ class ClipboardPanelDragTest {
     private fun showScrollable(expand: Boolean = true) {
         expanded.value = expand
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+            // Density 钉 1f 时真机 touchSlop(px) 换算成约 47dp，20px 快滑够不着阈值；把 slop 一并钉住。
+            val baseViewConfiguration = androidx.compose.ui.platform.LocalViewConfiguration.current
+            CompositionLocalProvider(LocalDensity provides Density(1f),
+                androidx.compose.ui.platform.LocalViewConfiguration provides
+                    object : androidx.compose.ui.platform.ViewConfiguration by baseViewConfiguration {
+                        override val touchSlop: Float = 18f
+                    }) {
                 val expansion = rememberClipboardPanelExpansion(true, 0L,
                     ClipboardPanelBounds(140, 300), expanded.value) { expanded.value = it }
                 panel = expansion

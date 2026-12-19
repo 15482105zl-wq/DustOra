@@ -155,11 +155,10 @@ class GlideAndFlickGestureTest {
         val f = letter('f')
         rule.onNodeWithTag("glide-host").performTouchInput { down(f); up() }
         rule.runOnIdle { assertEquals(listOf("key:f"), commits.toList()); commits.clear() }
-        // 竖着滑一行：仍是角标符号，不当成滑行。
+        // 英文滑行接管拖动时角标滑动锁成长按（五选一 GLIDE）：竖滑既不出角标、也不出滑行词。
         rule.onNodeWithTag("glide-host").performTouchInput { down(f); moveTo(f + Offset(4f, -40f)); moveTo(f + Offset(6f, -75f)); up() }
         rule.runOnIdle {
-            assertEquals(1, commits.size)
-            assertTrue("vertical flick must stay a symbol: $commits", commits.single().startsWith("literal:"))
+            assertTrue("vertical flick under glide must not type: $commits", commits.isEmpty())
             commits.clear()
         }
         // 按住后才移动：长按菜单，不接管为滑行。

@@ -53,6 +53,8 @@ class FloatingDragPrecisionTest {
             down(center)
             moveBy(Offset(24f * density, 0f))
             repeat(200) { moveBy(Offset(0f, 0.3f * density)) }
+            // 贴底判定：到底后再向下顶过 8dp 并停住才武装（横向/恰好到底不算）。
+            repeat(40) { moveBy(Offset(0f, 0.3f * density)) }
         }
         rule.waitUntil(10_000) {
             rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "ready"))

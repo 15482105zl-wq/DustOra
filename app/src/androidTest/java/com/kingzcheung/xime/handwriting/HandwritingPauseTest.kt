@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -27,6 +28,8 @@ class HandwritingPauseTest {
 
     @Test fun waitsHalfSecondAndRestartsOnTouchDownBeforeTheNextStroke(): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        // CI 模拟器没装手写模型（ochwpro）：没模型时跳过，装了照常真跑。
+        assumeTrue("手写模型未安装", HandwritingEngine.hasModel(context))
         assertTrue(withContext(Dispatchers.IO) { HandwritingEngine.initialize(context) })
         var recognized = 0
         var newCharacters = 0

@@ -33,7 +33,7 @@ class QwertySymbolEditorTest {
                 rule.onNodeWithTag("symbol-editor-up").assertExists()
             }
             openQ()
-            saveUiEvidence("qwerty-symbol-editor", rule.onRoot())
+            saveUiEvidence("qwerty-symbol-editor", rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst())
             rule.onNodeWithTag("symbol-editor-up").performTextReplacement("★")
             rule.onNodeWithTag("symbol-editor-up").assertTextContains("★")
             rule.onNodeWithText("完成").performClick()
@@ -43,7 +43,7 @@ class QwertySymbolEditorTest {
             rule.onNodeWithText("编辑符号").assertExists()
             openQ()
             rule.onNodeWithTag("symbol-editor-up").assertTextContains("★")
-            saveUiEvidence("qwerty-symbol-editor-saved", rule.onRoot())
+            saveUiEvidence("qwerty-symbol-editor-saved", rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst())
             assertEquals(layouts, CustomKeyboardLayouts.load(context))
             assertEquals(schema, SettingsPreferences.getCurrentSchema(context))
             assertEquals(english, QwertySwipeSymbols.load(context, true))
@@ -53,7 +53,7 @@ class QwertySymbolEditorTest {
                 assertEquals("q", KeysConfigHelper.getKeyCommitValue("q", false))
             }
         } catch (failure: Throwable) {
-            saveUiEvidence("qwerty-symbol-editor-failure", rule.onRoot())
+            saveUiEvidence("qwerty-symbol-editor-failure", rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst())
             android.util.Log.e("SymbolEditorTest", "prefs=" + SettingsPreferences.getPrefsPublic(context).all)
             throw failure
         } finally {

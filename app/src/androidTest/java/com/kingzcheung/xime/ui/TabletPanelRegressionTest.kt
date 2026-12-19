@@ -30,7 +30,8 @@ class TabletPanelRegressionTest {
             val config = Configuration(LocalConfiguration.current).apply {
                 orientation = if (landscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
             }
-            CompositionLocalProvider(LocalConfiguration provides config, LocalDensity provides Density(1f)) {
+            // 1000dp 宽在 density=1 时超出模拟器窗口、卡片被裁掉判不显示；缩密度让整块进窗口。
+            CompositionLocalProvider(LocalConfiguration provides config, LocalDensity provides Density(0.35f)) {
                 MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) {
                     MenuBar(MenuBarState(true, true, 1, Color(0xFF211E29), Color(0xFF33303D), Color.White),
                         quickActions(com.kingzcheung.xime.keyboard.ToolbarButton.DEFAULT_MENU),

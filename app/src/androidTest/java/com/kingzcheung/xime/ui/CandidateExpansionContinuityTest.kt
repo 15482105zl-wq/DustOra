@@ -56,7 +56,8 @@ class CandidateExpansionContinuityTest {
                         KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
                             isCandidateSnapshotCurrent = { it.hasSameSelectionSource(candidates.value) },
                             candidateMenu = CandidateMenuCallbacks(
-                                onGlobalCandidateSelect = { selected = it },
+                                // 收起展开页是服务层职责（commit 后 setCandidatePageExpanded(false)），这里模拟服务。
+                                onGlobalCandidateSelect = { selected = it; vm.setCandidatePageExpanded(false) },
                             )),
                         modifier = Modifier.size(panelWidth, 240.dp).testTag("candidate-test-keyboard"), candidateState = candidates)
                 }

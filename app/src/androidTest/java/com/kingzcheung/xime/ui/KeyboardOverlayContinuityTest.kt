@@ -91,9 +91,13 @@ class KeyboardOverlayContinuityTest {
         val board = bounds("clipboard-board")
         val scale = candidateBarScale(360f, 320f)
         assertEquals("clipboard keeps the original toolbar button height", 40f * scale, leading.height, 1.5f)
-        assertEquals("the board stays below the original 44dp toolbar", 44f * scale, board.top - leading.top, 1.5f)
+        // 工具栏下面还有分类行（和搜索行），棋盘在它们下面，不再紧贴 44dp 工具栏。
+        val controls = bounds("clipboard-controls")
+        assertTrue("the board stays below the original 44dp toolbar", board.top - leading.top >= 44f * scale - 1.5f)
+        assertTrue("controls sit below the toolbar", controls.top >= leading.bottom - 1.5f)
+        assertTrue("the board sits below the controls", board.top >= controls.bottom - 1.5f)
         // Shared 32dp category items plus 2dp vertical padding, the same row height as the emoji bar.
-        assertEquals("classification and actions use a single row", 36f, bounds("clipboard-controls").height, 1f)
+        assertEquals("classification and actions use a single row", 36f, controls.height, 1f)
         assertBoundsEqual(enter, bounds("qwerty-enter-key", unmerged = true))
         java.io.File(app.cacheDir, "clipboard-compact-keyboard.png").outputStream().use {
             assertTrue(screenshot().compress(Bitmap.CompressFormat.PNG, 100, it))
@@ -341,7 +345,12 @@ class KeyboardOverlayContinuityTest {
                 rule.onNodeWithTag("continuity-keyboard").performTouchInput {
                     click(Offset(key.center.x - root.left, key.center.y - root.top))
                 }
-                rule.runOnIdle { assertTrue("Closing animation must still block the keyboard", presses.isEmpty()) }
+                // 关闭动画只挡还盖着的那部分：已露出的键立刻能按（不吃掉关面板后紧接着的输入），
+                // 最多这一下本身，不能连带多出别的键。
+                rule.runOnIdle {
+                    assertTrue("Closing animation must not type extra keys", presses.size <= 1)
+                    presses.clear()
+                }
                 rule.mainClock.advanceTimeBy(300)
                 rule.onNodeWithTag("keyboard-overlay").assertDoesNotExist()
                 rule.onNodeWithTag(keyTag).assertIsDisplayed()

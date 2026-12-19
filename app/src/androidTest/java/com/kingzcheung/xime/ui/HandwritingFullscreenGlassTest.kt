@@ -77,8 +77,12 @@ class HandwritingFullscreenGlassTest {
                         }
                         // Exact same-size material: catch solid covers on any footer row,
                         // not just a modifier that exists somewhere in the composition.
-                        Box(Modifier.requiredSize(224.dp, 148.dp)
-                            .keyboardPanelBackground(background).testTag("handwriting-glass-reference"))
+                        // 参考块垫同色品红衬底：半透明玻璃透出衬底才和页脚可比，
+                        // 白底窗口上黑.8/白.2 与纯色距离恒为 0、条件永远不成立。
+                        Box(Modifier.requiredSize(224.dp, 148.dp).background(Color.Magenta)
+                            .testTag("handwriting-glass-reference")) {
+                            Box(Modifier.fillMaxSize().keyboardPanelBackground(background))
+                        }
                     }
                 }
             }
