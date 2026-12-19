@@ -12,7 +12,7 @@ import com.kingzcheung.xime.speech.LocalSpeechSession
 import com.kingzcheung.xime.speech.CaptionDictationArbiter
 import com.kingzcheung.xime.speech.ResidentSpeechSessionOwner
 import com.kingzcheung.xime.speech.SherpaSpeechEngine
-import com.kingzcheung.xime.speech.VoxLockSpeakerIsolator
+import com.kingzcheung.xime.speech.SpeakerFilterGate
 import com.kingzcheung.xime.speech.SpeechBoundary
 import com.kingzcheung.xime.speech.SpeechModelSelection
 import com.kingzcheung.xime.speech.SpeechTuningRecorder
@@ -57,9 +57,9 @@ class AsrInferenceService : Service() {
     private var engineIdleMs = 60_000L
     @Volatile private var saveTuningAudio = false
     @Volatile private var wholeSentenceFinal = false
-    @Volatile private var speakerIsolation = false
-    /** 只听拿手机的人的隔离器（:asr 内懒加载模型，空闲随语音模型一起释放）。 */
-    private var voxLock: VoxLockSpeakerIsolator? = null
+    @Volatile private var speakerFilter = false
+    /** 正在听写的会话（点面板关闭本次过滤时找它）；会话结束不清，下一次开始覆盖。 */
+    @Volatile private var currentSession: LocalSpeechSession? = null
     @Volatile private var wholeSentenceFinalizer = SpeechModelSelection.DEFAULT_WHOLE_FINALIZER
     /** 最近一次语音输入用的模型；结束后据此在后台准备 Zipformer 的快速加载副本。 */
     @Volatile private var lastDictation: AsrModelManager.Selection? = null
@@ -78,7 +78,7 @@ class AsrInferenceService : Service() {
         synchronized(lock) {
             if (!keepAlive && captionOwner == null) {
                 sessions.release(onlyIfIdle = true)
-                if (sessions.isIdle) { releaseSpeakerModel(); releaseVoxLock() }
+                if (sessions.isIdle) releaseSpeakerModel()
             }
         }
     }
@@ -86,7 +86,6 @@ class AsrInferenceService : Service() {
     private val refinerRelease = Runnable {
         synchronized(lock) {
             if (captionOwner == null) sessions.releaseRefinementIfIdle {
-                releaseVoxLock()
                 FileLogger.i("AsrInferenceService", "idle ladder: second pass released, streaming model kept")
             }
         }
@@ -142,27 +141,37 @@ class AsrInferenceService : Service() {
         speakerModelPath = null
     }
 
-    private fun releaseVoxLock() = synchronized(lock) {
-        try { voxLock?.release() } catch (_: Exception) { }
-        voxLock = null
-    }
-
     /**
-     * 这次听写用的隔离器：开关开着且 VoxLock 模型已下载才给；没下载（被删了等）
-     * 返回 null，会话回退原音频、预览照常，不因为隔离缺席丢字或压预览。
+     * 这次听写用的声纹门（过滤旁人声音）：开关开着且 CAM++ 声纹模型已下载才给；
+     * 没下好（被删了等）返回 null，不生效、行为同现在。提取在 :asr 进程的录音
+     * 线程跑，不卡打字；声纹只活在这次会话的内存里，不写盘不备份不上传。
+     * 日志只记每段相似度数字，不记音频。
      */
-    private fun speakerIsolator(): VoxLockSpeakerIsolator? {
-        if (!speakerIsolation) return null
+    private fun speakerFilterGate(onRejectedTwice: () -> Unit): SpeakerFilterGate? {
+        if (!speakerFilter) return null
         val dir = com.kingzcheung.xime.model.ModelManager
-            .getModelStorageDir(this, com.kingzcheung.xime.model.BuiltinModelCatalog.VOXLOCK_MODEL)
-        val ready = dir != null &&
-            java.io.File(dir, VoxLockSpeakerIsolator.ENROLL_FILE).isFile &&
-            java.io.File(dir, VoxLockSpeakerIsolator.CHUNK_FILE).isFile
-        if (!ready || dir == null) {
-            FileLogger.w("AsrInferenceService", "speaker isolation on but VoxLock model missing: falling back to original audio")
+            .getModelStorageDir(this, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL)
+        val model = dir?.let { java.io.File(it, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL_FILE) }
+        if (model == null || !model.isFile) {
+            FileLogger.w("AsrInferenceService", "speaker filter on but CAM++ model missing: not filtering")
             return null
         }
-        return synchronized(lock) { voxLock ?: VoxLockSpeakerIsolator(dir).also { voxLock = it } }
+        return try {
+            loadSpeakerModel(model.absolutePath)
+            SpeakerFilterGate(
+                embed = { samples -> embed(samples) },
+                onRejectedTwice = onRejectedTwice,
+                logSimilarity = { similarity ->
+                    android.util.Log.i("CyIME-AsrTiming", "speaker filter similarity=%.3f".format(similarity))
+                },
+            )
+        } catch (e: Exception) {
+            FileLogger.w("AsrInferenceService", "speaker filter model load failed: not filtering")
+            null
+        } catch (e: LinkageError) {
+            FileLogger.w("AsrInferenceService", "speaker filter runtime missing: not filtering")
+            null
+        }
     }
 
     private fun scheduleRelease() {
@@ -240,11 +249,13 @@ class AsrInferenceService : Service() {
                         },
                         onRegion = { id, samples, boundary -> recorder?.region(id, samples, boundary) },
                         wholeSentence = wholeSentence,
-                        isolator = speakerIsolator(),
+                        speakerFilter = speakerFilterGate {
+                            if (generation.get() == token) try { callback.onSpeakerFilterRejected() } catch (_: Exception) { }
+                        },
                         // 极速版：说话中的字一个一个出（不改文字，只改节奏）。
                         pace = true,
                         // 极速版：接着说话时不回头改上一段，结束时一起改。
-                        holdLateCorrections = true) },
+                        holdLateCorrections = true).also { currentSession = it } },
                     owner = callback.asBinder(), isActive = { generation.get() == token })
                 val readyAt = SystemClock.elapsedRealtime()
                 val modelState = if (constructed) "loaded" else if (ready) "resident" else "superseded"
@@ -253,7 +264,7 @@ class AsrInferenceService : Service() {
                 FileLogger.i("AsrInferenceService", "start ready=$ready model=$modelState " +
                     "selectionMs=${selectedAt - startedAt} modelMs=$modelLoadMs " +
                     "sessionWaitMs=${readyAt - selectedAt - modelLoadMs} totalMs=${readyAt - startedAt} " +
-                    "whole=$wholeSentence isolation=$speakerIsolation xasr=${selection.finalizerDir != null} lang=${selection.recognitionLanguage}")
+                    "whole=$wholeSentence speakerFilter=$speakerFilter xasr=${selection.finalizerDir != null} lang=${selection.recognitionLanguage}")
                 if (!ready) { scheduleRelease(); recorders.remove(callback.asBinder())?.close("not_started", "") }
                 else lastDictation = selection
                 ready
@@ -310,8 +321,11 @@ class AsrInferenceService : Service() {
         override fun setWholeSentenceFinal(enabled: Boolean) {
             wholeSentenceFinal = enabled
         }
-        override fun setSpeakerIsolation(enabled: Boolean) {
-            speakerIsolation = enabled
+        override fun setSpeakerFilter(enabled: Boolean) {
+            speakerFilter = enabled
+        }
+        override fun disableSpeakerFilterForSession() {
+            currentSession?.disableSpeakerFilter()
         }
         override fun setWholeSentenceFinalizer(modelId: String?) {
             wholeSentenceFinalizer = SpeechModelSelection.wholeFinalizer(modelId)
@@ -512,7 +526,6 @@ class AsrInferenceService : Service() {
         cancelIdleRelease()
         sessions.release(onlyIfIdle = true)
         releaseSpeakerModel()
-        releaseVoxLock()
     }
 
     override fun onBind(intent: Intent): IBinder = if (intent.action == ACTION_CAPTION) captionBinder else binder
@@ -523,7 +536,6 @@ class AsrInferenceService : Service() {
         cancelIdleRelease()
         sessions.release()
         releaseSpeakerModel()
-        releaseVoxLock()
         residencyCallbacks.kill()
         super.onDestroy()
     }

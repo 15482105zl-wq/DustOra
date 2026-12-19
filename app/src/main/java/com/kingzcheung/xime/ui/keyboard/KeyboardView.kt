@@ -249,6 +249,8 @@ fun KeyboardView(
     voiceAmplitudeState: State<Float> = remember { mutableFloatStateOf(0f) },
     /** 松手后识别还没出结果（结果上屏或出错后变回 false）：按住说话面板转“识别中…”收尾态。 */
     voiceRecognizingState: State<Boolean> = remember { mutableStateOf(false) },
+    /** 过滤旁人声音连续两段没认出本人：按住说话面板显示可点的关闭过滤提示。 */
+    voiceSpeakerFilterRejectedState: State<Boolean> = remember { mutableStateOf(false) },
     /** 说完即发倒计时总时长（毫秒）；null 时不显示倒计时条。 */
     voiceAutoSendCountdownState: State<Long?> = remember { mutableStateOf(null) },
     /** 语音纠错自动记忆提示（错词 to 正词）；null 时不显示。 */
@@ -3311,7 +3313,9 @@ fun KeyboardView(
                 },
                 rightIsSend = callbacks.voiceHoldRightIsSend?.invoke() ?: false,
                 internalTarget = callbacks.voiceHoldInternalTarget?.invoke() ?: false,
-                recognizing = voiceRecognizingState.value)
+                recognizing = voiceRecognizingState.value,
+                speakerFilterRejected = voiceSpeakerFilterRejectedState.value,
+                onDisableSpeakerFilter = callbacks.onDisableSpeakerFilter)
             }
             // 横条和快捷按钮共用卡片底部，系统导航区仍由宿主避让。
             if (state.bottomRowDp > 0) {

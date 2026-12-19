@@ -32,6 +32,10 @@ interface AsrBackend {
     val resultKeepsPunctuation: Boolean get() = false
     /** 是否为本机离线识别后端（不上传任何音频）。仅本地后端在停止录音产出的定稿允许进入混合模式的在线文本校正。 */
     val isLocalBackend: Boolean get() = false
+    /** 过滤旁人声音连续两段没认出本人时调（只有本地后端会调）；说话面板据此提示。 */
+    fun setSpeakerFilterRejectedCallback(callback: (() -> Unit)?) {}
+    /** 用户点面板提示关闭过滤：本次按住不再过滤。 */
+    fun disableSpeakerFilterForSession() {}
     fun processAudioChunk(buffer: ByteArray)
     fun stop()
     fun cancel()

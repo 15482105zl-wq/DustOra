@@ -34,6 +34,8 @@ class AsrInferenceClient(
         fun onPartialResult(text: String)
         fun onFinalResult(text: String)
         fun onError(message: String)
+        /** 过滤旁人声音连续两段没认出本人：说话面板提示点按关闭本次过滤。 */
+        fun onSpeakerFilterRejected() {}
     }
 
     @Volatile private var service: IInferenceAsrService? = null
@@ -63,6 +65,9 @@ class AsrInferenceClient(
                 sessionFailure = message
                 callback.onError(message)
             }
+        }
+        override fun onSpeakerFilterRejected() {
+            if (token == callbackGeneration.get()) callback.onSpeakerFilterRejected()
         }
     }
 
@@ -315,11 +320,16 @@ class AsrInferenceClient(
         } catch (_: Exception) {}
     }
 
-    /** 同步「只听拿手机的人」；下一次录音开始时生效。 */
-    suspend fun setSpeakerIsolation(enabled: Boolean) {
+    /** 同步「过滤旁人声音」；下一次录音开始时生效。 */
+    suspend fun setSpeakerFilter(enabled: Boolean) {
         try {
-            requireService().setSpeakerIsolation(enabled)
+            requireService().setSpeakerFilter(enabled)
         } catch (_: Exception) {}
+    }
+
+    /** 用户点说话面板提示关闭过滤：本次按住不再过滤（单向调用，不等回话）。 */
+    fun disableSpeakerFilterForSession() {
+        try { service?.disableSpeakerFilterForSession() } catch (_: Exception) {}
     }
 
     /** 同步「整句定稿用哪个模型」；下一次录音开始时生效。 */

@@ -375,6 +375,7 @@ internal fun rememberImeKeyboardCallbacks(
                     service.currentInputEditorInfo?.imeOptions?.let { EnterKeyAction.voiceHoldAction(it) } != null
             },
             voiceHoldInternalTarget = { service.voiceHoldInternalTarget() },
+            onDisableSpeakerFilter = { service.disableSpeakerFilterForSession() },
             onPageDown = { service.keyRouter.pageDown() },
             onPageUp = { service.keyRouter.pageUp() },
             onCursorMove = { direction ->

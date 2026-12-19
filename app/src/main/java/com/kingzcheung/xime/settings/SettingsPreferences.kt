@@ -1521,13 +1521,13 @@ object SettingsPreferences {
     }
 
     /**
-     * 只听拿手机的人（VoxLock 真分离声纹）：默认关。开启后录音全程缓冲、压住预览，
-     * 停顿或说完定稿前整段隔离再识别；模型约 74 MB 按需下载，没下载时语音页先确认下载。
+     * 过滤旁人声音（CAM++ 声纹门）：默认关。开启后按住说话只输入离手机最近的人，
+     * 声纹只在本次按住的内存里认人、不保存；模型约 27 MB 按需下载，没下载时语音页先确认下载。
      */
-    fun isSttSpeakerIsolation(context: Context): Boolean =
+    fun isSttSpeakerFilter(context: Context): Boolean =
         getPrefs(context).getBoolean(KEY_STT_SPEAKER_ISOLATION, false)
 
-    fun setSttSpeakerIsolation(context: Context, enabled: Boolean) {
+    fun setSttSpeakerFilter(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_STT_SPEAKER_ISOLATION, enabled).apply()
     }
 

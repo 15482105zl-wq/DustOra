@@ -88,6 +88,9 @@ Models are downloaded on first use, or bundled in the offline edition only:
 - 3D-Speaker CAM++ speaker embedding zh-cn 16k-common (Alibaba 3D-Speaker), Apache-2.0;
   ONNX export published by sherpa-onnx. Used only to tell speakers apart in caption mode;
   voiceprints stay on the device.
+  Also used by the optional dictation "filter other voices" mode to recognize the
+  person nearest the phone during one press-and-hold; that voiceprint lives only in
+  memory for that hold and is not stored, backed up, or uploaded.
 - VoxLock 1.2.0 target-speaker voice isolation, int8 ONNX models
   (arbazsiddiqui/voxlock), Apache-2.0: https://github.com/arbazsiddiqui/voxlock
   Full license text: licenses/sherpa-onnx-Apache-2.0.txt (Apache License 2.0).

@@ -373,6 +373,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val voiceAmplitudeState = mutableFloatStateOf(0f)
     /** 松手后识别还没出结果：结束会话时置 true，最终结果上屏或出错（onVoiceComplete）时清掉。按住说话面板靠它显示“识别中…”收尾态。 */
     private val voiceRecognizingState = mutableStateOf(false)
+    /** 过滤旁人声音连续两段没认出本人：按住说话面板提示点按关闭本次过滤；新一次说话/点掉后清。 */
+    private val voiceSpeakerFilterRejectedState = mutableStateOf(false)
     /** 说完即发倒计时：非 null 时是这一轮倒计时的总时长（毫秒），键盘最上方显示倒计时条，点一下取消。 */
     private val voiceAutoSendCountdownState = mutableStateOf<Long?>(null)
     /** 语音纠错自动记忆的提示（错词 to 正词）：非 null 时键盘底部弹「记住 错词→正词？」。 */
@@ -1210,11 +1212,19 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             cancelVoiceAutoSendCountdown()
             voiceCorrectionWatch = null
             voiceRecognizingState.value = false
+            voiceSpeakerFilterRejectedState.value = false
             voiceTarget.begin()
         },
         onVoiceTextCommitted = { text -> onVoiceTextCommitted(text) },
         onVoicePartialActivity = { cancelVoiceAutoSendCountdown() },
+        onSpeakerFilterRejected = { voiceSpeakerFilterRejectedState.value = true },
     )
+
+    /** 点说话面板提示关闭过滤：本次按住不再过滤旁人声音，提示随之消失。 */
+    internal fun disableSpeakerFilterForSession() {
+        voiceSpeakerFilterRejectedState.value = false
+        voiceRecognitionHandler.disableSpeakerFilterForSession()
+    }
 
     /**
      * 结束语音会话的统一出口：停止预启动并进入收尾——等待引擎最终结果后提交，
@@ -4434,6 +4444,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 glideEnglishPreview = glideEnglishPreview,
                                 voiceAmplitudeState = this@XimeInputMethodService.voiceAmplitudeState,
                                 voiceRecognizingState = this@XimeInputMethodService.voiceRecognizingState,
+                                voiceSpeakerFilterRejectedState = this@XimeInputMethodService.voiceSpeakerFilterRejectedState,
                                 voiceAutoSendCountdownState = this@XimeInputMethodService.voiceAutoSendCountdownState,
                                 voiceCorrectionPromptState = this@XimeInputMethodService.voiceCorrectionPromptState,
                                 voiceCleanupState = this@XimeInputMethodService.voiceCleanupState,

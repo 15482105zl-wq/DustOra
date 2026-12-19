@@ -68,6 +68,8 @@ data class KeyboardCallbacks(
     val voiceHoldRightIsSend: (() -> Boolean)? = null,
     /** 这次按住说话写进键盘内置输入框（翻译栏、搜索框等）：右药丸写“结束”，滑右松手只结束，不触发宿主发送/换行。 */
     val voiceHoldInternalTarget: (() -> Boolean)? = null,
+    /** 点说话面板「没认出你的声音，点这里关闭过滤」：本次按住不再过滤旁人声音。 */
+    val onDisableSpeakerFilter: (() -> Unit)? = null,
     val onPageDown: (() -> Unit)? = null,
     val onPageUp: (() -> Unit)? = null,
     val onCursorMove: ((Int) -> Unit)? = null,

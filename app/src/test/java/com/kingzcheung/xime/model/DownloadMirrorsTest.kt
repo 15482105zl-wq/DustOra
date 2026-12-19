@@ -58,9 +58,6 @@ class DownloadMirrorsTest {
 
     /**
      * GitHub 在国内常下不动：商店里每个还能下载的文件都要有一条国内线路（魔搭或 HuggingFace 国内镜像）。
-     * 唯一例外 voxlock-int8：上游只在 GitHub Release 发 sherpa 元数据版，魔搭/HF 上没有逐字节相同的
-     * 副本（HF onnx/ 是无 sherpa 元数据的同名权重，sha 对不上）；国内下不动时走失败建议换网络重试。
-     * 找到或自建国内镜像后把例外删掉。
      */
     @Test fun everyDownloadableModelHasADomesticRoute() {
         val missing = BuiltinModelCatalog.models.flatMap { model ->
@@ -72,7 +69,7 @@ class DownloadMirrorsTest {
                     "${model.id}/${file.name}" to DownloadMirrors.candidates(file.downloadUrl, file.mirrors, preferDomestic = true)
                 }
             }
-        }.filterNot { (id, urls) -> id.startsWith("voxlock-int8/") ||
+        }.filterNot { (_, urls) ->
                 urls.firstOrNull()?.let(DownloadMirrors::isDomestic) == true }.map { it.first }
         assertEquals(emptyList<String>(), missing)
     }

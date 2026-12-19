@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -82,6 +84,9 @@ internal fun SpaceVoiceHoldPanel(
     internalTarget: Boolean = false,
     /** 松手后识别还没出结果（结果上屏或出错后变回 false）：面板转“识别中…”收尾态。只在刚按住说话松手时出现。 */
     recognizing: Boolean = false,
+    /** 过滤旁人声音连续两段没认出本人：显示可点的关闭过滤提示（第二根手指点）。 */
+    speakerFilterRejected: Boolean = false,
+    onDisableSpeakerFilter: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (state == null) return
@@ -177,6 +182,19 @@ internal fun SpaceVoiceHoldPanel(
                             idleColor = wingColor, accent = accent, textColor = textColor, isDark = isDark,
                             modifier = Modifier.offset(x = w * 0.545f, y = wingY).size(wingW, wingH)
                                 .testTag("space-voice-hold-lock"))
+                        if (speakerFilterRejected && holding) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                                Text(
+                                    "没认出你的声音，点这里关闭过滤",
+                                    color = textColor.copy(alpha = 0.92f), fontSize = 14.sp,
+                                    modifier = Modifier.offset(y = h * 0.68f)
+                                        .background(wingColor, RoundedCornerShape(50))
+                                        .clickable { onDisableSpeakerFilter?.invoke() }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .testTag("space-voice-disable-speaker-filter"),
+                                )
+                            }
+                        }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                             Crossfade(targetState = hint, animationSpec = tween(160), label = "voiceHoldHint") { text ->
                                 Text(text, color = hintColor, fontSize = 13.sp,

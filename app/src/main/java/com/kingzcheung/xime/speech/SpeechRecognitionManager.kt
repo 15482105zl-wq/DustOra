@@ -109,6 +109,13 @@ class SpeechRecognitionManager(
     private var errorCallback: ((String, Boolean) -> Unit)? = null
     /** 不结束语音的提示（如在线接口失败、这次改用本地）。 */
     @Volatile var noticeCallback: ((String) -> Unit)? = null
+    /** 过滤旁人声音连续两段没认出本人：说话面板提示点按关闭本次过滤（主线程调）。 */
+    @Volatile var speakerFilterRejectedCallback: (() -> Unit)? = null
+
+    /** 用户点面板提示关闭过滤：本次按住不再过滤，下次按下照旧。 */
+    fun disableSpeakerFilterForSession() {
+        backend?.disableSpeakerFilterForSession()
+    }
     private var amplitudeCallback: ((Float) -> Unit)? = null
     private var spectrumCallback: ((FloatArray) -> Unit)? = null
 
@@ -854,6 +861,9 @@ class SpeechRecognitionManager(
             onStateChange = { state -> postForSession(token) { if (acceptsCallback()) setState(state) } },
             onError = { error -> postForSession(token) { if (acceptsCallback()) errorCallback?.invoke(error, true) } },
         )
+        currentBackend.setSpeakerFilterRejectedCallback {
+            postForSession(token) { if (acceptsCallback()) speakerFilterRejectedCallback?.invoke() }
+        }
     }
 }
 

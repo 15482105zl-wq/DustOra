@@ -56,6 +56,8 @@ class VoiceRecognitionHandler(
     private val onVoiceTextCommitted: (String) -> Unit = {},
     /** 新的临时结果到了（用户接着说话）：宿主借此取消说完即发的倒计时。 */
     private val onVoicePartialActivity: () -> Unit = {},
+    /** 过滤旁人声音连续两段没认出本人：说话面板提示点按关闭本次过滤。 */
+    private val onSpeakerFilterRejected: () -> Unit = {},
 ) {
     companion object {
         private const val TAG = "VoiceRecognition"
@@ -72,6 +74,11 @@ class VoiceRecognitionHandler(
     var textBeforeVoiceInput = ""
     var textLengthBeforeVoiceInput = 0
 
+    /** 用户点说话面板提示关闭过滤：本次按住不再过滤。 */
+    fun disableSpeakerFilterForSession() {
+        if (::speechRecognitionManager.isInitialized) speechRecognitionManager.disableSpeakerFilterForSession()
+    }
+
     fun initialize() {
         FileLogger.i(TAG, "Initializing speech recognition system")
 
@@ -81,6 +88,7 @@ class VoiceRecognitionHandler(
             if (partial) handlePartialResult(raw, parts) else receiveFinal(raw, parts)
         }
         speechRecognitionManager.noticeCallback = { showVoiceNotice(it) }
+        speechRecognitionManager.speakerFilterRejectedCallback = { onSpeakerFilterRejected() }
 
         speechRecognitionManager.setCallbacks(
             onResult = { text ->
