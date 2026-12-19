@@ -500,8 +500,10 @@ object DeviceHost {
                 val stamp = WindowsPairingProtocol.stamp(payload)
                 // 只收比手头新的；旧的不写，照样回“收到了”，对方也就不再重试。
                 runBlocking(Dispatchers.Main) {
-                    if (ClipboardClock.accept(incoming.hash, stamp))
+                    if (ClipboardClock.accept(incoming.hash, stamp)) {
                         ClipboardManager.getInstance(context).copyReceivedToSystemClipboard(incoming.text)
+                        lastReceived = incoming to (ClipboardClock.stampOf(incoming.hash) ?: stamp)
+                    }
                 }
                 Response(200, json(incoming, ClipboardClock.stampOf(incoming.hash) ?: stamp), incoming.hash)
             }
@@ -522,9 +524,15 @@ object DeviceHost {
     /** 电脑轮询时剪贴板没换（复制时间只看描述，不算读取）就给上次的结果，不再读内容（用户 11-01 嫌读剪贴板太多）。 */
     @Volatile private var lastServed: Pair<Long, ClipboardProfile?>? = null
 
+    /** 刚收到并写入系统剪贴板的文本：本机非前台/非默认输入法时系统剪贴板读不到，
+     *  配对设备来取仍应拿到这一条，而不是 204。明确清空/敏感内容时清掉，不供陈旧文本。 */
+    @Volatile private var lastReceived: Pair<ClipboardProfile, Long>? = null
+
     /** The clipboard with its order number ([ClipboardClock]). */
     private fun readClipboard(): Pair<ClipboardProfile, Long>? {
-        val profile = readClipboardText() ?: return null
+        val profile = readClipboardText() ?: return lastReceived?.takeIf {
+            ClipboardClock.isCurrent(it.first.hash) && ClipboardClock.isReceived(it.first.hash)
+        }
         val copiedAt = lastServed?.first ?: 0L
         return profile to ClipboardClock.noteLocal(profile.hash, copiedAt)
     }
@@ -532,6 +540,7 @@ object DeviceHost {
     /** 主线程上只读系统剪贴板本身（几次系统调用）；读到的原文。 */
     private sealed class RawClip {
         object Blocked : RawClip()
+        object Incognito : RawClip()
         class Cached(val profile: ClipboardProfile?) : RawClip()
         class Fresh(val stamp: Long, val text: String?) : RawClip()
     }
@@ -546,13 +555,17 @@ object DeviceHost {
         val raw = runBlocking(Dispatchers.Main) { readSystemClip() }
         return when (raw) {
             RawClip.Blocked -> null
-            is RawClip.Cached -> raw.profile
-            is RawClip.Fresh -> profileOf(raw.text).also { lastServed = raw.stamp to it }
+            RawClip.Incognito -> { lastReceived = null; null }
+            is RawClip.Cached -> raw.profile.also { if (it == null) lastReceived = null }
+            is RawClip.Fresh -> profileOf(raw.text).also {
+                lastServed = raw.stamp to it
+                if (it == null) lastReceived = null
+            }
         }
     }
 
     private fun readSystemClip(): RawClip {
-        if (IncognitoState.active || SettingsPreferences.isIncognito(context)) return RawClip.Blocked
+        if (IncognitoState.active || SettingsPreferences.isIncognito(context)) return RawClip.Incognito
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as AndroidClipboardManager
         val stamp = try { manager.primaryClipDescription?.timestamp ?: 0L } catch (_: SecurityException) { return RawClip.Blocked }
         lastServed?.takeIf { stamp != 0L && it.first == stamp }?.let { return RawClip.Cached(it.second) }

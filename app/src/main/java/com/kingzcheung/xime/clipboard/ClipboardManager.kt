@@ -1039,7 +1039,7 @@ class ClipboardManager private constructor(private val context: Context) {
                 dao.insert(
                     ClipboardEntry(
                         text = char.toString(),
-                        timestamp = now + index
+                        timestamp = now - index  // 列表按时间倒序：首字最新，拆字保持原顺序
                     )
                 )
             }

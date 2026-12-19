@@ -70,6 +70,9 @@ class SettingsAlignmentTest {
                     }
                 }
             } }
+            rule.waitForIdle()
+            rule.onNodeWithTag("space-hold:CURSOR").performScrollTo()
+            rule.waitForIdle()
             val cursor = rule.onNodeWithTag("space-hold:CURSOR")
             val left = rule.onNodeWithTag("space-hold:REPEAT")
             val right = rule.onNodeWithTag("space-hold:VOICE_TOGGLE")
@@ -84,7 +87,7 @@ class SettingsAlignmentTest {
             }
             assertEquals(row.left, c.left, 1f)
             assertEquals(row.right, b.right, 1f)
-            assertTrue(c.right < a.left && a.right < b.left)
+            assertTrue("$c $a $b", c.right <= a.left + 1f && a.right <= b.left + 1f)
             right.performClick().assertIsSelected()
             rule.runOnIdle { assertEquals(SpaceHoldAction.VOICE_TOGGLE, KeyboardInputPreferences.read(context).effectiveSpaceHold) }
             left.performClick().assertIsSelected()

@@ -96,8 +96,11 @@ fun ToolbarCustomizeView(
     val allButtons = ToolbarButton.CUSTOMIZABLE.map { ToolbarButtonItem.Builtin(it) } +
         ToolbarBlanks.ALL_IDS.map { ToolbarButtonItem.Blank(it) } + pluginButtons
     val itemById = allButtons.associateBy { it.id }
-    val saved = QuickActionLayout.normalize(toolbarButtons.filter { it in itemById }, menuButtons.filter { it in itemById },
-        if (bottomRowEnabled) bottomButtons.filter { it in itemById } else emptyList())
+    // 先归一化旧 id（copy 等并入「编辑」）再过滤未知项，反过来旧入口会被直接丢掉。
+    val saved = QuickActionLayout.normalize(
+        ToolbarButton.normalizeIds(toolbarButtons).filter { it in itemById },
+        ToolbarButton.normalizeIds(menuButtons).filter { it in itemById },
+        if (bottomRowEnabled) ToolbarButton.normalizeIds(bottomButtons).filter { it in itemById } else emptyList())
     val hidden = allButtons.map { it.id }.filterNot { it == QuickActionLayout.PINNED || isShown(it) }.toSet()
     val layout = QuickActionLayout(saved.toolbar - hidden, saved.menu - hidden, saved.bottom - hidden)
     // 网格只列当前键盘真有的功能；空位只列一个（点一下加一个空位，再点拿掉最后一个）。

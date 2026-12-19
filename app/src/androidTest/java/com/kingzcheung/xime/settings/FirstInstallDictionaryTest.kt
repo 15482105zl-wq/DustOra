@@ -47,7 +47,7 @@ class FirstInstallDictionaryTest {
             // 14 keys send merged keys as capitals (Z = zx, E = er, B = bn); lower case is an exact letter (zebme reads ze b me).
             "pinyin_14jian" to listOf("ZEBmE" to "怎么"),
             "double_pinyin_flypy" to listOf("zfme" to "怎么"),
-            "double_pinyin_flypy_14jian" to listOf("zdme" to "怎么", "bugc" to "你好", "ceuu" to "测试", "zfme" to "怎么"))
+            "double_pinyin_flypy_14jian" to listOf("zDme" to "怎么", "bugc" to "你好", "ceuu" to "测试", "zfme" to "怎么"))
         for ((schema, cases) in samples) {
             assertTrue(engine.switchSchema(schema))
             engine.setOption("ascii_mode", false)

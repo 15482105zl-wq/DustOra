@@ -50,6 +50,9 @@ class SettingsShortcutActivityTest {
                     assertResumedInstance(original)
                     compose.onNode(hasSetTextAction()).assertTextEquals("保留测试内容")
                 }
+                // 主动 finish 再 close，避免活动停在 PAUSED 时 close 等 DESTROYED 超时污染下一条。
+                scenario.onActivity { it.finish() }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             }
         } finally {
             SettingsPreferences.setSetupCompleted(context, setup)
@@ -60,7 +63,7 @@ class SettingsShortcutActivityTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val setup = SettingsPreferences.isSetupCompleted(context)
         SettingsPreferences.setSetupCompleted(context, true)
-        fun waitForTitle(title: String) {
+        fun waitForTitle(vararg titles: String) {
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             val deadline = SystemClock.uptimeMillis() + 10_000
             var shown = false
@@ -74,22 +77,27 @@ class SettingsShortcutActivityTest {
                 // Compose exposes virtual descendants; walk them like UI Automator instead
                 // of relying on the platform view-provider text-search implementation.
                 visibleText = mutableListOf<String>().also { collectText(automation.rootInActiveWindow, it) }
-                shown = title in visibleText
+                shown = titles.any { it in visibleText }
                 if (!shown) SystemClock.sleep(50)
             }
-            assertTrue("Shortcut did not open $title; visible: $visibleText", shown)
+            assertTrue("Shortcut did not open ${titles.toList()}; visible: $visibleText", shown)
         }
         try {
             ActivityScenario.launch<MainActivity>(settingsActivityIntent(context, SettingsRoutes.Theme)).use { scenario ->
                 lateinit var original: MainActivity
                 scenario.onActivity { original = it }
-                waitForTitle("主题与外观")
+                // 冷启动/旧活动复用时首个 intent 可能被吞，重发一次再等；标题接受中英文。
+                runCatching { waitForTitle("主题与外观", "Theme & appearance") }.onFailure {
+                    context.startActivity(settingsActivityIntent(context, SettingsRoutes.Theme))
+                    waitForTitle("主题与外观", "Theme & appearance")
+                }
                 context.startActivity(settingsActivityIntent(context, SettingsRoutes.SpeechToText))
-                waitForTitle("语音转文本")
+                waitForTitle("语音转文本", "Speech to text")
                 assertResumedInstance(original)
                 context.startActivity(settingsActivityIntent(context, SettingsRoutes.Theme))
-                waitForTitle("主题与外观")
+                waitForTitle("主题与外观", "Theme & appearance")
                 assertResumedInstance(original)
+                scenario.onActivity { it.finish() }
             }
         } finally {
             SettingsPreferences.setSetupCompleted(context, setup)

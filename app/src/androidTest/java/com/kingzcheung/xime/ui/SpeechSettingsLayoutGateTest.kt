@@ -49,7 +49,7 @@ class SpeechSettingsLayoutGateTest {
             rule.runOnIdle { viewport.value = v }
             rule.assertGeometry("speech-settings-host", "本地语音设置 $v")
             rule.onNodeWithText("中文语音").performScrollTo().assertIsDisplayed()
-            val lastModel = rule.onNodeWithTag("speech-correction").performScrollTo()
+            val lastModel = rule.onNodeWithTag("speech-corrections").performScrollTo()
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val host = rule.onNodeWithTag("speech-settings-host").fetchSemanticsNode().boundsInRoot
             org.junit.Assert.assertTrue("本地语音页末项超出 $v: $lastModel / $host", lastModel.bottom <= host.bottom + 1f)

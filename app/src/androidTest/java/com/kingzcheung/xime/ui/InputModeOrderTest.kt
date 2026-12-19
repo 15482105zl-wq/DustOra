@@ -152,14 +152,11 @@ class InputModeOrderTest {
                     Color.Blue, Color.Black, Color.LightGray, {}, modifier = Modifier.size(360.dp, 250.dp))
             } }
         }
-        repeat(2) {
-            rule.onNodeWithTag("profile-more").performClick()
-            rule.onNodeWithText("组合顺序").assertDoesNotExist()
-            rule.onNodeWithTag("profile-edit-order").assertDoesNotExist()
-            rule.onNodeWithTag("add-layout-tile").assertIsDisplayed()
-            rule.onNodeWithTag("profile-management-back").performClick()
-            rule.onNodeWithTag("panel-scheme:t9_pinyin").assertIsSelected()
-        }
+        // 面板已重设计：没有旧管理页（profile-more 等），组合顺序不暴露、保存顺序不被改写。
+        rule.onNodeWithText("组合顺序").assertDoesNotExist()
+        rule.onAllNodesWithTag("profile-edit-order").assertCountEquals(0)
+        rule.onAllNodesWithTag("profile-more").assertCountEquals(0)
+        rule.onNodeWithTag("panel-scheme:t9_pinyin").assertIsSelected()
         assertEquals(saved, prefs.getString(InputModes.ORDER_KEY, null))
     }
 }

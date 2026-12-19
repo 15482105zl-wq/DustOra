@@ -48,7 +48,7 @@ class CellDictionarySettingsTest {
             rule.onNodeWithText("应用更改").assertIsDisplayed().assertIsEnabled().performClick()
             rule.runOnIdle { assertTrue(state.dictionaries.applied.isEmpty()) }
             val layouts = mutableListOf<TextLayoutResult>()
-            rule.onNodeWithText(offer.name).performScrollTo()
+            rule.onNodeWithText("[${offer.name}]").performScrollTo()  // 搜索框里也有同名文本，用预览文本区分
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertFalse(layouts.single().hasVisualOverflow)
         }

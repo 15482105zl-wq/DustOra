@@ -70,7 +70,8 @@ class CorpusWeightIntegrationTest {
                 assertEquals(listOf("cyime_corpus_words"), engine.getSchemaList(schema, "translator/packs"))
                 val at = rows.indexOfFirst { it[0] == word }
                 assertTrue("Imported dictionary entry must be reachable in $schema", at >= 0)
-                assertEquals("Raw count must use Rime's normal log-weight scale", ln(12345.0) - ln(1e8), rows[at][7].toDouble(), 0.00001)
+                // pack 词条带固定 credibility 偏移 -14，普通词典才是 ln count - ln 1e8。
+                assertEquals("Raw count must use Rime's normal log-weight scale", ln(12345.0) - ln(1e8) - 14.0, rows[at][7].toDouble(), 0.00001)
                 val revision = engine.readQueuedComposition()!!.engineRevision
                 assertEquals(word, engine.selectCandidateAtRevision(at, revision, global = true)!!.committedText)
                 assertEquals("", engine.getInput())

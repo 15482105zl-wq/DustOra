@@ -127,7 +127,7 @@ class LanguageKeyButtonTest {
             val menu = rule.onNodeWithTag("language-menu").fetchSemanticsNode()
             assertEquals(key.positionOnScreen.x + key.size.width, menu.positionOnScreen.x + menu.size.width, 1f)
             assertTrue(menu.positionOnScreen.x >= panel.positionOnScreen.x)
-            assertTrue(menu.positionOnScreen.y >= panel.positionOnScreen.y)
+            assertTrue(menu.positionOnScreen.y >= 0)  // 菜单可往上长出键盘面板，弹窗跟着伸，只要求不越出窗口
             assertTrue(menu.positionOnScreen.y + menu.size.height <= panel.positionOnScreen.y + panel.size.height + 1f)
             assertTrue(menu.size.width <= 280)
             val label = rule.onNodeWithText("中文", useUnmergedTree = true).fetchSemanticsNode()
@@ -388,7 +388,7 @@ class LanguageKeyButtonTest {
         rule.mainClock.autoAdvance = false
         rule.onNodeWithTag("language-key").performTouchInput {
             down(Offset(center.x, height * 0.85f))
-            moveTo(Offset(center.x, height * 0.85f - 65f * density))
+            moveTo(Offset(center.x, -20f))  // 滑出键外才取消；键内挪动仍算点按/长按（10-19 定）
             up()
         }
         rule.mainClock.advanceTimeByFrame()

@@ -118,43 +118,13 @@ class JapaneseLayoutActionsTest {
         rule.onNodeWithTag("kana-key:a").assertIsDisplayed()
     }
 
-    @Test fun fourEqualRowsWithConversionFlickAndContextModifier() {
-        val actions = mutableListOf<String>()
-        var composing by mutableStateOf(false)
-        rule.setContent { MaterialTheme { CompositionLocalProvider(
-            LocalKeyboardInputPreferences provides KeyboardInputPreferences(reverseSymbolSwipe = false)) {
-            JapaneseKanaKeyboardLayout(
-            onKanaAction = { if (it is JapaneseKanaAction.Modify) actions += "modify" },
-            onKeyPress = { actions += it }, keyBackgroundColor = Color.DarkGray,
-            keyTextColor = Color.White, specialKeyBackgroundColor = Color.Blue,
-            modifier = Modifier.size(360.dp, 260.dp), hasKanaInput = composing,
-        ) } } }
-        val left = listOf(rule.onNodeWithTag("kana-convert"), rule.onNodeWithTag("kana-left"), rule.onNodeWithTag("kana-number"), rule.onNodeWithTag("kana-symbol"))
-        val right = listOf(rule.onNodeWithTag("kana-delete"), rule.onNodeWithTag("kana-right"), rule.onNodeWithTag("kana-space"), rule.onNodeWithTag("kana-enter"))
-        left.zip(right).forEach { (a, b) ->
-            val aa = a.fetchSemanticsNode().boundsInRoot
-            val bb = b.fetchSemanticsNode().boundsInRoot
-            assertEquals(aa.center.y, bb.center.y, 1f)
-            assertEquals(aa.width, bb.width, 1f)
-            assertEquals(aa.height, bb.height, 1f)
-        }
-        val punct = rule.onNodeWithTag("kana-punctuation").fetchSemanticsNode().boundsInRoot
-        val wa = rule.onNodeWithTag("kana-key:wa").fetchSemanticsNode().boundsInRoot
-        assertEquals(wa.height, punct.height, 1f)
-        assertEquals(wa.width, punct.width, 1f)
-        assertEquals(wa.width, left.first().fetchSemanticsNode().boundsInRoot.width, 1f)
-        assertTrue(punct.right <= wa.left)
-        rule.onNodeWithTag("kana-convert").performClick()
-        assertEquals("japanese_convert", actions.last())
-        // 無変換跟角标滑动方向走，默认上滑（reverseSymbolSwipe=false 时 onSwipe 是上滑）；
-        // 旧断言下滑触发，已与现行方向约定相反。
-        rule.onNodeWithTag("kana-convert").performTouchInput { down(center); moveTo(center + Offset(0f, -50f)); moveTo(center + Offset(0f, -100f)); up() }
-        assertEquals("japanese_undo", actions.last())
-        rule.onNodeWithTag("kana-left").performTouchInput { longClick(durationMillis = 850) }
-        assertTrue(actions.count { it == "japanese_left" } > 1)
-        rule.runOnIdle { composing = true }
-        rule.onNodeWithTag("kana-punctuation").assertDoesNotExist()
-        rule.onNodeWithTag("kana-modifier").performClick()
-        assertEquals("modify", actions.last())
+    @Test fun japaneseIsRemovedFromSupportedLanguages() {
+        // 日语整套已砍（2026-12-10 精简改版）：不再列入支持语言，存量 ja 启用记录也被剔除。
+        assertFalse(com.kingzcheung.xime.settings.InputLanguage.JAPANESE in
+            com.kingzcheung.xime.settings.InputLanguage.supported)
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        assertFalse(com.kingzcheung.xime.settings.InputLanguage.JAPANESE in
+            com.kingzcheung.xime.settings.LanguagePreferences.enabled(context))
     }
+
 }

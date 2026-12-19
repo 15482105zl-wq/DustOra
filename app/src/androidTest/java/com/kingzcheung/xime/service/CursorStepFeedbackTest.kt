@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.kingzcheung.xime.ui.keyboard.*
@@ -22,7 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class CursorStepFeedbackTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val rule = createComposeRule()
     @Test fun spaceDragNotifiesEachRealCharacterAndRetainsFocusAtEdges() {
         lateinit var editor: EditText
         val cursor = EditorCursor()

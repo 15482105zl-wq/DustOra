@@ -56,6 +56,8 @@ class T9EnglishRegressionTest {
             assertTrue(engine.ensureSession())
             assertTrue(engine.switchSchema("t9_pinyin"))
             engine.setOption("ascii_mode", false)
+            // computer 不常用英文混输关时不列出（2026-12-04 规则）；本条测召回/学习，开混输。
+            engine.setOption("cyime_mixed_input", true)
         }
         fun input(keys: String) {
             engine.clearQueuedT9Composition()

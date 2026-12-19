@@ -51,7 +51,9 @@ class LanguageSettingsOrderTest {
         try {
             source.performTouchInput { down(Offset(width * 0.25f, center.y)) }
             rule.mainClock.advanceTimeBy(700)
-            source.performTouchInput { moveBy(Offset(0f, to.center.y - from.center.y)); up() }
+            // 多拖 12px 过目标中心：正好停在中心时换位阈值是等号，浮点误差会让上拖不换位。
+            val dy = to.center.y - from.center.y
+            source.performTouchInput { moveBy(Offset(0f, dy + if (dy >= 0) 12f else -12f)); up() }
         } finally { rule.mainClock.autoAdvance = true }
         rule.waitForIdle()
     }

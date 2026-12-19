@@ -17,6 +17,7 @@ class EnglishCandidateEntryPointsTest {
         RimeEngine.rimeLock.lock()
         val previous = engine.getCurrentSchema()
         val ascii = engine.getOption("ascii_mode")
+        val mixed = engine.getOption("cyime_mixed_input")
         val savedSchema = engine.getUserConfigString("var/previously_selected_schema").orEmpty()
         val savedAscii = engine.getUserConfigBool("var/option/ascii_mode")
         val report = mutableListOf<String>()
@@ -30,14 +31,16 @@ class EnglishCandidateEntryPointsTest {
                 if (schema !in engine.getAvailableSchemas()) continue
                 engine.clearComposition()
                 assertTrue(engine.switchSchema(schema))
+                // computer 属不常用英文，混输关时按 2026-12-04 规则不列出；本条测各布局能选整词，开混输测。
                 engine.setOption("ascii_mode", false)
+                engine.setOption("cyime_mixed_input", true)
                 for (word in listOf("fuck", "hello", "thanks", "world", "please", "computer")) {
                     val result = word.map { engine.processQueuedKeyAndGetResult(it.code, 0) }.last()
                     val candidates = engine.getAllCandidates(200).map { it.text }
                     val rank = candidates.indexOf(word)
                     report += "$schema $word rank=$rank input=${result.inputText} commit=${result.committedText} ascii=${result.isAsciiMode} batch=${result.candidates.take(3).map { it.text }}"
                     assertTrue("${report.last()}: complete English must be selectable", rank in 0..9)
-                    if (schema == "rime_ice") assertEquals("${report.last()}: English beats abbreviation", 0, rank)
+                    if (schema == "rime_ice" && word != "computer") assertEquals("${report.last()}: English beats abbreviation", 0, rank)
                     engine.clearComposition()
                 }
             }
@@ -52,6 +55,7 @@ class EnglishCandidateEntryPointsTest {
             engine.clearComposition()
             engine.switchSchema(previous)
             engine.setOption("ascii_mode", ascii)
+            engine.setOption("cyime_mixed_input", mixed)
             engine.setUserConfigString("var/previously_selected_schema", savedSchema)
             engine.setUserConfigBool("var/option/ascii_mode", savedAscii)
             RimeEngine.rimeLock.unlock()

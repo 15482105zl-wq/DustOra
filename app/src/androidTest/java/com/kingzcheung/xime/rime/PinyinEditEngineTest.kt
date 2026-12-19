@@ -76,9 +76,9 @@ class PinyinEditEngineTest {
     }
 
     @Test fun fourteenKeyRepresentativeCodeDisplaysCandidateReading() {
-        mode("pinyin_14jian"); engine.setInput("qeb")
+        mode("pinyin_14jian"); engine.setInput("QEB")  // 14 键合并键用大写拼 wen，小写是精确字母
         val snapshot = engine.readPinyinEditSnapshot()
-        assertEquals("qeb", snapshot[0])
+        assertEquals("QEB", snapshot[0])
         assertEquals("wen; candidates=${engine.getCandidatesWithComments().toList()}", "wen", snapshot[4])
         assertEquals("wen", engine.getComposition().preedit)
         assertEquals("wen", engine.getProcessResult(true).preeditText)

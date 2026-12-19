@@ -1082,10 +1082,14 @@ object SchemaManager {
 
     fun getEnabledSchemas(context: Context): List<String> {
         val customFile = getCustomYamlFile(context)
-        if (File(getRimeDir(context), ASSET_INSTALL_MARKER).exists()) return BUILTIN_SCHEMAS
-        // UI can query while assets are still being copied. Return the intended defaults
-        // without creating an empty custom list or marking migrations complete.
-        if (getRimeDir(context).listFiles().orEmpty().none { it.name.endsWith(".schema.yaml") }) return BUILTIN_SCHEMAS
+        // UI can query while assets are still being copied. Return the intended first-install
+        // defaults (with the derived combination) without creating an empty custom list or
+        // marking migrations complete; recommended alone would hide the 14-key layouts.
+        val earlyDefaults = CyimeInputDefaults.withCompanions(
+            CyimeInputDefaults.firstDefaults(freshInstall = true),
+            (CyimeInputDefaults.firstDefaults(freshInstall = true) + "double_pinyin_flypy_14jian").toSet())
+        if (File(getRimeDir(context), ASSET_INSTALL_MARKER).exists()) return earlyDefaults
+        if (getRimeDir(context).listFiles().orEmpty().none { it.name.endsWith(".schema.yaml") }) return earlyDefaults
         if (!customFile.exists()) {
             return initializeEnabledSchemas(context)
         }

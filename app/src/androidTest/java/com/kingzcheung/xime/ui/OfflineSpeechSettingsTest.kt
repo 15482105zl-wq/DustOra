@@ -21,9 +21,11 @@ class OfflineSpeechSettingsTest {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { OfflineModelCard() }
     } } }
 
-    @Test fun everyLanguageIsAutomaticWithoutModelPickers() = withJapaneseOn(rule.activity) {
+    @Test fun everyLanguageIsAutomaticWithoutModelPickers() {
+        // 日语整套已砍（2026-12-10）：语音页只列中英，不再有 ja 行。
         screen()
-        listOf("zh", "en", "ja").forEach { rule.onNodeWithTag("speech-language:$it").performScrollTo().assertIsDisplayed() }
+        listOf("zh", "en").forEach { rule.onNodeWithTag("speech-language:$it").performScrollTo().assertIsDisplayed() }
+        rule.onAllNodesWithTag("speech-language:ja").assertCountEquals(0)
         rule.onAllNodes(hasTestTag("speech-finish:zh:none")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("speech-choice:zh:paraformer-zh-en-int8")).assertCountEquals(0)
         listOf("Paraformer", "SenseVoice", "X-ASR", "Zipformer").forEach {

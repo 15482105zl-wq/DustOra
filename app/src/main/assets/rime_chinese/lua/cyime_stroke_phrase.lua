@@ -585,10 +585,32 @@ local function emit_overlong(env, input, seg)
   emit_char_heads(env, { input }, seg)
 end
 
+-- 没打分词号、连打两个字的完整笔画：整串没有单字对得上时，试着切成两个精确单字码查词表，
+-- 出整词（笔画 phnphnphhzhszhshzs）。整串本身是单字码时不抢，仍出单字。
+local function emit_joined(env, input, seg)
+  if not env.phrases or not env.chars or input:find("[^hspnz]") then return false end
+  if #cached_static(env, input).exact > 0 then return false end
+  local seen, found = {}, false
+  for k = 1, #input - 1 do
+    local parts = { input:sub(1, k), input:sub(k + 1) }
+    if #cached_static(env, parts[1]).exact > 0 and #cached_static(env, parts[2]).exact > 0 then
+      for _, item in ipairs(lookup_words(env, parts, 1, 2, MAX_EXACT, seen)) do
+        seen[item.text] = true
+        found = true
+        local cand = Candidate("stroke_phrase", seg.start, seg._end, item.text, "")
+        cand.quality = QUALITY
+        cand.preedit = stroke_preedit(input)
+        yield(cand)
+      end
+    end
+  end
+  return found
+end
+
 function M.func(input, seg, env)
   local parts = split(input)
   if not parts then
-    emit_overlong(env, input, seg)
+    if not emit_joined(env, input, seg) then emit_overlong(env, input, seg) end
     return
   end
 

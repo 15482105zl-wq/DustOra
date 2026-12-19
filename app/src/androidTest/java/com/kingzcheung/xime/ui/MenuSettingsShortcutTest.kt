@@ -62,10 +62,11 @@ class MenuSettingsShortcutTest {
         }
         rule.onNodeWithText("主题与外观").assertIsDisplayed()
         rule.onNodeWithContentDescription("返回").performClick()
+        // 首页标题走字符串资源，英文 locale 下是 DustOra Settings。
         rule.waitUntil(5_000) {
-            rule.onAllNodesWithText("DustOra 设置").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("DustOra 设置").fetchSemanticsNodes().isNotEmpty() ||
+                rule.onAllNodesWithText("DustOra Settings").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("DustOra 设置").assertIsDisplayed()
     }
 
     @Test fun everyEntryStaysReachableAcrossMinimumPhoneAndTabletPanels() {

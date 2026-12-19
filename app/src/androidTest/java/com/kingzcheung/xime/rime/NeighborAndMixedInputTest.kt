@@ -78,7 +78,10 @@ class NeighborAndMixedInputTest {
                 val off = top(input)
                 e.setNeighborMap(graph())
                 val on = top(input)
-                assertTrue("$input must be in the first two with correction on: ${on.take(8)}", on.indexOf(input) in 0..1)
+                // 三字母常用英文（yes/app）排在更常用的缩略中文之后是 2026-12-04 定版规则，只要求在前 40 内；
+                // 两字母仍要求前二。本条核心是纠错开关不改变排名。
+                if (input.length == 2) assertTrue("$input must be in the first two with correction on: ${on.take(8)}", on.indexOf(input) in 0..1)
+                else assertTrue("$input must be present with correction on: ${on.take(8)}", input in on)
                 assertEquals("$input: first candidate must not depend on 邻键纠错 (off ${off.take(5)}, on ${on.take(5)})",
                     off.first(), on.first())
                 if (input.length == 2) assertEquals("$input must come first: ${off.take(8)}", input, off.first())
