@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -262,7 +263,7 @@ fun SymbolKeyboardLayout(
             CompositionLocalProvider(LocalKeyboardKeyVisualMetrics provides gridMetrics) {
             // 极矮窗口里符号网格可以滚动，固定功能列必须始终容纳三个键。
             Column(Modifier.width(functionWidthDp.dp).height((grid.rowHeightDp * 3).dp)) {
-                val cell = Modifier.fillMaxWidth().weight(1f)
+                val cell = Modifier.fillMaxWidth().requiredHeight(grid.rowHeightDp.dp)
                 Box(cell) { PanelDeleteKey(
                     onSelect = onSelect, onKeyPressDown = onKeyPressDown, onKeyRelease = onKeyRelease,
                     onHapticFeedback = onHapticFeedback,
