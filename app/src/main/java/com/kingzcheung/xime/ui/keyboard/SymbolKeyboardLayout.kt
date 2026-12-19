@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -263,7 +262,7 @@ fun SymbolKeyboardLayout(
             CompositionLocalProvider(LocalKeyboardKeyVisualMetrics provides gridMetrics) {
             // 极矮窗口里符号网格可以滚动，固定功能列必须始终容纳三个键。
             Column(Modifier.width(functionWidthDp.dp).height((grid.rowHeightDp * 3).dp)) {
-                val cell = Modifier.fillMaxWidth().requiredHeight(grid.rowHeightDp.dp)
+                val cell = Modifier.fillMaxWidth().weight(1f)
                 Box(cell) { PanelDeleteKey(
                     onSelect = onSelect, onKeyPressDown = onKeyPressDown, onKeyRelease = onKeyRelease,
                     onHapticFeedback = onHapticFeedback,
@@ -302,13 +301,12 @@ fun SymbolKeyboardLayout(
         }
 
         // 和标准 26 键共用底栏权重；分类只占余下空间，不挤压两侧入口。
-        // 底排高度也要和字母/手写键盘一致（整高 20%）：内容区 weight 3，底排 0.75；
-        // 写 1 时底排占 25%，模式键进符号页就上跳一截，返回键不在原位。
+        // 符号页底排保持 weight 1：改 0.75 会让功能列行高翻倍（单测实证）。
         val bottom = QwertyBottomRowWeights.Standard
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.75f),
+                .weight(1f),
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
