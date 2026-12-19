@@ -243,7 +243,6 @@ internal fun SetupGuideContent(
     onOpenMore: (() -> Unit)? = null,
     scroll: ScrollState = rememberScrollState(),
 ) {
-    var commonWordsOpen by remember { mutableStateOf(false) }
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
@@ -315,7 +314,7 @@ private object GuideText {
 }
 
 @Composable
-internal fun GuideHeading(text: String) {
+private fun GuideHeading(text: String) {
     Text(text, style = GuideText.heading(), color = MaterialTheme.colorScheme.onSurface)
 }
 
@@ -731,6 +730,7 @@ internal fun SetupMoreContent(
     onOpenRoute: ((String) -> Unit)? = null,
     scroll: ScrollState = rememberScrollState(),
 ) {
+    var commonWordsOpen by remember { mutableStateOf(false) }
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
