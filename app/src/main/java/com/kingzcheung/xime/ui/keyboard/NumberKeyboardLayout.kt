@@ -282,8 +282,7 @@ private fun NumberRows(
                     shadowShapeRadius = shadowShapeRadius, fontSize = keyFontSize)
             }
         }
-        // 底排占整高 20%（内容区 weight 3 : 底排 0.75），同字母/手写/符号页，模式键不跳位。
-        Row(Modifier.fillMaxWidth().weight(0.75f)) {
+        Row(Modifier.fillMaxWidth().weight(1f)) {
             // 分体九键只留「符」：「返回」回九键没用（九键就在旁边那半），0 补上它的宽（[LocalT9SplitHalf]）。
             val modeSlots = if (LocalT9SplitHalf.current) listOf(1)
                 else com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)
