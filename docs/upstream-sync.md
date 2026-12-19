@@ -172,3 +172,28 @@ glide/ 零差异，association/ 差 PoetryContinuations 新增等两处；
 - `c90dbbb` 物理键盘修复：老板 2026-12-19 定不要。+707/−30 四件事
   捆绑未拆，换 26 键方案与 TYPE_NULL 按键缓冲碰正常输入路径，
   物理键盘小众且设置入口已删；将来只拆小件单独评估。
+
+## 2.0.22（2026-12-19 老板定）
+
+- `98d581b` 双拼/全拼直接辅助码：整个移植进 2.0.22。只动引擎层 9 个文件
+  （CyimeRimeSources.cmake、full_pinyin_aux.cc/.h、新增 double_pinyin_aux.cc/.h
+  及两个测试、patches/cyime-librime.patch 与 RimeDictionary.patch 同步一致）；
+  与我们 AuxCodeController 等 Kotlin 层无冲突、无文件重叠，开关和默认值未动
+  （双拼直辅选表默认开、全拼直辅默认关照旧）。核心层未加我们自己的东西。
+  退化串 xnldhedn 等与 nimfhe 不误抢由上游单测覆盖；真机验证待老板。
+- `4eba822` 冷启动跳过重复部署：老板定先量真机数据再定，未移植。
+  真机冷启动耗时（adb am start -W、升级后第一次/第二次、各阶段
+  data/init/deploy）：未知（无真机 adb 通道，未编数字）。代码里已有
+  prepareEngine 分段日志 data/init/deploy 毫秒，老板真机日志可直接读。
+  预计节省：未知，等于跳过的 initializeRimeDataAsync 全量遍历与大词典
+  SHA-256 部分，量到 data 段才知道。15 个判定条件逐条对我们：
+  部署完成、部署哈希非空、changedSinceHash、build 健康、产物齐全在我们
+  代码里都有对应（isDeploymentDone/getDeploymentHash/changedSinceHash/
+  hasRequiredBuildArtifacts）；APK 戳与系统指纹的存取我们没有（要新加）；
+  PREF_DEFAULT_CUSTOM_MIGRATED_V1 我们没有（来自另一个未拿提交，直接
+  cherry-pick 会恒 false 永不走快路径）；安装标记、编译覆盖启用方案、
+  分类词库/候选模型/日语词库待装三项需核对我们对应状态，未知。
+  判定失误后果：该重新部署没部署，词库/方案过期或新模型不生效，
+  任一门禁不过回退完整初始化是它的兜底。
+- CyInk 手写识别器：老板 2026-12-19 定，有新的、比咱们好的就拿，
+  先记下，下次更新一起做（模型下载入口与中文许可证仍未知，移植前须查清）。
