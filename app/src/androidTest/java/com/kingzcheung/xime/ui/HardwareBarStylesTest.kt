@@ -51,6 +51,8 @@ class HardwareBarStylesTest {
                 }
             }
         }
+        // Compact dock keeps secondary tools behind "more".
+        rule.onNodeWithTag("hardware-toolbar-more").performClick()
         rule.onNodeWithTag("hardware-toolbar-voice").assertExists()
         save("dock-current")
         rule.runOnIdle { samsung.value = true }

@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.ui
 
 import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -15,16 +16,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.CandidateBar
 import com.kingzcheung.xime.ui.keyboard.CandidateBarCallbacks
 import com.kingzcheung.xime.ui.keyboard.CandidateBarState
 import com.kingzcheung.xime.ui.keyboard.CandidateBarVisuals
+import com.kingzcheung.xime.ui.keyboard.PreeditStyle
 import com.kingzcheung.xime.ui.settings.LayoutDisplaySettingsContent
 import org.junit.After
 import org.junit.Assert.*
@@ -33,9 +34,14 @@ import org.junit.Rule
 import org.junit.Test
 
 class CandidateBarOptionsTest {
-    @get:Rule val rule = createComposeRule()
-    private val context = object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
-        override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences("candidate_options_$name", mode)
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    // Wrap the Activity (not the application) so settings entries that start an
+    // Activity keep a valid task context, while preferences stay isolated.
+    private val context by lazy {
+        object : ContextWrapper(rule.activity) {
+            override fun getSharedPreferences(name: String, mode: Int) =
+                super.getSharedPreferences("candidate_options_$name", mode)
+        }
     }
     private val visuals = CandidateBarVisuals(Color(0xFF191C22), Color.White, Color.Gray)
     private val composing = CandidateBarState.ChineseCandidates(listOf("你好", "你"), hasMore = true)
@@ -65,7 +71,8 @@ class CandidateBarOptionsTest {
         rule.onNodeWithContentDescription("取消输入").assertDoesNotExist()
         val originalLeft = rule.onNodeWithText("你好").fetchSemanticsNode().boundsInRoot.left
         assertTrue("隐藏按钮不保留40dp占位", originalLeft - barLeft < 20f * density)
-        assertEquals(44f * density, enabledLeft - originalLeft, 2f)
+        // Cancel slot (44dp) plus the 4dp gap before the candidate strip.
+        assertEquals(48f * density, enabledLeft - originalLeft, 2f)
         rule.runOnIdle { SettingsPreferences.setShowCandidateCancelButton(context, true) }
         rule.onNodeWithContentDescription("取消输入").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, cancels); assertEquals(0, selects) }
@@ -150,7 +157,7 @@ class CandidateBarOptionsTest {
     }
 
     @Test fun preeditShowsSyllableSeparatorsAtEditorFontSizeAndRemainsClickable() {
-        SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_INPUT_BOX)
+        SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR)
         val showPreview = mutableStateOf(true)
         var edits = 0
         rule.setContent {
@@ -165,8 +172,8 @@ class CandidateBarOptionsTest {
             }
         }
         val layouts = mutableListOf<TextLayoutResult>()
-        rule.onNodeWithText("ni'hao", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertEquals(18.sp, layouts.single().layoutInput.style.fontSize)
+        rule.onNodeWithText("ni hao", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(PreeditStyle.FontSize, layouts.single().layoutInput.style.fontSize)
         rule.onNodeWithTag("candidate-preedit").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, edits); showPreview.value = false }
         rule.onNodeWithTag("candidate-preedit").assertDoesNotExist()
@@ -192,7 +199,7 @@ class CandidateBarOptionsTest {
         assertTrue(preview.positionOnScreen.y >= 0f)
         assertTrue(preview.positionOnScreen.y + preview.size.height <= screen.height + 1f)
         screen.recycle()
-        rule.onNodeWithText(text.value, useUnmergedTree = true).performTouchInput { swipeLeft() }
+        rule.onNodeWithTag("candidate-preedit-text", useUnmergedTree = true).performTouchInput { swipeLeft() }
         rule.runOnIdle { text.value = "ni'hao" }
         rule.onNodeWithText("ni'hao", useUnmergedTree = true).assertIsDisplayed()
         rule.onAllNodesWithTag("candidate-preedit").assertCountEquals(1)

@@ -10,7 +10,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -35,7 +36,7 @@ import org.junit.Test
 import java.io.File
 
 class GlassThemePreviewTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val preferences = SharedPreferencesTestRule()
     private val context by lazy {
         object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
@@ -176,8 +177,8 @@ class GlassThemePreviewTest {
         rule.setContent { MaterialTheme {
             FrostedThemeControls(config, isDark = true, blurAvailable = false) { config = it }
         } }
-        rule.onNodeWithContentDescription("模糊强度").assertIsNotEnabled()
-        rule.onNodeWithText("17 dp · 当前系统不可用").assertIsDisplayed()
+        // Blur slider stays editable while system blur is temporarily off; value is preserved.
+        rule.onNodeWithText("17 dp · 现在没有模糊").assertIsDisplayed()
         rule.onNodeWithContentDescription("背景不透明度").assertIsEnabled()
             .performTouchInput {
                 swipe(Offset(width * 0.25f, centerY), Offset(width * 0.7f, centerY), durationMillis = 250)
@@ -190,9 +191,9 @@ class GlassThemePreviewTest {
     }
 
     @Test fun catalogueIncludesFixedIosGradientWithOriginalPalette() {
-        assertEquals(listOf("transparent_glass", "pure_black", "lavender_purple", "soft_blue"),
-            KeyboardThemes.themes.take(4).map { it.id })
-        val gradient = KeyboardThemes.getThemeById(TransparentGlassTheme.ID)
+        assertEquals(listOf("pure_black", "ios", "dustan_glow"),
+            KeyboardThemes.themes.map { it.id })
+        val gradient = TransparentGlassTheme.create()
         assertEquals(TransparentGlassTheme.ID, gradient.id)
         assertEquals("iOS 渐变", gradient.name)
         assertEquals(BackgroundConfig(type = "gradient", angle = 135,
@@ -201,7 +202,7 @@ class GlassThemePreviewTest {
         val blackWhite = KeyboardThemes.getThemeById("pure_black")
         assertNotEquals(blackWhite.keyboardBackground, gradient.keyboardBackground)
         assertEquals(blackWhite.keyBgLight, gradient.keyBgLight)
-        assertEquals(blackWhite.keyBgDark, gradient.keyBgDark)
+        assertNotEquals(blackWhite.keyBgDark, gradient.keyBgDark)
         assertEquals(blackWhite.keyTextColorLight, gradient.keyTextColorLight)
         assertEquals(blackWhite.keyTextColorDark, gradient.keyTextColorDark)
     }

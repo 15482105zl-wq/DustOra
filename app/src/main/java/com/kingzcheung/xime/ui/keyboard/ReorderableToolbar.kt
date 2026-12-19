@@ -49,6 +49,19 @@ internal class ArrangePreviewBounds {
 
 internal val LocalArrangingToolbar = staticCompositionLocalOf { false }
 
+internal val ToolbarFixedSlotWidth = 44.dp
+internal val ToolbarMinimumSlotWidth = 36.dp
+
+/** Fixed toolbar cells: 44dp when they fit, shrink together to fit, then 36dp and scroll. */
+internal fun fixedToolbarSlotWidth(availableWidth: androidx.compose.ui.unit.Dp, count: Int): androidx.compose.ui.unit.Dp {
+    val cells = count.coerceAtLeast(1)
+    return when {
+        ToolbarFixedSlotWidth * cells <= availableWidth -> ToolbarFixedSlotWidth
+        ToolbarMinimumSlotWidth * cells > availableWidth -> ToolbarMinimumSlotWidth
+        else -> availableWidth / cells
+    }
+}
+
 /** 只改屏幕上可见的格子，保留其他布局专用按钮的槽位。 */
 internal fun reorderVisibleToolbar(saved: List<String>, order: List<String>): List<String> {
     val visible = order.toSet()
@@ -116,7 +129,7 @@ internal fun ReorderableToolbar(
         }
     }
     val arranging = LocalArrangingToolbar.current
-    val minSlotPx = with(LocalDensity.current) { 36.dp.roundToPx() }
+    val minSlotPx = with(LocalDensity.current) { ToolbarMinimumSlotWidth.roundToPx() }
     BoxWithConstraints(modifier.testTag("toolbar-order-row").onGloballyPositioned { rowBounds = it.boundsInRoot() }
         .pointerInput(onReorder != null, arranging, minSlotPx) {
             if (save != null) awaitEachGesture {
@@ -168,12 +181,8 @@ internal fun ReorderableToolbar(
         // 44dp 排不下就先把格宽收到刚好排满（不小于 36dp），再多才横向滚动。
         val count = displayedOrder.size.coerceAtLeast(1)
         val needsScroll = count * minSlotPx > constraints.maxWidth
-        val fixedSlotWidth = when {
-            44.dp * count <= maxWidth -> 44.dp
-            needsScroll -> 36.dp
-            else -> maxWidth / count
-        }
-        val slotWidth = if (fixedSlots) fixedSlotWidth else maxOf(maxWidth / count, 36.dp)
+        val fixedSlotWidth = fixedToolbarSlotWidth(maxWidth, count)
+        val slotWidth = if (fixedSlots) fixedSlotWidth else maxOf(maxWidth / count, ToolbarMinimumSlotWidth)
         Row(
             if (needsScroll) Modifier.horizontalScroll(scroll, enabled = inlineEditor?.dragging == null).widthIn(min = maxWidth)
             else Modifier.fillMaxWidth(),
@@ -189,7 +198,7 @@ internal fun ReorderableToolbar(
                 key(id) {
                     Box((when {
                         fixedSlots -> Modifier.width(fixedSlotWidth)
-                        needsScroll -> Modifier.width(36.dp)
+                        needsScroll -> Modifier.width(ToolbarMinimumSlotWidth)
                         else -> Modifier.weight(1f)
                     }).testTag("toolbar-slot")
                         .onGloballyPositioned { bounds[id] = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())) },

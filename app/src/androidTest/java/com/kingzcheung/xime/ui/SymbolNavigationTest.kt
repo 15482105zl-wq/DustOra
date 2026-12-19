@@ -29,6 +29,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.data.SymbolData
 import com.kingzcheung.xime.ui.keyboard.SymbolKeyboardLayout
+import com.kingzcheung.xime.ui.keyboard.KeyVisualPolicy
+import com.kingzcheung.xime.ui.keyboard.keyboardGridMetrics
+import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.ui.keyboard.CommonSymbolKeyboardLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -132,10 +135,13 @@ class SymbolNavigationTest {
                 assertEquals(bounds[0].top, it.top, 1f)
                 assertEquals(bounds[0].bottom, it.bottom, 1f)
             }
+            val metrics = keyboardGridMetrics(KeyVisualPolicy.Qwerty, size.first.value, size.second.value,
+                columns = 10f, growthSpacing = KeysConfigHelper.getKeyboardKeyConfig().spacingFor("qwerty"))
+            val sharedInset = (metrics.insetY ?: 0f) + metrics.extraInsetY
             listOf(bounds[2], bounds[3]).forEach {
                 assertTrue("Categories must fit within the footer", it.height <= bounds[0].height + 1f)
-                assertTrue("Category surfaces use the full footer minus the shared key inset",
-                    it.height >= bounds[0].height - 8f)
+                assertEquals("Category surfaces use the full footer minus the shared key inset",
+                    bounds[0].height - 2f * sharedInset, it.height, 2f)
                 assertEquals(bounds[0].center.y, it.center.y, 1f)
             }
             val panel = rule.onNodeWithTag("symbols").fetchSemanticsNode().boundsInRoot

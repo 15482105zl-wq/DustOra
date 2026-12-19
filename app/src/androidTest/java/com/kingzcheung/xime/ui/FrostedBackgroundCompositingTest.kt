@@ -129,13 +129,14 @@ class FrostedBackgroundCompositingTest {
                 glass = FrostedGlassConfig(true, 0f, 0.2f, 0.8f)
                 VisualStyles.current = style
             }
-            // Keycaps keep their selected material. Only the rail's blank area must match the body.
+            // Toolbar strip is boosted to key opacity (0.8) by design; body stays 0.2.
             awaitPanel(blend(panel, host, 0.2f), null,
-                "material-${style.id}-${if (useDark) "dark" else "light"}")
+                "material-${style.id}-${if (useDark) "dark" else "light"}",
+                expectedToolbar = blend(panel, host, 0.8f))
         }
     }
 
-    private fun awaitPanel(expectedBackground: Int, expectedKey: Int?, name: String) {
+    private fun awaitPanel(expectedBackground: Int, expectedKey: Int?, name: String, expectedToolbar: Int = expectedBackground) {
         var last: Bitmap? = null
         try {
             rule.waitUntil(10_000) {
@@ -152,8 +153,8 @@ class FrostedBackgroundCompositingTest {
                     difference(frame.getPixel(10, 124), expectedBackground) <= 3)
                 if (expectedKey != null) assertTrue("$name key must be one cap over one background",
                     difference(frame.getPixel(100, 124), expectedKey) <= 3)
-                assertTrue("$name toolbar blank area must have the body's exact material alpha",
-                    difference(frame.getPixel(160, 20), frame.getPixel(10, 124)) <= 3)
+                assertTrue("$name toolbar blank area must have the expected material alpha",
+                    difference(frame.getPixel(160, 20), expectedToolbar) <= 3)
             }
         }
     }

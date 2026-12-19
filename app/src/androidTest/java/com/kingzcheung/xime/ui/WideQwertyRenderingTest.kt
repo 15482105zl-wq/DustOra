@@ -76,10 +76,16 @@ class WideQwertyRenderingTest {
                     assertEquals(.5f * pitch, aCenter - q.center.x, 1f)
                     assertEquals(1.5f * pitch, z.center.x - q.center.x, 1f)
                 } else if (width >= calibratedWidth) {
-                    assertEquals(.25f * pitch, aCenter - q.center.x, 1f)
-                    assertEquals(.75f * pitch, z.center.x - q.center.x, 1f)
-                    assertEquals(.5f * pitch, z.center.x - aCenter, 1f)
-                    assertEquals(2.25f * pitch, rule.onNodeWithTag("qwerty-delete-key", true).fetchSemanticsNode().boundsInRoot.width, 1f)
+                    // Calibrated width is where stagger finishes only after gutters/max-key
+                    // sizing; derive progress from the actual pitch via the product function.
+                    val progress = wideQwertyStagger(pitch, target)
+                    val aExpected = (.5f - .25f * progress) * pitch
+                    val zExpected = (1.5f - .75f * progress) * pitch
+                    assertEquals(aExpected, aCenter - q.center.x, 1.5f)
+                    assertEquals(zExpected, z.center.x - q.center.x, 1.5f)
+                    assertEquals(zExpected - aExpected, z.center.x - aCenter, 1.5f)
+                    assertEquals((1.5f + .75f * progress) * pitch,
+                        rule.onNodeWithTag("qwerty-delete-key", true).fetchSemanticsNode().boundsInRoot.width, 1.5f)
                 }
                 val folder = File(app.getExternalFilesDir(null), "wide-qwerty-calibration").apply { mkdirs() }
                 File(folder, "qwerty-$width-${if (english) "en" else "zh"}.png").outputStream().use {

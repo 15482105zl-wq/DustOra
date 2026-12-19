@@ -655,8 +655,11 @@ fun CandidateBar(
             val gap = splitGapX?.let { (l, r) -> with(rowDensity) { (r - l).toDp() } } ?: 0.dp
             // 空闲时左侧菜单／返回总在，固定格＝它加收起按钮。
             val fixed = (if (callbacks.onHideKeyboard != null) 1 else 0) + 1
-            // 悬浮小窗里格子随宽度收窄（最窄 36dp），图标都留在面板内，不再横向溢出压住边框。
-            maxOf((effectiveRowWidth - 8.dp - gap) / (toolbarActions.size + fixed).coerceAtLeast(1), 36.dp)
+            // 中间工具已改固定格（44dp 封顶、36dp 保底，见 fixedToolbarSlotWidth）；
+            // 两端菜单/收起必须用同一格宽。整行扣掉每端一格和相邻的 4dp 间隔后，
+            // 中间可用宽正好满足同一公式，所以这里先均分再封顶/保底。
+            ((effectiveRowWidth - 4.dp * fixed - gap) / (toolbarActions.size + fixed).coerceAtLeast(1))
+                .coerceIn(ToolbarMinimumSlotWidth, ToolbarFixedSlotWidth)
         } else null
         // 打字时两端「<」「^」用和空闲工具栏同样宽的格子：宽屏下同样变成胶囊（用户 10-20）。
         val edgeStyle = LocalEdgeButtonStyle.current
@@ -692,16 +695,8 @@ fun CandidateBar(
                 extractedCount = state.extractedCount, edgeSlot = edgeSlot, edgeCorner = edgeCorner)
             return@Column
         }
-        // 窄键盘两端锚定在候选箭头的中心，中间工具均分余宽。宽键盘的所有工具仍各占完整一格。
-        // 两者之间不再在 600dp 一步跳变：收起键从展开键的圆按宽度逐渐拉成等分格胶囊（用户 11-09，#263）。
-        val toolbarSlot = when {
-            state !is CandidateBarState.Idle || idleToolbarCell == null -> null
-            else -> {
-                val blend = ((toolbarRowWidth - TOOLBAR_SLOT_BLEND_START) /
-                    (TOOLBAR_SLOT_BLEND_FULL - TOOLBAR_SLOT_BLEND_START)).coerceIn(0f, 1f)
-                androidx.compose.ui.unit.lerp(edgeSlot ?: 40.dp, idleToolbarCell, blend)
-            }
-        }
+        // 菜单、收起与中间固定格同宽；不再按旧等分整行把两端拉成宽胶囊。
+        val toolbarSlot = if (state is CandidateBarState.Idle) idleToolbarCell else null
         // 分体两半外侧留白（折叠屏居中在折痕两边、拖过外侧边）时整行让开两边：菜单键、收起键、工具图标和候选都只排在两半上面
         // （12-08 平板验收截图：外侧边调过以后工具栏没缩，最左的菜单键落在留白上）。留白处照旧铺栏底色，和键盘那块一样。
         // 只在有留白时才读栏的位置，平常（含悬浮拖动）不因栏移动重排。

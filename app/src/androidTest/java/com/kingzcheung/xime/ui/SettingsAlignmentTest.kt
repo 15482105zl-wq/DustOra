@@ -39,7 +39,7 @@ class SettingsAlignmentTest {
         val chineseCard = rule.onNodeWithTag("schema-card:t9_pinyin").fetchSemanticsNode().boundsInRoot
         assertEquals(englishCard.left, chineseCard.left, 0f)
         assertEquals(englishCard.right, chineseCard.right, 0f)
-        assertEquals(englishCard.height, chineseCard.height, 1f)
+        // English has an extra built-in status line; alignment is edges/switch, not equal height.
         val englishSwitch = rule.onNodeWithTag("schema-toggle:${InputModes.ENGLISH}")
         val chineseSwitch = rule.onNodeWithTag("schema-toggle:t9_pinyin")
         val first = englishSwitch.fetchSemanticsNode().boundsInRoot
@@ -70,17 +70,21 @@ class SettingsAlignmentTest {
                     }
                 }
             } }
+            val cursor = rule.onNodeWithTag("space-hold:CURSOR")
             val left = rule.onNodeWithTag("space-hold:REPEAT")
             val right = rule.onNodeWithTag("space-hold:VOICE_TOGGLE")
+            val c = cursor.fetchSemanticsNode().boundsInRoot
             val a = left.fetchSemanticsNode().boundsInRoot
             val b = right.fetchSemanticsNode().boundsInRoot
             val row = rule.onNodeWithTag("space-hold-options", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            assertEquals(a.top, b.top, 0f)
-            assertEquals(a.bottom, b.bottom, 0f)
-            assertEquals(a.width, b.width, 1f)
-            assertEquals(row.left, a.left, 1f)
+            listOf(c, a, b).forEach {
+                assertEquals(c.top, it.top, 0f)
+                assertEquals(c.bottom, it.bottom, 0f)
+                assertEquals(c.width, it.width, 1f)
+            }
+            assertEquals(row.left, c.left, 1f)
             assertEquals(row.right, b.right, 1f)
-            assertTrue(a.right < b.left)
+            assertTrue(c.right < a.left && a.right < b.left)
             right.performClick().assertIsSelected()
             rule.runOnIdle { assertEquals(SpaceHoldAction.VOICE_TOGGLE, KeyboardInputPreferences.read(context).effectiveSpaceHold) }
             left.performClick().assertIsSelected()

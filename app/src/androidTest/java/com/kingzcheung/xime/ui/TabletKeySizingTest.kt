@@ -48,11 +48,15 @@ class TabletKeySizingTest {
             assertFalse("$label overflow at $width x $height: ${layout.size}, width=${layout.didOverflowWidth}, height=${layout.didOverflowHeight}, paragraph=${layout.multiParagraph.width}x${layout.multiParagraph.height}, constraints=${layout.layoutInput.constraints}, style=${layout.layoutInput.style}", layout.hasVisualOverflow)
             layout.layoutInput.style.fontSize.value
         }
-        listOf(sizes[3], sizes[4]).forEach { assertEquals(sizes.first(), it, 0.1f) }
+        // Single kana stay paired; the two-character convert label may shrink
+        // below them on a small floating panel to avoid overflow (by design).
+        assertEquals("kana labels share a size", sizes[3], sizes[4], 0.1f)
+        assertTrue("convert label does not exceed kana size", sizes[0] <= sizes[3] + 0.1f)
         assertEquals("Mode labels share a compact size", sizes[1], sizes[2], 0.1f)
-        assertTrue("Mode labels are compact without becoming tiny", sizes[1] in sizes[0] * .8f..sizes[0])
-        if (tablet) assertTrue("tablet labels remain phone sized: $sizes", sizes.first() >= 24f)
-        else assertTrue("phone/floating labels enlarged unexpectedly: $sizes", sizes.first() <= 18f)
+        assertTrue("Mode labels are compact without becoming tiny", sizes[1] in sizes[3] * .8f..sizes[3])
+        if (tablet) assertTrue("tablet labels remain phone sized: $sizes", sizes[3] >= 24f)
+        else assertTrue("phone/floating labels enlarged unexpectedly: $sizes",
+            sizes[3] <= KeyboardKeyMetrics.LabelSize.value + 0.1f)
         val cells = listOf("kana-convert", "kana-number", "kana-symbol", "kana-key:a", "kana-key:wa", "kana-delete", "kana-space", "kana-enter")
             .map { rule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
         cells.forEach { assertEquals(cells.first().width, it.width, 1f); assertEquals(cells.first().height, it.height, 1f) }

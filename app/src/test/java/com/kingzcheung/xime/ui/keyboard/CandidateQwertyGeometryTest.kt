@@ -37,7 +37,7 @@ class CandidateQwertyGeometryTest {
     @Test fun splitRowsIncludePanelFractionAndDeleteStaggerWithoutUsingScreenWidth() {
         val split = candidateQwertyGeometry(rows, false, false, true)
         assertEquals(.9f, split.widthFraction, 0f)
-        assertEquals(4f, split.innerInsetDp, 0f)
+        assertEquals(0f, split.innerInsetDp, 0f)
         for (width in listOf(224f, 344f, 800f)) {
             assertEquals(width * .45f * 16f / 45f, width * split.modeFraction, .001f)
             assertEquals(width * split.enterFraction, split.deleteWidth(width), .001f)

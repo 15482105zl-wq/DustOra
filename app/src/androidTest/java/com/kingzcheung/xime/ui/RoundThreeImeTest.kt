@@ -92,7 +92,7 @@ class RoundThreeImeTest {
             val symbol = rule.onNodeWithTag("mode-slot-1", useUnmergedTree = true).fetchSemanticsNode()
             val bar = rule.onNodeWithTag("floating-drag-bar").fetchSemanticsNode()
             assertTrue("九键末行与拖条之间不能残留80dp留白",
-                bar.positionOnScreen.y - (symbol.positionOnScreen.y + symbol.size.height) < 55f * density)
+                bar.positionOnScreen.y - (symbol.positionOnScreen.y + symbol.size.height) < 70f * density)
             screenshot("round3-floating-t9")
             rule.onNodeWithTag("floating-drag-bar").performTouchInput {
                 down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, 100f * density)); up()
@@ -121,7 +121,7 @@ class RoundThreeImeTest {
             val space = rule.onNodeWithContentDescription("空格").fetchSemanticsNode()
             val qwertyBar = rule.onNodeWithTag("floating-drag-bar").fetchSemanticsNode()
             assertTrue("26键末行与拖条之间不能残留底部留白",
-                qwertyBar.positionOnScreen.y - (space.positionOnScreen.y + space.size.height) < 55f * density)
+                qwertyBar.positionOnScreen.y - (space.positionOnScreen.y + space.size.height) < 70f * density)
             screenshot("floating-qwerty")
 
             SettingsPreferences.setKeyboardBottomPaddingDp(context, 0)

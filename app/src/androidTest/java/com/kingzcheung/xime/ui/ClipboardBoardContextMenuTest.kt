@@ -166,7 +166,7 @@ class ClipboardBoardContextMenuTest {
         rule.onNodeWithTag("clipboard-more").performClick()
         val button = bounds("clipboard-more")
         val menu = bounds("clipboard-more-menu")
-        assertTrue("settings menu follows longest label", menu.width < 200f)
+        assertTrue("settings menu uses half the free board width", menu.width > 200f)
         assertTrue("more menu opens below its button when the space is free", menu.top >= button.bottom)
         assertEquals(button.right, menu.right, 1f)
         assertEquals(toolbar, bounds("clipboard-controls"))

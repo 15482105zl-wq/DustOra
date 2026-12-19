@@ -95,7 +95,7 @@ class CandidateExpansionContinuityTest {
         // The restored page uses the entire keyboard body, including the former bottom row.
         val list = rule.onNodeWithTag("expanded-candidates").fetchSemanticsNode().boundsInRoot
         assertTrue("Expansion must include the former bottom row", list.height > delete.height * 3.5f)
-        rule.onNodeWithContentDescription("回车").assertIsDisplayed()
+        rule.onNodeWithTag("expanded-enter-key").assertIsDisplayed()
         rule.runOnIdle { vm.toggleSingleCharFilter() }
         rule.onAllNodes(SemanticsMatcher("header candidates") {
             (it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag) ?: "").startsWith("bar-candidate:")
@@ -164,7 +164,8 @@ class CandidateExpansionContinuityTest {
         rule.runOnIdle { visible = true }
         rule.mainClock.advanceTimeBy(100)
         val pixels = rule.onNodeWithTag("fixed-slot").captureToImage().toPixelMap()
-        assertEquals(Color.Red, pixels[100, 5])
+        // Mid-reveal alpha is <1 by design; top is red-dominant, bottom still blue.
+        assertTrue(pixels[100, 5].red > 0.85f && pixels[100, 5].blue < 0.15f)
         assertEquals(Color.Blue, pixels[100, 195])
         assertEquals(bounds, rule.onNodeWithTag("fixed-slot").fetchSemanticsNode().boundsInRoot)
         rule.onNodeWithTag("fixed-slot").performTouchInput { click(bottomCenter - androidx.compose.ui.geometry.Offset(0f, 5f)) }

@@ -9,7 +9,8 @@ data class CandidateQwertyGeometry(
     val enterFraction: Float,
 ) {
     val widthFraction: Float get() = if (split) .9f else 1f
-    val innerInsetDp: Float get() = if (split) 4f else 0f
+    // Spacing scope already supplies the split gutter; another inset shifts the rail off the typing keys.
+    val innerInsetDp: Float get() = 0f
     val deleteEndInsetDp: Float get() = 0f
     fun deleteWidth(widthDp: Float): Float = (widthDp * enterFraction).coerceAtLeast(1f)
 }

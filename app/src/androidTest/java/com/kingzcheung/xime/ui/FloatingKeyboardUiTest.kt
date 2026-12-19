@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -29,7 +30,9 @@ import com.kingzcheung.xime.ui.keyboard.KeyButton
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.LocalKeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardResizeOverlay
+import com.kingzcheung.xime.ui.keyboard.KeyboardKeyMetrics
 import com.kingzcheung.xime.ui.keyboard.SwipeableKeyButton
+import com.kingzcheung.xime.ui.keyboard.floatingFooterHeightDp
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -37,11 +40,13 @@ import org.junit.Test
 class FloatingKeyboardUiTest {
     @get:Rule val rule = createComposeRule()
     private var density = 1f
+    private var footerDp = 0
     private var docks = 0
 
     private fun showFloating() {
         rule.setContent {
             density = LocalDensity.current.density
+            footerDp = LocalConfiguration.current.floatingFooterHeightDp
             MaterialTheme {
                 var floating by remember { mutableStateOf(true) }
                 Box(Modifier.size(340.dp, 328.dp).testTag("floating-window")) {
@@ -63,7 +68,7 @@ class FloatingKeyboardUiTest {
         val card = rule.onNodeWithTag("floating-keyboard-card").fetchSemanticsNode().boundsInRoot
         assertEquals(content.bottom, bar.top, 1f)
         assertEquals(card.bottom, bar.bottom, 1f)
-        assertEquals(28f * density, bar.height, 1f)
+        assertEquals(footerDp * density, bar.height, 1f)
         assertEquals(300f * density, content.height, 1f)
     }
 
@@ -149,7 +154,7 @@ class FloatingKeyboardUiTest {
         val layouts = mutableListOf<TextLayoutResult>()
         rule.onNodeWithText("符号", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertEquals(16f, layouts.single().layoutInput.style.fontSize.value, 0.01f)
+        assertEquals(KeyboardKeyMetrics.LabelSize.value, layouts.single().layoutInput.style.fontSize.value, 0.01f)
         val layout = layouts.single()
         assertFalse("textSize=${layout.size}, paragraph=${layout.multiParagraph.width}x${layout.multiParagraph.height}, constraints=${layout.layoutInput.constraints}, style=${layout.layoutInput.style}", layout.hasVisualOverflow)
     }
@@ -185,7 +190,7 @@ class FloatingKeyboardUiTest {
         assertTrue(toggle.left > reset.right && toggle.right < confirm.left)
         rule.onNodeWithTag("keyboard-opacity-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(0.4f) }
         rule.runOnIdle { assertEquals(0.6f, previewOpacity, 0.01f); assertEquals(1f, savedOpacity, 0f) }
-        rule.onNodeWithText("完成").performClick()
+        rule.onNodeWithContentDescription("确认").performClick()
         rule.runOnIdle { assertEquals(0.6f, savedOpacity, 0.01f); assertEquals(1, confirms) }
     }
 
@@ -202,7 +207,8 @@ class FloatingKeyboardUiTest {
         showResize(initialOpacity = opacity, onOpacity = { opacity = it })
         rule.onNodeWithContentDescription("重置").performClick()
         rule.runOnIdle { assertEquals(1f, opacity, 0f) }
-        rule.onNodeWithText("0%").assertIsDisplayed()
+        rule.onNodeWithTag("keyboard-opacity-overlay-label", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("透明度 0%", useUnmergedTree = true).assertIsDisplayed()
     }
 
     private fun showResize(initialOpacity: Float = 1f, onOpacity: (Float) -> Unit = {},

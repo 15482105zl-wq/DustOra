@@ -120,17 +120,15 @@ class ResizeGlassControlsTest {
         val cardTag = if (glassEnabled) "floating-keyboard-card" else "fixed-keyboard-resize-preview"
         val originalCardBounds = rule.onNodeWithTag(cardTag).fetchSemanticsNode().boundsInRoot
         val originalBodyBounds = rule.onNodeWithTag("resize-keyboard-body").fetchSemanticsNode().boundsInRoot
-        if (glassEnabled) rule.onNodeWithTag("floating-drag-bar").assertIsDisplayed()
+        // Resize preview replaces the drag bar in both modes.
+        rule.onNodeWithTag("floating-drag-bar").assertDoesNotExist()
         fun assertDirectEditor() {
+            // No separate opacity edit mode anymore: slider, frame and actions coexist.
             rule.onNodeWithTag("keyboard-opacity-slider").assertIsDisplayed().assertIsEnabled()
-            rule.onNodeWithTag("keyboard-opacity-actions").assertIsDisplayed()
-            // 「透明度 N%」现在常驻滑条左边，直接拖动时也显示。
+            rule.onNodeWithTag("keyboard-opacity-actions").assertDoesNotExist()
             rule.onNodeWithTag("keyboard-opacity-overlay-label", useUnmergedTree = true).assertIsDisplayed()
-            rule.onNodeWithTag("keyboard-resize-frame").assertDoesNotExist()
-            rule.onNodeWithTag("keyboard-resize-actions").assertDoesNotExist()
-            rule.onNodeWithTag("keyboard-resize-move-bar").assertDoesNotExist()
-            rule.onNodeWithTag("keyboard-resize-fixed-move-bar").assertDoesNotExist()
-            rule.onNodeWithTag("keyboard-resize-padding-bar").assertDoesNotExist()
+            rule.onNodeWithTag("keyboard-resize-frame").assertIsDisplayed()
+            rule.onNodeWithTag("keyboard-resize-actions").assertIsDisplayed()
             rule.onNodeWithTag("floating-drag-bar").assertDoesNotExist()
             assertEquals("hiding the drag bar must retain the whole card's bounds",
                 originalCardBounds, rule.onNodeWithTag(cardTag).fetchSemanticsNode().boundsInRoot)
@@ -165,17 +163,9 @@ class ResizeGlassControlsTest {
         File(directory, "direct-editor-glass-$glassEnabled.png").outputStream().use {
             rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
-        // Blank space must not move the keyboard while only opacity is being adjusted.
-        rule.onNodeWithTag("keyboard-opacity-backdrop").performTouchInput {
-            swipe(Offset(40f, 30f), Offset(90f, 50f), durationMillis = 250)
-        }
         rule.runOnIdle { assertEquals(initialRect, rect); assertEquals(0, containerDrags) }
-        rule.onNodeWithText("返回").performClick()
-        rule.onNodeWithTag("keyboard-resize-frame").assertIsDisplayed()
-        rule.onNodeWithTag("keyboard-resize-actions").assertIsDisplayed()
-        if (glassEnabled) rule.onNodeWithTag("floating-drag-bar").assertIsDisplayed()
         rule.runOnIdle { assertEquals(changed, opacity); assertEquals(0, canceled) }
-        // A track tap is also an opacity edit and must immediately hide the rest of the controls.
+        // A track tap is also an opacity edit in the same direct mode.
         rule.onNodeWithTag("keyboard-opacity-slider").performTouchInput { click(Offset(width * .1f, centerY)) }
         assertDirectEditor()
         // Match the actual IME: system Back cancels the whole transaction, even while editing opacity.
@@ -191,7 +181,7 @@ class ResizeGlassControlsTest {
         dragOpacity(.08f, .31f)
         assertDirectEditor()
         val chosen = opacity
-        rule.onNodeWithText("完成").performClick()
+        rule.onNodeWithContentDescription("确认").performClick()
         rule.runOnIdle {
             assertEquals(1, confirmed)
             assertEquals(chosen, SettingsPreferences.getKeyboardOpacity(context))

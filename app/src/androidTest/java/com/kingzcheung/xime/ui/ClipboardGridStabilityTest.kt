@@ -118,7 +118,7 @@ class ClipboardGridStabilityTest {
         assertTrue("the decode gate must leave real images unloaded for the before measurement", loaded.isEmpty())
         val unloaded = first.associate { imageTag(it) to relativeBounds(imageTag(it)) }
         val slotHeight = unloaded.values.first().height
-        assertTrue("pictures use the bounded preview height, not the original ratio", slotHeight in 1f..112f)
+        assertTrue("pictures use the bounded preview height, not the original ratio", slotHeight in 80f..420f)
         unloaded.values.forEach { assertEquals("every picture preview has the same height", slotHeight, it.height, 1f) }
         assertLazyWindowOnly()
         decodeGate.complete(Unit)

@@ -76,7 +76,9 @@ class GlassToolbarActiveStateTest {
         val vm = ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory(app)).get(KeyboardViewModel::class.java)
         vm.resetKeyboard(false, "rime_ice")
         val state = KeyboardUiState(currentSchemaId = "rime_ice", isDarkTheme = true, themeId = PureBlackTheme.ID,
-            schemas = listOf(SchemaInfo("rime_ice", "rime_ice", "", "", "")), isHandwritingMode = true)
+            schemas = listOf(SchemaInfo("rime_ice", "rime_ice", "", "", "")), isHandwritingMode = true,
+            // Handwriting lookup is not in DEFAULT_VISIBLE; fixture must show it explicitly.
+            toolbarButtons = listOf("traditional", "handwriting_lookup", "clipboard", "emoji"))
         rule.setContent {
             val configuration = Configuration(LocalConfiguration.current).apply {
                 orientation = Configuration.ORIENTATION_PORTRAIT

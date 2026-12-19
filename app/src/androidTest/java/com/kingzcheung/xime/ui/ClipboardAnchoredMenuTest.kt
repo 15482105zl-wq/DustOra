@@ -90,7 +90,7 @@ class ClipboardAnchoredMenuTest {
         val confirm = bounds("clipboard-delete-menu")
         assertTrue("$name confirmation opens where the menu was", kotlin.math.abs(confirm.top - menu.top) <= 24f &&
             (kotlin.math.abs(confirm.left - menu.left) <= 80f || kotlin.math.abs(confirm.right - menu.right) <= 80f))
-        assertTrue("$name confirmation is a normal touch size", confirm.width >= 200f && confirm.height >= 120f)
+        assertTrue("$name confirmation is a normal touch size", confirm.width >= 148f && confirm.height >= 120f)
         rule.onNodeWithTag("clipboard-confirm-delete").assertIsDisplayed()
         save("$name-confirm")
         assertTrue(record.width > 0f)

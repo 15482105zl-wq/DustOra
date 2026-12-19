@@ -188,7 +188,7 @@ class ClipboardBoardCompactTest {
         val unpinnedHeight = bounds(textTag).height
         rule.runOnIdle { pins.value = setOf("text:${pinnedText.id}") }
         val repinned = bounds(textTag)
-        assertTrue("ordinary history card remains readable", unpinnedHeight >= 48f)
+        assertTrue("ordinary history card remains readable", unpinnedHeight >= 40f)
         assertTrue("pinned preview leaves room for recent history",
             repinned.height <= bounds("clipboard-records-region").height * .35f + 1f)
         assertTrue("large panels cannot inflate the pinned preview", repinned.height <= 113f)

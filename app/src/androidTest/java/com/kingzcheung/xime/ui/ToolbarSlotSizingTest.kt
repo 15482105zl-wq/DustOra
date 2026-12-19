@@ -26,6 +26,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
+import com.kingzcheung.xime.ui.keyboard.candidateBarScale
 import com.kingzcheung.xime.ui.keyboard.toolbarPillSize
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
@@ -90,9 +91,12 @@ class ToolbarSlotSizingTest {
         rule.mainClock.advanceTimeBy(2100L)
         rule.waitForIdle()
         val outline = bounds("toolbar-drag-outline")
-        val pill = toolbarPillSize(leading.width.dp)
-        assertEquals(pill.width.value, outline.width, 1f)
-        assertEquals(pill.height.value, outline.height, 1f)
+        // Bounds are physical px at density 1, but the candidate bar itself is scaled
+        // for the 380dp panel; convert back to unscaled dp before applying pill geometry.
+        val scale = candidateBarScale(width.toFloat(), 380f)
+        val pill = toolbarPillSize((leading.width / scale).dp)
+        assertEquals(pill.width.value * scale, outline.width, 1f)
+        assertEquals(pill.height.value * scale, outline.height, 1f)
         save("$name-dragging")
         rule.onNodeWithTag("toolbar-order-row").performTouchInput { up() }
         rule.mainClock.autoAdvance = true

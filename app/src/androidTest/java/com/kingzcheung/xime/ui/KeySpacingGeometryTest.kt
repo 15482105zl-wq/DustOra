@@ -176,9 +176,12 @@ class KeySpacingGeometryTest {
                 val right = text.right.toInt() - 1
                 val colors = (left until right).map { bitmap.getPixel(it, text.center.y.toInt()) }
                 val background = colors.groupingBy { it }.eachCount().maxBy { it.value }.key
+                // Measure through the cap centre. Counting background across the whole
+                // text width treats rounded corners as gap and overstates tall-panel gaps.
+                val centerX = text.center.x.toInt().coerceIn(0, bitmap.width - 1)
                 val paintedRows = ((expected.topSpaceDp + row * cellHeight).roundToInt() until
                     (expected.topSpaceDp + (row + 1) * cellHeight).roundToInt()).filter { y ->
-                    (left until right).count { bitmap.getPixel(it, y) == background } > (right - left) * 0.05f
+                    bitmap.getPixel(centerX, y) == background
                 }
                 return Rect(text.left, paintedRows.first().toFloat(), text.right, paintedRows.last() + 1f)
             }
@@ -229,9 +232,12 @@ class KeySpacingGeometryTest {
             // 辅助面板仍按自身键格计算，不叠乘父键盘倍率。
             val cellWidth = 420f * size / 5f
             val cellHeight = if (panel == "edit") 280f * size / 3f else (280f * size - 8f) / 4f
-            val expected = cellMetrics(KeyVisualPolicy.Qwerty, cellWidth, cellHeight)
-            assertEquals("$panel horizontal inset size=$size", expected.insetX!!, insets.first, 1f)
-            assertEquals("$panel vertical inset size=$size", expected.insetY!!, insets.second, 1f)
+            val metrics = cellMetrics(KeyVisualPolicy.Qwerty, cellWidth, cellHeight)
+            // Edit panel intentionally widens gaps to 15% of the short cell side
+            // (EDITOR_GAP_FRACTION in EditKeyboardLayout); handwriting uses body metrics.
+            val proportional = if (panel == "edit") 0.15f / 2f * minOf(cellWidth, cellHeight) else 0f
+            assertEquals("$panel horizontal inset size=$size", maxOf(metrics.insetX!!, proportional), insets.first, 1f)
+            assertEquals("$panel vertical inset size=$size", maxOf(metrics.insetY!!, proportional), insets.second, 1f)
         }
     }
 
