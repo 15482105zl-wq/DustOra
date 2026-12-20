@@ -49,7 +49,7 @@ class ReportDeliveryRenderTest {
             rule.runOnIdle { english.value = en }
             rule.onNodeWithText(if (en) "Finish and describe" else "结束，填写问题", substring = true)
                 .assertIsDisplayed()
-            rule.onNodeWithText(if (en) "导出诊断包" else "「导出诊断包」", substring = true).assertIsDisplayed()
+            rule.onNodeWithText(if (en) "\"Export diagnostics\"" else "「导出诊断包」", substring = true).assertIsDisplayed()
             rule.onNodeWithText(if (en) "Select which ones to" else "勾选后可", substring = true).assertIsDisplayed()
             // 上传已移除：两处都不应出现「上传」。
             rule.onNodeWithText(if (en) "upload" else "上传", substring = true, ignoreCase = true)

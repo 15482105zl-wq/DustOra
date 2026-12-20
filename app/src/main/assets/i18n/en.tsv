@@ -4678,8 +4678,8 @@ WebDAV 同步与备份	WebDAV sync and backup
 内置模型，可离线使用	Includes models for offline use
 不含模型，可按需下载	Models are available separately
 ，点击下载	. Tap to download
-1. 点击「开始记录」\n2. 重现问题\n3. 返回此页，点击「结束，填写问题」。填写说明后，点击「上传」或「分享」。	1. Tap “Start logging”\n2. Reproduce the problem\n3. Return and tap “Stop and describe the problem”. Write what happened and tap “Upload” or “Share”.
-1. 点击「开始记录」\n2. 重现问题\n3. 返回此页，点击「结束，填写问题」。填写说明后，点击「分享」并选择发送方式。	1. Tap “Start logging”\n2. Reproduce the problem\n3. Return and tap “Stop and describe the problem”. Write what happened, tap “Share” and choose how to send it.
+1. 点击「开始记录」\n2. 重现问题\n3. 返回此页，点击「结束，填写问题」。填写说明后，点击「提 GitHub Issue」或「导出诊断包」。	1. Tap "Start recording"\n2. Reproduce the issue\n3. Return here and tap "Finish and describe". Fill in the details, then tap "Open GitHub Issue" or "Export diagnostics".
+1. 点击「开始记录」\n2. 重现问题\n3. 返回此页，点击「结束，填写问题」。填写说明后，点击「提 GitHub Issue」或「导出诊断包」。	1. Tap "Start recording"\n2. Reproduce the issue\n3. Return here and tap "Finish and describe". Fill in the details, then tap "Open GitHub Issue" or "Export diagnostics".
 省电模式已停用系统模糊效果。退出省电模式后将恢复原有强度。	Battery saver disables blur across the system. Your blur strength will be restored when it ends.
 开发者选项中的「停用窗口级模糊」已开启。关闭该选项后将恢复原有强度。	Turn off Disable window-level blurs in Developer options to restore the saved blur strength.
 系统暂时停用模糊效果，或此设备不支持该效果。恢复后将自动应用原有强度。	Blur is temporarily unavailable or unsupported on this device. The saved strength will apply when available.
@@ -5192,7 +5192,7 @@ TLS 握手失败	TLS handshake failed
 提示设置	Notification settings
 公开问题追踪	Public issue tracker
 查看已知问题与修复进度，或直接在 GitHub 提交反馈	Browse known issues and fix progress, or open a new issue on GitHub
-1. 点击「开始记录」\n2. 重现问题\n3. 返回此页，点击「结束，填写问题」。填写说明后，点击「提 GitHub Issue」或「分享」。	1. Tap "Start recording"\n2. Reproduce the issue\n3. Return here and tap "Finish and describe". Fill in the details, then tap "Open GitHub Issue" or "Share".
+1. 点击「开始记录」\n2. 重现问题\n3. 返回此页，点击「结束，填写问题」。填写说明后，点击「提 GitHub Issue」或「导出诊断包」。	1. Tap "Start recording"\n2. Reproduce the issue\n3. Return here and tap "Finish and describe". Fill in the details, then tap "Open GitHub Issue" or "Export diagnostics".
 提 GitHub Issue	Open GitHub Issue
 完整诊断日志已复制到剪贴板，可在 GitHub Issue 中粘贴	Full diagnostic log copied to clipboard; paste it into the GitHub Issue
 本地存储	Local storage
