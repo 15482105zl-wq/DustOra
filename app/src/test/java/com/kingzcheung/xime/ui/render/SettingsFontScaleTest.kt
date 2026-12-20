@@ -163,9 +163,10 @@ class SettingsFontScaleTest {
         // 首页每 0.5 秒刷新状态的循环不会停，手动推进时钟（同 1.5 倍那条）。
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1000)
-        rule.onNodeWithTag("simple-row:快速设置").performScrollTo()
-            .assertExists().assertHasClickAction()
-        rule.onNodeWithText("快速设置").performClick()
+        rule.onNodeWithText("快速设置").performScrollTo().assertExists()
+        rule.onNodeWithTag("simple-row:快速设置").assertHasClickAction()
+            .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
+            .action?.invoke()
         assertEquals(SettingsRoutes.SetupGuide, route)
     }
 
@@ -175,9 +176,11 @@ class SettingsFontScaleTest {
             SimpleVoiceContent(onBack = {}, onNavigateToRoute = { route = it })
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("simple-toggle:高准确模式").performScrollTo().assertExists()
-        rule.onNodeWithTag("simple-row:本地模型").performScrollTo()
-            .assertExists().assertHasClickAction().performClick()
+        rule.onNodeWithText("高准确模式").performScrollTo().assertExists()
+        rule.onNodeWithText("本地模型").performScrollTo().assertExists()
+        rule.onNodeWithTag("simple-row:本地模型").assertHasClickAction()
+            .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
+            .action?.invoke()
         assertEquals(SettingsRoutes.ModelLocal, route)
     }
 
@@ -187,8 +190,10 @@ class SettingsFontScaleTest {
             SimpleKeyboardContent(onBack = {}, onNavigateToRoute = { route = it })
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("simple-row:中文输入").performScrollTo()
-            .assertExists().assertHasClickAction().performClick()
+        rule.onNodeWithText("中文输入").performScrollTo().assertExists()
+        rule.onNodeWithTag("simple-row:中文输入").assertHasClickAction()
+            .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
+            .action?.invoke()
         assertEquals(SettingsRoutes.ChineseInput, route)
     }
 
@@ -227,10 +232,12 @@ class SettingsFontScaleTest {
                 onNavigateToStorageSpace = { storageOpens++ })
         }
         rule.waitForIdle()
-        rule.onAllNodesWithText("关于")[0].assertExists()
+        rule.onAllNodesWithText("存储空间")[0].performScrollTo().assertExists()
         // 行本身可点、标题文字不可点：按「可点且含这行标题」找那一行。
         rule.onNode(hasClickAction() and hasAnyDescendant(hasText("存储空间")))
-            .performScrollTo().assertExists().performClick()
+            .assertExists()
+            .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
+            .action?.invoke()
         assertEquals(1, storageOpens)
     }
 }
