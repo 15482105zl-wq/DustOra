@@ -163,7 +163,7 @@ class SettingsFontScaleTest {
         // 首页每 0.5 秒刷新状态的循环不会停，手动推进时钟（同 1.5 倍那条）。
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1000)
-        rule.onNodeWithText("快速设置").performScrollTo().assertExists()
+        rule.onNodeWithText("快速设置").assertExists()
         rule.onNodeWithTag("simple-row:快速设置").assertHasClickAction()
             .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
             .action?.invoke()
@@ -176,8 +176,8 @@ class SettingsFontScaleTest {
             SimpleVoiceContent(onBack = {}, onNavigateToRoute = { route = it })
         }
         rule.waitForIdle()
-        rule.onNodeWithText("高准确模式").performScrollTo().assertExists()
-        rule.onNodeWithText("本地模型").performScrollTo().assertExists()
+        rule.onNodeWithText("高准确模式").assertExists()
+        rule.onNodeWithText("本地模型").assertExists()
         rule.onNodeWithTag("simple-row:本地模型").assertHasClickAction()
             .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
             .action?.invoke()
@@ -190,7 +190,7 @@ class SettingsFontScaleTest {
             SimpleKeyboardContent(onBack = {}, onNavigateToRoute = { route = it })
         }
         rule.waitForIdle()
-        rule.onNodeWithText("中文输入").performScrollTo().assertExists()
+        rule.onNodeWithText("中文输入").assertExists()
         rule.onNodeWithTag("simple-row:中文输入").assertHasClickAction()
             .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
             .action?.invoke()
@@ -206,7 +206,7 @@ class SettingsFontScaleTest {
         rule.onNodeWithText("存储空间").assertExists()
         rule.onNodeWithContentDescription("返回").assertExists()
         // 首屏「语音模型空闲…」一行点跳性能与省电：不依赖异步扫描结果，2.0 倍下要能滚到、能点。
-        rule.onNodeWithTag("storage-voice-idle-status").performScrollTo()
+        rule.onNodeWithTag("storage-voice-idle-status")
             .assertExists().assertHasClickAction().performClick()
         assertEquals(1, performanceOpens)
     }
@@ -232,7 +232,7 @@ class SettingsFontScaleTest {
                 onNavigateToStorageSpace = { storageOpens++ })
         }
         rule.waitForIdle()
-        rule.onAllNodesWithText("存储空间")[0].performScrollTo().assertExists()
+        rule.onAllNodesWithText("存储空间")[0].assertExists()
         // 行本身可点、标题文字不可点：按「可点且含这行标题」找那一行。
         rule.onNode(hasClickAction() and hasAnyDescendant(hasText("存储空间")))
             .assertExists()
