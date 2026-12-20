@@ -12,7 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.and
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
@@ -20,11 +20,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.or
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
@@ -65,6 +63,12 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class, qualifiers = "zh-rCN-w880dp-h2600dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+private infix fun SemanticsMatcher.and(other: SemanticsMatcher): SemanticsMatcher =
+    SemanticsMatcher("($description) and (${other.description})") { matches(it) && other.matches(it) }
+
+private infix fun SemanticsMatcher.or(other: SemanticsMatcher): SemanticsMatcher =
+    SemanticsMatcher("($description) or (${other.description})") { matches(it) || other.matches(it) }
+
 class SettingsFontScaleTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
@@ -134,8 +138,8 @@ class SettingsFontScaleTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithText("词库、智能联想、备份恢复、网盘同步").assertIsDisplayed()
-        rule.onNodeWithText("AI 改写、翻译、插件、性能与省电、界面语言、关于").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("词库、智能联想在键盘页更多设置").assertIsDisplayed()
+        rule.onNodeWithText("AI 改写、翻译、全部插件").performScrollTo().assertIsDisplayed()
     }
 
     /** 最大字体 2.0：400dp 宽（普通手机）下渲染一页。 */

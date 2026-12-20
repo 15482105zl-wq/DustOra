@@ -87,7 +87,7 @@ class SettingsConsolidationTest {
     @Test fun homeEntriesInOrderAndNoDuplicateRecommendationEntries() {
         val main = java.io.File(
             "src/main/java/com/kingzcheung/xime/ui/settings/SettingsMainScreen.kt").readText()
-        val rows = Regex("SimpleRow\(\"([^\"]+)\"").findAll(main).map { it.groupValues[1] }.toList()
+        val rows = Regex("SimpleRow\\(" + '"' + "([^" + '"' + "]+)" + '"').findAll(main).map { it.groupValues[1] }.toList()
         assertEquals(
             listOf("快速设置", "语音", "键盘", "皮肤", "剪贴板", "备份与同步", "扩展管理",
                 "性能与省电", "版本更新", "官方网站"),
