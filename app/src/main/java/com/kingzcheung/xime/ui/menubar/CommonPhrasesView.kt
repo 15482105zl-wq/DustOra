@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -370,71 +373,87 @@ internal fun CommonPhrasesView(
                 }
             }
             if (confirmingDeleteSelected) {
-                val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
-                Box(
-                    Modifier.fillMaxSize().background(cardColors.scrim)
-                        .clickable { confirmingDeleteSelected = false }
-                        .testTag("phrases-manage-delete-confirm"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(16.dp))
-                            .background(cardColors.card)
-                            .clickable(interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
-                                indication = null) {}
-                            .padding(16.dp),
-                    ) {
-                        Text("删除所选 ${selectedShown.size} 条常用语？", fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium, color = cardColors.text)
-                        Spacer(Modifier.size(12.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(
-                                onClick = { confirmingDeleteSelected = false },
-                                colors = ButtonDefaults.textButtonColors(contentColor = cardColors.text),
-                            ) { Text("取消") }
-                            TextButton(onClick = {
-                                store.deleteAll(selectedShown)
-                                selected = emptySet()
-                                confirmingDeleteSelected = false
-                                onManaging(false)
-                            }) { Text("删除", color = colors.error) }
-                        }
-                    }
-                }
+                PhraseDeleteConfirm(
+                    title = "删除所选 ${selectedShown.size} 条常用语？",
+                    message = null,
+                    tag = "phrases-manage-delete-confirm",
+                    onCancel = { confirmingDeleteSelected = false },
+                    onConfirm = {
+                        store.deleteAll(selectedShown)
+                        selected = emptySet()
+                        confirmingDeleteSelected = false
+                        onManaging(false)
+                    },
+                )
             }
             confirmingDelete?.let { phrase ->
-                val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
-                Box(
-                    Modifier.fillMaxSize().background(cardColors.scrim)
-                        .clickable { confirmingDelete = null }
-                        .testTag("phrase-delete-confirm"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(16.dp))
-                            .background(cardColors.card)
-                            .clickable(interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
-                                indication = null) {}
-                            .padding(16.dp),
-                    ) {
-                        Text("删除这条常用语？", fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                            color = cardColors.text)
-                        Spacer(Modifier.size(8.dp))
-                        Text(phrase.text, fontSize = 14.sp, color = cardColors.text.copy(alpha = .75f),
-                            maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.size(12.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(
-                                onClick = { confirmingDelete = null },
-                                colors = ButtonDefaults.textButtonColors(contentColor = cardColors.text),
-                            ) { Text("取消") }
-                            TextButton(onClick = {
-                                store.delete(phrase.id)
-                                confirmingDelete = null
-                            }) { Text("删除", color = colors.error) }
-                        }
-                    }
+                PhraseDeleteConfirm(
+                    title = "删除这条常用语？",
+                    message = phrase.text,
+                    tag = "phrase-delete-confirm",
+                    onCancel = { confirmingDelete = null },
+                    onConfirm = {
+                        store.delete(phrase.id)
+                        confirmingDelete = null
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 删除常用语确认卡：卡高不超过面板可用高减边距，标题/内容区可滚，
+ * 取消/删除按钮固定在卡底完整可见可点，最大字体下也不出屏。
+ */
+@Composable
+private fun PhraseDeleteConfirm(
+    title: String,
+    message: String?,
+    tag: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val cardColors = com.kingzcheung.xime.ui.keyboard.keyboardCardColors()
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(cardColors.scrim)
+            .clickable { onCancel() }
+            .testTag(tag)
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.widthIn(max = 360.dp).fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .clip(RoundedCornerShape(16.dp))
+                .background(cardColors.card)
+                .clickable(interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
+                    indication = null) {}
+                .padding(16.dp),
+        ) {
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            ) {
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                    color = cardColors.text)
+                if (message != null) {
+                    Spacer(Modifier.size(8.dp))
+                    Text(message, fontSize = 14.sp, color = cardColors.text.copy(alpha = .75f),
+                        maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
+            }
+            Spacer(Modifier.size(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("$tag-cancel"),
+                    colors = ButtonDefaults.textButtonColors(contentColor = cardColors.text),
+                ) { Text("取消", maxLines = 1) }
+                TextButton(
+                    onClick = onConfirm,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("$tag-confirm"),
+                ) { Text("删除", color = colors.error, maxLines = 1) }
             }
         }
     }
