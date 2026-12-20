@@ -38,15 +38,19 @@ internal object SpeechModelSelection {
     }
 
     /**
-     * 整句定稿 really changes one language's dictation: Chinese only, with a streaming preview + SenseVoice
-     * correction, or SenseVoice alone. Paraformer / Zipformer alone and other languages ignore the switch.
+     * 整句定稿 really changes one language's dictation: Chinese only. 没 SenseVoice 也能整句定稿
+     * （2.0.27 打通 X-ASR）：流式预览（Paraformer/Zipformer）后接 X-ASR、X-ASR 单独整句、
+     * SenseVoice 单独、流式+SenseVoice 都算；真正用哪个定稿由 finalizer 决定，没下载定稿
+     * 模型时引擎照旧只出预览/初稿，显示与实际一致。其他语言不走这条。
      */
     fun wholeSentenceApplies(mode: String, chinese: Boolean): Boolean =
-        chinese && (hasCorrection(mode) || primary(mode) == SpeechModelCatalog.SENSEVOICE)
+        chinese && (hasCorrection(mode) || primary(mode) in setOf(
+            SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.PARAFORMER,
+            SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.XASR))
 
     /**
-     * Where 整句定稿 applies (after a streaming preview with SenseVoice correction, and for SenseVoice alone), X-ASR
-     * writes the final Chinese text when it is downloaded AND chosen (see [wholeFinalizer]).
+     * Where 整句定稿 applies（流式预览后、SenseVoice 单独、X-ASR 单独都算，不要求先有 SenseVoice），
+     * X-ASR writes the final Chinese text when it is downloaded AND chosen (see [wholeFinalizer]).
      * 2026-10-30 same-path test, 83 read clips: X-ASR whole 5.6 % CER, SenseVoice whole 8.1 %, 豆包 5.7 %;
      * but in the user's own dictation on the tablet (2026-11-22) X-ASR was clearly worse than SenseVoice.
      */
@@ -79,6 +83,7 @@ internal object SpeechModelSelection {
         wholeFinalizer: String = DEFAULT_WHOLE_FINALIZER): Pipeline {
         val primary = primary(mode)
         val finalizer = when {
+            primary == SpeechModelCatalog.XASR -> SpeechModelCatalog.XASR
             xasrReady && wholeFinalizer == SpeechModelCatalog.XASR && xasrFinalizes(mode, chinese, wholeSentenceOn) -> SpeechModelCatalog.XASR
             !hasCorrection(mode) -> primary
             else -> SpeechModelCatalog.SENSEVOICE
@@ -87,12 +92,22 @@ internal object SpeechModelSelection {
         return Pipeline(primary.takeIf { streaming }, finalizer, wholeSentenceOn && wholeSentenceApplies(mode, chinese))
     }
 
+    /** 听写手动能选的组合（调度表写法）；中文含 X-ASR 单独与 Paraformer→X-ASR（没 SenseVoice 也能整句定稿）。 */
+    fun dictationChoices(languageId: String): List<String> = when (languageId) {
+        "zh" -> listOf("paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:xasr", ":xasr",
+            "paraformer:", "zipformer:sensevoice", "zipformer:", ":sensevoice")
+        "en" -> listOf("paraformer:sensevoice", "paraformer:", ":sensevoice")
+        "ja" -> listOf("zipformer-ja-fp32:", "zipformer-ja-int8:", ":sensevoice")
+        else -> emptyList()
+    }
+
     fun displayName(model: String): String? = when (model) {
         SpeechModelCatalog.ZIPFORMER -> "Zipformer · 中文"
         SpeechModelCatalog.ZIPFORMER_JA -> "Zipformer · 日语原版"
         SpeechModelCatalog.ZIPFORMER_JA_INT8 -> "Zipformer · 日语轻量"
         SpeechModelCatalog.PARAFORMER -> "Paraformer · 中英"
         SpeechModelCatalog.SENSEVOICE -> "SenseVoice · 多语言"
+        SpeechModelCatalog.XASR -> "X-ASR · 中英说完后再认一遍"
         else -> null
     }
 }

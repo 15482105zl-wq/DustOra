@@ -12,6 +12,8 @@ object SpeechLanguages {
         SpeechModelCatalog.ZIPFORMER_JA, SpeechModelCatalog.ZIPFORMER_JA_INT8 -> language == InputLanguage.JAPANESE
         SpeechModelCatalog.PARAFORMER -> language in setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH)
         SpeechModelCatalog.SENSEVOICE -> language in InputLanguage.speech
+        // X-ASR 中英整句定稿带标点：中文单独能用，英文整句也认（定稿开关只管中文，英文照常出字）。
+        SpeechModelCatalog.XASR -> language in setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH)
         else -> false
     }
 

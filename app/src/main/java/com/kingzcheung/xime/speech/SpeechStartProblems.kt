@@ -11,9 +11,10 @@ internal object SpeechStartProblems {
 
     fun opensSettings(message: String): Boolean = message.trimEnd().endsWith(OPEN_SETTINGS)
 
-    /** 选的模型没下载或没下载完（含两遍识别缺第二个模型）。 */
-    fun modelMissing(languageName: String?): String =
-        "${languageName.orEmpty()}语音模型还没下载（或没下载完），下载好才能说话。$OPEN_SETTINGS"
+    /** 选的模型没下载或没下载完（含两遍识别缺第二个模型）；[hint] 说清缺哪个、推荐下哪个。 */
+    fun modelMissing(languageName: String?, hint: String? = null): String =
+        "${languageName.orEmpty()}语音模型还没下载（或没下载完），下载好才能说话。" +
+            (hint?.takeIf { it.isNotBlank() }?.let { "$it。" } ?: "") + OPEN_SETTINGS
 
     /** 选的模型不认当前语言。 */
     fun languageUnsupported(languageName: String): String =

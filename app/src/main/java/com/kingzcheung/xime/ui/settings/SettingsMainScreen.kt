@@ -293,7 +293,7 @@ fun SettingsMainContent(
                         onNavigateToRoute(SettingsRoutes.BackupSync)
                     }
                     SimpleDivider()
-                    SimpleRow("扩展管理", subtitle = "AI 改写、翻译、全部插件", anchor = "扩展管理") {
+                    SimpleRow("扩展管理", subtitle = "扩展、全部插件和已装插件的设置", anchor = "扩展管理") {
                         onNavigateToRoute(SettingsRoutes.Extensions)
                     }
                     SimpleDivider()

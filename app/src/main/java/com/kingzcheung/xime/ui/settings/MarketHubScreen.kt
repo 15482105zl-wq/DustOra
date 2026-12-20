@@ -569,7 +569,7 @@ private fun ModelsMarketTab(
                                 iconContentColor = iconContent,
                                 title = item.model.name,
                                 subtitle = if (item.unknownFiles.isNotEmpty()) unknownFileNote(item.unknownFiles)
-                                    else item.model.description.ifEmpty { item.model.id },
+                                    else modelIntro(item.model),
                                 metaLine = buildString {
                                     append(modelCategoryLabel(item.model.category))
                                     val sizeLabel = if (item.isDownloaded && item.diskSize > 0) {

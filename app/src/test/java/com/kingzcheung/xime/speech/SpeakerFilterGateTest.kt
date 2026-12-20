@@ -6,8 +6,8 @@ import org.junit.Test
 import kotlin.math.sqrt
 
 /**
- * 过滤旁人声音声纹门：认人期音频整块原样下送只留拷贝帧、认人不可信立刻直通、
- * 电平快速通道（低 >12 dB 判拦 / ±4 dB 放行，不等声纹）、0.5 秒滑动窗声纹判定
+ * 过滤旁人声音声纹门：认人期音频整块原样下送只留拷贝帧、认人不可信每 0.25 秒重试最多等 3 秒、
+ * 电平快速通道（低 >15 dB 判拦 / ±4 dB 放行，不等声纹）、0.5 秒滑动窗声纹判定
  * + 电平辅助、连续拒绝自恢复（电平快速静音同样计入）、预热加载不计入判定超时、
  * 提取异步超时放行。最高原则：失败/不确定一律放行不丢字。
  * 假声纹：正幅是「本人」[1,0]，负幅是「旁人」[0,1]。本人电平为幅度 0.2
@@ -243,23 +243,82 @@ class SpeakerFilterGateTest {
             logs.last())
     }
 
-    @Test fun `constant movie level bypasses at once without waiting two seconds`() {
+    @Test fun `constant movie level waits three seconds of retries before bypass`() {
         var notices = 0
         val failures = mutableListOf<String>()
         val logs = mutableListOf<String>()
         val gate = gate(onNotice = { notices++ }, onFailed = { failures.add(it) },
             logLine = { logs.add(it) })
-        // 电影声恒定电平：人声攒够 0.75 秒时最响窗口比中位高不到 8 dB，
-        // 立刻本次直通，不再攒到 2 秒；两截输入都整块原样下送。
-        assertEquals(8_000, gate.accept(other(8_000, amplitude = 0.05f)).total())
-        assertEquals(8_000, gate.accept(other(8_000, amplitude = 0.05f)).total())
+        // 电影声恒定电平：最响窗口比中位高不到 8 dB，不马上直通——认人期音频
+        // 已原样下送，每 0.25 秒重试一次可信度，等满 3 秒仍不可信才直通。
+        assertEquals(16_000, gate.accept(other(16_000, amplitude = 0.05f)).total())
+        assertTrue(failures.isEmpty())
+        assertEquals(0, notices)
+        assertEquals(48_000, gate.accept(other(48_000, amplitude = 0.05f)).total())
         assertEquals(1, notices)
         assertEquals(listOf("untrusted_enroll"), failures)
+        // 每次重试一行只记数字：窗口/中位/差值/是否可信/已等毫秒/人声占比。
+        val tries = logs.filter { it.startsWith("speaker_filter_enroll_try ") }
+        assertTrue(tries.size >= 10)
+        assertTrue(tries.all { it.contains("credible=0") && it.contains("gap_db=0.0") })
+        assertTrue(tries.first().contains("waited_ms=0"))
+        assertTrue(tries.last().substringAfter("waited_ms=").substringBefore(' ').toLong() >= 3_000)
         assertTrue(gate.accept(own(8_000)).anyNonZero())
         assertTrue(gate.flush().isEmpty())
         assertEquals(
             "speaker_filter_summary recognized=0 passed=0 blocked=0 blocked_self_suspect=0 fail_reason=untrusted_enroll",
             logs.last())
+    }
+
+    @Test fun `enrollment retry succeeds when the near speaker starts later`() {
+        var recognized = 0
+        val failures = mutableListOf<String>()
+        val logs = mutableListOf<String>()
+        val gate = gate(onFailed = { failures.add(it) }, onRecognized = { recognized++ },
+            logLine = { logs.add(it) })
+        // 先只有恒定电影声（不可信、开始等），1 秒后本人凑近说话：重试时最响
+        // 窗口是本人、比中位高够 8 dB 且人声占比够一半，认人成功不直通。
+        gate.accept(other(16_000, amplitude = 0.05f))
+        gate.accept(other(16_000, amplitude = 0.05f))
+        assertEquals(0, recognized)
+        gate.accept(own(16_000, amplitude = 0.4f))
+        assertEquals(1, recognized)
+        assertTrue(failures.isEmpty())
+        val tries = logs.filter { it.startsWith("speaker_filter_enroll_try ") }
+        assertTrue(tries.any { it.contains("credible=0") })
+        assertTrue(tries.last().contains("credible=1"))
+        assertTrue(tries.last().substringAfter("waited_ms=").substringBefore(' ').toLong() > 0)
+        // 认人成功一行：本人电平（人声帧中位数）与窗口人声占比，只记数字。
+        assertTrue(logs.any { it.startsWith("speaker_filter_enrolled self_db=") && it.contains("voiced_ratio=") })
+    }
+
+    @Test fun `self level is the median voiced frame level not the loudest window`() {
+        val logs = mutableListOf<String>()
+        val gate = gate(logLine = { logs.add(it) })
+        gate.accept(silence(24_000))
+        // 本人帧电平一半 -8 dB（幅度 0.4）、一半 -20 dB（幅度 0.1）交替：
+        // 人声帧中位数是 -8.0，最响窗口能量电平约 -10.7，日志应记中位数。
+        repeat(20) {
+            gate.accept(own(320, amplitude = 0.4f))
+            gate.accept(own(320, amplitude = 0.1f))
+        }
+        assertTrue(logs.any { it == "speaker_filter_enrolled self_db=-8.0 voiced_ratio=1.00" })
+    }
+
+    @Test fun `level fast block threshold is fifteen db`() {
+        var embeds = 0
+        val logs = mutableListOf<String>()
+        val gate = gate(embed = { embeds++; signEmbed(it) }, logLine = { logs.add(it) })
+        gate.enrollOwn() // 本人幅度 0.2，约 -14 dB
+        assertEquals(1, embeds)
+        // 幅度 0.045 约 -27 dB，低约 13 dB：不到 15 dB 门限，走声纹判定不快速静音。
+        gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.045f))
+        assertEquals(2, embeds)
+        assertTrue(logs.none { it.contains("decision=block_level_fast") })
+        // 幅度 0.03 约 -30.5 dB，低约 16.5 dB：快速判拦，不提交声纹。
+        gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.03f))
+        assertEquals(2, embeds)
+        assertTrue(logs.any { it.contains("decision=block_level_fast") })
     }
 
     @Test fun `embed failure falls back to original audio, notifies, stays off`() {

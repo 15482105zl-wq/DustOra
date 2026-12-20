@@ -19,6 +19,8 @@ class AsrModelManager(private val context: Context) {
 
     companion object {
         private const val KEY_CHOICE = "choice_"
+        internal val XASR_FILES = listOf("encoder-epoch-99-avg-1.int8.onnx", "decoder-epoch-99-avg-1.onnx",
+            "joiner-epoch-99-avg-1.int8.onnx", "tokens.txt")
         internal const val QWEN_ON = "qwen3"
         internal const val QWEN_OFF = "off"
 
@@ -50,7 +52,7 @@ class AsrModelManager(private val context: Context) {
                 language = when (info.id) {
                     SpeechModelCatalog.ZIPFORMER_JA, SpeechModelCatalog.ZIPFORMER_JA_INT8 -> "ja"
                     SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.QWEN3_ASR_06B -> "auto"
-                    SpeechModelCatalog.PARAFORMER -> "zh-en"
+                    SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.XASR -> "zh-en"
                     else -> "zh"
                 },
                 size = version?.size ?: info.size,
@@ -59,13 +61,18 @@ class AsrModelManager(private val context: Context) {
                     SpeechModelCatalog.ZIPFORMER_JA, SpeechModelCatalog.ZIPFORMER_JA_INT8 -> "offline-transducer"
                     SpeechModelCatalog.PARAFORMER -> "paraformer"
                     SpeechModelCatalog.SENSEVOICE -> "sensevoice"
+                    SpeechModelCatalog.XASR -> "xasr"
                     SpeechModelCatalog.QWEN3_ASR_06B -> "qwen3-asr"
                     else -> "transducer"
                 },
                 files = fileNames,
-                encoderFile = if (japanese) "encoder-epoch-99-avg-1$japaneseSuffix" else "encoder.int8.onnx",
-                decoderFile = if (japanese) "decoder-epoch-99-avg-1$japaneseSuffix" else if (info.id == SpeechModelCatalog.PARAFORMER) "decoder.int8.onnx" else "decoder.onnx",
-                joinerFile = if (japanese) "joiner-epoch-99-avg-1$japaneseSuffix" else "joiner.int8.onnx"
+                encoderFile = if (japanese) "encoder-epoch-99-avg-1$japaneseSuffix"
+                    else if (info.id == SpeechModelCatalog.XASR) "encoder-epoch-99-avg-1.int8.onnx" else "encoder.int8.onnx",
+                decoderFile = if (japanese) "decoder-epoch-99-avg-1$japaneseSuffix"
+                    else if (info.id == SpeechModelCatalog.XASR) "decoder-epoch-99-avg-1.onnx"
+                    else if (info.id == SpeechModelCatalog.PARAFORMER) "decoder.int8.onnx" else "decoder.onnx",
+                joinerFile = if (japanese) "joiner-epoch-99-avg-1$japaneseSuffix"
+                    else if (info.id == SpeechModelCatalog.XASR) "joiner-epoch-99-avg-1.int8.onnx" else "joiner.int8.onnx"
             )
         }
     }
@@ -103,7 +110,9 @@ class AsrModelManager(private val context: Context) {
         val finalizerDir: File? = null,
     ) {
         val ready: Boolean get() = (first == null || firstDir != null && first.files.isNotEmpty() && first.files.all { File(firstDir, it).let { f -> f.isFile && f.length() > 0 } }) &&
-            (secondDir == null || listOf("model.int8.onnx", "tokens.txt").all { File(secondDir, it).let { f -> f.isFile && f.length() > 0 } })
+            (secondDir == null || listOf("model.int8.onnx", "tokens.txt").all { File(secondDir, it).let { f -> f.isFile && f.length() > 0 } }) &&
+            // X-ASR 单独整句时它就是唯一的模型：文件不在不算就绪，开始说话会提示下载。
+            (finalizerDir == null || XASR_FILES.all { File(finalizerDir, it).let { f -> f.isFile && f.length() > 0 } })
         val key: String get() = listOfNotNull(firstDir, secondDir, finalizerDir).joinToString(prefix = "$mode:$recognitionLanguage:") { dir ->
             dir.absolutePath + ":" + dir.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }
                 .joinToString { "${it.name}:${it.length()}:${it.lastModified()}" }
@@ -139,8 +148,12 @@ class AsrModelManager(private val context: Context) {
         if (firstId != null) return Selection(mode,
             getAsrModels().first { it.id == firstId }, dir(firstId), dir(SpeechModelCatalog.SENSEVOICE), languageId)
         val info = getAsrModels().firstOrNull { it.id == mode } ?: error("不支持的语音模型：$mode")
-        return if (info.modelType == "sensevoice") Selection(mode, null, null, dir(mode), languageId)
-        else Selection(mode, info, dir(mode), null, languageId)
+        return when (info.modelType) {
+            "sensevoice" -> Selection(mode, null, null, dir(mode), languageId)
+            // X-ASR 单独整句定稿（没 SenseVoice 也能用，带标点）：它就是定稿模型本身。
+            "xasr" -> Selection(mode, null, null, null, languageId, finalizerDir = dir(mode))
+            else -> Selection(mode, info, dir(mode), null, languageId)
+        }
     }
 
     /** X-ASR for 整句定稿, when chosen ([finalizer]) and fully downloaded; when it applies is [SpeechModelSelection.xasrFinalizes]. */
@@ -165,6 +178,9 @@ class AsrModelManager(private val context: Context) {
     }
 
     fun qwen3Dir(): File? = if (isQwen3Ready()) ModelStorage.getModelDir(context, SpeechModelCatalog.QWEN3_ASR_06B) else null
+
+    /** X-ASR 目录（字幕纠错、录音转文字初稿没 SenseVoice 时用它）；没下载完整为 null。 */
+    fun xasrDir(): File? = if (isXasrReady()) ModelStorage.getModelDir(context, SpeechModelCatalog.XASR) else null
 
     fun senseVoiceDir(): File? {
         ModelStorage.migrateLegacyForModel(context, SpeechModelCatalog.SENSEVOICE)
@@ -194,7 +210,17 @@ class AsrModelManager(private val context: Context) {
             val installed = SpeechLanguages.japaneseModels.firstOrNull { it != mode && selection(it, language).ready }
             if (installed != null) error("选中的日语模型未下载完整，可切换到已安装的${SpeechModelSelection.displayName(installed)}。${SpeechStartProblems.OPEN_SETTINGS}")
         }
-        error(SpeechStartProblems.modelMissing(language.displayName))
+        error(SpeechStartProblems.modelMissing(language.displayName, missingModelHint(language)))
+    }
+
+    /** 缺哪个模型就说哪个：日语下日语轻量、韩语/粤语下 SenseVoice、中文推荐先下哪个。 */
+    internal fun missingModelHint(language: InputLanguage): String = when (language) {
+        InputLanguage.JAPANESE -> "请下载「Zipformer · 日语轻量」（约 153 MB），谁用日语谁下载"
+        InputLanguage.KOREAN -> "请下载「SenseVoice · 多语言」（约 228 MB），韩语靠它识别"
+        InputLanguage.CHINESE -> if (SettingsPreferences.getVoiceDialect(context) == "yue")
+            "粤语请下载「SenseVoice · 多语言」（约 228 MB）"
+            else "推荐先下载「X-ASR · 中英说完后再认一遍」（约 136 MB，带标点），或「SenseVoice · 多语言」（约 228 MB）"
+        else -> "请下载「SenseVoice · 多语言」（约 228 MB）"
     }
 
     private val preferences get() = context.getSharedPreferences("asr_model", Context.MODE_PRIVATE)
@@ -227,12 +253,8 @@ class AsrModelManager(private val context: Context) {
     // 就照它用，不再按表改。没下载的模型开始说话时照常提示去下载。
 
     /** 听写这种语言能手动选的组合：只列这个版本接得上的（流式 X-ASR 没接）。 */
-    internal fun dictationChoices(language: InputLanguage): List<String> = when (language) {
-        InputLanguage.CHINESE -> listOf("paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:", "zipformer:sensevoice", "zipformer:", ":sensevoice")
-        InputLanguage.ENGLISH -> listOf("paraformer:sensevoice", "paraformer:", ":sensevoice")
-        InputLanguage.JAPANESE -> listOf("zipformer-ja-fp32:", "zipformer-ja-int8:", ":sensevoice")
-        else -> emptyList()
-    }
+    internal fun dictationChoices(language: InputLanguage): List<String> =
+        SpeechModelSelection.dictationChoices(language.id)
 
     private fun policyLanguage(language: InputLanguage) = when (language) {
         InputLanguage.CHINESE -> "zh"; InputLanguage.JAPANESE -> "ja"; InputLanguage.ENGLISH -> "en"; else -> language.id
@@ -298,11 +320,17 @@ class AsrModelManager(private val context: Context) {
         val (draft, steps) = SpeechPlanner.parseId(id)
         val sense = steps.firstOrNull() == "sensevoice"
         return when (draft) {
+            // Paraformer→X-ASR（没 SenseVoice）：预览用 Paraformer，定稿由 plannedFinalizer 给 X-ASR。
             "paraformer" -> if (sense) SpeechModelCatalog.TWO_PASS else SpeechModelCatalog.PARAFORMER
             "zipformer" -> if (sense) SpeechModelCatalog.ZIPFORMER_TWO_PASS else SpeechModelCatalog.ZIPFORMER
             "zipformer-ja-fp32" -> SpeechModelCatalog.ZIPFORMER_JA
             "zipformer-ja-int8" -> SpeechModelCatalog.ZIPFORMER_JA_INT8
-            null -> if (sense) SpeechModelCatalog.SENSEVOICE else null
+            // X-ASR 单独整句定稿带标点，没 SenseVoice 也能用。
+            null -> when {
+                sense -> SpeechModelCatalog.SENSEVOICE
+                steps.firstOrNull() == "xasr" -> SpeechModelCatalog.XASR
+                else -> null
+            }
             else -> null
         }
     }
@@ -343,11 +371,18 @@ class AsrModelManager(private val context: Context) {
         val plan = plannedDictation(language) ?: return null
         val sense = runCatching { selection(SpeechModelCatalog.SENSEVOICE).ready }.getOrDefault(false)
         return when (plan.draft) {
-            "paraformer" -> if (sense) SpeechModelCatalog.TWO_PASS else SpeechModelCatalog.PARAFORMER
-            "zipformer" -> if (sense) SpeechModelCatalog.ZIPFORMER_TWO_PASS else SpeechModelCatalog.ZIPFORMER
+            // 计划最后一步是 X-ASR 且没 SenseVoice：预览照旧，定稿走 X-ASR（plannedFinalizer）。
+            "paraformer" -> if (sense && plan.steps.firstOrNull()?.model == "sensevoice")
+                SpeechModelCatalog.TWO_PASS else SpeechModelCatalog.PARAFORMER
+            "zipformer" -> if (sense && plan.steps.firstOrNull()?.model == "sensevoice")
+                SpeechModelCatalog.ZIPFORMER_TWO_PASS else SpeechModelCatalog.ZIPFORMER
             "zipformer-ja-fp32" -> SpeechModelCatalog.ZIPFORMER_JA
             "zipformer-ja-int8" -> SpeechModelCatalog.ZIPFORMER_JA_INT8
-            null -> if (sense) SpeechModelCatalog.SENSEVOICE else null
+            null -> when {
+                plan.finalModel == "xasr" -> SpeechModelCatalog.XASR
+                sense -> SpeechModelCatalog.SENSEVOICE
+                else -> null
+            }
             else -> null   // 调度表里有、这个版本还没接的流式模型（流式 X-ASR）：照旧
         }
     }

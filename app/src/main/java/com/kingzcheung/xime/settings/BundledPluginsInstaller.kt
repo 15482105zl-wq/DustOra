@@ -10,7 +10,7 @@ import com.kingzcheung.xime.plugin.core.runtime.PluginManager
  * 经 [XimeIndexSource.installMarketPlugin] 装上并启用，不联网。
  * 预装 caption、contacts、translate（tool 类，装完自动启用；
  * contacts 例外：只安装不自动启用，打开时要走通讯录权限流程，见 ContactsPluginPermission）；
- * cyime-windows-sync 已走内置自动安装通道，不在这里重复装。
+ * Windows 剪贴板同步 2.0.27 起不再内置预装（已装保留），不在这里装。
  * 不含 japanese（会留半复活尾巴，见插件预装机制调查 §3），不含 ai-reply（已删）。
  * 不含 ai-rewrite（2026-12-13 起不再预装，也不随包；插件市场里仍可手动安装，
  * 已经装了的用户不受影响、不自动卸载）。

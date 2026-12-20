@@ -32,6 +32,7 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OnlineParaformerModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
@@ -500,7 +501,8 @@ class TranscribeEngineService : Service() {
         TranscribeStore.saveTask(this, started)
         if (missing.isNotEmpty()) {
             val senseDir = manager.senseVoiceDir()
-            val sense = senseDir?.let(::createSenseVoice)
+            val xasrDir = if (senseDir == null) manager.xasrDir() else null
+            val sense = senseDir?.let(::createSenseVoice) ?: xasrDir?.let(::createXasr)
             try {
                 for (chunk in missing) {
                     if (ctl.cancel.get()) return
@@ -512,7 +514,11 @@ class TranscribeEngineService : Service() {
                         text = text,
                         draftText = text,
                         stage = SegmentStage.DRAFT,
-                        modelBadge = if (sense != null) "SenseVoice" else "等待精修",
+                        modelBadge = when {
+                            senseDir != null -> "SenseVoice"
+                            xasrDir != null -> "X-ASR"
+                            else -> "等待精修"
+                        },
                     )
                     val latest = TranscribeStore.loadTask(this, task.id) ?: return
                     TranscribeStore.saveTask(
@@ -557,9 +563,11 @@ class TranscribeEngineService : Service() {
         val taskId = ctl.taskId
         val manager = AsrModelManager(this)
         val senseDir = manager.senseVoiceDir()
+        val xasrDir = if (senseDir == null) manager.xasrDir() else null
         val qwenDir = manager.qwen3Dir()
-        require(senseDir != null || qwenDir != null) {
-            "请先在「语音转文本」中下载 SenseVoice 或 Qwen3-ASR 0.6B 模型"
+        require(senseDir != null || xasrDir != null || qwenDir != null) {
+            "还缺初稿模型：推荐下载 X-ASR（约 136 MB，中英带标点），或 SenseVoice（约 228 MB，中英日粤韩）；" +
+                "在录音转文字页点「下载」，下完就能用"
         }
 
         val wavFile = TranscribeStore.audioFile(this, taskId)
@@ -596,16 +604,18 @@ class TranscribeEngineService : Service() {
         )
         task = task.copy(
             durationMs = decoded.durationMs,
-            phase = if (senseDir != null) TaskPhase.DRAFTING else TaskPhase.REFINING,
+            phase = if (senseDir != null || xasrDir != null) TaskPhase.DRAFTING else TaskPhase.REFINING,
             totalSegments = decoded.chunks.size,
             audioFileName = wavFile.name,
             updatedAt = System.currentTimeMillis(),
         )
         TranscribeStore.saveTask(this, task)
 
-        // 第一遍：SenseVoice 快速生成完整初稿（RTF ~0.04），跑完立刻释放，不与 Qwen3-ASR 同时占内存
-        if (senseDir != null) {
-            val senseRecognizer = createSenseVoice(senseDir)
+        // 第一遍：SenseVoice 快速生成完整初稿（RTF ~0.04），没它用 X-ASR 整句初稿带标点；
+        // 跑完立刻释放，不与 Qwen3-ASR 同时占内存
+        val draftDir = senseDir ?: xasrDir
+        if (draftDir != null) {
+            val senseRecognizer = if (senseDir != null) createSenseVoice(draftDir) else createXasr(draftDir)
             try {
                 for (chunk in decoded.chunks) {
                     if (ctl.cancel.get()) return
@@ -618,7 +628,7 @@ class TranscribeEngineService : Service() {
                         text = text,
                         draftText = text,
                         stage = SegmentStage.DRAFT,
-                        modelBadge = "SenseVoice",
+                        modelBadge = if (senseDir != null) "SenseVoice" else "X-ASR",
                     )
                     task = TranscribeStore.saveTaskPreservingEdits(
                         this,
@@ -673,9 +683,11 @@ class TranscribeEngineService : Service() {
         val manager = AsrModelManager(this)
         val paraDir = manager.paraformerDir()
         val senseDir = manager.senseVoiceDir()
+        val xasrDir = if (senseDir == null) manager.xasrDir() else null
         val qwenDir = manager.qwen3Dir()
-        require(paraDir != null || senseDir != null || qwenDir != null) {
-            "请先下载本地语音模型（Paraformer / SenseVoice / Qwen3-ASR）"
+        require(paraDir != null || senseDir != null || xasrDir != null || qwenDir != null) {
+            "还缺语音模型：推荐下载 X-ASR（约 136 MB，中英带标点），或 SenseVoice（约 228 MB，中英日粤韩）；" +
+                "在录音转文字页点「下载」，下完就能用"
         }
 
         val wavFile = TranscribeStore.audioFile(this, taskId)
@@ -687,7 +699,7 @@ class TranscribeEngineService : Service() {
         require(wavFile.isFile) { "录音文件未创建，请检查麦克风权限" }
 
         val online = paraDir?.let(::createParaformer)
-        val sense = senseDir?.let(::createSenseVoice)
+        val sense = senseDir?.let(::createSenseVoice) ?: xasrDir?.let(::createXasr)
         val secondGate = SecondPassGate.forContext(this)
         val recordedChunks = ArrayList<AudioChunk>()
         val committedSegments = ArrayList<TranscribeSegment>()
@@ -740,7 +752,11 @@ class TranscribeEngineService : Service() {
                             text = stage2Text,
                             draftText = stage2Text,
                             stage = SegmentStage.DRAFT,
-                            modelBadge = if (sense != null) "SenseVoice" else "Paraformer",
+                            modelBadge = when {
+                                senseDir != null -> "SenseVoice"
+                                xasrDir != null -> "X-ASR"
+                                else -> "Paraformer"
+                            },
                         )
                     }
                     utteranceSamples.clear()
@@ -1148,6 +1164,22 @@ class TranscribeEngineService : Service() {
                 tokens = File(dir, "tokens.txt").absolutePath,
                 numThreads = 2,
             ),
+        ),
+    )
+
+    /** X-ASR 初稿（没 SenseVoice 时）：中英整句带标点，136 MB，比 SenseVoice 小。 */
+    private fun createXasr(dir: File): OfflineRecognizer = OfflineRecognizer(
+        config = OfflineRecognizerConfig(
+            modelConfig = OfflineModelConfig(
+                transducer = OfflineTransducerModelConfig(
+                    encoder = File(dir, "encoder-epoch-99-avg-1.int8.onnx").absolutePath,
+                    decoder = File(dir, "decoder-epoch-99-avg-1.onnx").absolutePath,
+                    joiner = File(dir, "joiner-epoch-99-avg-1.int8.onnx").absolutePath,
+                ),
+                tokens = File(dir, "tokens.txt").absolutePath,
+                numThreads = 2,
+            ),
+            decodingMethod = "greedy_search",
         ),
     )
 

@@ -134,7 +134,7 @@ class SettingsFontScaleTest {
         }
         rule.waitForIdle()
         rule.onNodeWithText("词库、智能联想在键盘页更多设置").assertIsDisplayed()
-        rule.onNodeWithText("AI 改写、翻译、全部插件").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("扩展、全部插件和已装插件的设置").performScrollTo().assertIsDisplayed()
     }
 
     /** 最大字体 2.0：400dp 宽（普通手机）下渲染一页。 */
@@ -152,6 +152,68 @@ class SettingsFontScaleTest {
 
 
 
+
+    // 最大字体 2.0 四页（2.0.26 撤下：Robolectric 节点找不到；2.0.27 按 Cloud 建议
+    // 直接 setContent 渲染 + 关自动时钟推进 + 用 testTag 找行，不等空闲）。
+    @Test fun homeAtFontScale20() {
+        var route: String? = null
+        setContentAtFontScale20 {
+            SettingsMainContent(
+                onNavigateToSchema = {}, onNavigateToTheme = {}, onNavigateToKeyEffect = {},
+                onNavigateToLayoutDisplay = {}, onNavigateToDictionary = {}, onNavigateToPlugins = {},
+                onNavigateToSmartPrediction = {}, onNavigateToSpeechToText = {}, onNavigateToAbout = {},
+                onNavigateToRoute = { route = it },
+            )
+        }
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1000)
+        rule.onNodeWithTag("simple-row:快速设置", useUnmergedTree = true)
+            .assertExists().assertHasClickAction().performScrollTo().performClick()
+        assertEquals(SettingsRoutes.SetupGuide, route)
+    }
+
+    @Test fun voiceAtFontScale20() {
+        var route: String? = null
+        setContentAtFontScale20 {
+            SimpleVoiceContent(onBack = {}, onNavigateToRoute = { route = it })
+        }
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1000)
+        // 傻瓜三选项在语音页顶部，最大字体下也要在、能点。
+        rule.onNodeWithTag("voice-simple:RECOMMENDED", useUnmergedTree = true)
+            .assertExists().assertHasClickAction()
+        rule.onNodeWithText("高准确模式", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("simple-row:本地模型", useUnmergedTree = true)
+            .assertExists().assertHasClickAction().performScrollTo().performClick()
+        assertEquals(SettingsRoutes.ModelLocal, route)
+    }
+
+    @Test fun keyboardAtFontScale20() {
+        var route: String? = null
+        setContentAtFontScale20 {
+            SimpleKeyboardContent(onBack = {}, onNavigateToRoute = { route = it })
+        }
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1000)
+        rule.onNodeWithTag("simple-row:中文输入", useUnmergedTree = true)
+            .assertExists().assertHasClickAction().performScrollTo().performClick()
+        assertEquals(SettingsRoutes.ChineseInput, route)
+    }
+
+    @Test fun aboutAtFontScale20() {
+        var storageOpens = 0
+        setContentAtFontScale20 {
+            AboutContent(onBack = {}, onNavigateToPrivacy = {}, onNavigateToLicenses = {},
+                onNavigateToStorageSpace = { storageOpens++ })
+        }
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1000)
+        rule.onNode(hasClickAction() and hasAnyDescendant(hasText("存储空间")), useUnmergedTree = true)
+            .assertExists().performScrollTo().performClick()
+        assertEquals(1, storageOpens)
+        // 界面语言在关于页「显示」组，最大字体下也要在。
+        rule.onNodeWithText("界面语言", useUnmergedTree = true).assertExists()
+    }
 
     @Test fun storageAtFontScale20() {
         var performanceOpens = 0

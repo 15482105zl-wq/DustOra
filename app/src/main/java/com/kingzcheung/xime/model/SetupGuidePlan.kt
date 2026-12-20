@@ -4,8 +4,8 @@ import com.kingzcheung.xime.runtime.adaptation.PerformanceTier
 import com.kingzcheung.xime.speech.SpeechModelCatalog
 import kotlin.math.roundToInt
 
-/** 语音输入打算怎么用：向导里的三个选项，说法面向不懂模型名的人。 */
-enum class VoiceUse { OFTEN, SOMETIMES, NEVER }
+/** 语音输入打算怎么用：推荐/边说边出字/说完再出字/不用语音，说法面向不懂模型名的人。 */
+enum class VoiceUse { RECOMMENDED, OFTEN, SOMETIMES, NEVER }
 
 /** 打中文的方式。[KEEP] 只在现在用的是别的方式（仓颉、注音、笔画等）时出现，表示不改。 */
 enum class TypingWay { FULL_PINYIN, DOUBLE_PINYIN, WUBI, KEEP }
@@ -251,8 +251,7 @@ object SetupGuidePlanner {
     fun suggest(facts: SetupFacts): SetupAnswers = SetupAnswers(
         voice = when {
             !facts.sttEnabled -> VoiceUse.NEVER
-            facts.streamingVoice && facts.tier != DeviceModelTier.LIGHT -> VoiceUse.OFTEN
-            else -> VoiceUse.SOMETIMES
+            else -> VoiceUse.RECOMMENDED
         },
         t9 = facts.usesT9,
         caption = facts.usesCaption,
@@ -445,7 +444,8 @@ object SetupGuidePlanner {
         // 边说边出字要再加 226 MB，并且说话时两个模型一起跑，入门机型和空间紧张时不推荐。
         val voiceNeeded = answers.voice != VoiceUse.NEVER || answers.caption
         // 字幕只用说完出字时一整句一下子冒出来，看的人跟不上，所以用字幕也配边说边出字。
-        var streaming = voiceNeeded && !light && !tight && !saver && (answers.voice == VoiceUse.OFTEN || answers.caption)
+        var streaming = voiceNeeded && !light && !tight && !saver &&
+            (answers.voice == VoiceUse.OFTEN || answers.voice == VoiceUse.RECOMMENDED || answers.caption)
         // 整句精修（X-ASR，136 MB）：不再主动推荐下载。11-01 的「8.5% → 5.5%」是电脑外放给平板听、多半靠网络录音拉开的；
         // 用户本人在平板上实际说话 X-ASR 明显不如 SenseVoice（2026-11-22），整句定稿默认改回 SenseVoice，X-ASR 要在语音页自己选。
         // 已经下好的留着（可能选着它），空间极紧或有内存焦虑才删，以后在语音设置里还能下。
@@ -552,7 +552,7 @@ object SetupGuidePlanner {
             streaming -> "停顿后重新识别整句，修正文字并添加标点。"
             else -> "停顿后整句出字并自动加标点，支持中文、英语、日语和粤语。"
         }
-        SpeechModelCatalog.PARAFORMER -> if (answers.voice == VoiceUse.OFTEN) "说话时文字跟着出来。"
+        SpeechModelCatalog.PARAFORMER -> if (answers.voice == VoiceUse.OFTEN || answers.voice == VoiceUse.RECOMMENDED) "说话时文字跟着出来。"
             else "实时生成字幕。"
         SpeechModelCatalog.XASR -> "已下载并保留。可在语音设置的「说完后」中选它整句定稿。"
         SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA -> "保留当前使用的日语识别模型。"

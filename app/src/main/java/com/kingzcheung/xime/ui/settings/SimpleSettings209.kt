@@ -536,6 +536,21 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
     var tidyUndoSeconds by remember { mutableStateOf(SettingsPreferences.getTidyUndoSeconds(context).toFloat()) }
     var tidyModelReady by remember { mutableStateOf<Boolean?>(null) }
     var otherAudio by remember { mutableStateOf(SettingsPreferences.getSttOtherAudio(context)) }
+    // 新用户傻瓜选项：推荐/边说边出字/说完再出字，选中态按现在的手动组合算。
+    var simpleManual by remember {
+        mutableStateOf(manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.CHINESE))
+    }
+    var voiceReadyModels by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(downloads) {
+        voiceReadyModels = withContext(Dispatchers.IO) {
+            listOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.XASR)
+                .filter { id ->
+                    if (id == SpeechModelCatalog.XASR) runCatching { manager.isXasrReady() }.getOrDefault(false)
+                    else runCatching { manager.selection(id).ready }.getOrDefault(false)
+                }.toSet()
+        }
+        simpleManual = manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.CHINESE)
+    }
     var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
 
     // 上游 1.16.12 换了语音调度（speech-arch-1214）：定稿模型不再手选存 stt_whole_finalizer，
@@ -614,6 +629,47 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
     }
 
     SimpleSettingsScaffold("语音", onBack) {
+        SettingsGlassCard {
+            Text(
+                "语音怎么出字", style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            )
+            VoiceSimpleChoice.entries.forEach { choice ->
+                val missing = voiceSimpleMissing(choice, voiceReadyModels)
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        if (missing.isNotEmpty()) {
+                            // 缺模型提示下载：去第一个缺的模型详情下载，下完回来再点这一项。
+                            onNavigateToRoute(SettingsRoutes.modelMarketDetail(missing.first()))
+                        } else {
+                            val manual = voiceSimpleManual(choice, voiceReadyModels)
+                            manager.setManualDictation(
+                                com.kingzcheung.xime.settings.InputLanguage.CHINESE, manual)
+                            simpleManual = manual
+                            if (choice != VoiceSimpleChoice.STREAMING) {
+                                wholeSentence = true
+                                SettingsPreferences.setSttWholeSentence(context, true)
+                            }
+                            finalizer = SettingsPreferences.getSttWholeFinalizer(context)
+                        }
+                    }.heightIn(min = 58.dp).padding(horizontal = 20.dp, vertical = 8.dp)
+                        .testTag("voice-simple:${choice.name}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = voiceSimpleOf(simpleManual) == choice, onClick = null)
+                    Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                        Text(choice.title, style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            choice.subtitle + if (missing.isNotEmpty()) "。还没下载，点这里去下载" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
         SettingsGlassCard {
             SimpleToggleRow(
                 "高准确模式", subtitle = highAccuracySubtitle,

@@ -109,6 +109,7 @@ fun TranscribeScreen(
     var tasks by remember { mutableStateOf<List<TranscribeTask>>(emptyList()) }
     var selectedTaskId by remember(initialTaskId) { mutableStateOf(initialTaskId) }
     var senseReady by remember { mutableStateOf(false) }
+    var xasrReady by remember { mutableStateOf(false) }
     var paraReady by remember { mutableStateOf(false) }
     var qwenReady by remember { mutableStateOf(false) }
 
@@ -121,6 +122,7 @@ fun TranscribeScreen(
         withContext(Dispatchers.IO) {
             val mgr = AsrModelManager(context)
             senseReady = mgr.senseVoiceDir() != null
+            xasrReady = mgr.isXasrReady()
             paraReady = mgr.paraformerDir() != null
             qwenReady = mgr.isQwen3Ready()
         }
@@ -190,8 +192,8 @@ fun TranscribeScreen(
     }
 
     fun startRecordingWithCheck() {
-        if (!paraReady && !senseReady && !qwenReady) {
-            UiToast.makeText(context, "请先下载至少一个本地语音模型", Toast.LENGTH_SHORT).show()
+        if (!paraReady && !senseReady && !xasrReady && !qwenReady) {
+            UiToast.makeText(context, "还缺语音模型：推荐下载 X-ASR（约 136 MB），点下面「下载」，下完就能用", Toast.LENGTH_SHORT).show()
             return
         }
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -204,8 +206,8 @@ fun TranscribeScreen(
     }
 
     fun startImportWithCheck() {
-        if (!senseReady && !qwenReady) {
-            UiToast.makeText(context, "请先下载 SenseVoice 或 Qwen3-ASR 0.6B 模型", Toast.LENGTH_SHORT).show()
+        if (!senseReady && !xasrReady && !qwenReady) {
+            UiToast.makeText(context, "还缺初稿模型：推荐下载 X-ASR（约 136 MB，中英带标点），点下面「下载」，下完就能用", Toast.LENGTH_SHORT).show()
             return
         }
         filePicker.launch(arrayOf("audio/*", "video/*"))
@@ -225,7 +227,9 @@ fun TranscribeScreen(
                         )
                         Text(
                             text = if (qwenReady) "先出初稿，再用 Qwen3-ASR 0.6B 精修"
-                            else "SenseVoice 初稿（下载 Qwen3-ASR 0.6B 后错字更少）",
+                            else if (senseReady) "SenseVoice 初稿（下载 Qwen3-ASR 0.6B 后错字更少）"
+                            else if (xasrReady) "X-ASR 初稿带标点（下载 Qwen3-ASR 0.6B 后错字更少）"
+                            else "还缺初稿模型，推荐下载 X-ASR（约 136 MB）",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -265,9 +269,11 @@ fun TranscribeScreen(
                 tasks = tasks,
                 paraReady = paraReady,
                 senseReady = senseReady,
+                xasrReady = xasrReady,
                 qwenReady = qwenReady,
                 qwenDownloadState = downloads[SpeechModelCatalog.QWEN3_ASR_06B],
                 senseDownloadState = downloads[SpeechModelCatalog.SENSEVOICE],
+                xasrDownloadState = downloads[SpeechModelCatalog.XASR],
                 onStartRecord = ::startRecordingWithCheck,
                 onImportFile = ::startImportWithCheck,
                 onDownloadModel = { id ->
@@ -384,9 +390,11 @@ private fun TranscribeHomeContent(
     tasks: List<TranscribeTask>,
     paraReady: Boolean,
     senseReady: Boolean,
+    xasrReady: Boolean,
     qwenReady: Boolean,
     qwenDownloadState: ModelDownloadState?,
     senseDownloadState: ModelDownloadState?,
+    xasrDownloadState: ModelDownloadState?,
     onStartRecord: () -> Unit,
     onImportFile: () -> Unit,
     onDownloadModel: (String) -> Unit,
@@ -410,7 +418,7 @@ private fun TranscribeHomeContent(
                     subtitle = "边录边转写，停顿自动修正",
                     modelCaption = buildString {
                         if (paraReady) append("Paraformer → ")
-                        append("SenseVoice")
+                        append(if (senseReady) "SenseVoice" else if (xasrReady) "X-ASR" else "待下载模型")
                         if (qwenReady) append(" → Qwen3-ASR")
                     },
                     emphasized = true,
@@ -421,19 +429,22 @@ private fun TranscribeHomeContent(
                     icon = Icons.TwoTone.AudioFile,
                     title = "导入音视频",
                     subtitle = "音频、视频文件转成文字",
-                    modelCaption = if (qwenReady) "SenseVoice → Qwen3-ASR 0.6B" else "SenseVoice · 可加装 Qwen3",
+                    modelCaption = (if (senseReady) "SenseVoice" else if (xasrReady) "X-ASR" else "待下载初稿模型") +
+                        if (qwenReady) " → Qwen3-ASR 0.6B" else " · 可加装 Qwen3",
                     emphasized = false,
                     onClick = onImportFile,
                 )
             }
         }
 
-        if (!senseReady || !qwenReady) {
+        if ((!senseReady && !xasrReady) || !qwenReady) {
             item {
                 ModelReadinessBanner(
                     senseReady = senseReady,
+                    xasrReady = xasrReady,
                     qwenReady = qwenReady,
                     senseDownloadState = senseDownloadState,
+                    xasrDownloadState = xasrDownloadState,
                     qwenDownloadState = qwenDownloadState,
                     onDownloadModel = onDownloadModel,
                 )
@@ -574,8 +585,10 @@ private fun TranscribeActionHeroCard(
 @Composable
 private fun ModelReadinessBanner(
     senseReady: Boolean,
+    xasrReady: Boolean,
     qwenReady: Boolean,
     senseDownloadState: ModelDownloadState?,
+    xasrDownloadState: ModelDownloadState?,
     qwenDownloadState: ModelDownloadState?,
     onDownloadModel: (String) -> Unit,
 ) {
@@ -589,15 +602,22 @@ private fun ModelReadinessBanner(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (!senseReady) {
+            if (!senseReady && !xasrReady) {
+                // 缺哪个说哪个、推荐哪个：中英用 X-ASR 更小带标点；日粤韩才需要 SenseVoice。
                 SingleModelDownloadBar(
-                    title = "初稿模型还没下载",
+                    title = "初稿模型还没下载（推荐 X-ASR）",
+                    modelSmall = "X-ASR · 中英整句带标点 · 136 MB，下完就能用",
+                    state = xasrDownloadState,
+                    onDownload = { onDownloadModel(SpeechModelCatalog.XASR) },
+                )
+                SingleModelDownloadBar(
+                    title = "要用日语、粤语、韩语再下这个",
                     modelSmall = "SenseVoice · 中英日粤韩 · 228 MB",
                     state = senseDownloadState,
                     onDownload = { onDownloadModel(SpeechModelCatalog.SENSEVOICE) },
                 )
             }
-            if (!senseReady && !qwenReady) {
+            if (!senseReady && !xasrReady && !qwenReady) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
             if (!qwenReady) {

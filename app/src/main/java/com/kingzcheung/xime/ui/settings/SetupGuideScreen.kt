@@ -528,9 +528,10 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
         ), answers.sentenceModel ?: CandidateModelCatalog.NGRAM_LITE, "setup-sentence-model",
             note = "整句模型用于改善九键、14 键、26 键和双拼的长句选词。") { onAnswers(answers.copy(sentenceModel = it)) }
     }
-    GuideQuestion("语音输入模式", listOf(
-        Triple(VoiceUse.OFTEN, "边说边出字", "说话时实时显示文字，停顿后自动纠错并添加标点"),
-        Triple(VoiceUse.SOMETIMES, "停顿后出字", "说完一句后显示带标点的识别结果，模型占用空间较小"),
+    GuideQuestion("语音怎么出字", listOf(
+        Triple(VoiceUse.RECOMMENDED, "推荐", "不用想，自动选最合适的：边说边出字，停顿后纠错带标点。模型都下好约 454 MB，缺的会提示下载"),
+        Triple(VoiceUse.OFTEN, "边说边出字", "说话时文字立刻出来，最快；停顿后自动纠错。约需 226 MB 起"),
+        Triple(VoiceUse.SOMETIMES, "说完再出字", "说完整句才出字，带标点，最准，就是慢一点。约需 136 MB 起"),
         Triple(VoiceUse.NEVER, "不用语音", "关闭语音输入，仅保留字幕所需的语音模型"),
     ), answers.voice, "setup-voice") { onAnswers(answers.copy(voice = it)) }
     val speaker = facts.sizes[BuiltinModelCatalog.SPEAKER_MODEL]?.takeIf { it > 0 }?.let { "(${SetupGuidePlanner.mbText(it)})" }.orEmpty()

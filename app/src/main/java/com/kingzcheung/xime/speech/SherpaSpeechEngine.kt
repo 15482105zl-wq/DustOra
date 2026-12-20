@@ -47,7 +47,9 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     private var japaneseVad: Vad? = null // Refinement worker only; capture owns the other VAD.
     private val japanese get() = SpeechModelCatalog.isJapaneseZipformer(selection.mode)
     private val paraformer get() = selection.first?.modelType == "paraformer"
-    override val hasRefinement get() = selection.first != null && selection.secondDir != null
+    // 没 SenseVoice 时 X-ASR 就是第二遍（Paraformer→X-ASR 整句定稿带标点）。
+    override val hasRefinement get() = selection.first != null &&
+        (selection.secondDir != null || selection.finalizerDir != null)
     override val isStreaming get() = online != null
     override val maxSegmentMs get() = if (japanese) 20000 else super.maxSegmentMs
     override val minimumPauseMs get() = if (japanese) 1000 else super.minimumPauseMs
@@ -150,7 +152,9 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         } finally { s.release(); stream = null }
     }
     override fun refine(samples: FloatArray): String {
-        val recognizer = if (ctcSenseVoice() && !japanese) null else refiner()
+        // 没 SenseVoice、只有 X-ASR 定稿时不能先调 refiner()（secondDir 为空会崩）。
+        val xasrOnly = !japanese && selection.secondDir == null && selection.finalizerDir != null
+        val recognizer = if ((ctcSenseVoice() && !japanese) || xasrOnly) null else refiner()
         if (japanese) return JapaneseZipformerDecoding.decode(samples, recognize = { padded ->
             val s = recognizer!!.createStream()
             try {
@@ -175,6 +179,8 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
             v.flush(); drain()
             spans
         })
+        // 没 SenseVoice、只有 X-ASR 定稿：第二遍就是它（标点版走 refinePunctuated）。
+        if (xasrOnly) return decodeXasr(samples, keepMarks = false)
         if (recognizer == null) return decodeCtc(samples, words = true).let { cleanSenseVoiceText(it.text, it.language) }
         val s = recognizer.createStream()
         try {
@@ -184,27 +190,35 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
             return cleanSenseVoiceText(result.text, result.lang)
         } finally { s.release() }
     }
+
+    /** X-ASR 解一整句；[keepMarks] 带不带它自带的标点。热词逻辑与 refinePunctuated 共用。 */
+    private fun decodeXasr(samples: FloatArray, keepMarks: Boolean): String {
+        val dir = checkNotNull(selection.finalizerDir)
+        val words = if (selection.recognitionLanguage == "zh") VoiceWords.forFiles(filesDir) else emptyList()
+        if (finalizer != null && words.isNotEmpty() && !xasrHasVocab &&
+            xasrRebuiltForWords != words.map { it.text }) {
+            xasrRebuiltForWords = words.map { it.text }
+            finalizer?.release(); finalizer = null
+        }
+        val recognizer = finalizer ?: createXasr(dir).also { finalizer = it }
+        if (xasrHasVocab) xasrHotwords = VoiceWords.transducerHotwords(words)
+        val s = if (xasrHotwords.isNotEmpty()) recognizer.createStream(xasrHotwords) else recognizer.createStream()
+        try {
+            s.acceptWaveform(if (samples.size < XASR_MIN_SAMPLES) samples.copyOf(XASR_MIN_SAMPLES) else samples, 16000)
+            recognizer.decode(s)
+            val result = recognizer.getResult(s)
+            return cleanSenseVoiceText(result.text, result.lang, keepMarks = keepMarks)
+        } finally { s.release() }
+    }
     override fun refinePunctuated(samples: FloatArray): String {
         if (japanese) return refine(samples)
-        val xasr = selection.finalizerDir?.let { dir ->
-            // 常说的词改了下一次说话就生效：词表变了只换热词串；当初没词表（贪心）现在有词就重建。
-            val words = if (selection.recognitionLanguage == "zh") VoiceWords.forFiles(filesDir) else emptyList()
-            // 第一个词保存后下一次说话生效：当初没词表（贪心）现在有词就重建。bpe.vocab
-            // 导不出来时重建也没用，同一份词表只试一次，不然每句话都重载一遍模型。
-            if (finalizer != null && words.isNotEmpty() && !xasrHasVocab &&
-                xasrRebuiltForWords != words.map { it.text }) {
-                xasrRebuiltForWords = words.map { it.text }
-                finalizer?.release(); finalizer = null
-            }
-            val created = finalizer ?: createXasr(dir).also { finalizer = it }
-            if (xasrHasVocab) xasrHotwords = VoiceWords.transducerHotwords(words)
-            created
-        }
-        if (xasr == null && ctcSenseVoice()) return decodeCtc(samples, words = true).let { cleanSenseVoiceText(it.text, it.language, keepMarks = true) }
-        val recognizer = xasr ?: refiner()
-        val s = if (xasr != null && xasrHotwords.isNotEmpty()) recognizer.createStream(xasrHotwords) else recognizer.createStream()
+        // X-ASR 定稿带标点：有它就用它，没 SenseVoice 也一样（字幕纠错标点靠这条回来）。
+        if (selection.finalizerDir != null) return decodeXasr(samples, keepMarks = true)
+        if (ctcSenseVoice()) return decodeCtc(samples, words = true).let { cleanSenseVoiceText(it.text, it.language, keepMarks = true) }
+        val recognizer = refiner()
+        val s = recognizer.createStream()
         try {
-            s.acceptWaveform(if (xasr != null && samples.size < XASR_MIN_SAMPLES) samples.copyOf(XASR_MIN_SAMPLES) else samples, 16000)
+            s.acceptWaveform(samples, 16000)
             recognizer.decode(s)
             val result = recognizer.getResult(s)
             return cleanSenseVoiceText(result.text, result.lang, keepMarks = true)
@@ -222,6 +236,9 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
             } finally { s.release() }
         }
         if (ctcSenseVoice()) return decodeCtc(samples, words = false)
+        // 字幕一句说完：没 SenseVoice 时 X-ASR 纠错并带标点（2.0.27 字幕纠错标点回来）。
+        if (selection.secondDir == null && selection.finalizerDir != null)
+            return RichTranscript(decodeXasr(samples, keepMarks = true), selection.recognitionLanguage)
         val recognizer = refiner()
         val s = recognizer.createStream()
         try {
@@ -232,7 +249,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         } finally { s.release() }
     }
     /** Captions without a streaming model (English SenseVoice, Japanese Zipformer) re-read the sentence so far. */
-    override val hasCaptionPreview get() = online == null && (offline != null || senseVoiceCtc != null)
+    override val hasCaptionPreview get() = online == null && (offline != null || senseVoiceCtc != null || finalizer != null)
 
     override fun preview(samples: FloatArray): String {
         if (!japanese && ctcSenseVoice()) return decodeCtc(samples, words = false).let { cleanSenseVoiceText(it.text, it.language) }
@@ -277,7 +294,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
             "${(System.nanoTime() - loadingAt) / 1_000_000} ms")
     }
     override fun releaseRefinement(): Boolean {
-        if (japanese || selection.first == null || selection.secondDir == null) return false
+        if (japanese || selection.first == null || (selection.secondDir == null && selection.finalizerDir == null)) return false
         if (offline == null && finalizer == null && senseVoiceCtc == null) return false
         offline?.release(); offline = null
         senseVoiceCtc?.close(); senseVoiceCtc = null

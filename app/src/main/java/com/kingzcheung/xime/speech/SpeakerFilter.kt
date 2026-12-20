@@ -24,34 +24,47 @@ import kotlin.math.sqrt
  *   线程、排在提取前面）；加载没完成时判定超时顺延，加载耗时不计入 0.7 秒。
  * - 人声帧用底噪相对门限：底噪电平自适应跟踪，人声 = 高出底噪
  *   [VOICED_ABOVE_NOISE_DB] dB（门限钳在 -48..-32 dBFS）。
- * - 认人可信度：最响 0.75 秒窗口电平要比整段中位电平高 ≥8 dB 才认；0.75 秒
- *   人声攒够时可信度不够就直接本次直通，不再攒到 2 秒等（多半只有电影/环境
- *   声，没有离手机最近的那个人）。认人期音频已原样下送，直通不丢字。
+ * - 认人可信度：最响 0.75 秒窗口电平要比整段中位电平高 ≥8 dB、且窗口里至少
+ *   一半是人声帧才认。0.75 秒人声攒够时可信度不够不马上直通：认人期音频已
+ *   原样下送不丢字，每多 0.25 秒音频用当前最响窗口重试一次，最多等 3 秒；
+ *   3 秒仍不可信才本次直通（多半只有电影/环境声，没有离手机最近的那个人）。
  * - 判定滑动窗：每新增 0.5 秒人声判一次，提取用最近 1.5 秒人声，只作用于
  *   新增的 0.5 秒；阈值 0.45，电平辅助：相似度 <0.30 拦，0.30–0.45 且电平
  *   比本人低 >6 dB 拦，其余放行；声纹/本人电平只用相似度 ≥0.55 的段更新。
- * - 电平快速通道（不等声纹）：判定段电平比本人低 >12 dB 直接判拦
+ * - 电平快速通道（不等声纹）：判定段电平比本人低 >15 dB 直接判拦
  *   （decision=block_level_fast），本人 ±4 dB 内直接放行
  *   （decision=pass_level_fast），中间才提交声纹判定。快速放行不更新声纹/
  *   本人电平（没验身份，不能让旁人把本人电平带偏）。
  * - 自恢复：连续两段被拒，说明可能认错了人——这两段原样放行（第一段被拒时
  *   先扣住等下一段判定，不先送静音），本次直通并提示面板。电平快速静音同样
- *   计入连续拒绝：认错人时本人可能一直比认到的声音低 >12 dB，只靠电平静音
+ *   计入连续拒绝：认错人时本人可能一直比认到的声音低 >15 dB，只靠电平静音
  *   会把本人整段吞掉，按不丢字原则两段快速静音同样触发直通放行；代价是本人
  *   停顿时连续两段远处声音也会让本次直通，与声纹判定被拒的口径一致。
  * - 失败不静默：模型缺失/加载失败/提取失败/超时/认人不可信/连续拒绝都走
  *   [onFailed]（服务侧写日志 + SharedPreferences `speaker_filter_last_failed`）
  *   并经 [onNotice] 复用已有面板提示回调；认人成功走 [onRecognized] 清失败标记。
- * - 日志只记数字：每段一行相似度/电平/窗口，会话结束一行汇总
+ * - 本人电平与判定段电平都用人声帧电平的中位数（不用最响窗口/能量平均，
+ *   免得一两帧爆音把本人电平顶高、后面本人正常说话被当远处声音）。
+ * - 日志只记数字：认人每次重试一行窗口/中位/差值/可信/已等毫秒，认人成功
+ *   一行本人电平/窗口人声占比，每段一行相似度/电平/窗口，会话结束一行汇总
  *   `speaker_filter_summary recognized=1 passed=N blocked=N blocked_self_suspect=N fail_reason=none`，
  *   不记音频、不记文字。声纹只活在这一次按住的内存里，不写盘不备份不上传。
  */
 
-/** 认人要累计的人声时长：0.75 秒（只数人声帧）；攒够时可信度不够直接本次直通。 */
+/** 认人要累计的人声时长：0.75 秒（只数人声帧）；攒够先查可信度，不够多等重试。 */
 internal const val SPEAKER_FILTER_ENROLL_VOICED_SAMPLES = 12_000
 
 /** 认人可信度：最响窗口电平比中位电平至少高这么多 dB。 */
 internal const val SPEAKER_FILTER_ENROLL_CREDIBLE_DB = 8f
+
+/** 认人可信度：最响窗口里人声帧至少占这么多（一半），免得拿爆音/关门声认人。 */
+internal const val SPEAKER_FILTER_ENROLL_MIN_VOICED_RATIO = 0.5f
+
+/** 可信度不够时每多这么多音频重试一次：0.25 秒（认人期音频已下送，等不丢字）。 */
+internal const val SPEAKER_FILTER_ENROLL_RETRY_SAMPLES = 4_000
+
+/** 可信度最多等这么久：3 秒；仍不可信才本次直通 untrusted_enroll。 */
+internal const val SPEAKER_FILTER_ENROLL_WAIT_SAMPLES = 48_000
 
 /** 之后每新增这么多人声判一次：0.5 秒，判定只作用于新增的这一段。 */
 internal const val SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES = 8_000
@@ -74,8 +87,8 @@ internal const val SPEAKER_FILTER_THRESHOLD = 0.45f
 internal const val SPEAKER_FILTER_HARD_REJECT = 0.30f
 internal const val SPEAKER_FILTER_LEVEL_MARGIN_DB = 6f
 
-/** 电平快速通道：判定段比本人低超过这么多 dB 直接判拦，不等声纹。 */
-internal const val SPEAKER_FILTER_LEVEL_FAST_BLOCK_DB = 12f
+/** 电平快速通道：判定段比本人低超过这么多 dB 直接判拦，不等声纹（2.0.27 由 12 放宽到 15）。 */
+internal const val SPEAKER_FILTER_LEVEL_FAST_BLOCK_DB = 15f
 
 /** 电平快速通道：判定段在本人 ±这么多 dB 内直接放行，不等声纹。 */
 internal const val SPEAKER_FILTER_LEVEL_FAST_PASS_DB = 4f
@@ -219,6 +232,11 @@ internal class SpeakerFilterGate(
     private var enrollDeadlineMs = 0L
     private var enrollWindowLevelDb = LEVEL_FLOOR_DB
     private var enrollWindowVoiced: List<Frame> = emptyList()
+    private var enrollWindowVoicedRatio = 0f
+    // 可信度重试：第一次查不过时记下已喂采样数，之后每多 0.25 秒重试，最多等 3 秒。
+    private var enrollFedSamples = 0L
+    private var enrollWaitStartSamples = -1L
+    private var enrollNextRetrySamples = Long.MAX_VALUE
     // 判定阶段：当前在攒的段、已收尾等判定/等放行的段（严格按序给出）。
     private val segmentFrames = ArrayList<Frame>()
     private var segmentVoiced = 0
@@ -425,17 +443,33 @@ internal class SpeakerFilterGate(
     /** 认人期拷贝帧：只做可信度分析，音频已由 accept 整块原样下送，这里不给音频。 */
     private fun enrollFrame(frame: Frame) {
         enrollFrames.add(frame)
+        enrollFedSamples += frame.samples.size
         if (frame.voiced) enrollVoiced += frame.samples.size
-        if (enrollVoiced >= SPEAKER_FILTER_ENROLL_VOICED_SAMPLES) {
-            if (tryEnroll()) return
-            // 0.75 秒人声攒够仍分不出离手机最近的人：直接本次直通，不再攒到 2 秒等。
-            // 认人期音频已原样下送，直通不丢字；不静默，提示面板。
-            bypassFromEnroll("untrusted_enroll")
-            return
+        // 等待重试期间拷贝封顶会丢旧人声帧、enrollVoiced 可能掉回门槛下，重试不能因此停。
+        if (enrollVoiced >= SPEAKER_FILTER_ENROLL_VOICED_SAMPLES || enrollWaitStartSamples >= 0) {
+            if (enrollWaitStartSamples < 0) {
+                // 第一次查可信度：够就认，不够开始多等（音频已下送，等不丢字）。
+                if (tryEnroll(waitedMs = 0)) return
+                enrollWaitStartSamples = enrollFedSamples
+                enrollNextRetrySamples = enrollFedSamples + SPEAKER_FILTER_ENROLL_RETRY_SAMPLES
+                return
+            }
+            if (enrollFedSamples >= enrollNextRetrySamples) {
+                val waitedSamples = enrollFedSamples - enrollWaitStartSamples
+                if (tryEnroll(waitedMs = waitedSamples * 1000 / 16000)) return
+                if (waitedSamples >= SPEAKER_FILTER_ENROLL_WAIT_SAMPLES) {
+                    // 等满 3 秒仍分不出离手机最近的人：本次直通，不静默，提示面板。
+                    bypassFromEnroll("untrusted_enroll")
+                    return
+                }
+                enrollNextRetrySamples += SPEAKER_FILTER_ENROLL_RETRY_SAMPLES
+            }
+            // 等待期间拷贝照常封顶（下面统一处理），不无限攒。
         }
         if (enrollFrames.size > ENROLL_MAX_FRAMES) {
             // 一直没人说话（或只有轻声）：拷贝只留最近 2 秒等认人，旧拷贝直接丢弃
-            //（音频早已下送，不重复给），免得拷贝无限攒。
+            //（音频早已下送，不重复给），免得拷贝无限攒。等待重试期间同理，
+            // 中位电平按留下的拷贝算，最响窗口也在留下的里面找。
             val drop = enrollFrames.size - ENROLL_KEEP_FRAMES
             val dropped = enrollFrames.subList(0, drop).toList()
             enrollFrames.subList(0, drop).clear()
@@ -443,8 +477,11 @@ internal class SpeakerFilterGate(
         }
     }
 
-    /** 可信度够就提交认人提取并转 ENROLL_WAIT；不够返回 false（调用方直接直通）。 */
-    private fun tryEnroll(): Boolean {
+    /**
+     * 查一次可信度并记一行数字日志：最响窗口比中位电平高 ≥8 dB 且窗口至少一半
+     * 人声帧才认。够就提交认人提取并转 ENROLL_WAIT；不够返回 false（调用方多等重试）。
+     */
+    private fun tryEnroll(waitedMs: Long): Boolean {
         val windowFrames = SPEAKER_FILTER_ENROLL_VOICED_SAMPLES / FRAME_SAMPLES + 1 // 38 帧 ≈ 0.76 秒
         if (enrollFrames.size < windowFrames) return false
         // 帧能量前缀和找最响窗口；中位电平取全部拷贝帧。
@@ -462,14 +499,28 @@ internal class SpeakerFilterGate(
         val windowLevelDb = levelDbOf(bestEnergy, windowSamples)
         val levels = enrollFrames.map { it.levelDb }.sorted()
         val medianDb = levels[levels.size / 2]
-        if (windowLevelDb - medianDb < SPEAKER_FILTER_ENROLL_CREDIBLE_DB) return false
         val window = enrollFrames.subList(bestStart, bestStart + windowFrames)
-        enrollWindowLevelDb = windowLevelDb
+        val voicedRatio = window.count { it.voiced }.toFloat() / windowFrames
+        val credible = windowLevelDb - medianDb >= SPEAKER_FILTER_ENROLL_CREDIBLE_DB &&
+            voicedRatio >= SPEAKER_FILTER_ENROLL_MIN_VOICED_RATIO
+        logLine("speaker_filter_enroll_try window_db=%.1f median_db=%.1f gap_db=%.1f credible=%d waited_ms=%d voiced_ratio=%.2f"
+            .format(windowLevelDb, medianDb, windowLevelDb - medianDb, if (credible) 1 else 0, waitedMs, voicedRatio))
+        if (!credible) return false
+        // 本人电平用窗口人声帧电平中位数，不用最响窗口的能量电平。
+        enrollWindowLevelDb = medianLevelDb(window.filter { it.voiced })
         enrollWindowVoiced = window.filter { it.voiced }
+        enrollWindowVoicedRatio = voicedRatio
         enrollJob = submitEmbed(concat(window.map { it.samples }))
         enrollDeadlineMs = nowMs() + SPEAKER_FILTER_EMBED_TIMEOUT_MS
         state = State.ENROLL_WAIT
         return true
+    }
+
+    /** 人声帧电平中位数；没有人声帧给地板值。 */
+    private fun medianLevelDb(frames: List<Frame>): Float {
+        if (frames.isEmpty()) return LEVEL_FLOOR_DB
+        val levels = frames.map { it.levelDb }.sorted()
+        return levels[levels.size / 2]
     }
 
     private fun finishEnroll(print: FloatArray?) {
@@ -481,6 +532,8 @@ internal class SpeakerFilterGate(
         centroid = print
         recognized = true
         selfLevelDb = enrollWindowLevelDb
+        logLine("speaker_filter_enrolled self_db=%.1f voiced_ratio=%.2f"
+            .format(selfLevelDb, enrollWindowVoicedRatio))
         confirmedVoiced = SPEAKER_FILTER_ENROLL_VOICED_SAMPLES
         state = State.ACTIVE
         onRecognized()
@@ -507,6 +560,8 @@ internal class SpeakerFilterGate(
     private fun clearEnrollCopies() {
         enrollFrames.clear()
         enrollVoiced = 0
+        enrollWaitStartSamples = -1L
+        enrollNextRetrySamples = Long.MAX_VALUE
     }
 
     // ---- 分段判定 ----
@@ -528,7 +583,8 @@ internal class SpeakerFilterGate(
         val samples = concat(frames.map { it.samples })
         val voicedFrames = frames.filter { it.voiced }
         voicedFrames.forEach(::pushHistory)
-        val levelDb = levelDbOf(voicedFrames)
+        // 判定段电平与本人电平同口径：人声帧电平中位数。
+        val levelDb = medianLevelDb(voicedFrames)
         if (voiced < SPEAKER_FILTER_FLUSH_MIN_VOICED_SAMPLES) {
             // 多半是停顿/轻声：不提取、原样放行，也不计入判定段数。
             pending.addLast(Block(samples, voiced, levelDb, 0, BlockState.PASS))
@@ -538,7 +594,7 @@ internal class SpeakerFilterGate(
         val levelGapDb = selfLevelDb - levelDb
         when {
             levelGapDb > SPEAKER_FILTER_LEVEL_FAST_BLOCK_DB -> {
-                // 比本人低 >12 dB：远处声音，直接判拦。仍走连续拒绝自恢复
+                // 比本人低 >15 dB：远处声音，直接判拦。仍走连续拒绝自恢复
                 //（第一段先扣住，连续两段快速静音疑认错人、一起放行直通）。
                 logLine("speaker_filter_segment sim=na level_db=%.1f self_db=%.1f window_ms=0 decision=block_level_fast"
                     .format(levelDb, selfLevelDb))

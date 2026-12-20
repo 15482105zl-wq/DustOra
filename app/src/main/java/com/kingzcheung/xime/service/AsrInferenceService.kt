@@ -484,7 +484,12 @@ class AsrInferenceService : Service() {
                 val selection = when (languageId) {
                     "ja" -> base.copy(secondDir = null, recognitionLanguage = "ja")
                     "en" -> base.copy(recognitionLanguage = "en")
-                    else -> base.copy(recognitionLanguage = "zh")
+                    else -> base.copy(recognitionLanguage = "zh").let { zh ->
+                        // 中文字幕没 SenseVoice 时给流式预览挂 X-ASR 定稿：纠错带标点回来。
+                        if (zh.secondDir == null && zh.finalizerDir == null && zh.first != null)
+                            manager.xasrDir()?.let { zh.copy(finalizerDir = it) } ?: zh
+                        else zh
+                    }
                 }
                 check(selection.ready) { "所选语音模型尚未完整下载" }
                 val tracker = if (speakerModelPath.isNotEmpty() && java.io.File(speakerModelPath).isFile) {

@@ -55,18 +55,24 @@ class SpeechModelSelectionTest {
         assertEquals(c.SENSEVOICE, final(c.SENSEVOICE, whole = false, xasr = true))
         assertEquals(c.SENSEVOICE, final(c.SENSEVOICE, whole = true, xasr = false))
         assertEquals(c.SENSEVOICE, final(c.SENSEVOICE, whole = true, xasr = true, chinese = false))
-        assertEquals(c.PARAFORMER, final(c.PARAFORMER, whole = true, xasr = true))
+        // 没 SenseVoice 也能整句定稿（2.0.27）：Paraformer 预览后接 X-ASR、X-ASR 单独整句。
+        assertEquals(c.XASR, final(c.PARAFORMER, whole = true, xasr = true))
+        assertEquals(c.XASR, final(c.XASR, whole = true, xasr = true))
+        assertEquals(c.XASR, final(c.XASR, whole = false, xasr = true))
+        // 没选 X-ASR 定稿时 Paraformer 单独仍是它自己出字，显示与实际一致。
+        assertEquals(c.PARAFORMER, SpeechModelSelection.pipeline(c.PARAFORMER, true, true, xasrReady = true,
+            wholeFinalizer = c.SENSEVOICE).finalizer)
         // English corrects with SenseVoice; X-ASR is Chinese only.
         assertEquals(c.SENSEVOICE, final(c.TWO_PASS, whole = true, xasr = true, chinese = false))
     }
 
     @Test fun wholeSentenceAppliesOnlyWhereTheSessionUsesIt() {
         val c = SpeechModelCatalog
-        listOf(c.TWO_PASS, c.ZIPFORMER_TWO_PASS, c.SENSEVOICE).forEach {
+        listOf(c.TWO_PASS, c.ZIPFORMER_TWO_PASS, c.SENSEVOICE, c.PARAFORMER, c.ZIPFORMER, c.XASR).forEach {
             assertTrue(it, SpeechModelSelection.wholeSentenceApplies(it, chinese = true))
             assertFalse(it, SpeechModelSelection.wholeSentenceApplies(it, chinese = false))
         }
-        listOf(c.PARAFORMER, c.ZIPFORMER, c.ZIPFORMER_JA, c.ZIPFORMER_JA_INT8).forEach {
+        listOf(c.ZIPFORMER_JA, c.ZIPFORMER_JA_INT8).forEach {
             assertFalse(it, SpeechModelSelection.wholeSentenceApplies(it, chinese = true))
         }
         assertFalse(SpeechModelSelection.pipeline(c.TWO_PASS, chinese = true, wholeSentenceOn = false, xasrReady = true).wholeSentence)

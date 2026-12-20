@@ -1060,7 +1060,8 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
      */
     fun missingModel(language: CaptionLanguage): Pair<String, String>? = when (language) {
         CaptionLanguage.CHINESE -> if (ready(SpeechModelCatalog.TWO_PASS) || ready(SpeechModelCatalog.SENSEVOICE) ||
-            ready(SpeechModelCatalog.PARAFORMER)) null else SpeechModelCatalog.PARAFORMER to "226 MB"
+            ready(SpeechModelCatalog.PARAFORMER) || AsrModelManager(app).isXasrReady()) null
+            else SpeechModelCatalog.XASR to "136 MB"
         CaptionLanguage.JAPANESE -> if (ready(SpeechModelCatalog.ZIPFORMER_JA_INT8) || ready(SpeechModelCatalog.ZIPFORMER_JA)) null
             else SpeechModelCatalog.ZIPFORMER_JA_INT8 to "153 MB"
         CaptionLanguage.ENGLISH -> if (senseVoiceReady()) null else SpeechModelCatalog.SENSEVOICE to "228 MB"
@@ -1097,6 +1098,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         CaptionLanguage.CHINESE -> listOf(
             ModelChoice(SpeechModelCatalog.TWO_PASS, "边说边出字，停顿后纠错", "Paraformer 先出字，SenseVoice 再改错字、加标点", 454),
             ModelChoice(SpeechModelCatalog.SENSEVOICE, "说完一句整句出字", "只用 SenseVoice：错字少，要等一句说完", 228),
+            ModelChoice(SpeechModelCatalog.XASR, "说完一句整句出字（X-ASR）", "只用 X-ASR：中英整句定稿带标点，没 SenseVoice 也能用", 136),
             ModelChoice(SpeechModelCatalog.PARAFORMER, "只边说边出字", "只用 Paraformer：最快，不改错字、没有标点", 226))
         CaptionLanguage.JAPANESE -> listOf(
             ModelChoice(SpeechModelCatalog.ZIPFORMER_JA, "ReazonSpeech 原版", "日语专用，最准，加载慢一点", 586),
@@ -1175,14 +1177,21 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     private fun chineseMode(): String {
         val manager = AsrModelManager(app)
         if (ready(SpeechModelCatalog.TWO_PASS)) return SpeechModelCatalog.TWO_PASS
+        // 没 SenseVoice 但有 Paraformer + X-ASR：边说边出字、停顿后 X-ASR 纠错带标点
+        // （服务侧给 Paraformer 挂上 X-ASR 定稿，字幕纠错标点回来）。
+        if (ready(SpeechModelCatalog.PARAFORMER) && manager.isXasrReady()) return SpeechModelCatalog.PARAFORMER
         if (ready(SpeechModelCatalog.SENSEVOICE)) return SpeechModelCatalog.SENSEVOICE
+        if (manager.isXasrReady()) return SpeechModelCatalog.XASR
         val keyboard = runCatching { manager.getSelectedModelId(InputLanguage.CHINESE) }.getOrNull()
         return listOfNotNull(keyboard, SpeechModelCatalog.PARAFORMER).firstOrNull { ready(it) }
             ?: error("还没有中文语音模型，请在 设置 → 语音转文本 里下载")
     }
 
     private fun usesSenseVoice(mode: String) = mode == SpeechModelCatalog.TWO_PASS || mode == SpeechModelCatalog.SENSEVOICE ||
-        mode == SpeechModelCatalog.ZIPFORMER_TWO_PASS
+        mode == SpeechModelCatalog.ZIPFORMER_TWO_PASS ||
+        // X-ASR 纠错带标点也算纠错就绪，不再提示下载 SenseVoice。
+        mode == SpeechModelCatalog.XASR ||
+        (mode == SpeechModelCatalog.PARAFORMER && AsrModelManager(app).isXasrReady())
 
     /** Whether the call-caption accessibility service is on; refreshed whenever the page comes back. */
     var callCaptionEnabled by mutableStateOf(true)

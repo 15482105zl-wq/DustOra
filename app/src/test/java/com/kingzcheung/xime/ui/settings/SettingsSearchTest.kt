@@ -331,4 +331,26 @@ class SettingsSearchTest {
         assertTrue(searchSettings("主题", english = english).any { it.title == "主题与外观" })
         assertFalse(searchSettings("appearance").any { it.title == "主题与外观" })
     }
+
+    /** Cloud 5 / 2.0.27：九个常用词搜到第一条就直达对应页（目标路由对得上）。 */
+    @Test fun nineCommonSearchesLandOnTheirPage() {
+        val expected = listOf(
+            "词库" to SettingsRoutes.Dictionary,
+            "智能联想" to SettingsRoutes.SmartPrediction,
+            "备份" to SettingsRoutes.Backup,
+            "网盘" to SettingsRoutes.WebDav,
+            "界面语言" to SettingsRoutes.About,
+            "AI 改写" to pluginPageRoute("com.kingzcheung.xime.plugin.ai_rewrite"),
+            "翻译" to pluginPageRoute("com.kingzcheung.xime.plugin.translate"),
+            "插件" to SettingsRoutes.MarketPlugins,
+            "性能与省电" to SettingsRoutes.Performance,
+        )
+        for ((query, target) in expected) {
+            val first = searchSettings(query).firstOrNull()
+            assertEquals("搜「$query」第一条应直达 $target，实际 ${first?.title} -> ${first?.target}",
+                target, first?.target)
+        }
+        // 界面语言直达关于页并定位到那一行。
+        assertEquals("界面语言", searchSettings("界面语言").first().anchor)
+    }
 }

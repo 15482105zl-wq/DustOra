@@ -242,6 +242,15 @@ internal object SpeechPlanner {
             if (speed.isNaN()) "速度没测过" else "每秒语音算 %.2f 秒".format(java.util.Locale.ROOT, speed)
     }
 
+    /** 「自动」那一行的小字：现在是哪个组合 + 表里的错字率（一位小数，如 8.0%）。 */
+    fun autoRowDetail(plan: SpeechPlan?): String {
+        if (plan == null) return "表里没有这种语言的对比，按原来的默认"
+        val name = label(idOf(plan.draft, plan.steps.map { it.model }))
+        val cer = if (plan.expectedCer.isNaN()) "错字率没测过"
+            else "错字率 %.1f%%".format(java.util.Locale.ROOT, plan.expectedCer)
+        return "现在是 $name · $cer"
+    }
+
     /** 手动列表里的名字：这里是给要比较模型的人看的，写模型名。 */
     fun label(id: String): String {
         val (draft, steps) = parseId(id)

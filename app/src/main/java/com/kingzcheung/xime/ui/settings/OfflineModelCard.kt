@@ -55,6 +55,8 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
     var choiceRows by remember { mutableStateOf(emptyMap<InputLanguage, List<ChoiceRow>>()) }
     var qwen by remember { mutableStateOf(emptyMap<SpeechScenario, String?>()) }
     var qwenNumbers by remember { mutableStateOf(emptyMap<SpeechScenario, kotlin.Pair<String, String>>()) }
+    // 「高级：自己选模型组合」展开状态（按语言）；没手动指定过默认收起。
+    var advancedOpen by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ModelManager.loadFromRemote(context) } }
     LaunchedEffect(models, downloads) {
         ready = withContext(Dispatchers.IO) {
@@ -103,12 +105,32 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                 if (rows.isNotEmpty()) {
                     val picked = manual[language]
                     val auto = autoPlans[language]
-                    ChoiceRadio("自动（按实测）",
-                        auto?.let { "现在是 " + SpeechPlanner.label(SpeechPlanner.idOf(it.draft, it.steps.map { s -> s.model })) } ?: "表里没有这种语言的对比，按原来的默认",
-                        picked == null, "speech-choice:${language.id}:auto") { manager.setManualDictation(language, null); choiceVersion++ }
-                    rows.forEach { row ->
-                        ChoiceRadio(row.label + if (row.downloaded) "" else "（未下载）", row.numbers, picked == row.id,
-                            "speech-choice:${language.id}:${row.id}") { manager.setManualDictation(language, row.id); choiceVersion++ }
+                    // 专业模型组合列表收进「高级」：新用户在语音页选推荐/边说边出字/说完再出字就够；
+                    // 老用户已经手动指定了组合的自动展开，功能不丢。
+                    val advanced = advancedOpen[language.id] ?: (picked != null)
+                    Row(Modifier.fillMaxWidth().clickable {
+                        advancedOpen = advancedOpen + (language.id to !advanced)
+                    }
+                        .testTag("speech-advanced:${language.id}")
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("高级：自己选模型组合", style = MaterialTheme.typography.bodyLarge)
+                            Text("想研究每个组合错字率、速度再点开；平时在语音页选推荐就行",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(if (advanced) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                            contentDescription = if (advanced) "收起" else "展开")
+                    }
+                    if (advanced) {
+                        ChoiceRadio("自动（按实测）",
+                            SpeechPlanner.autoRowDetail(auto),
+                            picked == null, "speech-choice:${language.id}:auto") { manager.setManualDictation(language, null); choiceVersion++ }
+                        rows.forEach { row ->
+                            ChoiceRadio(row.label + if (row.downloaded) "" else "（未下载）", row.numbers, picked == row.id,
+                                "speech-choice:${language.id}:${row.id}") { manager.setManualDictation(language, row.id); choiceVersion++ }
+                        }
                     }
                 }
                 val missing = speechPacks(language).filter { it !in ready }

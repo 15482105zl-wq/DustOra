@@ -206,6 +206,16 @@ object SetupGuide {
         plan.voiceMode?.let { mode ->
             listOf(InputLanguage.CHINESE, InputLanguage.ENGLISH).forEach { runCatching { manager.setModel(mode, it) } }
         }
+        // 傻瓜选项落到手动组合：推荐回到自动，边说边出字/说完再出字钉住对应组合。
+        runCatching {
+            when (plan.answers.voice) {
+                VoiceUse.RECOMMENDED -> manager.setManualDictation(InputLanguage.CHINESE, null)
+                VoiceUse.OFTEN -> manager.setManualDictation(InputLanguage.CHINESE, "paraformer:sensevoice")
+                VoiceUse.SOMETIMES -> manager.setManualDictation(InputLanguage.CHINESE,
+                    if (manager.isXasrReady()) ":xasr" else ":sensevoice")
+                VoiceUse.NEVER -> Unit
+            }
+        }
         val keepIds = plan.keep.map { it.id }.toSet()
         // 不在方案里的首次默认模型不再自动下载。
         SetupGuidePlanner.managedIds.filter { it !in keepIds }.forEach { DefaultModelInstaller.markHandled(app, it) }

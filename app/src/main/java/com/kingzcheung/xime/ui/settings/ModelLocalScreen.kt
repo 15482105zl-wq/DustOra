@@ -495,6 +495,7 @@ internal fun BuiltinOcrModelRow(
     }
     ModelRow(
         name = model?.name ?: "拍照识别模型",
+        intro = model?.let(::modelIntro).orEmpty(),
         tag = model?.let(::modelPlainCategoryLabel) ?: "拍照识别",
         status = modelStatusLabel(checkState, hasUpdate = false),
         statusTag = "model-status:builtin-ocr",
@@ -535,6 +536,7 @@ internal fun ModelLocalRow(
     }
     ModelRow(
         name = item.model.name,
+        intro = modelIntro(item.model),
         tag = modelPlainCategoryLabel(item.model),
         status = modelStatusLabel(checkState, item.hasUpdate),
         statusTag = "model-status:${item.model.id}",
@@ -577,6 +579,8 @@ private fun ModelRow(
     name: String,
     tag: String,
     detail: String,
+    /** 名字下面的一句介绍：干什么、谁需要下载（[modelIntro]）。 */
+    intro: String = "",
     modifier: Modifier = Modifier,
     /** 状态标签 chip（最新/有新版本/检查中/检查失败…）；为空不显示。 */
     status: String? = null,
@@ -613,6 +617,10 @@ private fun ModelRow(
                         modifier = if (statusTag != null) Modifier.testTag(statusTag) else Modifier,
                     )
                 }
+            }
+            if (intro.isNotEmpty()) {
+                Text(intro, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (detail.isNotEmpty()) {
                 Text(detail, style = MaterialTheme.typography.bodySmall,

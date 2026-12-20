@@ -1,6 +1,13 @@
 package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.kingzcheung.xime.plugin.core.runtime.PluginManager
 
 /**
  * 高级设置层已删，原来那十项分类归位：
@@ -26,20 +33,41 @@ fun BackupSyncSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) ->
     }
 }
 
+/** 扩展管理里单独占行的插件：装了才显示、点进它的设置；没装不显示（去「扩展」里装）。 */
+internal data class ExtensionRow(val pluginId: String, val title: String, val subtitle: String)
+
+internal val EXTENSION_ROWS = listOf(
+    ExtensionRow("com.kingzcheung.xime.plugin.ai_rewrite", "AI 改写", "润色、改错字，点开直接设置"),
+    ExtensionRow("com.kingzcheung.xime.plugin.translate", "翻译", "离线和在线翻译，点开直接设置"),
+)
+
+/** 未安装的插件不在扩展管理显示：只留已安装的那几行（AI 改写未装不显示、翻译装了显示）。 */
+internal fun visibleExtensionRows(installedIds: Set<String>): List<ExtensionRow> =
+    EXTENSION_ROWS.filter { it.pluginId in installedIds }
+
 /**
- * 首页「扩展管理」：AI 改写、翻译和全部插件都在这里，
- * 插件的安装、启用、卸载在「全部插件」里。AI 改写、翻译不在首页单独占行。
+ * 首页「扩展管理」：「扩展」入口（方案/模型/插件三页签市场）在最上面，
+ * 已安装的 AI 改写、翻译点进各自设置，「全部插件」保留（安装、启用、卸载都在里面）。
+ * 未安装的插件不在这里显示，想装去「扩展」。
  */
 @Composable
 fun ExtensionManagementContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
+    var installedIds by remember {
+        mutableStateOf(PluginManager.getAllInstallPlugins().map { it.id }.toSet())
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        installedIds = PluginManager.getAllInstallPlugins().map { it.id }.toSet()
+    }
     SimpleSettingsScaffold("扩展管理", onBack) {
         SettingsGlassCard {
-            SimpleRow("AI 改写", subtitle = "润色、改错字，点开直接设置", anchor = "AI 改写") {
-                onNavigateToRoute(pluginPageRoute("com.kingzcheung.xime.plugin.ai_rewrite"))
+            SimpleRow("扩展", subtitle = "方案、模型、插件都在这里下载", anchor = "扩展") {
+                onNavigateToRoute(SettingsRoutes.Market)
             }
-            SimpleDivider()
-            SimpleRow("翻译", subtitle = "离线和在线翻译，点开直接设置", anchor = "翻译") {
-                onNavigateToRoute(pluginPageRoute("com.kingzcheung.xime.plugin.translate"))
+            visibleExtensionRows(installedIds).forEach { row ->
+                SimpleDivider()
+                SimpleRow(row.title, subtitle = row.subtitle, anchor = row.title) {
+                    onNavigateToRoute(pluginPageRoute(row.pluginId))
+                }
             }
             SimpleDivider()
             SimpleRow("全部插件", subtitle = "安装、启用、卸载", anchor = "全部插件") {
@@ -65,7 +93,7 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
                 onNavigateToRoute(SettingsRoutes.BackupSync)
             }
             SimpleDivider()
-            SimpleRow("扩展管理", subtitle = "AI 改写、翻译、全部插件", anchor = "扩展管理") {
+            SimpleRow("扩展管理", subtitle = "扩展、全部插件和已装插件的设置", anchor = "扩展管理") {
                 onNavigateToRoute(SettingsRoutes.Extensions)
             }
             SimpleDivider()
