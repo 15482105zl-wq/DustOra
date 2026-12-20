@@ -337,7 +337,7 @@ class SettingsSearchTest {
         val expected = listOf(
             "词库" to SettingsRoutes.Dictionary,
             "智能联想" to SettingsRoutes.SmartPrediction,
-            "备份" to SettingsRoutes.Backup,
+            "备份" to SettingsRoutes.BackupSync,
             "网盘" to SettingsRoutes.WebDav,
             "界面语言" to SettingsRoutes.About,
             "AI 改写" to pluginPageRoute("com.kingzcheung.xime.plugin.ai_rewrite"),

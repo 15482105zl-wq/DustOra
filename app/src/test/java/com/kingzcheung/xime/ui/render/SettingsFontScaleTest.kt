@@ -165,9 +165,9 @@ class SettingsFontScaleTest {
                 onNavigateToRoute = { route = it },
             )
         }
-        rule.mainClock.autoAdvance = false
-        rule.mainClock.advanceTimeBy(1000)
-        rule.onNodeWithTag("simple-row:快速设置", useUnmergedTree = true)
+        rule.waitForIdle()
+        rule.onNodeWithText("快速设置").assertExists()
+        rule.onNodeWithTag("simple-row:快速设置")
             .assertExists().assertHasClickAction().performScrollTo().performClick()
         assertEquals(SettingsRoutes.SetupGuide, route)
     }
@@ -177,13 +177,12 @@ class SettingsFontScaleTest {
         setContentAtFontScale20 {
             SimpleVoiceContent(onBack = {}, onNavigateToRoute = { route = it })
         }
-        rule.mainClock.autoAdvance = false
-        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
         // 傻瓜三选项在语音页顶部，最大字体下也要在、能点。
-        rule.onNodeWithTag("voice-simple:RECOMMENDED", useUnmergedTree = true)
+        rule.onNodeWithTag("voice-simple:RECOMMENDED")
             .assertExists().assertHasClickAction()
-        rule.onNodeWithText("高准确模式", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("simple-row:本地模型", useUnmergedTree = true)
+        rule.onNodeWithText("高准确模式").assertExists()
+        rule.onNodeWithTag("simple-row:本地模型")
             .assertExists().assertHasClickAction().performScrollTo().performClick()
         assertEquals(SettingsRoutes.ModelLocal, route)
     }
@@ -193,9 +192,9 @@ class SettingsFontScaleTest {
         setContentAtFontScale20 {
             SimpleKeyboardContent(onBack = {}, onNavigateToRoute = { route = it })
         }
-        rule.mainClock.autoAdvance = false
-        rule.mainClock.advanceTimeBy(1000)
-        rule.onNodeWithTag("simple-row:中文输入", useUnmergedTree = true)
+        rule.waitForIdle()
+        rule.onNodeWithText("中文输入").assertExists()
+        rule.onNodeWithTag("simple-row:中文输入")
             .assertExists().assertHasClickAction().performScrollTo().performClick()
         assertEquals(SettingsRoutes.ChineseInput, route)
     }
@@ -206,13 +205,13 @@ class SettingsFontScaleTest {
             AboutContent(onBack = {}, onNavigateToPrivacy = {}, onNavigateToLicenses = {},
                 onNavigateToStorageSpace = { storageOpens++ })
         }
-        rule.mainClock.autoAdvance = false
-        rule.mainClock.advanceTimeBy(1000)
-        rule.onNode(hasClickAction() and hasAnyDescendant(hasText("存储空间")), useUnmergedTree = true)
+        rule.waitForIdle()
+        rule.onNodeWithText("存储空间").assertExists()
+        rule.onNode(hasClickAction() and hasAnyDescendant(hasText("存储空间")))
             .assertExists().performScrollTo().performClick()
         assertEquals(1, storageOpens)
         // 界面语言在关于页「显示」组，最大字体下也要在。
-        rule.onNodeWithText("界面语言", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("界面语言").assertExists()
     }
 
     @Test fun storageAtFontScale20() {
