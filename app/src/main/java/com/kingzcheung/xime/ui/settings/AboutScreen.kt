@@ -52,7 +52,6 @@ import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.ui.theme.MaterialLevel
 import com.kingzcheung.xime.ui.theme.VisualStyles
 import com.kingzcheung.xime.ui.theme.visualMaterial
-import com.kingzcheung.xime.update.AppUpdateCatalog
 
 data class LicenseItem(
     val name: String,
@@ -313,29 +312,6 @@ fun AboutContent(
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                // 打开咱们 fork 的发布页。
-                                .clickable { uriHandler.openUri(AppUpdateCatalog.releasesPage()) },
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "查看最新版本",
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
                     }
                 }
             
@@ -373,7 +349,7 @@ fun AboutContent(
                 AboutSettingsRow(
                     icon = Icons.TwoTone.Feedback,
                     title = "问题反馈",
-                    subtitle = "记录问题日志，导出脱敏诊断包发给作者",
+                    subtitle = "记录问题，导出脱敏诊断包发给作者；看日志去日志查看器",
                     onClick = onNavigateToFeedback
                 )
                 HorizontalDivider(
@@ -384,7 +360,7 @@ fun AboutContent(
                 AboutSettingsRow(
                     icon = Icons.TwoTone.BugReport,
                     title = "日志查看器",
-                    subtitle = "查看或导出本机日志（普通日志保留 24 小时，崩溃日志保留 7 天）",
+                    subtitle = "查看、导出或清理本机日志（普通日志保留 24 小时，崩溃日志保留 7 天）",
                     onClick = onNavigateToLogViewer
                 )
                 HorizontalDivider(

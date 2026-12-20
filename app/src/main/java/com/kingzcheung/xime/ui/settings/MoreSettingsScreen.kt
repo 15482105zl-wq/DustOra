@@ -36,8 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.ui.i18n.Text
 
 /**
- * 高级设置（2.0.9）：语音、键盘、皮肤、剪贴板、词库与同步、其他六组，
- * 原地折叠，箭头上下。常用项在首页和四页里，这里放其余全部，功能不删。
+ * 高级设置：只剩词库与同步、其他两组，原地折叠，箭头上下。
+ * 语音、键盘、皮肤、剪贴板四组已并入各页最下面「更多设置」，一个主题一个页面，这里不再重复。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,55 +63,6 @@ fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> U
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Spacer(Modifier.height(2.dp))
-            AdvancedGroup("语音", subtitle = "语音转文本、口水词、纠错、屏蔽外放音、本地模型", anchors = setOf("语音转文本", "屏蔽外放音方式", "本地模型")) {
-                SimpleRow("语音转文本", subtitle = "识别方式、纠错词表、口水词都在里面", anchor = "语音转文本") {
-                    onNavigateToRoute(SettingsRoutes.SpeechToText)
-                }
-                SimpleDivider()
-                VoiceOtherAudioItem()
-                SimpleDivider()
-                SimpleRow("本地模型", subtitle = "下载和管理语音、手写等模型", anchor = "本地模型") {
-                    onNavigateToRoute(SettingsRoutes.ModelLocal)
-                }
-            }
-            AdvancedGroup("键盘", subtitle = "语言方案、输入模式、中文英文、按键反馈、键盘尺寸、工具栏、手写", anchors = setOf("输入模式", "中文输入", "英文输入", "按键反馈", "键盘大小", "工具栏", "手写", "语言与方案")) {
-                SimpleRow("语言与方案", subtitle = "拼音、双拼、五笔等输入方案，启用和排序", anchor = "语言与方案") { onNavigateToRoute("languages") }
-                SimpleDivider()
-                SimpleRow("输入模式", subtitle = "本地还是智能、要不要联网", anchor = "输入模式") { onNavigateToRoute(SettingsRoutes.InputMode) }
-                SimpleDivider()
-                SimpleRow("中文输入", subtitle = "简繁、模糊音、纠错、候选", anchor = "中文输入") { onNavigateToRoute(SettingsRoutes.ChineseInput) }
-                SimpleDivider()
-                SimpleRow("英文输入", subtitle = "自动空格、拼写纠正、邮箱后缀", anchor = "英文输入") { onNavigateToRoute(SettingsRoutes.EnglishInput) }
-                SimpleDivider()
-                SimpleRow("按键声音、振动和光效", subtitle = "按键音、振动强度、按下亮起", anchor = "按键反馈") { onNavigateToRoute(SettingsRoutes.KeyEffect) }
-                SimpleDivider()
-                SimpleRow("键盘尺寸与位置", subtitle = "键盘高低宽窄、单手靠边，首页高度滑条调的也是这里", anchor = "键盘大小") { onNavigateToRoute(SettingsRoutes.KeyboardResize) }
-                SimpleDivider()
-                SimpleRow("工具栏与菜单排列", subtitle = "键盘上方那排按钮和菜单放什么、怎么排", anchor = "工具栏") { onNavigateToRoute(SettingsRoutes.ToolbarArrange) }
-                SimpleDivider()
-                SimpleRow("手写", subtitle = "手写认字、笔画和速度", anchor = "手写") { onNavigateToRoute(SettingsRoutes.Handwriting) }
-
-            }
-            AdvancedGroup("皮肤", subtitle = "主题颜色、深浅色、玻璃、背景图片、键盘布局", anchors = setOf("主题与外观", "布局与显示")) {
-                SimpleRow("主题颜色、深浅色和玻璃", subtitle = "全部外观设置都在这一页", anchor = "主题与外观") { onNavigateToRoute(SettingsRoutes.Theme) }
-                SimpleDivider()
-                SimpleRow("键盘布局", subtitle = "各布局、布局与符号、分体与键宽、底部留白都在里面", anchor = "布局与显示") {
-                    onNavigateToRoute(SettingsRoutes.LayoutDisplay)
-                }
-            }
-            AdvancedGroup("剪贴板", subtitle = "面板、分组、同步", anchors = setOf("剪贴板面板", "剪贴板分组", "剪贴板同步")) {
-                SimpleRow("剪贴板面板", subtitle = "剪贴板打开时长什么样、怎么排", anchor = "剪贴板面板") {
-                    onNavigateToRoute(SettingsRoutes.ClipboardPanel)
-                }
-                SimpleDivider()
-                SimpleRow("剪贴板分组", subtitle = "复制记录按类分开，找起来快", anchor = "剪贴板分组") {
-                    onNavigateToRoute(SettingsRoutes.ClipboardGroups)
-                }
-                SimpleDivider()
-                SimpleRow("剪贴板同步", subtitle = "复制内容在设备之间同步", anchor = "剪贴板同步") {
-                    onNavigateToRoute(SettingsRoutes.ClipboardSync)
-                }
-            }
             AdvancedGroup("词库与同步", subtitle = "词库、智能联想、备份恢复、网盘同步", anchors = setOf("词库", "联想推荐", "备份与恢复", "网盘同步")) {
                 SimpleRow("词库", subtitle = "自己加的词、删掉的词都在里面管", anchor = "词库") { onNavigateToRoute(SettingsRoutes.Dictionary) }
                 SimpleDivider()

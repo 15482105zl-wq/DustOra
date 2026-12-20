@@ -228,7 +228,7 @@ private fun LayoutDisplayPage(
                 })
             }
             if (page == null) item {
-                // 键盘尺寸与位置只留高级设置「键盘」组那一个入口（C11），这里不再重复放同一页。
+                // 键盘尺寸与位置只留键盘页「更多设置」那一个入口（C11），这里不再重复放同一页。
                 SettingsSection(title = "底部留白与工具栏", content = {
                     SettingsItem(Icons.TwoTone.VerticalAlignBottom, "底部留白校准", "调整键盘底排的高度",
                         onClick = { openPage("bottom_gap") }, showArrow = true)

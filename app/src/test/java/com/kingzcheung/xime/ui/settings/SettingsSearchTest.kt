@@ -95,11 +95,11 @@ class SettingsSearchTest {
             "打 @ 时给邮箱后缀")
         for (title in chinese) SettingsSearchIndex.single { it.title == title }.let {
             assertEquals(title, SettingsRoutes.ChineseInput, it.target)
-            assertEquals(title, "高级设置 › 键盘 › 中文输入", it.path)
+            assertEquals(title, "设置 › 键盘 › 更多设置 › 中文输入", it.path)
         }
         for (title in english) SettingsSearchIndex.single { it.title == title }.let {
             assertEquals(title, SettingsRoutes.EnglishInput, it.target)
-            assertEquals(title, "高级设置 › 键盘 › 英文输入", it.path)
+            assertEquals(title, "设置 › 键盘 › 更多设置 › 英文输入", it.path)
         }
         assertEquals(SettingsRoutes.ChineseInput, settingsJumpEntry("语言与方案 › 中文输入")?.target)
     }

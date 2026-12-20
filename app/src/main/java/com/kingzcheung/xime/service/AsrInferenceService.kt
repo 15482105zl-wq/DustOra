@@ -141,35 +141,63 @@ class AsrInferenceService : Service() {
         speakerModelPath = null
     }
 
+    /** 过滤旁人声音失败标记：失败写 true、认人成功清 false，设置页读它提示上次没生效。 */
+    private fun setSpeakerFilterLastFailed(failed: Boolean) {
+        getSharedPreferences("kime_settings", MODE_PRIVATE).edit()
+            .putBoolean(com.kingzcheung.xime.speech.SPEAKER_FILTER_LAST_FAILED_KEY, failed).apply()
+    }
+
     /**
-     * 这次听写用的声纹门（过滤旁人声音）：开关开着且 CAM++ 声纹模型已下载才给；
-     * 没下好（被删了等）返回 null，不生效、行为同现在。提取在 :asr 进程的录音
-     * 线程跑，不卡打字；声纹只活在这次会话的内存里，不写盘不备份不上传。
-     * 日志只记每段相似度数字，不记音频。
+     * 过滤没生效（模型缺失/加载失败）：不静默——写失败标记、记一行汇总日志，
+     * 并复用已有面板提示回调告诉用户已按普通方式输入；音频照常直通不丢字。
      */
-    private fun speakerFilterGate(onRejectedTwice: () -> Unit): SpeakerFilterGate? {
+    private fun speakerFilterUnavailable(reason: String, onNotice: () -> Unit) {
+        setSpeakerFilterLastFailed(true)
+        val summary = "speaker_filter_summary recognized=0 passed=0 blocked=0 blocked_self_suspect=0 fail_reason=$reason"
+        android.util.Log.i("CyIME-AsrTiming", summary)
+        FileLogger.w("AsrInferenceService", "speaker filter unavailable ($reason): passing through; $summary")
+        onNotice()
+    }
+
+    /**
+     * 这次听写用的声纹门（过滤旁人声音）：开关开着且 CAM++ 声纹模型完整才给。
+     * 完整性检查与设置页用同一个函数 [com.kingzcheung.xime.model.ModelManager.isModelDownloaded]
+     * （按版本文件大小核对，不是只看文件在不在）；没下好/加载失败不静默，
+     * 见 [speakerFilterUnavailable]。提取在专用线程异步跑，音频先行不阻塞；
+     * 声纹只活在这次会话的内存里，不写盘不备份不上传。日志只记数字。
+     */
+    private fun speakerFilterGate(onNotice: () -> Unit): SpeakerFilterGate? {
         if (!speakerFilter) return null
-        val dir = com.kingzcheung.xime.model.ModelManager
+        val modelManager = com.kingzcheung.xime.model.ModelManager
+        val dir = modelManager
             .getModelStorageDir(this, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL)
         val model = dir?.let { java.io.File(it, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL_FILE) }
-        if (model == null || !model.isFile) {
-            FileLogger.w("AsrInferenceService", "speaker filter on but CAM++ model missing: not filtering")
+        if (!modelManager.isModelDownloaded(this, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL) ||
+            model == null || !model.isFile
+        ) {
+            speakerFilterUnavailable("model_missing", onNotice)
             return null
         }
         return try {
             loadSpeakerModel(model.absolutePath)
             SpeakerFilterGate(
                 embed = { samples -> embed(samples) },
-                onRejectedTwice = onRejectedTwice,
-                logSimilarity = { similarity ->
-                    android.util.Log.i("CyIME-AsrTiming", "speaker filter similarity=%.3f".format(similarity))
+                onNotice = onNotice,
+                onFailed = { reason ->
+                    setSpeakerFilterLastFailed(true)
+                    FileLogger.w("AsrInferenceService", "speaker filter failed ($reason): passing through this session")
+                },
+                onRecognized = { setSpeakerFilterLastFailed(false) },
+                logLine = { line ->
+                    android.util.Log.i("CyIME-AsrTiming", line)
+                    FileLogger.i("AsrInferenceService", line)
                 },
             )
         } catch (e: Exception) {
-            FileLogger.w("AsrInferenceService", "speaker filter model load failed: not filtering")
+            speakerFilterUnavailable("model_load_failed", onNotice)
             null
         } catch (e: LinkageError) {
-            FileLogger.w("AsrInferenceService", "speaker filter runtime missing: not filtering")
+            speakerFilterUnavailable("model_load_failed", onNotice)
             null
         }
     }

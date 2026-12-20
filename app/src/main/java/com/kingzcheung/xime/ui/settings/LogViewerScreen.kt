@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -45,7 +47,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -190,6 +194,7 @@ fun LogViewerScreen(
                 onShare = { viewModel.shareLogFile(it) },
                 onSave = { viewModel.saveToDownloads(it) },
                 onDelete = { viewModel.deleteLogFile(it) },
+                onClearAll = { viewModel.clearAllLogs() },
                 context = context,
                 modifier = Modifier.padding(padding)
             )
@@ -294,6 +299,7 @@ private fun LogFilesList(
     onShare: (File) -> Unit,
     onSave: (File) -> Unit,
     onDelete: (File) -> Unit,
+    onClearAll: () -> Unit,
     context: android.content.Context,
     modifier: Modifier = Modifier
 ) {
@@ -340,11 +346,35 @@ private fun LogFilesList(
             }
         } else {
             item {
-                Text(
-                    text = "日志文件 (${logFiles.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "日志文件 (${logFiles.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    // 清理日志不只顶栏图标：文字按钮写清楚，点开先确认。
+                    var confirmingClear by remember { mutableStateOf(false) }
+                    OutlinedButton(onClick = { confirmingClear = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("清理日志")
+                    }
+                    if (confirmingClear) AlertDialog(
+                        onDismissRequest = { confirmingClear = false },
+                        title = { Text("清理全部日志？") },
+                        text = { Text("删除本机全部日志文件，删除后无法恢复。") },
+                        confirmButton = {
+                            TextButton(onClick = { confirmingClear = false; onClearAll() }) { Text("清理") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmingClear = false }) { Text("取消") }
+                        },
+                    )
+                }
             }
             
             items(logFiles) { file ->

@@ -324,14 +324,16 @@ fun SettingsScreen(
                 onNavigateToRoute = { navController.navigate(it) })
         }
         composable(SettingsRoutes.SimpleVoice) {
-            SimpleVoiceContent(onBack = { navController.popBackStack() })
+            SimpleVoiceContent(onBack = { navController.popBackStack() },
+                onNavigateToRoute = { navController.navigate(it) })
         }
         composable(SettingsRoutes.SimpleSkin) {
             SimpleSkinContent(onBack = { navController.popBackStack() },
                 onNavigateToRoute = { navController.navigate(it) })
         }
         composable(SettingsRoutes.SimpleClipboard) {
-            SimpleClipboardContent(onBack = { navController.popBackStack() })
+            SimpleClipboardContent(onBack = { navController.popBackStack() },
+                onNavigateToRoute = { navController.navigate(it) })
         }
         composable(SettingsRoutes.Advanced) {
             AdvancedSettingsContent(onBack = { navController.popBackStack() },
@@ -371,6 +373,7 @@ fun SettingsScreen(
         composable(SettingsRoutes.StorageSpace) {
             StorageSpaceScreen(
                 onBack = { navController.popBackStack() },
+                onNavigateToLogViewer = { navController.navigate(SettingsRoutes.LogViewer) },
                 onNavigateToPlugins = { navController.navigate(SettingsRoutes.Plugins) },
                 onNavigateToModels = { navController.navigate(SettingsRoutes.ModelLocal) },
                 onNavigateToPerformance = { navController.navigate(SettingsRoutes.Performance) }

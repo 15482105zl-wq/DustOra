@@ -34,7 +34,7 @@ object SettingsRoutes {
     const val Handwriting = "handwriting_settings"
     const val InputMode = "input_mode"
     const val MoreSettings = "more_settings"
-    // 2.0.9 最简设置：四页常用项加高级设置（旧更多设置路由落到高级设置，不再有更多设置入口）。
+    // 四页常用项在上、原高级组并入各页「更多设置」；高级设置只剩词库与同步、其他（旧更多设置路由落到高级设置）。
     const val SimpleKeyboard = "simple_keyboard"
     const val SimpleVoice = "simple_voice"
     const val SimpleSkin = "simple_skin"

@@ -362,6 +362,7 @@ class SpeechRecognitionManager(
                 if (loadPending && !loadingCancelled && !stopAfterLoad) audioFocus.acquire(record)
             }
         } catch (error: Exception) {
+            releaseAudioEffects(record)
             try { record.release() } catch (_: Exception) { }
             Log.w(TAG, "Microphone pre-start failed", error)
             return
@@ -388,6 +389,7 @@ class SpeechRecognitionManager(
             val record = preStartedRecord
             preStartedRecord = null
             if (record != null) {
+                releaseAudioEffects(record)
                 try { record.stop() } catch (_: Exception) { }
                 try { record.release() } catch (_: Exception) { }
                 audioFocus.release(record)
@@ -488,12 +490,36 @@ class SpeechRecognitionManager(
             .append(" aec=").append(android.media.audiofx.AcousticEchoCanceler.isAvailable())
     }
 
+    /**
+     * 过滤旁人声音的录音源 A/B 实验（默认关，不改现行默认）：现行源是
+     * VOICE_RECOGNITION（16 kHz 单声道 PCM16，不挂任何音频效果）；实验开且
+     * 过滤旁人声音开着时改 VOICE_COMMUNICATION 并挂 NoiseSuppressor +
+     * AcousticEchoCanceler（系统支持才挂），看旁人/电影声是不是先被系统压下去。
+     * 实验开关偏好键 [SPEAKER_FILTER_VOICE_COMM_EXPERIMENT_KEY]，设置页 UI 另一路接，这里只读。
+     */
+    private fun voiceCommExperiment(): Boolean =
+        SettingsPreferences.isSttSpeakerFilter(context) &&
+            context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
+                .getBoolean(SPEAKER_FILTER_VOICE_COMM_EXPERIMENT_KEY, false)
+
+    /** 实验挂上的音频效果，跟着录音一起释放（预启动与正式录音共用同一份）。 */
+    private val audioEffects = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<AudioRecord, List<android.media.audiofx.AudioEffect>>())
+
+    private fun releaseAudioEffects(record: AudioRecord) {
+        audioEffects.remove(record)?.forEach { effect ->
+            try { effect.release() } catch (_: Exception) { }
+        }
+    }
+
     private fun createAudioRecord(bufferSecs: Float = 2.0f, preferred: android.media.AudioDeviceInfo? = null): AudioRecord? {
         audioRecordFactory?.let { return it() }
         val bufferSize = (SAMPLE_RATE * bufferSecs).toInt()
+        val experiment = voiceCommExperiment()
         return try {
             val record = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                if (experiment) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                else MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 SAMPLE_RATE,
                 CHANNEL_CONFIG,
                 AUDIO_FORMAT,
@@ -504,6 +530,30 @@ class SpeechRecognitionManager(
                 null
             } else {
                 preferred?.let { runCatching { record.setPreferredDevice(it) } }
+                var ns = "off"
+                var aec = "off"
+                if (experiment) {
+                    val effects = mutableListOf<android.media.audiofx.AudioEffect>()
+                    if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                        runCatching {
+                            android.media.audiofx.NoiseSuppressor.create(record.audioSessionId)
+                                ?.also { it.enabled = true; effects.add(it); ns = "on" }
+                        }
+                    } else ns = "unavailable"
+                    if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                        runCatching {
+                            android.media.audiofx.AcousticEchoCanceler.create(record.audioSessionId)
+                                ?.also { it.enabled = true; effects.add(it); aec = "on" }
+                        }
+                    } else aec = "unavailable"
+                    if (effects.isNotEmpty()) audioEffects[record] = effects
+                }
+                // A/B 对照只记数字与开关：过滤开着时两臂都记一行，方便真机对日志。
+                if (experiment || SettingsPreferences.isSttSpeakerFilter(context)) {
+                    FileLogger.i(TAG, "Microphone source=" +
+                        (if (experiment) "VOICE_COMMUNICATION" else "VOICE_RECOGNITION") +
+                        " experiment=${if (experiment) "on" else "off"} ns=$ns aec=$aec")
+                }
                 record
             }
         } catch (e: Exception) {
@@ -534,7 +584,7 @@ class SpeechRecognitionManager(
         @Volatile var cancelRequested = false
 
         // Own the pre-started microphone before Thread.start(): stop may arrive before run().
-        private val microphone = RecordingAudioOwner(preStarted)
+        private val microphone = RecordingAudioOwner(preStarted, onDispose = ::releaseAudioEffects)
         // Retain the same owner across handoff so volume changes only once per live capture.
         private val otherAudioOwner = preStarted ?: this
         @Volatile var requestedLanguage = language

@@ -29,7 +29,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.twotone.BugReport
-import androidx.compose.material.icons.twotone.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -93,7 +92,8 @@ private const val PREVIEW_CHARS = 200_000
 
 /**
  * 「问题反馈」（用户 11-26）：开始记录 → 去把问题弄出来 → 回来结束 → 填写出了什么问题，自动带上这段日志、
- * 机型、系统和设置 → 提 GitHub Issue 或分享。偶尔才出的问题用「一直记着」。下面列出录下的日志，可以看、勾选、删掉。
+ * 机型、系统和设置 → 提 GitHub Issue 或导出诊断包。偶尔才出的问题用「一直记着」。
+ * 下面列出录下的日志，只勾选附加、删掉，不在这里看日志——看日志去「日志查看器」。
  * 键盘菜单「记录日志」也能开始、结束（结束后打开这一页的填写页）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,7 +110,6 @@ fun FeedbackScreen(onBack: () -> Unit) {
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var formIds by remember { mutableStateOf<List<String>?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var viewing by remember { mutableStateOf<Recording?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -196,7 +195,8 @@ fun FeedbackScreen(onBack: () -> Unit) {
                     onAlways = { Feedbacks.startAlways(app) },
                     onSaveRecent = { saveRecent() },
                     onStopAlways = { Feedbacks.stopAlways(app) })
-                SettingsNote("日志仅记录键盘功能的使用情况、错误信息和所在应用。" +
+                SettingsNote("看日志去「日志查看器」；这里只记录问题、勾选附加，导出诊断包发给作者。" +
+                    "日志仅记录键盘功能的使用情况、错误信息和所在应用。" +
                     "输入内容会在记录前替换为字数标记（如“〔3字〕”）。无痕模式和密码框中不记录。日志保存在本机，发送前可预览。" +
                     "存下的日志片段没提交前保留 7 天，超过自动删除。")
                 SettingsSection(title = "公开问题追踪") {
@@ -215,17 +215,10 @@ fun FeedbackScreen(onBack: () -> Unit) {
                 val checked = rec.id in selected
                 SettingsGroupRow(row, recordings.size) {
                     RecordingRow(rec, checked, enabled = !busy,
-                        onCheck = { selected = if (checked) selected - rec.id else selected + rec.id },
-                        onView = { viewing = rec })
+                        onCheck = { selected = if (checked) selected - rec.id else selected + rec.id })
                 }
             }
         }
-    }
-
-    viewing?.let { rec ->
-        var text by remember(rec.id) { mutableStateOf<String?>(null) }
-        LaunchedEffect(rec.id) { text = withContext(Dispatchers.IO) { Feedbacks.readLog(app, rec.id) } }
-        TextPreviewDialog(title = "${rec.mode.label} · ${timeLabel(rec.startedAt)}", text = text, onDismiss = { viewing = null })
     }
 
     if (confirmDelete) AlertDialog(
@@ -253,7 +246,7 @@ private fun RecordCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (live == null) {
                 Text("记录问题日志", style = MaterialTheme.typography.titleMedium)
-                Text("1. 点击「开始记录」\n2. 重现问题\n3. 返回此页，点击「结束，填写问题」。填写说明后，点击「提 GitHub Issue」或「分享」。",
+                Text("1. 点击「开始记录」\n2. 重现问题\n3. 返回此页，点击「结束，填写问题」。填写说明后，点击「提 GitHub Issue」或「导出诊断包」。",
                     style = MaterialTheme.typography.bodyMedium)
                 Text("也可通过键盘菜单中的「记录日志」开始或停止记录。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -292,7 +285,7 @@ private fun RecordingDot(label: String) {
 }
 
 @Composable
-private fun RecordingRow(rec: Recording, checked: Boolean, enabled: Boolean, onCheck: () -> Unit, onView: () -> Unit) {
+private fun RecordingRow(rec: Recording, checked: Boolean, enabled: Boolean, onCheck: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, enabled = enabled, onCheckedChange = { onCheck() })
@@ -302,11 +295,10 @@ private fun RecordingRow(rec: Recording, checked: Boolean, enabled: Boolean, onC
             if (rec.crash.isNotEmpty()) androidx.compose.material3.Text(rec.crash, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
         }
-        IconButton(onClick = onView) { Icon(Icons.TwoTone.Visibility, contentDescription = "查看日志", tint = muted) }
     }
 }
 
-/** 填写问题：写一句出了什么问题，勾上要带的日志，看看要发的全部内容，提 GitHub Issue 或分享。 */
+/** 填写问题：写一句出了什么问题，勾上要带的日志，看看要发的全部内容，提 GitHub Issue 或导出诊断包。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FeedbackForm(initial: List<String>, recordings: List<Recording>, onBack: () -> Unit) {
@@ -399,44 +391,6 @@ private fun FeedbackForm(initial: List<String>, recordings: List<Recording>, onB
                         scope.launch {
                             try {
                                 val r = report()
-                                if (chosen.isNotEmpty()) {
-                                    clipboard.setText(AnnotatedString(r.toShareText(BuildConfig.VERSION_NAME, System.currentTimeMillis())))
-                                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(
-                                        context, "完整诊断内容已复制到剪贴板，可在 GitHub Issue 中粘贴", android.widget.Toast.LENGTH_LONG,
-                                    ).show()
-                                }
-                                val title = problem.trim().lineSequence().firstOrNull().orEmpty().take(80)
-                                val body = buildString {
-                                    append("### 问题描述\n")
-                                    append(problem.trim()).append("\n\n")
-                                    if (steps.isNotBlank()) {
-                                        append("### 重现步骤\n")
-                                        append(steps.trim()).append("\n\n")
-                                    }
-                                    append("### 环境信息\n")
-                                    append("- CyIME 版本：").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.GIT_HASH).append(")\n")
-                                    if (summary.isNotBlank()) append("- 设备与设置：").append(summary).append('\n')
-                                    if (chosen.isNotEmpty()) append("\n> 脱敏运行日志已复制到剪贴板，可在此粘贴补充。\n")
-                                }
-                                val url = android.net.Uri.parse(GITHUB_NEW_ISSUE_URL).buildUpon()
-                                    .appendQueryParameter("title", title)
-                                    .appendQueryParameter("body", body)
-                                    .build().toString()
-                                uriHandler.openUri(url)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (e: Exception) {
-                                FileLogger.e(TAG, "open github issue failed", e)
-                                snackbar.showSnackbar(UiTexts.text(context, "打开 GitHub 失败：${e.message ?: "未知错误"}"))
-                            }
-                        }
-                    }
-                }) { Text("提 GitHub Issue") }
-                OutlinedButton(enabled = ready, modifier = Modifier.weight(1f), onClick = {
-                    withConsent {
-                        scope.launch {
-                            try {
-                                val r = report()
                                 val file = withContext(Dispatchers.IO) { Feedbacks.writeShareFile(app, r, BuildConfig.VERSION_NAME) }
                                 val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
                                 val intent = Intent(Intent.ACTION_SEND).apply {
@@ -454,7 +408,7 @@ private fun FeedbackForm(initial: List<String>, recordings: List<Recording>, onB
                             }
                         }
                     }
-                }) { Text("分享") }
+                }) { Text("导出诊断包") }
             }
         },
     ) { innerPadding ->

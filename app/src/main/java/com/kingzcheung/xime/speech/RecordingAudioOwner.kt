@@ -3,7 +3,11 @@ package com.kingzcheung.xime.speech
 import android.media.AudioRecord
 
 /** One recording session owns its microphone independently of the retained ASR model. */
-internal class RecordingAudioOwner(initial: AudioRecord? = null) {
+internal class RecordingAudioOwner(
+    initial: AudioRecord? = null,
+    /** 释放录音前先放掉挂在它上面的音频效果（降噪/回声消除实验用），默认没有。 */
+    private val onDispose: (AudioRecord) -> Unit = {},
+) {
     private val lock = Any()
     private var record = initial
     private var closed = false
@@ -37,6 +41,7 @@ internal class RecordingAudioOwner(initial: AudioRecord? = null) {
     }
 
     private fun dispose(current: AudioRecord) {
+        try { onDispose(current) } catch (_: Exception) { }
         try { current.stop() } catch (_: Exception) { }
         try { current.release() } catch (_: Exception) { }
     }

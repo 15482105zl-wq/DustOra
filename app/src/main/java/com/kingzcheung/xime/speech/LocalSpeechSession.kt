@@ -484,6 +484,8 @@ internal class LocalSpeechSession(
 
     override fun cancel() {
         abandoned.set(true)
+        // 取消也记一行声纹门汇总（只记数字），方便真机对日志。
+        speakerFilter?.abandon()
         stopPacing()
         synchronized(lifecycle) { accepting = false; audio.queue.clear(); audio.shutdown() }
         refinement.queue.clear(); refinement.shutdown()

@@ -35,8 +35,10 @@ import java.io.File
 class SpaceVoiceHoldPanelRenderTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun render(dark: Boolean, level: Float, name: String) {
-        val state = SpaceVoiceLockState().apply { holding = true }
+    private fun render(dark: Boolean, level: Float, name: String, holdAction: Int = 0,
+        internalTarget: Boolean = false, speakerFilterRejected: Boolean = false,
+        rightLabel: String = "发送", hint: String = "松手结束") {
+        val state = SpaceVoiceLockState().apply { holding = true; this.holdAction = holdAction }
         rule.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalKeyGapLightVoice provides { level }) {
@@ -48,6 +50,9 @@ class SpaceVoiceHoldPanelRenderTest {
                             textColor = if (dark) Color(0xFFE0E0E0) else Color(0xFF454545),
                             isDark = dark,
                             rightIsSend = true,
+                            internalTarget = internalTarget,
+                            speakerFilterRejected = speakerFilterRejected,
+                            onDisableSpeakerFilter = {},
                         )
                     }
                 }
@@ -57,8 +62,11 @@ class SpaceVoiceHoldPanelRenderTest {
         rule.onNodeWithTag("space-voice-hold-panel").assertIsDisplayed()
         rule.onNodeWithTag("space-voice-hold-waveform").assertIsDisplayed()
         rule.onNodeWithText("撤回输入").assertIsDisplayed()
-        rule.onNodeWithText("发送").assertIsDisplayed()
-        rule.onNodeWithText("松手结束").assertIsDisplayed()
+        rule.onNodeWithText(rightLabel).assertIsDisplayed()
+        rule.onNodeWithText(hint).assertIsDisplayed()
+        if (speakerFilterRejected) {
+            rule.onNodeWithTag("space-voice-disable-speaker-filter").assertIsDisplayed()
+        }
         val view = rule.activity.window.decorView
         val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         rule.runOnIdle { view.draw(android.graphics.Canvas(image)) }
@@ -85,4 +93,14 @@ class SpaceVoiceHoldPanelRenderTest {
     @Test fun lightSpeaking() = render(dark = false, level = 0.85f, name = "voice-panel-light-speaking")
     @Test fun darkIdle() = render(dark = true, level = 0f, name = "voice-panel-dark-idle")
     @Test fun darkSpeaking() = render(dark = true, level = 0.85f, name = "voice-panel-dark-speaking")
+
+    // 滑到左边变色提示、松手撤回；滑到右边（内部输入框写结束）松手结束。
+    @Test fun lightArmedRetract() = render(dark = false, level = 0.85f,
+        name = "voice-panel-light-armed-retract", holdAction = -1, hint = "松手撤回")
+    @Test fun darkArmedInternalEnd() = render(dark = true, level = 0.85f,
+        name = "voice-panel-dark-armed-internal", holdAction = 1,
+        internalTarget = true, rightLabel = "结束", hint = "松手结束")
+    // 过滤没认出本人：可点的关闭过滤提示在。
+    @Test fun lightFilterRejected() = render(dark = false, level = 0.85f,
+        name = "voice-panel-light-filter-rejected", speakerFilterRejected = true)
 }

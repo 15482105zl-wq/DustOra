@@ -111,7 +111,7 @@ class SettingsFontScaleTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithText("语音转文本、口水词、纠错、屏蔽外放音、本地模型").assertIsDisplayed()
+        rule.onNodeWithText("词库、智能联想、备份恢复、网盘同步").assertIsDisplayed()
         rule.onNodeWithText("AI 改写、翻译、插件、性能与省电、界面语言、关于").performScrollTo().assertIsDisplayed()
     }
 }

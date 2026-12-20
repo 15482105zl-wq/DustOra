@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.twotone.Archive
 import androidx.compose.material.icons.twotone.ClosedCaption
 import androidx.compose.material.icons.twotone.CloudDownload
@@ -67,6 +69,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kingzcheung.xime.settings.MemoryStats
+import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.StorageStats
 import com.kingzcheung.xime.viewmodel.StorageSpaceViewModel
 
@@ -82,6 +85,7 @@ fun StorageSpaceScreen(
     onNavigateToPlugins: () -> Unit = {},
     onNavigateToModels: () -> Unit = {},
     onNavigateToPerformance: () -> Unit = {},
+    onNavigateToLogViewer: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val viewModel: StorageSpaceViewModel = viewModel()
@@ -164,6 +168,7 @@ fun StorageSpaceScreen(
                     onRequestClear = { pendingClear = it },
                     onNavigateToModels = onNavigateToModels,
                     onNavigateToPlugins = onNavigateToPlugins,
+                    onNavigateToLogViewer = onNavigateToLogViewer,
                 )
             }
         }
@@ -178,6 +183,7 @@ private fun LocalStorageSection(
     onRequestClear: (StorageStats.Category) -> Unit,
     onNavigateToModels: () -> Unit,
     onNavigateToPlugins: () -> Unit,
+    onNavigateToLogViewer: () -> Unit = {},
 ) {
     val context = LocalContext.current
     SettingsSection(title = "本地存储") {
@@ -225,8 +231,33 @@ private fun LocalStorageSection(
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
             )
-            categories.forEachIndexed { index, category ->
+            // 小行（文字识别模型/缓存/其他数据）合并成一行「其他」，点开展开明细，缓存清理在明细里。
+            val smallIds = setOf(StorageStats.ID_OCR_MODELS, StorageStats.ID_CACHE, StorageStats.ID_OTHER)
+            val mainCategories = categories.filter { it.id !in smallIds }
+            val smallCategories = categories.filter { it.id in smallIds }
+            var otherOpen by remember { mutableStateOf(false) }
+            mainCategories.forEachIndexed { index, category ->
                 if (index > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 56.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+                }
+                StorageCategoryRow(
+                    category = category,
+                    cleaningId = cleaningId,
+                    onRequestClear = onRequestClear,
+                    onRowClick = when {
+                        category.id == StorageStats.ID_MODELS -> onNavigateToModels
+                        category.id == StorageStats.ID_PLUGINS -> onNavigateToPlugins
+                        else -> null
+                    },
+                    onViewLogs = if (category.id == StorageStats.ID_LOGS) onNavigateToLogViewer else null,
+                )
+            }
+            if (smallCategories.isNotEmpty()) {
+                if (mainCategories.isNotEmpty()) {
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 56.dp),
                         thickness = 0.5.dp,
@@ -235,12 +266,9 @@ private fun LocalStorageSection(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .then(
-                            if (category.navigable) Modifier.clickable {
-                                if (category.id == StorageStats.ID_MODELS) onNavigateToModels() else onNavigateToPlugins()
-                            } else Modifier
-                        )
-                        .padding(16.dp),
+                        .clickable { otherOpen = !otherOpen }
+                        .padding(16.dp)
+                        .testTag("storage-other-row"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -250,7 +278,7 @@ private fun LocalStorageSection(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = categoryIcon(category.id),
+                            imageVector = Icons.TwoTone.DataObject,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp),
@@ -259,47 +287,124 @@ private fun LocalStorageSection(
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = category.title,
+                            text = "其他",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
-                            text = category.description,
+                            text = "文字识别模型、缓存、其他数据，点开看明细",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = Formatter.formatFileSize(context, category.sizeBytes),
+                            text = Formatter.formatFileSize(context, smallCategories.sumOf { it.sizeBytes }),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    if (storageClearShown(category.clearable, category.sizeBytes, cleaningId == category.id)) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TextButton(
-                            enabled = cleaningId == null,
-                            onClick = { onRequestClear(category) },
-                            modifier = Modifier.testTag("storage-clear:${category.id}"),
-                        ) {
-                            if (cleaningId == category.id) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Text("清理")
-                            }
-                        }
-                    }
-                    if (category.navigable) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Icon(
+                        imageVector = if (otherOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = if (otherOpen) "收起" else "展开",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (otherOpen) {
+                    smallCategories.forEach { category ->
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 56.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        )
+                        StorageCategoryRow(
+                            category = category,
+                            cleaningId = cleaningId,
+                            onRequestClear = onRequestClear,
+                            onRowClick = null,
+                            onViewLogs = null,
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+/** 本地存储的一行：图标、名字、说明、大小；能清的给「清理」，日志行另给「查看」跳日志查看器。 */
+@Composable
+private fun StorageCategoryRow(
+    category: StorageStats.Category,
+    cleaningId: String?,
+    onRequestClear: (StorageStats.Category) -> Unit,
+    onRowClick: (() -> Unit)?,
+    onViewLogs: (() -> Unit)?,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .then(if (onRowClick != null) Modifier.clickable(onClick = onRowClick) else Modifier)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = categoryIcon(category.id),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = category.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = category.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = Formatter.formatFileSize(context, category.sizeBytes),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (onViewLogs != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            TextButton(onClick = onViewLogs, modifier = Modifier.testTag("storage-view-logs")) {
+                Text("查看")
+            }
+        }
+        if (storageClearShown(category.clearable, category.sizeBytes, cleaningId == category.id)) {
+            Spacer(modifier = Modifier.width(8.dp))
+            TextButton(
+                enabled = cleaningId == null,
+                onClick = { onRequestClear(category) },
+                modifier = Modifier.testTag("storage-clear:${category.id}"),
+            ) {
+                if (cleaningId == category.id) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Text("清理")
+                }
+            }
+        }
+        if (category.navigable) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -403,18 +508,19 @@ private fun MemorySection(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         )
+        // 一行状态文字，点跳性能与省电改（不在这里重复放一整行设置）。
         Row(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onNavigateToPerformance).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onNavigateToPerformance)
+                .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp)
+                .testTag("storage-voice-idle-status"),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("性能与省电", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                Text(
-                    "语音模型空闲多久从内存卸掉",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                voiceIdleStatusText(SettingsPreferences.getSttEngineIdleMinutes(context)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
@@ -423,6 +529,11 @@ private fun MemorySection(
         }
     }
 }
+
+/** 运行内存里的一行状态：语音模型空闲多久卸载（0 = 常驻）。 */
+internal fun voiceIdleStatusText(idleMinutes: Int): String =
+    if (idleMinutes <= 0) "语音模型常驻内存，不自动卸载"
+    else "语音模型空闲 $idleMinutes 分钟后卸载"
 
 /** 「清理」按钮出不出：能清、而且有东西可清（大于 0 B）；正在清的那行留着转圈。 */
 internal fun storageClearShown(clearable: Boolean, sizeBytes: Long, cleaning: Boolean): Boolean =

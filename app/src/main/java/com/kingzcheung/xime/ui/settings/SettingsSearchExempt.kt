@@ -74,7 +74,7 @@ internal object SettingsSearchExempt {
         "AppUpdateSettings.kt: \"DustOra \${release.version} 可以更新\"" to "有新版本时才出现的提示",
         "LanguageSettingsScreen.kt: \"导入方案的语言:\${schema.schemaId}\"" to "每个导入的方案一行，名字是用户自己的方案；搜「导入方案的语言」到语言与方案页",
         "ClipboardGroupSettingsScreen.kt: tab.label" to "用户自己建的剪贴板分组，名字是用户起的",
-        "MoreSettingsScreen.kt: \"高级设置：\$title\"" to "高级设置六组标题，组里的行都能搜到",
+        "MoreSettingsScreen.kt: \"高级设置：\$title\"" to "高级设置两组标题，组里的行都能搜到",
         "SettingsMainScreen.kt: \"\$modelUpdateCount 个模型有新版本\"" to "首页临时提示，只在有模型更新时出现；搜「模型管理」到模型页更新",
         "ExternalGlideSettings.kt: \"导入方案滑行 \$id\"" to "每个导入方案一行，名字来自方案",
     )

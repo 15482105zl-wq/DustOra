@@ -64,7 +64,7 @@ import kotlinx.coroutines.withContext
 /**
  * 设置首页（2.0.9 最简版，一屏）：搜索；启用/选择提示条只在没设置好时出现；
  * 按键震动、按键声音、键盘高度；语音、键盘、皮肤、剪贴板四入口；
- * 版本更新、官方网站、高级设置。其余全在高级设置，搜索可达每一项。
+ * 版本更新、官方网站、高级设置（只剩词库与同步、其他）。搜索可达每一项。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -299,7 +299,7 @@ fun SettingsMainContent(
                         )
                     }
                     SimpleDivider()
-                    SimpleRow("高级设置", subtitle = "不常用的设置都在里面，找不到先用上面搜索", anchor = "高级设置") {
+                    SimpleRow("高级设置", subtitle = "词库与同步、其他；语音、键盘、皮肤、剪贴板在各页最下面", anchor = "高级设置") {
                         onNavigateToRoute(SettingsRoutes.Advanced)
                     }
                 }

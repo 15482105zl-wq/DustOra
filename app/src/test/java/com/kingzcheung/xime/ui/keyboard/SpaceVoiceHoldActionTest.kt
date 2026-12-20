@@ -46,4 +46,38 @@ class SpaceVoiceHoldActionTest {
     @Test fun `unmeasured panel arms nothing`() {
         assertEquals(0, spaceVoiceHoldAction(Rect.Zero, Offset(100f, 100f)))
     }
+
+    /**
+     * 液态玻璃八形面板（2026-12-20）：面板发布的是换算过的判定范围，y 门槛落在面板 0.80H，
+     * 手指在空格上（面板 360×280、空格中心约 (180, 253)）往左上/右上滑一小段就触发；
+     * 沿底排横滑、中间缺口往上的语义不变。
+     */
+    @Test fun `published trigger rect arms a short slide from the space bar`() {
+        val trigger = spaceVoiceHoldTriggerRect(Rect(0f, 0f, 360f, 280f))
+        // 还在空格上、沿底排横滑：都不触发。
+        assertEquals(0, spaceVoiceHoldAction(trigger, Offset(180f, 253f)))
+        assertEquals(0, spaceVoiceHoldAction(trigger, Offset(100f, 253f)))
+        assertEquals(0, spaceVoiceHoldAction(trigger, Offset(260f, 253f)))
+        // 左上/右上滑一小段（横移 17、上滑 30）：触发撤回/发送换行。
+        assertEquals(-1, spaceVoiceHoldAction(trigger, Offset(163f, 223f)))
+        assertEquals(1, spaceVoiceHoldAction(trigger, Offset(197f, 223f)))
+        // 中间缺口往上：照旧不算左右，走上滑取消。
+        assertEquals(0, spaceVoiceHoldAction(trigger, Offset(180f, 150f)))
+        // y 门槛正好在 0.80H = 224：高过算、没高过不算。
+        assertEquals(1, spaceVoiceHoldAction(trigger, Offset(300f, 223f)))
+        assertEquals(0, spaceVoiceHoldAction(trigger, Offset(300f, 225f)))
+        assertEquals(-1, spaceVoiceHoldAction(trigger, Offset(60f, 223f)))
+        assertEquals(0, spaceVoiceHoldAction(trigger, Offset(60f, 225f)))
+    }
+
+    @Test fun `trigger rect keeps the x bounds and passes an unmeasured panel through`() {
+        val panel = Rect(10f, 200f, 1010f, 1000f)
+        val trigger = spaceVoiceHoldTriggerRect(panel)
+        assertEquals(panel.left, trigger.left, 0.001f)
+        assertEquals(panel.top, trigger.top, 0.001f)
+        assertEquals(panel.right, trigger.right, 0.001f)
+        // 高度放大到 800 × 0.80 / 0.671，门槛落在 200 + 640。
+        assertEquals(800f * 0.80f / 0.671f, trigger.height, 0.01f)
+        assertEquals(Rect.Zero, spaceVoiceHoldTriggerRect(Rect.Zero))
+    }
 }

@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.ui.settings
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,7 +31,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -73,8 +73,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 2.0.9 设置最简版：首页一屏，语音/键盘/皮肤/剪贴板四页只留常用项，其余全进高级设置。
- * 首页和所有子页同一套液态玻璃卡片（[settingsLiquidGlass]）加柔和渐变底；
+ * 设置最简版：首页一屏，语音/键盘/皮肤/剪贴板四页常用项在上，
+ * 原高级设置对应组并入各页最下面「更多设置」（语音页叫「更多语音设置」），一个主题一个页面；
+ * 高级设置只剩词库与同步、其他。首页和所有子页同一套液态玻璃卡片（[settingsLiquidGlass]）加柔和渐变底；
  * Android 13 以下半透明降级，省电时关折射。功能不删、用户设置不变，搜索可达每一项。
  */
 
@@ -224,6 +225,15 @@ internal fun SimpleSettingsScaffold(
     }
 }
 
+/** 页面最下面的「更多设置」：组标题加一张玻璃卡，里面是原高级设置对应组的行（文案、路由不变）。 */
+@Composable
+internal fun MoreSettingsCard(title: String = "更多设置", content: @Composable () -> Unit) {
+    Column {
+        SettingsGroupTitle(title)
+        SettingsGlassCard { content() }
+    }
+}
+
 /** 单选弹框：选项短名，选中打点。 */
 @Composable
 internal fun <T> SimpleChoiceDialog(
@@ -287,6 +297,23 @@ fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Uni
                 if (jump != null) jump(entry) else onNavigateToRoute(entry.target)
             }
         }
+        MoreSettingsCard {
+            SimpleRow("语言与方案", subtitle = "拼音、双拼、五笔等输入方案，启用和排序", anchor = "语言与方案") { onNavigateToRoute("languages") }
+            SimpleDivider()
+            SimpleRow("输入模式", subtitle = "本地还是智能、要不要联网", anchor = "输入模式") { onNavigateToRoute(SettingsRoutes.InputMode) }
+            SimpleDivider()
+            SimpleRow("中文输入", subtitle = "简繁、模糊音、纠错、候选", anchor = "中文输入") { onNavigateToRoute(SettingsRoutes.ChineseInput) }
+            SimpleDivider()
+            SimpleRow("英文输入", subtitle = "自动空格、拼写纠正、邮箱后缀", anchor = "英文输入") { onNavigateToRoute(SettingsRoutes.EnglishInput) }
+            SimpleDivider()
+            SimpleRow("按键声音、振动和光效", subtitle = "按键音、振动强度、按下亮起", anchor = "按键反馈") { onNavigateToRoute(SettingsRoutes.KeyEffect) }
+            SimpleDivider()
+            SimpleRow("键盘尺寸与位置", subtitle = "键盘高低宽窄、单手靠边，首页高度滑条调的也是这里", anchor = "键盘大小") { onNavigateToRoute(SettingsRoutes.KeyboardResize) }
+            SimpleDivider()
+            SimpleRow("工具栏与菜单排列", subtitle = "键盘上方那排按钮和菜单放什么、怎么排", anchor = "工具栏") { onNavigateToRoute(SettingsRoutes.ToolbarArrange) }
+            SimpleDivider()
+            SimpleRow("手写", subtitle = "手写认字、笔画和速度", anchor = "手写") { onNavigateToRoute(SettingsRoutes.Handwriting) }
+        }
     }
     if (pickingLayout) SimpleChoiceDialog(
         title = "键盘",
@@ -343,12 +370,18 @@ fun SimpleSkinContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
                 )
             }
         }
+        // 原高级设置「皮肤」组的「主题颜色、深浅色和玻璃」和上面第一行是同一页，不再重复放一行。
+        MoreSettingsCard {
+            SimpleRow("键盘布局", subtitle = "各布局、布局与符号、分体与键宽、底部留白都在里面", anchor = "布局与显示") {
+                onNavigateToRoute(SettingsRoutes.LayoutDisplay)
+            }
+        }
     }
 }
 
 /** 剪贴板页：记录开关、验证码自动复制、清空记录。 */
 @Composable
-fun SimpleClipboardContent(onBack: () -> Unit) {
+fun SimpleClipboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit = {}) {
     val context = LocalContext.current
     var record by remember { mutableStateOf(SettingsPreferences.isClipboardRecordEnabled(context)) }
     var confirmingClear by remember { mutableStateOf(false) }
@@ -363,6 +396,19 @@ fun SimpleClipboardContent(onBack: () -> Unit) {
             SimpleDivider()
             SimpleRow("清空记录", subtitle = "清空后不能恢复", anchor = "清空记录") {
                 confirmingClear = true
+            }
+        }
+        MoreSettingsCard {
+            SimpleRow("剪贴板面板", subtitle = "剪贴板打开时长什么样、怎么排", anchor = "剪贴板面板") {
+                onNavigateToRoute(SettingsRoutes.ClipboardPanel)
+            }
+            SimpleDivider()
+            SimpleRow("剪贴板分组", subtitle = "复制记录按类分开，找起来快", anchor = "剪贴板分组") {
+                onNavigateToRoute(SettingsRoutes.ClipboardGroups)
+            }
+            SimpleDivider()
+            SimpleRow("剪贴板同步", subtitle = "复制内容在设备之间同步", anchor = "剪贴板同步") {
+                onNavigateToRoute(SettingsRoutes.ClipboardSync)
             }
         }
     }
@@ -420,29 +466,56 @@ private fun VerificationCodeSimpleRow() {
     }
 }
 
+/** 过滤旁人声音：点了开、模型还没下好时记下的待打开标记（持久化，离开语音页/杀进程不丢）。 */
+internal const val SPEAKER_FILTER_PENDING_KEY = "speaker_filter_pending_enable"
+/** 过滤旁人声音上次没生效的标记（只读；写入方不在设置页，默认 false）。 */
+internal const val SPEAKER_FILTER_LAST_FAILED_KEY = "speaker_filter_last_failed"
+
+/** 过滤旁人声音开关下的状态行：下载中 / 未下载 / 已就绪（上次没生效时写明）。 */
+internal fun speakerFilterStatusText(modelReady: Boolean?, downloadingPercent: Int?, lastFailed: Boolean): String = when {
+    downloadingPercent != null -> "声纹模型下载中 $downloadingPercent%，下好自动打开"
+    modelReady == false -> "声纹模型未下载，点开开关去模型管理下载，下好自动打开"
+    lastFailed -> "模型已就绪 · 上次没生效"
+    else -> "模型已就绪"
+}
+
 /**
- * 语音页：高准确模式、过滤旁人声音、常说的词、标点、说完即发、整理、屏蔽外放音、蓝牙耳机麦克风。
- * 过滤旁人声音默认关；没下载声纹模型时开开关先弹下载确认（约 27 MB，移动数据写明流量），
- * 下好自动开；模型没下好不生效，行为同现在。
- * 高准确 = 中文说完后用 X-ASR 再认一遍；没下载时开开关先提示下载约 136MB，
- * 下载好默认启用，用户自己选过识别方式的不改。整理默认关，行下可直接下载
- * Qwen3-0.6B 智能整理语言模型（约397MB）；下载后本地模型整理，超时回退规则版。
- * 屏蔽外放音这里只开关，压低还是暂停在高级设置里选，老选择保持。
+ * 语音页（一个主题一个页面）：常用在上——高准确模式、常说的词、标点、说完即发、智能整理、
+ * 屏蔽外放音、蓝牙耳机麦克风；最下面「更多语音设置」——语音转文本（纠错/口水词/数字/方言都在里面）、
+ * 屏蔽外放音方式、过滤旁人声音（实验）、本地模型。
+ * 模型下载只在模型管理：这里只显示状态，点开开关/状态行跳模型管理下载。
+ * 过滤旁人声音默认关；没下载声纹模型时点开记下持久化 pending 并跳模型管理，
+ * 下载完成后回本页/重进本页自动打开；模型没下好不生效。
+ * 高准确 = 中文说完后用 X-ASR 再认一遍；下载好默认启用，用户自己选过识别方式的不改。
+ * 整理默认关；Qwen3-0.6B 智能整理语言模型（约397MB）下载后本地整理，超时回退规则版。
+ * 屏蔽外放音这里只开关，压低还是暂停在下面「更多语音设置」里选，老选择保持。
  */
 @Composable
-fun SimpleVoiceContent(onBack: () -> Unit) {
+fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit = {}) {
     val context = LocalContext.current
     val manager = remember { AsrModelManager(context) }
     val downloads by ModelManager.downloadStates.collectAsState()
     var xasrReady by remember { mutableStateOf<Boolean?>(null) }
     var finalizer by remember { mutableStateOf(SettingsPreferences.getSttWholeFinalizer(context)) }
     var wholeSentence by remember { mutableStateOf(SettingsPreferences.isSttWholeSentence(context)) }
-    var confirmingDownload by remember { mutableStateOf(false) }
     var speakerFilter by remember { mutableStateOf(SettingsPreferences.isSttSpeakerFilter(context)) }
     var speakerModelReady by remember { mutableStateOf<Boolean?>(null) }
-    var confirmingSpeakerDownload by remember { mutableStateOf(false) }
-    // 点了下载确认等模型下好：下好就在这一页自动打开，不用再点一次开关。
-    var speakerFilterPending by remember { mutableStateOf(false) }
+    // 点开开关、模型还没下好：pending 记进 SharedPreferences（离开页面/杀进程不丢），
+    // 去模型管理下载，下好后回本页/重进本页自动打开，不用再点一次开关。
+    val speakerPrefs = remember { context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE) }
+    var speakerFilterPending by remember {
+        mutableStateOf(speakerPrefs.getBoolean(SPEAKER_FILTER_PENDING_KEY, false))
+    }
+    fun setSpeakerFilterPending(pending: Boolean) {
+        speakerFilterPending = pending
+        speakerPrefs.edit().putBoolean(SPEAKER_FILTER_PENDING_KEY, pending).apply()
+    }
+    var speakerVoiceCommExperiment by remember {
+        mutableStateOf(speakerPrefs.getBoolean("stt_speaker_filter_voice_comm_experiment", false))
+    }
+    val speakerFilterLastFailed = remember {
+        speakerPrefs.getBoolean(SPEAKER_FILTER_LAST_FAILED_KEY, false)
+    }
     var editingWords by remember { mutableStateOf(false) }
     var punctuationOpen by remember { mutableStateOf(false) }
     val voiceFocus = SettingsSearchFocus.request
@@ -456,13 +529,12 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
     var tidy by remember { mutableStateOf(SettingsPreferences.isSttTidyEnabled(context)) }
     var tidyUndoSeconds by remember { mutableStateOf(SettingsPreferences.getTidyUndoSeconds(context).toFloat()) }
     var tidyModelReady by remember { mutableStateOf<Boolean?>(null) }
-    var confirmingTidyDownload by remember { mutableStateOf(false) }
     var otherAudio by remember { mutableStateOf(SettingsPreferences.getSttOtherAudio(context)) }
     var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
 
     // 上游 1.16.12 换了语音调度（speech-arch-1214）：定稿模型不再手选存 stt_whole_finalizer，
     // 由调度表按已下载模型定（AsrModelManager.plannedFinalizer），手动指定走中文听写组合
-    // （高级设置 OfflineModelCard 同一条路）。高准确开关就落到这条手动组合上：
+    // （语音转文本页 OfflineModelCard 同一条路）。高准确开关就落到这条手动组合上：
     // 开 = paraformer:sensevoice,xasr（组合里唯一带 X-ASR 定稿的）+ 整句定稿开；
     // 关 = paraformer:sensevoice（不带 X-ASR，自动调度也不会再把它选回来），整句开关不动，和旧版一样。
     fun applyHighAccuracy(on: Boolean) {
@@ -504,19 +576,24 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                 .getOrDefault(false)
         }
         speakerModelReady = ready
-        if (ready && speakerFilterPending) {
-            speakerFilterPending = false
+        // 每次进页/下载状态变化都读持久化 pending：下载时离开了页面，回来也自动打开。
+        if (ready && speakerPrefs.getBoolean(SPEAKER_FILTER_PENDING_KEY, false)) {
+            setSpeakerFilterPending(false)
             speakerFilter = true
             SettingsPreferences.setSttSpeakerFilter(context, true)
         }
     }
     val speakerDownloadState = downloads[BuiltinModelCatalog.SPEAKER_MODEL]
     val speakerDownloading = speakerDownloadState is ModelDownloadState.Downloading
-    val speakerFilterSubtitle = when {
-        speakerDownloading -> "正在下载声纹模型 ${((speakerDownloadState as ModelDownloadState.Downloading).progress * 100).toInt()}%，下好自动打开"
-        speakerModelReady == false -> "按住说话时，只输入离手机最近的那个人的声音，旁边别人说话、电影声不输入。需下载声纹模型约 27 MB"
-        else -> "按住说话时，只输入离手机最近的那个人的声音，旁边别人说话、电影声不输入"
-    }
+    val speakerFilterSubtitle =
+        "按住说话时，只输入离手机最近的那个人的声音，旁边别人说话、电影声不输入。" +
+            "前 0.75 秒会放行，多人同时说话不保证只留本人"
+    val speakerFilterStatus = speakerFilterStatusText(
+        modelReady = speakerModelReady,
+        downloadingPercent = if (speakerDownloading)
+            ((speakerDownloadState as ModelDownloadState.Downloading).progress * 100).toInt() else null,
+        lastFailed = speakerFilterLastFailed,
+    )
     val tidyDownloadState = downloads[BuiltinModelCatalog.TIDY_MODEL]
     val downloadState = downloads[SpeechModelCatalog.XASR]
     val downloading = downloadState is ModelDownloadState.Downloading
@@ -524,9 +601,9 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
     val highAccuracySubtitle = when {
         downloading -> {
             val percent = ((downloadState as ModelDownloadState.Downloading).progress * 100).toInt()
-            "正在下载 $percent%"
+            "模型下载中 $percent%，下好后在这里打开；下载在模型管理"
         }
-        xasrReady == false -> "说完再认一遍，更准。需下载约 136MB，建议 Wi-Fi"
+        xasrReady == false -> "说完再认一遍，更准。模型未下载（约 136MB），点开去模型管理下载"
         else -> "说完再认一遍，中文更准，就是慢一点"
     }
 
@@ -538,21 +615,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             ) { checked ->
                 if (!checked) applyHighAccuracy(false)
                 else if (xasrReady == true) applyHighAccuracy(true)
-                else confirmingDownload = true
-            }
-            SimpleDivider()
-            SimpleToggleRow(
-                "过滤旁人声音", subtitle = speakerFilterSubtitle,
-                checked = speakerFilter && speakerModelReady == true, anchor = "过滤旁人声音",
-            ) { checked ->
-                if (!checked) {
-                    speakerFilter = false
-                    speakerFilterPending = false
-                    SettingsPreferences.setSttSpeakerFilter(context, false)
-                } else if (speakerModelReady == true) {
-                    speakerFilter = true
-                    SettingsPreferences.setSttSpeakerFilter(context, true)
-                } else confirmingSpeakerDownload = true
+                else onNavigateToRoute(SettingsRoutes.ModelLocal)
             }
             SimpleDivider()
             SimpleRow("常说的词", subtitle = "人名、店名写进去，说的时候更容易认对。只收 2 到 6 个汉字", anchor = "常说的词") { editingWords = true }
@@ -593,56 +656,23 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
             SimpleToggleRow(
                 "智能整理",
                 subtitle = "打完字点扩展栏或菜单栏的羽毛图标，删口水词、补标点，可撤回修改。" +
-                    "需下载 Qwen3-0.6B 语言模型（约397MB），下载后本地整理，不联网",
+                    "需 Qwen3-0.6B 语言模型（约397MB），下载只在模型管理，下载后本地整理，不联网",
                 checked = tidy, anchor = "智能整理",
             ) {
                 tidy = it
                 SettingsPreferences.setSttTidyEnabled(context, it)
             }
-            // 整理模型直接下载入口：走模型库同一套后台下载（ModelManager），
-            // 进度、失败重试、已下载状态都在这一行看；模型库「其他」里也能看到它。
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
-                    .testTag("tidy-model-download"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            // 整理模型状态行：下载只在模型管理，这里只看状态、点过去下载。
+            SimpleRow(
                 when {
-                    tidyDownloadState is ModelDownloadState.Downloading -> {
-                        Column(Modifier.weight(1f)) {
-                            LinearProgressIndicator(
-                                progress = { tidyDownloadState.progress.coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Text(
-                                "正在下载整理模型 ${(tidyDownloadState.progress * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    tidyModelReady == true -> Text(
-                        "整理模型已下载",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    else -> {
-                        Column(Modifier.weight(1f)) {
-                            if (tidyDownloadState is ModelDownloadState.Error) Text(
-                                tidyDownloadState.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                        TextButton(onClick = { confirmingTidyDownload = true }) {
-                            Text(
-                                if (tidyDownloadState is ModelDownloadState.Error) "重试下载整理模型"
-                                else "下载整理模型（约397MB）"
-                            )
-                        }
-                    }
-                }
-            }
+                    tidyDownloadState is ModelDownloadState.Downloading ->
+                        "整理模型下载中 ${(tidyDownloadState.progress * 100).toInt()}%"
+                    tidyModelReady == true -> "整理模型已下载"
+                    else -> "整理模型未下载"
+                },
+                subtitle = "下载和管理只在模型管理，这里只看状态",
+                status = "去模型管理", anchor = "整理模型",
+            ) { onNavigateToRoute(SettingsRoutes.ModelLocal) }
             Row(
                 Modifier.settingsSearchAnchor("撤回修改显示时长").fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 4.dp)
@@ -673,7 +703,7 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                 "屏蔽外放音", subtitle = "说话时把音乐视频的声音压低或暂停，免得吵着识别",
                 checked = otherAudio != VoiceOtherAudio.OFF, anchor = "屏蔽外放音",
             ) { checked ->
-                // 开：恢复老选择（压低/暂停在高级设置里选，没选过默认压低）；关：不屏蔽。
+                // 开：恢复老选择（压低/暂停在下面「更多语音设置」里选，没选过默认压低）；关：不屏蔽。
                 val next = if (!checked) VoiceOtherAudio.OFF
                     else SettingsPreferences.getSttOtherAudioBeforeOff(context)
                 otherAudio = next
@@ -685,66 +715,55 @@ fun SimpleVoiceContent(onBack: () -> Unit) {
                 SettingsPreferences.setSttBluetoothMic(context, it)
             }
         }
+        MoreSettingsCard("更多语音设置") {
+            SimpleRow("语音转文本", subtitle = "识别方式、纠错词表、口水词、数字、方言都在里面", anchor = "语音转文本") {
+                onNavigateToRoute(SettingsRoutes.SpeechToText)
+            }
+            SimpleDivider()
+            VoiceOtherAudioItem()
+            SimpleDivider()
+            Column {
+                SimpleToggleRow(
+                    "过滤旁人声音（实验）", subtitle = speakerFilterSubtitle,
+                    checked = speakerFilter && speakerModelReady == true, anchor = "过滤旁人声音",
+                ) { checked ->
+                    if (!checked) {
+                        speakerFilter = false
+                        setSpeakerFilterPending(false)
+                        SettingsPreferences.setSttSpeakerFilter(context, false)
+                    } else if (speakerModelReady == true) {
+                        speakerFilter = true
+                        SettingsPreferences.setSttSpeakerFilter(context, true)
+                    } else {
+                        // 模型没下好：记下待打开，去模型管理下载（约 27 MB），下好回来自动打开。
+                        setSpeakerFilterPending(true)
+                        onNavigateToRoute(SettingsRoutes.ModelLocal)
+                    }
+                }
+                Text(
+                    speakerFilterStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                        .testTag("speaker-filter-status"),
+                )
+                SimpleToggleRow(
+                    "近场录音源（实验）",
+                    subtitle = "过滤开着时改用通话录音源加降噪回声消除，看旁人声音是否变小；默认关",
+                    checked = speakerVoiceCommExperiment, anchor = "近场录音源",
+                ) { checked ->
+                    speakerVoiceCommExperiment = checked
+                    speakerPrefs.edit()
+                        .putBoolean("stt_speaker_filter_voice_comm_experiment", checked).apply()
+                }
+            }
+            SimpleDivider()
+            SimpleRow("本地模型", subtitle = "下载和管理语音、手写等模型", anchor = "本地模型") {
+                onNavigateToRoute(SettingsRoutes.ModelLocal)
+            }
+        }
     }
 
-    if (confirmingDownload) AlertDialog(
-        onDismissRequest = { confirmingDownload = false },
-        title = { Text("高准确模式") },
-        text = { Text("需下载约 136MB，建议 Wi-Fi。") },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmingDownload = false
-                ModelManager.getModel(SpeechModelCatalog.XASR)?.let {
-                    ModelManager.downloadModelInBackground(context, it)
-                }
-            }) { Text("下载") }
-        },
-        dismissButton = {
-            TextButton(onClick = { confirmingDownload = false }) { Text("取消") }
-        },
-    )
-    if (confirmingSpeakerDownload) AlertDialog(
-        onDismissRequest = { confirmingSpeakerDownload = false },
-        title = { Text("过滤旁人声音") },
-        text = {
-            Text(
-                if (com.kingzcheung.xime.update.AppUpdater.isMeteredNetwork(context))
-                    "需下载声纹模型约 27 MB。当前使用移动数据，下载会消耗约 27 MB 流量。下好自动打开；没下好前不生效，和现在一样。"
-                else
-                    "需下载声纹模型约 27 MB，建议 Wi-Fi。下好自动打开；没下好前不生效，和现在一样。"
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmingSpeakerDownload = false
-                speakerFilterPending = true
-                ModelManager.getModel(BuiltinModelCatalog.SPEAKER_MODEL)?.let {
-                    ModelManager.downloadModelInBackground(context, it)
-                }
-            }) { Text("下载") }
-        },
-        dismissButton = {
-            TextButton(onClick = { confirmingSpeakerDownload = false }) { Text("取消") }
-        },
-    )
-    if (confirmingTidyDownload) AlertDialog(
-        onDismissRequest = { confirmingTidyDownload = false },
-        title = { Text("整理语言模型") },
-        text = {
-            Text("需下载 Qwen3-0.6B 语言模型（约397MB），建议 Wi-Fi。下载后本地整理，不联网。")
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmingTidyDownload = false
-                ModelManager.getModel(BuiltinModelCatalog.TIDY_MODEL)?.let {
-                    ModelManager.downloadModelInBackground(context, it)
-                }
-            }) { Text("下载") }
-        },
-        dismissButton = {
-            TextButton(onClick = { confirmingTidyDownload = false }) { Text("取消") }
-        },
-    )
     if (editingWords) ManualVoiceWordsDialog(onDismiss = { editingWords = false })
 }
 

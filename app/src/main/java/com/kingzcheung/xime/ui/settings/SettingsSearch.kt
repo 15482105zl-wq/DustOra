@@ -100,10 +100,15 @@ internal const val SEARCH_TARGET_KEY_EDITOR_T9 = "${SEARCH_TARGET_KEY_EDITOR_PRE
 private fun layoutPage(page: String) = "${SettingsRoutes.LayoutDisplay}?page=$page"
 
 internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
-    // 2026-12-10 精简改版：首页只留 7 个入口（路径“设置”），其余的都折进“更多设置”。
+    // 一个主题一个页面：语音/键盘/皮肤/剪贴板各页最下面「更多设置」，
+    // 高级设置只剩词库与同步、其他。路径按新位置写。
     val main = "设置"
     val more = "高级设置"
-    val languages = "$more › 键盘"
+    val keyboardMore = "$main › 键盘 › 更多设置"
+    val skinMore = "$main › 皮肤 › 更多设置"
+    val voiceMore = "$main › 语音 › 更多语音设置"
+    val clipboardMore = "$main › 剪贴板 › 更多设置"
+    val languages = keyboardMore
     val chinesePath = "$languages › 中文输入"
     val englishPath = "$languages › 英文输入"
     val chinese = SettingsRoutes.ChineseInput
@@ -111,17 +116,17 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
     val layouts = "$main › 键盘"
     val qwertyPath = "$layouts › 26 键"
     val ninePath = "$layouts › 九键与 14 键"
-    val gestures = "$more › 键盘 › 按键与手势"
+    val gestures = "$skinMore › 键盘布局 › 按键与手势"
     val keyEditor = "$layouts › $KEY_EDITOR_TITLE"
-    val theme = "$more › 皮肤 › 主题与外观"
-    val candidates = "$more › 皮肤 › 候选词"
-    val effect = "$more › 键盘 › 按键与手势"
+    val theme = "$main › 皮肤 › 主题与外观"
+    val candidates = "$main › 皮肤 › 候选词"
+    val effect = "$keyboardMore › 按键与手势"
     val dictionary = "$more › 词库与同步 › 词库"
     val prediction = "$more › 词库与同步 › 联想推荐"
     val speech = "$main › 语音"
-    val speechText = "$more › 语音 › 语音转文本"
+    val speechText = "$voiceMore › 语音转文本"
     val captionPage = "$more › 其他 › 扩展 › 字幕"
-    val handwriting = "$more › 键盘 › 手写"
+    val handwriting = "$keyboardMore › 手写"
     val clipboard = "$main › 剪贴板"
     val other = "$more › 其他 › 其他设置"
     val about = "$more › 其他 › 关于"
@@ -145,25 +150,27 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("深浅色", "$main › 皮肤", SettingsRoutes.Theme, "深色 浅色 夜间 跟随系统 显示模式 暗色 黑色 白色 明暗 日间 深色模式 浅色模式 暗黑模式 夜间模式 dark mode light mode"),
         SettingsSearchEntry("候选字号", "$main › 皮肤", SettingsRoutes.SimpleSkin, "候选 字号 大小 候选字大小"),
         SettingsSearchEntry("高准确模式", speech, SettingsRoutes.SimpleVoice, "高准确 准确 识别 X-ASR 下载 136MB"),
-        SettingsSearchEntry("过滤旁人声音", speech, SettingsRoutes.SimpleVoice, "过滤旁人声音 声纹 旁边人 电影 串字 CAM++ 下载 27MB"),
+        SettingsSearchEntry("过滤旁人声音（实验）", voiceMore, SettingsRoutes.SimpleVoice, "过滤旁人声音 实验 声纹 旁边人 电影 串字 CAM++ 下载 27MB", anchor = "过滤旁人声音"),
+        SettingsSearchEntry("近场录音源（实验）", voiceMore, SettingsRoutes.SimpleVoice, "近场 录音源 通话 降噪 回声消除 旁人 实验", anchor = "近场录音源"),
         SettingsSearchEntry("常说的词", speech, SettingsRoutes.SimpleVoice, "常说的词 热词 人名 地名 专有名词"),
         SettingsSearchEntry("标点", speech, SettingsRoutes.SimpleVoice, "标点 逗号 句号 语音标点"),
         SettingsSearchEntry("智能整理", speech, SettingsRoutes.SimpleVoice, "智能整理 整理 整理一下 口水词 撤回修改 语音整理 整理模型 Qwen Qwen3 语言模型 下载"),
         SettingsSearchEntry("撤回修改显示时长", speech, SettingsRoutes.SimpleVoice, "撤回 修改 显示 时长 秒 智能整理", anchor = "撤回修改显示时长"),
-        SettingsSearchEntry("屏蔽外放音方式", "$more › 语音", SettingsRoutes.Advanced, "压低音量 暂停播放 屏蔽外放音"),
+        SettingsSearchEntry("整理模型", speech, SettingsRoutes.SimpleVoice, "整理模型 智能整理 Qwen3 下载 模型管理", anchor = "整理模型"),
+        SettingsSearchEntry("屏蔽外放音方式", voiceMore, SettingsRoutes.SimpleVoice, "压低音量 暂停播放 屏蔽外放音"),
         SettingsSearchEntry("蓝牙耳机麦克风", speech, SettingsRoutes.SimpleVoice, "蓝牙 耳机 麦克风 收音"),
         SettingsSearchEntry("记录剪贴板", clipboard, SettingsRoutes.SimpleClipboard, "记录 剪贴板 历史"),
         SettingsSearchEntry("验证码自动复制", clipboard, SettingsRoutes.SimpleClipboard, "验证码 短信 自动复制 权限"),
         SettingsSearchEntry("清空记录", clipboard, SettingsRoutes.SimpleClipboard, "清空 删除 剪贴板记录"),
         SettingsSearchEntry("版本更新", main, SettingsRoutes.About, "版本 更新 检查更新", anchor = null),
         SettingsSearchEntry("官方网站", main, SettingsRoutes.Main, "官网 网站 官方网站", anchor = null),
-        SettingsSearchEntry("本地模型", "$more › 语音", SettingsRoutes.ModelLocal, "本地模型 模型下载 语音模型", anchor = null),
-        SettingsSearchEntry("键盘大小", "$more › 键盘", SettingsRoutes.KeyboardResize, "键盘大小 尺寸 悬浮 位置", anchor = null),
-        SettingsSearchEntry("工具栏", "$more › 键盘", SettingsRoutes.ToolbarArrange, "工具栏 菜单 排列", anchor = null),
-        SettingsSearchEntry("手写设置", "$more › 键盘", SettingsRoutes.Handwriting, "手写 设置", anchor = null),
-        SettingsSearchEntry("布局与显示", "$more › 皮肤", SettingsRoutes.LayoutDisplay, "布局 显示 候选", anchor = null),
-        SettingsSearchEntry("剪贴板分组", "$more › 剪贴板", SettingsRoutes.ClipboardGroups, "剪贴板 分组", anchor = null),
-        SettingsSearchEntry("剪贴板同步", "$more › 剪贴板", SettingsRoutes.ClipboardSync, "剪贴板 同步", anchor = null),
+        SettingsSearchEntry("本地模型", voiceMore, SettingsRoutes.ModelLocal, "本地模型 模型下载 语音模型 模型管理", anchor = null),
+        SettingsSearchEntry("键盘大小", keyboardMore, SettingsRoutes.KeyboardResize, "键盘大小 尺寸 悬浮 位置", anchor = null),
+        SettingsSearchEntry("工具栏", keyboardMore, SettingsRoutes.ToolbarArrange, "工具栏 菜单 排列", anchor = null),
+        SettingsSearchEntry("手写设置", keyboardMore, SettingsRoutes.Handwriting, "手写 设置", anchor = null),
+        SettingsSearchEntry("布局与显示", skinMore, SettingsRoutes.LayoutDisplay, "布局 显示 候选 键盘布局", anchor = null),
+        SettingsSearchEntry("剪贴板分组", clipboardMore, SettingsRoutes.ClipboardGroups, "剪贴板 分组", anchor = null),
+        SettingsSearchEntry("剪贴板同步", clipboardMore, SettingsRoutes.ClipboardSync, "剪贴板 同步", anchor = null),
         SettingsSearchEntry("备份与恢复", "$more › 词库与同步", SettingsRoutes.Backup, "备份 恢复 导出 导入", anchor = null),
         SettingsSearchEntry("导出备份", "$more › 词库与同步 › 备份与恢复", SettingsRoutes.Backup, "导出备份 备份 导出 打字统计 统计 卸载重装 换手机"),
         SettingsSearchEntry("从备份恢复", "$more › 词库与同步 › 备份与恢复", SettingsRoutes.Backup, "从备份恢复 恢复 备份 导入 打字统计 统计 统计丢了 丢了"),
@@ -175,29 +182,29 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("AI 改写", "$more › 其他", pluginPageRoute("com.kingzcheung.xime.plugin.ai_rewrite"), "AI 改写 润色 翻译 改错字 更正式 更口语 缩短", anchor = null),
         SettingsSearchEntry("翻译", "$more › 其他", pluginPageRoute("com.kingzcheung.xime.plugin.translate"), "离线翻译 翻译 英译中 中英互译 不联网", anchor = null),
         // 首页入口（整页）
-        page("语言与方案", more, "languages", "语言 输入方案 键盘布局 切换方式 双拼 五笔 形码 笔画 仓颉 速成 注音 大千 日语 英语 九键 26键 14键 语言管理 中文 日文 英文 拼音 导入方案的语言 未标注语言 方案语言"),
-        page("键盘布局", main, layoutIndex, "布局 26键 九键 14键 布局与显示 自定义布局 按键符号 分体"),
-        page("按键与手势", more, gesturePage, "手势 角标 光标 空格 长按 上滑 下滑 滑动"),
+        page("语言与方案", keyboardMore, "languages", "语言 输入方案 键盘布局 切换方式 双拼 五笔 形码 笔画 仓颉 速成 注音 大千 日语 英语 九键 26键 14键 语言管理 中文 日文 英文 拼音 导入方案的语言 未标注语言 方案语言"),
+        page("键盘布局", skinMore, layoutIndex, "布局 26键 九键 14键 布局与显示 自定义布局 按键符号 分体"),
+        page("按键与手势", skinMore, gesturePage, "手势 角标 光标 空格 长按 上滑 下滑 滑动"),
         page("按键技巧", gestures, layoutPage("key_tips"), "技巧 说明 教程 帮助 Shift Ctrl 大写 锁定 快捷键 复制 粘贴 隐藏 功能 拖动 九键 数字键"),
-        page("主题与外观", more, SettingsRoutes.Theme, "主题 皮肤 颜色 配色 深色 浅色 夜间 玻璃 背景 外观 视觉样式 定制"),
-        page("候选词", more, candidatePage, "候选 候选栏 字号 候选注释 每页候选数"),
-        page("按键反馈", main, SettingsRoutes.KeyEffect, "按键效果 按键音 声音 音效 振动 震动 反馈 发光 动画 炫光"),
-        page("输入模式", "$more › 键盘", SettingsRoutes.InputMode, "输入模式 输入方式 本地模式 基础模式 智能模式 离线 不上传 隐私 不联网 在线功能 密钥"),
-        page("词库", more, SettingsRoutes.Dictionary, "我的短语 分类词库 删掉的候选 查词 个人词库 用户词 自定义短语 方案词库 词典 词库管理"),
-        page("联想推荐", main, SettingsRoutes.SmartPrediction, "智能联想 联想推荐 输入推荐 中文联想 英文联想 中英文联想 分开 预测 个人学习 下一个词"),
+        page("主题与外观", "$main › 皮肤", SettingsRoutes.Theme, "主题 皮肤 颜色 配色 深色 浅色 夜间 玻璃 背景 外观 视觉样式 定制"),
+        page("候选词", "$main › 皮肤", candidatePage, "候选 候选栏 字号 候选注释 每页候选数"),
+        page("按键反馈", keyboardMore, SettingsRoutes.KeyEffect, "按键效果 按键音 声音 音效 振动 震动 反馈 发光 动画 炫光"),
+        page("输入模式", keyboardMore, SettingsRoutes.InputMode, "输入模式 输入方式 本地模式 基础模式 智能模式 离线 不上传 隐私 不联网 在线功能 密钥"),
+        page("词库", "$more › 词库与同步", SettingsRoutes.Dictionary, "我的短语 分类词库 删掉的候选 查词 个人词库 用户词 自定义短语 方案词库 词典 词库管理"),
+        page("联想推荐", "$more › 词库与同步", SettingsRoutes.SmartPrediction, "智能联想 联想推荐 输入推荐 中文联想 英文联想 中英文联想 分开 预测 个人学习 下一个词"),
         SettingsSearchEntry("语音", main, SettingsRoutes.SimpleVoice, "语音 高准确 常说的词 标点 说完即发 屏蔽外放音 蓝牙耳机麦克风", anchor = null),
-        SettingsSearchEntry("语音转文本", "$more › 语音", SettingsRoutes.SpeechToText, "语音转文本 语音 识别 麦克风 说话 听写 在线 本地 语音输入 开关 字幕 语音在哪 语音输入在哪 怎么说话", anchor = "语音转文本"),
+        SettingsSearchEntry("语音转文本", voiceMore, SettingsRoutes.SpeechToText, "语音转文本 语音 识别 麦克风 说话 听写 在线 本地 语音输入 开关 字幕 语音在哪 语音输入在哪 怎么说话", anchor = "语音转文本"),
         SettingsSearchEntry("方言", speechText, SettingsRoutes.SpeechToText, "方言 粤语 广东话 白话 普通话 语音方言 说粤语 识别方言"),
-        page("手写", more, SettingsRoutes.Handwriting, "手写 写字 笔迹 公式 手写模型"),
+        page("手写", keyboardMore, SettingsRoutes.Handwriting, "手写 写字 笔迹 公式 手写模型"),
         page("剪贴板", main, SettingsRoutes.SimpleClipboard, "剪贴板 记录 验证码 清空"),
-        page("剪贴板面板", "$more › 剪贴板", SettingsRoutes.ClipboardPanel, "剪贴板 剪贴板面板 剪贴板与同步 菜单 更多 设置 面板 验证码 短信 复制"),
+        page("剪贴板面板", clipboardMore, SettingsRoutes.ClipboardPanel, "剪贴板 剪贴板面板 剪贴板与同步 菜单 更多 设置 面板 验证码 短信 复制"),
         page("高级设置", main, SettingsRoutes.Advanced, "高级 更多 其他 全部 设置 其余"),
         // 扩展入口（2026-12-11 恢复：第三轮砍掉这一行时，索引里的扩展条目也一起没了；行在更多设置页，目标是扩展页，打开第一个页签）。
         SettingsSearchEntry("扩展", more, SettingsRoutes.Market, "扩展 插件 模型 输入方案 插件市场 下载 已安装 导入", anchor = null),
-        page("其他设置", more, SettingsRoutes.Other, "其他 更多 界面语言 显示语言 Language"),
+        page("其他设置", "$more › 其他", SettingsRoutes.Other, "其他 更多 界面语言 显示语言 Language"),
         SettingsSearchEntry("界面语言", other, SettingsRoutes.Other, "界面语言 显示语言 语言 中文 英文 English Language 设置语言 菜单语言"),
         SettingsSearchEntry("快速设置", main, SettingsRoutes.Main, "快速设置 按设备推荐配置 推荐配置 更多配置 向导 引导 滑行 角标 字号 玻璃 声音 振动 推荐 自动 检测 手机 平板 配置 不会设置 不懂 省空间 删模型 体积 太大 占空间 语音模型 整句模型 词组模型 九键模型 怎么选 打字习惯 全拼 双拼 小鹤 自然码 微软双拼 五笔 模糊音 平翘舌 前后鼻音 字幕", anchor = "快速设置"),
-        page("关于 DustOra", more, SettingsRoutes.About, "版本 开发者 联系 许可 检查更新 最新版本 源代码 更新内容"),
+        page("关于 DustOra", "$more › 其他", SettingsRoutes.About, "版本 开发者 联系 许可 检查更新 最新版本 源代码 更新内容"),
         // 输入 › 语言与方案
         SettingsSearchEntry("语言键切换方式", languages, "languages", "语言键 切换语言 中英切换 循环切换 指定语言 英文 地球键 点按语言键"),
         SettingsSearchEntry("繁体输出", chinesePath, chinese, "繁体 繁體 正体 简繁 简繁切换 简体 台湾 转换 注音简体 注音繁体 注音转简体 大千 ㄅㄆㄇ"),
