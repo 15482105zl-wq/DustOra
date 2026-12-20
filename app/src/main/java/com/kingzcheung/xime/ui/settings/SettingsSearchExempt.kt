@@ -61,7 +61,6 @@ internal object SettingsSearchExempt {
         "LayoutInputSettingsScreen.kt: typo.title" to { com.kingzcheung.xime.settings.SpellingPatches.Typo.entries.map { it.title } },
         "LayoutInputSettingsScreen.kt: title" to { listOf("邻键纠错强度", "九键纠错强度") },
         "OfflineModelCard.kt: title" to { listOf("逗号、顿号、分号", "句号", "问号、感叹号", "末尾的标点") },
-        "SimpleSettings209.kt: choice.title" to { VoiceSimpleChoice.entries.map { it.title } },
         "MoreSettingsScreen.kt: row.title" to { EXTENSION_ROWS.map { it.title } },
         "LayoutDisplaySettingsScreen.kt: category.title" to { LayoutInputCategory.entries.map { it.title } },
         "LayoutDisplaySettingsScreen.kt: KEY_EDITOR_TITLE" to { listOf(KEY_EDITOR_TITLE) },
