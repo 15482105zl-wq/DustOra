@@ -63,12 +63,6 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class, qualifiers = "zh-rCN-w880dp-h2600dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-private infix fun SemanticsMatcher.and(other: SemanticsMatcher): SemanticsMatcher =
-    SemanticsMatcher("($description) and (${other.description})") { matches(it) && other.matches(it) }
-
-private infix fun SemanticsMatcher.or(other: SemanticsMatcher): SemanticsMatcher =
-    SemanticsMatcher("($description) or (${other.description})") { matches(it) || other.matches(it) }
-
 class SettingsFontScaleTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
@@ -239,3 +233,10 @@ class SettingsFontScaleTest {
         assertEquals(1, storageOpens)
     }
 }
+
+private infix fun SemanticsMatcher.and(other: SemanticsMatcher): SemanticsMatcher =
+    SemanticsMatcher("($description) and (${other.description})") { matches(it) && other.matches(it) }
+
+private infix fun SemanticsMatcher.or(other: SemanticsMatcher): SemanticsMatcher =
+    SemanticsMatcher("($description) or (${other.description})") { matches(it) || other.matches(it) }
+
