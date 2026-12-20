@@ -186,7 +186,7 @@ class SettingsFontScaleTest {
         advanceClock()
         assertTextExists("快速设置")
         rule.onNodeWithTag("simple-row:快速设置", useUnmergedTree = true)
-            .assertExists().assertHasClickAction().performScrollTo().performClick()
+            .assertExists().assertHasClickAction().performClick()
         assertEquals(SettingsRoutes.SetupGuide, route)
     }
 
@@ -201,7 +201,7 @@ class SettingsFontScaleTest {
             .assertExists().assertHasClickAction()
         assertTextExists("高准确模式")
         rule.onNodeWithTag("simple-row:本地模型", useUnmergedTree = true)
-            .assertExists().assertHasClickAction().performScrollTo().performClick()
+            .assertExists().assertHasClickAction().performClick()
         assertEquals(SettingsRoutes.ModelLocal, route)
     }
 
@@ -213,7 +213,7 @@ class SettingsFontScaleTest {
         advanceClock()
         assertTextExists("中文输入")
         rule.onNodeWithTag("simple-row:中文输入", useUnmergedTree = true)
-            .assertExists().assertHasClickAction().performScrollTo().performClick()
+            .assertExists().assertHasClickAction().performClick()
         assertEquals(SettingsRoutes.ChineseInput, route)
     }
 
@@ -226,7 +226,7 @@ class SettingsFontScaleTest {
         advanceClock()
         assertTextExists("存储空间")
         rule.onNode(hasClickAction() and hasAnyDescendant(hasText("存储空间")), useUnmergedTree = true)
-            .assertExists().performScrollTo().performClick()
+            .assertExists().performClick()
         assertEquals(1, storageOpens)
         // 界面语言在关于页「显示」组（标题「界面语言 · Language」），最大字体下也要在。
         assertTextExists("界面语言")
