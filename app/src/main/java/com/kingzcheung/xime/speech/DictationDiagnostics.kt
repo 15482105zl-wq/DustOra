@@ -12,7 +12,7 @@ package com.kingzcheung.xime.speech
  * audio_focus_lost 与 filter_bypass 不结束听写（现行代码里焦点丢失不停录音、过滤旁路是直通），
  * 分别记 dictation_interrupt 与 filter_bypass 字段，不冒充结束原因。
  */
-internal enum class DictationEndReason(val wire: String) {
+enum class DictationEndReason(val wire: String) {
     USER_RELEASE("user_release"),
     PAUSE_DETECTED("pause_detected"),
     MAX_DURATION("max_duration"),
@@ -24,7 +24,7 @@ internal enum class DictationEndReason(val wire: String) {
     OTHER("other"),
 }
 
-internal enum class DictationInterruptKind(val wire: String) {
+enum class DictationInterruptKind(val wire: String) {
     IDLE_RELEASE("idle_release"),
     MEMORY_RECLAIM("memory_reclaim"),
     AUDIO_SOURCE_STOLEN("audio_source_stolen"),
