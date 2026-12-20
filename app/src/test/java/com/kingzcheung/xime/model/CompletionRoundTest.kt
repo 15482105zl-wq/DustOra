@@ -62,7 +62,7 @@ class CompletionRoundTest {
 
     @Test fun keyboardResizeHasOneSettingsEntrance() {
         val layout = src("ui/settings/LayoutDisplaySettingsScreen.kt")
-        val more = src("ui/settings/MoreSettingsScreen.kt")
+        val more = src("ui/settings/SimpleSettings209.kt")
         assertFalse(layout.contains("SettingsRoutes.KeyboardResize"))
         assertFalse(layout.contains("title = \"尺寸与位置\""))
         assertTrue(layout.contains("title = \"底部留白与工具栏\""))
