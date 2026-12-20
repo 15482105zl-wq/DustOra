@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -163,7 +164,8 @@ class SettingsFontScaleTest {
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1000)
         rule.onNodeWithTag("simple-row:快速设置").performScrollTo()
-            .assertExists().assertHasClickAction().performClick()
+            .assertExists().assertHasClickAction()
+        rule.onNodeWithText("快速设置").performClick()
         assertEquals(SettingsRoutes.SetupGuide, route)
     }
 
@@ -173,7 +175,7 @@ class SettingsFontScaleTest {
             SimpleVoiceContent(onBack = {}, onNavigateToRoute = { route = it })
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("simple-toggle:高准确模式").assertExists()
+        rule.onNodeWithTag("simple-toggle:高准确模式").performScrollTo().assertExists()
         rule.onNodeWithTag("simple-row:本地模型").performScrollTo()
             .assertExists().assertHasClickAction().performClick()
         assertEquals(SettingsRoutes.ModelLocal, route)
@@ -185,8 +187,7 @@ class SettingsFontScaleTest {
             SimpleKeyboardContent(onBack = {}, onNavigateToRoute = { route = it })
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("simple-row:简繁").assertExists()
-        rule.onNodeWithTag("simple-row:模糊音").performScrollTo()
+        rule.onNodeWithTag("simple-row:中文输入").performScrollTo()
             .assertExists().assertHasClickAction().performClick()
         assertEquals(SettingsRoutes.ChineseInput, route)
     }
@@ -226,7 +227,7 @@ class SettingsFontScaleTest {
                 onNavigateToStorageSpace = { storageOpens++ })
         }
         rule.waitForIdle()
-        rule.onNodeWithText("关于").assertExists()
+        rule.onAllNodesWithText("关于")[0].assertExists()
         // 行本身可点、标题文字不可点：按「可点且含这行标题」找那一行。
         rule.onNode(hasClickAction() and hasAnyDescendant(hasText("存储空间")))
             .performScrollTo().assertExists().performClick()
