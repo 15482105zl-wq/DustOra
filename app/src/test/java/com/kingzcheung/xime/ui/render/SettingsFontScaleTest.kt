@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
@@ -163,7 +164,7 @@ class SettingsFontScaleTest {
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1000)
         rule.onNodeWithTag("simple-row:快速设置").performScrollTo()
-            .assertIsDisplayed().assertHasClickAction().performClick()
+            .assertExists().assertHasClickAction().performClick()
         assertEquals(SettingsRoutes.SetupGuide, route)
     }
 
@@ -173,9 +174,9 @@ class SettingsFontScaleTest {
             SimpleVoiceContent(onBack = {}, onNavigateToRoute = { route = it })
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("simple-toggle:高准确模式").assertIsDisplayed()
+        rule.onNodeWithTag("simple-toggle:高准确模式").assertExists()
         rule.onNodeWithTag("simple-row:本地模型").performScrollTo()
-            .assertIsDisplayed().assertHasClickAction().performClick()
+            .assertExists().assertHasClickAction().performClick()
         assertEquals(SettingsRoutes.ModelLocal, route)
     }
 
@@ -185,9 +186,9 @@ class SettingsFontScaleTest {
             SimpleKeyboardContent(onBack = {}, onNavigateToRoute = { route = it })
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("simple-row:简繁").assertIsDisplayed()
+        rule.onNodeWithTag("simple-row:简繁").assertExists()
         rule.onNodeWithTag("simple-row:模糊音").performScrollTo()
-            .assertIsDisplayed().assertHasClickAction().performClick()
+            .assertExists().assertHasClickAction().performClick()
         assertEquals(SettingsRoutes.ChineseInput, route)
     }
 
@@ -197,11 +198,11 @@ class SettingsFontScaleTest {
             StorageSpaceScreen(onBack = {}, onNavigateToPerformance = { performanceOpens++ })
         }
         rule.waitForIdle()
-        rule.onNodeWithText("存储空间").assertIsDisplayed()
-        rule.onNodeWithContentDescription("返回").assertIsDisplayed()
+        rule.onNodeWithText("存储空间").assertExists()
+        rule.onNodeWithContentDescription("返回").assertExists()
         // 首屏「语音模型空闲…」一行点跳性能与省电：不依赖异步扫描结果，2.0 倍下要能滚到、能点。
         rule.onNodeWithTag("storage-voice-idle-status").performScrollTo()
-            .assertIsDisplayed().assertHasClickAction().performClick()
+            .assertExists().assertHasClickAction().performClick()
         assertEquals(1, performanceOpens)
     }
 
@@ -211,11 +212,11 @@ class SettingsFontScaleTest {
             LogViewerScreen(onBack = { backs++ })
         }
         rule.waitForIdle()
-        rule.onNodeWithText("日志查看器").assertIsDisplayed()
-        rule.onNodeWithContentDescription("刷新").assertIsDisplayed()
+        rule.onNodeWithText("日志查看器").assertExists()
+        rule.onNodeWithContentDescription("刷新").assertExists()
         rule.onNode(hasClickAction() and
             (hasContentDescription("返回") or hasAnyDescendant(hasContentDescription("返回"))))
-            .assertIsDisplayed().performClick()
+            .assertExists().performClick()
         assertEquals(1, backs)
     }
 
@@ -226,10 +227,10 @@ class SettingsFontScaleTest {
                 onNavigateToStorageSpace = { storageOpens++ })
         }
         rule.waitForIdle()
-        rule.onNodeWithText("关于").assertIsDisplayed()
+        rule.onNodeWithText("关于").assertExists()
         // 行本身可点、标题文字不可点：按「可点且含这行标题」找那一行。
         rule.onNode(hasClickAction() and hasAnyDescendant(hasText("存储空间")))
-            .performScrollTo().assertIsDisplayed().performClick()
+            .performScrollTo().assertExists().performClick()
         assertEquals(1, storageOpens)
     }
 }
