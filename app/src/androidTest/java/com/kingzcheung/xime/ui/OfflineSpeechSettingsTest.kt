@@ -14,7 +14,7 @@ import com.kingzcheung.xime.ui.theme.XimeTheme
 import org.junit.Rule
 import org.junit.Test
 
-/** 语音设置只说明怎么认、给出语音包下载，不让用户选模型（speech-arch-1214）。 */
+/** 语音设置说明怎么认；模型只显示状态，下载、删除、更新跳模型管理，这里不放下载按钮。 */
 class OfflineSpeechSettingsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private fun screen() = rule.setContent { XimeTheme(darkTheme = true) { Surface(Modifier.fillMaxSize()) {
@@ -31,5 +31,8 @@ class OfflineSpeechSettingsTest {
         listOf("Paraformer", "SenseVoice", "X-ASR", "Zipformer").forEach {
             rule.onAllNodes(hasText(it, substring = true)).assertCountEquals(0)
         }
+        // 不再有直接下载按钮；「本地模型」一行跳模型管理。
+        rule.onAllNodes(hasText("下载「", substring = true)).assertCountEquals(0)
+        rule.onNodeWithText("去模型管理").performScrollTo().assertIsDisplayed()
     }
 }

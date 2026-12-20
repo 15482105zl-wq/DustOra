@@ -5,8 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 设置整理（一个主题一个页面）：语音/键盘/皮肤/剪贴板四组并入各页「更多设置」，
- * 高级设置只剩词库与同步、其他。搜索路径、锚点、键盘菜单长按跳转跟着新位置走，不失效。
+ * 设置整理（一个主题一个页面）：语音/键盘/皮肤/剪贴板四组并入各页「更多设置」；
+ * 高级设置层已删，十项分类归位。搜索路径、锚点、键盘菜单长按跳转跟着新位置走，不失效。
  */
 class SettingsConsolidationTest {
 
@@ -36,16 +36,66 @@ class SettingsConsolidationTest {
         assertEquals("过滤旁人声音（实验）", filter.title)
         assertEquals(SettingsRoutes.SimpleVoice, filter.target)
         assertTrue(searchSettings("过滤旁人声音").any { it.anchor == "过滤旁人声音" })
-        // 四组行路径都在各页「更多设置」下，不再写高级设置。
-        for (title in listOf("本地模型", "语音转文本", "键盘大小", "工具栏", "手写设置",
-            "布局与显示", "剪贴板分组", "剪贴板同步", "语言与方案", "输入模式", "手写", "剪贴板面板")) {
-            val entry = SettingsSearchIndex.first { it.title == title }
-            assertTrue("$title 路径还写着高级设置：${entry.path}", !entry.path.startsWith("高级设置"))
+        // 所有路径都不再写高级设置。
+        for (entry in SettingsSearchIndex) {
+            assertTrue("${entry.title} 路径还写着高级设置：${entry.path}", "高级设置" !in entry.path)
+            assertTrue("${entry.title} 还跳高级设置/其他设置页",
+                entry.target != SettingsRoutes.Advanced && entry.target != SettingsRoutes.Other)
         }
-        // 高级设置剩下的两组路径不变。
-        for (title in listOf("备份与恢复", "网盘同步", "性能与省电", "关于")) {
-            val entry = SettingsSearchIndex.first { it.title == title }
-            assertTrue("$title 路径：${entry.path}", entry.path.startsWith("高级设置"))
+    }
+
+    @Test fun advancedItemsLiveAtTheirNewPlaces() {
+        fun entry(title: String) = SettingsSearchIndex.single { it.title == title }
+        // 词库、智能联想进键盘页更多设置。
+        assertEquals("设置 › 键盘 › 更多设置", entry("词库").path)
+        assertEquals(SettingsRoutes.Dictionary, entry("词库").target)
+        assertEquals("设置 › 键盘 › 更多设置", entry("联想推荐").path)
+        assertEquals(SettingsRoutes.SmartPrediction, entry("联想推荐").target)
+        // 备份与恢复、网盘同步合成首页「备份与同步」。
+        assertEquals(SettingsRoutes.BackupSync, entry("备份与同步").target)
+        assertEquals("设置 › 备份与同步", entry("备份与恢复").path)
+        assertEquals("设置 › 备份与同步", entry("网盘同步").path)
+        // AI 改写、翻译、插件管理合成首页「扩展管理」，不在首页单独占行。
+        assertEquals(SettingsRoutes.Extensions, entry("扩展管理").target)
+        assertEquals("设置 › 扩展管理", entry("AI 改写").path)
+        assertEquals("设置 › 扩展管理", entry("翻译").path)
+        assertEquals(SettingsRoutes.Plugins, entry("全部插件").target)
+        // 性能与省电首页一行；界面语言进关于页；关于点版本更新进去。
+        assertEquals("设置", entry("性能与省电").path)
+        assertEquals(SettingsRoutes.Performance, entry("性能与省电").target)
+        assertEquals(SettingsRoutes.About, entry("界面语言").target)
+        assertEquals(SettingsRoutes.About, entry("关于").target)
+        assertEquals(SettingsRoutes.About, entry("版本更新").target)
+    }
+
+    @Test fun oldNamesStillFindTheNewEntries() {
+        val advanced = searchSettings("高级设置").map { it.title }
+        for (title in listOf("备份与同步", "扩展管理", "性能与省电", "词库", "联想推荐", "界面语言")) {
+            assertTrue("搜高级设置找不到 $title：$advanced", title in advanced)
+        }
+        val plugins = searchSettings("插件管理").map { it.title }
+        assertTrue("搜插件管理找不到扩展管理：$plugins", "扩展管理" in plugins)
+        assertTrue("搜插件管理找不到全部插件：$plugins", "全部插件" in plugins)
+        val recommended = searchSettings("推荐设置")
+        assertTrue("搜推荐设置找不到快速设置", recommended.any { it.title == "快速设置" })
+        // 说明里的旧指路不失效。
+        assertEquals(SettingsRoutes.Extensions, settingsJumpEntry("高级设置 › 其他 › 插件管理")?.target)
+        assertEquals(SettingsRoutes.About, settingsJumpEntry("其他设置 › 界面语言")?.target)
+        assertEquals(SettingsRoutes.Dictionary, settingsJumpEntry("高级设置 › 词库与同步 › 词库")?.target)
+    }
+
+    @Test fun homeEntriesInOrderAndNoDuplicateRecommendationEntries() {
+        val main = java.io.File(
+            "src/main/java/com/kingzcheung/xime/ui/settings/SettingsMainScreen.kt").readText()
+        val rows = Regex("SimpleRow\(\"([^\"]+)\"").findAll(main).map { it.groupValues[1] }.toList()
+        assertEquals(
+            listOf("快速设置", "语音", "键盘", "皮肤", "剪贴板", "备份与同步", "扩展管理",
+                "性能与省电", "版本更新", "官方网站"),
+            rows)
+        // 语音转文本页、性能与省电页的重复推荐入口已删，只留首页快速设置。
+        for (file in listOf("SpeechToTextSettingsScreen.kt", "PerformanceSettingsScreen.kt")) {
+            val source = java.io.File("src/main/java/com/kingzcheung/xime/ui/settings/$file").readText()
+            assertTrue("$file 还留着按设备推荐配置入口", "\"按设备推荐配置\"" !in source)
         }
     }
 
@@ -55,6 +105,21 @@ class SettingsConsolidationTest {
             assertTrue("$button → $title 不在搜索索引里",
                 SettingsSearchIndex.any { it.title == title })
         }
+    }
+
+    @Test fun speechToTextPageShowsModelStatusOnlyAndJumpsToModelManagement() {
+        // 语音转文本页的模型区只显示状态：下载按钮不再放这里（和语音页、模型管理重复），
+        // 未下载的点状态行进模型详情下载，已下载的删除、更新跳模型管理。
+        val dir = java.io.File("src/main/java/com/kingzcheung/xime/ui/settings")
+        val card = java.io.File(dir, "OfflineModelCard.kt").readText()
+        assertTrue("语音转文本页又出现直接下载", "downloadModelInBackground" !in card)
+        assertTrue("状态行没跳模型详情下载", "SettingsRoutes.modelMarketDetail" in card)
+        assertTrue("没跳模型管理", "SettingsRoutes.ModelLocal" in card)
+        val page = java.io.File(dir, "SpeechToTextSettingsScreen.kt").readText()
+        assertTrue("语音转文本页没把跳转传给模型区", "ModelSection(onNavigateToRoute)" in page)
+        // 跳转路由都在导航图里：模型管理与模型详情。
+        assertEquals("model_local", SettingsRoutes.ModelLocal)
+        assertEquals("model_market_detail/abc", SettingsRoutes.modelMarketDetail("abc"))
     }
 
     @Test fun quickSettingsEntryUnchanged() {

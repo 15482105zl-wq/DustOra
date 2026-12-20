@@ -17,16 +17,28 @@ import kotlin.math.sqrt
  * - 提取在专用单线程上异步跑，音频线程只做分帧电平分析；判定没回来时音频先
  *   缓冲（不丢），超过 [SPEAKER_FILTER_EMBED_TIMEOUT_MS] 还没回来就原样放行
  *   并本次直通，绝不阻塞音频链路。
+ * - 认人期间音频不扣住：ENROLLING/ENROLL_WAIT 时 accept 立刻把全部输入原样
+ *   下送，只留拷贝帧给声纹提取；认人成功后只判后面新到的段，前面已下送的
+ *   不回头改。flush/disable 只给还没下送的音频，不重复给已下送的。
+ * - 预热：[SpeakerFilterGate.warmUp] 在提取线程上先把模型加载好（与提取同一条
+ *   线程、排在提取前面）；加载没完成时判定超时顺延，加载耗时不计入 0.7 秒。
  * - 人声帧用底噪相对门限：底噪电平自适应跟踪，人声 = 高出底噪
  *   [VOICED_ABOVE_NOISE_DB] dB（门限钳在 -48..-32 dBFS）。
- * - 认人可信度：最响 0.75 秒窗口电平要比整段中位电平高 ≥8 dB 才认；不满足
- *   攒到 2 秒人声再判，仍不满足本次直通（多半只有电影/环境声，没有离手机
- *   最近的那个人）。
+ * - 认人可信度：最响 0.75 秒窗口电平要比整段中位电平高 ≥8 dB 才认；0.75 秒
+ *   人声攒够时可信度不够就直接本次直通，不再攒到 2 秒等（多半只有电影/环境
+ *   声，没有离手机最近的那个人）。认人期音频已原样下送，直通不丢字。
  * - 判定滑动窗：每新增 0.5 秒人声判一次，提取用最近 1.5 秒人声，只作用于
  *   新增的 0.5 秒；阈值 0.45，电平辅助：相似度 <0.30 拦，0.30–0.45 且电平
  *   比本人低 >6 dB 拦，其余放行；声纹/本人电平只用相似度 ≥0.55 的段更新。
+ * - 电平快速通道（不等声纹）：判定段电平比本人低 >12 dB 直接判拦
+ *   （decision=block_level_fast），本人 ±4 dB 内直接放行
+ *   （decision=pass_level_fast），中间才提交声纹判定。快速放行不更新声纹/
+ *   本人电平（没验身份，不能让旁人把本人电平带偏）。
  * - 自恢复：连续两段被拒，说明可能认错了人——这两段原样放行（第一段被拒时
- *   先扣住等下一段判定，不先送静音），本次直通并提示面板。
+ *   先扣住等下一段判定，不先送静音），本次直通并提示面板。电平快速静音同样
+ *   计入连续拒绝：认错人时本人可能一直比认到的声音低 >12 dB，只靠电平静音
+ *   会把本人整段吞掉，按不丢字原则两段快速静音同样触发直通放行；代价是本人
+ *   停顿时连续两段远处声音也会让本次直通，与声纹判定被拒的口径一致。
  * - 失败不静默：模型缺失/加载失败/提取失败/超时/认人不可信/连续拒绝都走
  *   [onFailed]（服务侧写日志 + SharedPreferences `speaker_filter_last_failed`）
  *   并经 [onNotice] 复用已有面板提示回调；认人成功走 [onRecognized] 清失败标记。
@@ -35,11 +47,8 @@ import kotlin.math.sqrt
  *   不记音频、不记文字。声纹只活在这一次按住的内存里，不写盘不备份不上传。
  */
 
-/** 认人要累计的人声时长：0.75 秒（只数人声帧）。 */
+/** 认人要累计的人声时长：0.75 秒（只数人声帧）；攒够时可信度不够直接本次直通。 */
 internal const val SPEAKER_FILTER_ENROLL_VOICED_SAMPLES = 12_000
-
-/** 认人可信度不满足时最多攒到这么多人声（2 秒），仍不满足本次直通。 */
-internal const val SPEAKER_FILTER_ENROLL_MAX_VOICED_SAMPLES = 32_000
 
 /** 认人可信度：最响窗口电平比中位电平至少高这么多 dB。 */
 internal const val SPEAKER_FILTER_ENROLL_CREDIBLE_DB = 8f
@@ -64,6 +73,12 @@ internal const val SPEAKER_FILTER_FLUSH_MIN_VOICED_SAMPLES = 4_000
 internal const val SPEAKER_FILTER_THRESHOLD = 0.45f
 internal const val SPEAKER_FILTER_HARD_REJECT = 0.30f
 internal const val SPEAKER_FILTER_LEVEL_MARGIN_DB = 6f
+
+/** 电平快速通道：判定段比本人低超过这么多 dB 直接判拦，不等声纹。 */
+internal const val SPEAKER_FILTER_LEVEL_FAST_BLOCK_DB = 12f
+
+/** 电平快速通道：判定段在本人 ±这么多 dB 内直接放行，不等声纹。 */
+internal const val SPEAKER_FILTER_LEVEL_FAST_PASS_DB = 4f
 
 /** 声纹滑动更新只用相似度至少这么高的段，免得旁人/电影把声纹带偏。 */
 internal const val SPEAKER_FILTER_UPDATE_MIN_SIMILARITY = 0.55f
@@ -91,7 +106,7 @@ private const val VOICED_THRESHOLD_MAX_DB = -32f
 private const val NOISE_FLOOR_INIT_DB = -55f
 private const val LEVEL_FLOOR_DB = -90f
 
-/** 认人阶段最多扣这么多帧（4 秒）等可信度；再久先把旧的原样放行，别拖住出字。 */
+/** 认人阶段拷贝帧上限（4 秒）：一直没人声时只留最近 2 秒拷贝，旧拷贝丢弃（音频已下送）。 */
 private const val ENROLL_MAX_FRAMES = 200
 private const val ENROLL_KEEP_FRAMES = 100
 
@@ -152,7 +167,9 @@ private class FutureEmbedJob(private val future: Future<FloatArray?>) : SpeakerE
 /**
  * 一次按住的声纹门。[embed] 在 :asr 进程用 CAM++ 提取声纹（16 kHz 单声道），
  * 做不了返回 null；它只在专用提取线程上跑（[submitEmbed] 可注入假的做单测）。
- * 其余方法只在录音线程调用（[disable] 经会话队列转到同一线程）。
+ * [warmup] 是模型加载动作，[warmUp] 把它排到同一条提取线程上、排在所有提取
+ * 前面（[submitWarmup] 可注入假的做单测）。其余方法只在录音线程调用
+ * （[disable] 经会话队列转到同一线程）。
  */
 internal class SpeakerFilterGate(
     private val embed: (FloatArray) -> FloatArray?,
@@ -166,6 +183,9 @@ internal class SpeakerFilterGate(
     private val logLine: (String) -> Unit = {},
     private val submitEmbed: (FloatArray) -> SpeakerEmbedJob = { samples -> defaultSubmit(embed, samples) },
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** 模型加载动作（服务侧传 loadSpeakerModel）；null = 不用预热。只在提取线程跑。 */
+    private val warmup: (() -> Unit)? = null,
+    private val submitWarmup: (() -> Unit) -> SpeakerEmbedJob = { task -> defaultSubmitWarmup(task) },
 ) {
     private enum class State { ENROLLING, ENROLL_WAIT, ACTIVE, BYPASSED, DISABLED }
     private enum class BlockState { AWAITING, PASS, SILENCE, HELD_REJECT }
@@ -174,21 +194,27 @@ internal class SpeakerFilterGate(
         val samples: FloatArray,
         val voicedSamples: Int,
         val levelDb: Float,
+        /** 声纹提取窗口采样数；电平快速通道没提取时填人声量，只为汇总计数。 */
         val windowSamples: Int,
         var state: BlockState,
         var job: SpeakerEmbedJob? = null,
         var deadlineMs: Long = 0,
         var suspectCounted: Boolean = false,
+        /** 直通自恢复时这段算不算「像本人被拦」：声纹判拦算，电平快速静音不算（电平差太远）。 */
+        var suspectOnBypass: Boolean = true,
     )
 
     private var state = State.ENROLLING
-    // 分帧：不满一帧的尾巴先扣着，凑满再分析；直通/收尾时原样给出。
+    // 分帧尾巴（不满一帧的拷贝）：ACTIVE 时是还没下送的音频；认人期只是分析拷贝，
+    // 原样音频已随整块输入下送，转 ACTIVE/直通时丢弃拷贝，绝不重复给。
     private var frameTail = FloatArray(0)
     private var noiseFloorDb = NOISE_FLOOR_INIT_DB
-    // 认人阶段攒的帧与人声量；判定中的认人任务与它扣住的音频。
+    // 预热任务：没完成时判定超时顺延，模型加载耗时不计入 0.7 秒。
+    private var warmupJob: SpeakerEmbedJob? = null
+    private var warmupSubmitted = false
+    // 认人阶段留的拷贝帧与人声量（音频已原样下送，拷贝只给声纹提取）；判定中的认人任务。
     private val enrollFrames = ArrayList<Frame>()
     private var enrollVoiced = 0
-    private var nextCredibilityCheckAt = SPEAKER_FILTER_ENROLL_VOICED_SAMPLES
     private var enrollJob: SpeakerEmbedJob? = null
     private var enrollDeadlineMs = 0L
     private var enrollWindowLevelDb = LEVEL_FLOOR_DB
@@ -216,8 +242,23 @@ internal class SpeakerFilterGate(
     val isDisabled: Boolean get() = state == State.DISABLED || state == State.BYPASSED
 
     /**
-     * 喂一截原始音频，返回现在可以往下送的音频（原样或置静音，顺序不乱、不丢采样；
-     * 还在认人/等判定时返回空或先行放行的部分，判定超时一律原样放行）。
+     * 预热：按住一开始就调，把模型加载排到提取线程上（与提取同一条线程，排在
+     * 所有提取前面，认人提取真正跑时模型已加载好）。只提交一次；加载没完成时
+     * 判定超时顺延（见 pollJobs），加载耗时不计入 0.7 秒。加载失败不静默：
+     * pollJobs 里按 model_load_failed 本次直通并提示。没给 [warmup] 就什么都不做。
+     */
+    fun warmUp() {
+        if (warmupSubmitted) return
+        warmupSubmitted = true
+        val task = warmup ?: return
+        warmupJob = submitWarmup(task)
+    }
+
+    /**
+     * 喂一截原始音频，返回现在可以往下送的音频（顺序不乱、不丢不重采样）：
+     * 认人期（ENROLLING/ENROLL_WAIT）整块输入立刻原样下送，只留拷贝帧分析，
+     * 输入多少输出多少；认人成功后只判后面新到的段。ACTIVE 时按段判定，
+     * 等判定/扣住的被拒段先不给，判定超时一律原样放行并本次直通。
      */
     fun accept(samples: FloatArray): List<FloatArray> {
         if (state == State.BYPASSED || state == State.DISABLED) return listOf(samples)
@@ -227,16 +268,23 @@ internal class SpeakerFilterGate(
             out.add(samples)
             return out
         }
+        if (state == State.ENROLLING || state == State.ENROLL_WAIT) {
+            // 认人期不扣音频：拷贝帧只做电平/可信度分析，整块输入原样下送。
+            for (frame in framesOf(samples)) {
+                if (state == State.ENROLLING) enrollFrame(frame)
+                // ENROLL_WAIT 的拷贝帧直接丢弃：已下送，不回头判；中途直通同理。
+                if (state == State.BYPASSED) break
+            }
+            // 同步/刚完成的认人判定在这里落：转 ACTIVE 只影响下一截起的新段。
+            pollJobs(out)
+            out.add(samples)
+            return out
+        }
         val frames = framesOf(samples)
         for ((index, frame) in frames.withIndex()) {
-            when (state) {
-                State.ENROLLING -> enrollFrame(frame, out)
-                State.ENROLL_WAIT -> segmentFrames.add(frame) // 认人判定中先攒着，认完接着分段
-                State.ACTIVE -> activeFrame(frame)
-                else -> out.add(frame.samples)
-            }
+            activeFrame(frame, out)
             if (state == State.BYPASSED) {
-                // 中途直通：这截剩下的帧与尾巴按序原样给出，一采样不丢。
+                // 中途直通（连续拒绝自恢复）：这截剩下的帧与尾巴按序原样给出。
                 val rest = frames.drop(index + 1).map { it.samples } +
                     if (frameTail.isNotEmpty()) listOf(frameTail) else emptyList()
                 frameTail = FloatArray(0)
@@ -249,23 +297,24 @@ internal class SpeakerFilterGate(
         return out
     }
 
-    /** 松手收尾：剩余音频判完（宽限内）再给；没认成人/判定没回来一律原样放行。 */
+    /**
+     * 松手收尾：只给还没下送的音频。认人期音频已全部原样下送，这里不重复给，
+     * 只把认人结果/失败原因落定记汇总；ACTIVE 时剩余段判完（宽限内）再给，
+     * 判定没回来一律原样放行。
+     */
     fun flush(): List<FloatArray> {
         val out = ArrayList<FloatArray>()
         if (state != State.BYPASSED && state != State.DISABLED) {
-            // 尾巴不满一帧也当一帧收进来，不丢尾音。
-            if (frameTail.isNotEmpty()) {
+            pollJobs(out) // 预热失败/刚完成的认人判定先落定
+            if (state == State.ACTIVE && frameTail.isNotEmpty()) {
+                // 尾巴不满一帧也当一帧收进来，不丢尾音（认人期尾巴是已下送的拷贝，丢弃）。
                 val frame = analyze(frameTail)
                 frameTail = FloatArray(0)
-                when (state) {
-                    State.ENROLLING -> enrollFrames.add(frame).also { if (frame.voiced) enrollVoiced += frame.samples.size }
-                    State.ENROLL_WAIT, State.ACTIVE -> segmentFrames.add(frame).also { if (frame.voiced) segmentVoiced += frame.samples.size }
-                    else -> out.add(frame.samples)
-                }
+                segmentFrames.add(frame)
+                if (frame.voiced) segmentVoiced += frame.samples.size
             }
-            // 最后一段先收尾提交判定，再在宽限内等它回来。
-            if (state == State.ACTIVE) closeSegment()
-            // 宽限内等判定回来；等不到就原样放行，绝不拖住出字。
+            // 最后一段先收尾判定（电平快速通道当场落，声纹判定在宽限内等）。
+            if (state == State.ACTIVE) closeSegment(out)
             val graceEnd = System.nanoTime() + SPEAKER_FILTER_FLUSH_GRACE_MS * 1_000_000
             while (hasPendingJob() && System.nanoTime() < graceEnd) {
                 pollJobs(out)
@@ -275,55 +324,68 @@ internal class SpeakerFilterGate(
             pollJobs(out)
             when (state) {
                 State.ENROLLING -> {
-                    // 还没认成人就松手：太短/不可信都原样放行；太短不算失败不提示。
+                    // 还没认成人就松手：音频已原样下送；太短不算失败不提示。
                     if (failReason == "none") failReason = "too_short"
-                    drainEnroll(out)
+                    clearEnrollCopies()
                 }
                 State.ENROLL_WAIT -> {
-                    // 认人判定没回来：不确定就放行，本次按普通方式输入。
-                    fail("embed_timeout")
-                    drainEnroll(out)
-                    drainSegment(out)
+                    // 认人判定没回来：不确定就放行（音频已下送），本次按普通方式输入。
+                    bypassFromEnroll("embed_timeout")
                 }
                 State.ACTIVE -> {
-                    closeSegment()
+                    closeSegment(out)
                     pollJobs(out)
-                    // 还等判定的段与扣住的被拒段：不确定一律原样放行。
-                    for (block in pending) {
-                        if (block.state == BlockState.AWAITING) {
-                            if (failReason == "none") failReason = "embed_timeout"
-                            block.state = BlockState.PASS
-                        } else if (block.state == BlockState.HELD_REJECT) {
-                            block.state = BlockState.PASS
+                    if (state == State.ACTIVE) {
+                        // 还等判定的段与扣住的被拒段：不确定一律原样放行。
+                        for (block in pending) {
+                            if (block.state == BlockState.AWAITING) {
+                                if (failReason == "none") failReason = "embed_timeout"
+                                block.state = BlockState.PASS
+                            } else if (block.state == BlockState.HELD_REJECT) {
+                                block.state = BlockState.PASS
+                            }
                         }
+                        releaseReady(out)
                     }
-                    releaseReady(out)
                 }
                 else -> Unit
             }
-            // 直通/失败路径下攒着的也全部原样给出，一采样不丢。
-            drainEnroll(out)
-            drainSegment(out)
-            for (block in pending) if (block.state != BlockState.SILENCE) block.state = BlockState.PASS
-            releaseReady(out)
-            if (frameTail.isNotEmpty()) { out.add(frameTail); frameTail = FloatArray(0) }
+            // 直通/失败路径下还没下送的也全部原样给出（认人拷贝不在此列，已下送）。
+            if (state == State.BYPASSED) {
+                drainSegment(out)
+                for (block in pending) if (block.state != BlockState.SILENCE) block.state = BlockState.PASS
+                releaseReady(out)
+                if (frameTail.isNotEmpty()) { out.add(frameTail); frameTail = FloatArray(0) }
+            }
+            clearEnrollCopies()
         }
         logSummary()
         return out
     }
 
-    /** 用户点面板提示关闭本次过滤：攒着的原样放行，之后全部直通。 */
+    /**
+     * 用户点面板提示关闭本次过滤：还没下送的攒着音频原样放行，之后全部直通。
+     * 认人期音频已全部下送，这里不重复给，返回空。
+     */
     fun disable(): List<FloatArray> {
         if (state == State.DISABLED) return emptyList()
         val out = ArrayList<FloatArray>()
         if (failReason == "none") failReason = "disabled_by_user"
+        val wasActive = state == State.ACTIVE
         state = State.DISABLED
         centroid = null
-        drainEnroll(out)
-        drainSegment(out)
-        for (block in pending) block.state = BlockState.PASS
-        releaseReady(out)
-        if (frameTail.isNotEmpty()) { out.add(frameTail); frameTail = FloatArray(0) }
+        clearEnrollCopies()
+        if (wasActive) {
+            drainSegment(out)
+            for (block in pending) block.state = BlockState.PASS
+            releaseReady(out)
+            if (frameTail.isNotEmpty()) { out.add(frameTail); frameTail = FloatArray(0) }
+        } else {
+            // 认人期/已直通：没有扣住的音频，尾巴只是已下送音频的拷贝。
+            segmentFrames.clear()
+            segmentVoiced = 0
+            frameTail = FloatArray(0)
+        }
         return out
     }
 
@@ -360,36 +422,32 @@ internal class SpeakerFilterGate(
 
     // ---- 认人 ----
 
-    private fun enrollFrame(frame: Frame, out: MutableList<FloatArray>) {
+    /** 认人期拷贝帧：只做可信度分析，音频已由 accept 整块原样下送，这里不给音频。 */
+    private fun enrollFrame(frame: Frame) {
         enrollFrames.add(frame)
         if (frame.voiced) enrollVoiced += frame.samples.size
-        if (enrollVoiced >= nextCredibilityCheckAt ||
-            enrollVoiced >= SPEAKER_FILTER_ENROLL_MAX_VOICED_SAMPLES
-        ) {
-            nextCredibilityCheckAt += SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES
+        if (enrollVoiced >= SPEAKER_FILTER_ENROLL_VOICED_SAMPLES) {
             if (tryEnroll()) return
-            if (enrollVoiced >= SPEAKER_FILTER_ENROLL_MAX_VOICED_SAMPLES) {
-                // 攒满 2 秒人声仍分不出离手机最近的人：本次直通，不静默。
-                fail("untrusted_enroll")
-                drainEnroll(out)
-                return
-            }
+            // 0.75 秒人声攒够仍分不出离手机最近的人：直接本次直通，不再攒到 2 秒等。
+            // 认人期音频已原样下送，直通不丢字；不静默，提示面板。
+            bypassFromEnroll("untrusted_enroll")
+            return
         }
-        if (enrollFrames.size > ENROLL_MAX_FRAMES && enrollVoiced < SPEAKER_FILTER_ENROLL_VOICED_SAMPLES) {
-            // 一直没人说话（或只有轻声）：旧的先原样放行，只留最近 2 秒等认人，别拖住出字。
+        if (enrollFrames.size > ENROLL_MAX_FRAMES) {
+            // 一直没人说话（或只有轻声）：拷贝只留最近 2 秒等认人，旧拷贝直接丢弃
+            //（音频早已下送，不重复给），免得拷贝无限攒。
             val drop = enrollFrames.size - ENROLL_KEEP_FRAMES
             val dropped = enrollFrames.subList(0, drop).toList()
             enrollFrames.subList(0, drop).clear()
             enrollVoiced -= dropped.filter { it.voiced }.sumOf { it.samples.size }
-            out.add(concat(dropped.map { it.samples }))
         }
     }
 
-    /** 可信度够就提交认人提取；不够返回 false 继续攒。 */
+    /** 可信度够就提交认人提取并转 ENROLL_WAIT；不够返回 false（调用方直接直通）。 */
     private fun tryEnroll(): Boolean {
         val windowFrames = SPEAKER_FILTER_ENROLL_VOICED_SAMPLES / FRAME_SAMPLES + 1 // 38 帧 ≈ 0.76 秒
         if (enrollFrames.size < windowFrames) return false
-        // 帧能量前缀和找最响窗口；中位电平取全部帧。
+        // 帧能量前缀和找最响窗口；中位电平取全部拷贝帧。
         val prefix = DoubleArray(enrollFrames.size + 1)
         enrollFrames.forEachIndexed { i, f -> prefix[i + 1] = prefix[i] + f.energy }
         var bestStart = 0
@@ -414,12 +472,10 @@ internal class SpeakerFilterGate(
         return true
     }
 
-    private fun finishEnroll(print: FloatArray?, out: MutableList<FloatArray>) {
+    private fun finishEnroll(print: FloatArray?) {
         enrollJob = null
         if (print == null) {
-            fail("embed_failed")
-            drainEnroll(out)
-            drainSegment(out)
+            bypassFromEnroll("embed_failed")
             return
         }
         centroid = print
@@ -428,29 +484,42 @@ internal class SpeakerFilterGate(
         confirmedVoiced = SPEAKER_FILTER_ENROLL_VOICED_SAMPLES
         state = State.ACTIVE
         onRecognized()
-        // 认人这段就是本人的声音，原样送识别器；滑动窗历史只用最响窗口里的人声帧，
-        // 免得窗口外的电影声掺进第一段判定。
-        drainEnroll(out)
+        // 认人期音频已原样下送，不回头改；只从现在起判新到的段。滑动窗历史只用
+        // 最响窗口里的人声拷贝帧，免得窗口外的电影声掺进第一段判定。尾巴拷贝是
+        // 已下送音频的一部分，丢弃，下一截从新帧开始分段，采样不重不丢。
+        clearEnrollCopies()
         enrollWindowVoiced.forEach(::pushHistory)
         enrollWindowVoiced = emptyList()
-        // 认人判定期间攒的帧接着分段。
-        segmentVoiced = segmentFrames.filter { it.voiced }.sumOf { it.samples.size }
-        if (segmentVoiced >= SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES ||
-            segmentFrames.sumOf { it.samples.size } >= SPEAKER_FILTER_SEGMENT_MAX_SAMPLES
-        ) closeSegment()
+        segmentFrames.clear()
+        segmentVoiced = 0
+        frameTail = FloatArray(0)
+    }
+
+    /** 认人期失败直通：音频已全部原样下送，只清拷贝与尾巴，不再给任何音频。 */
+    private fun bypassFromEnroll(reason: String) {
+        fail(reason)
+        clearEnrollCopies()
+        segmentFrames.clear()
+        segmentVoiced = 0
+        frameTail = FloatArray(0)
+    }
+
+    private fun clearEnrollCopies() {
+        enrollFrames.clear()
+        enrollVoiced = 0
     }
 
     // ---- 分段判定 ----
 
-    private fun activeFrame(frame: Frame) {
+    private fun activeFrame(frame: Frame, out: MutableList<FloatArray>) {
         segmentFrames.add(frame)
         if (frame.voiced) segmentVoiced += frame.samples.size
         if (segmentVoiced >= SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES ||
             segmentFrames.sumOf { it.samples.size } >= SPEAKER_FILTER_SEGMENT_MAX_SAMPLES
-        ) closeSegment()
+        ) closeSegment(out)
     }
 
-    private fun closeSegment() {
+    private fun closeSegment(out: MutableList<FloatArray>) {
         if (segmentFrames.isEmpty()) return
         val frames = segmentFrames.toList()
         segmentFrames.clear()
@@ -459,16 +528,43 @@ internal class SpeakerFilterGate(
         val samples = concat(frames.map { it.samples })
         val voicedFrames = frames.filter { it.voiced }
         voicedFrames.forEach(::pushHistory)
+        val levelDb = levelDbOf(voicedFrames)
         if (voiced < SPEAKER_FILTER_FLUSH_MIN_VOICED_SAMPLES) {
             // 多半是停顿/轻声：不提取、原样放行，也不计入判定段数。
-            pending.addLast(Block(samples, voiced, levelDbOf(voicedFrames), 0, BlockState.PASS))
+            pending.addLast(Block(samples, voiced, levelDb, 0, BlockState.PASS))
             return
         }
-        val window = concat(voicedHistory.map { it.samples })
-        val block = Block(samples, voiced, levelDbOf(voicedFrames), window.size, BlockState.AWAITING)
-        block.job = submitEmbed(window)
-        block.deadlineMs = nowMs() + SPEAKER_FILTER_EMBED_TIMEOUT_MS
-        pending.addLast(block)
+        // 电平快速通道：两端不等声纹当场判定，中间才提交提取。
+        val levelGapDb = selfLevelDb - levelDb
+        when {
+            levelGapDb > SPEAKER_FILTER_LEVEL_FAST_BLOCK_DB -> {
+                // 比本人低 >12 dB：远处声音，直接判拦。仍走连续拒绝自恢复
+                //（第一段先扣住，连续两段快速静音疑认错人、一起放行直通）。
+                logLine("speaker_filter_segment sim=na level_db=%.1f self_db=%.1f window_ms=0 decision=block_level_fast"
+                    .format(levelDb, selfLevelDb))
+                val block = Block(samples, voiced, levelDb, voiced, BlockState.HELD_REJECT,
+                    suspectOnBypass = false)
+                pending.addLast(block)
+                rejectSegment(block, out, suspect = false, includeTailInBypass = false)
+            }
+            levelGapDb >= -SPEAKER_FILTER_LEVEL_FAST_PASS_DB &&
+                levelGapDb <= SPEAKER_FILTER_LEVEL_FAST_PASS_DB -> {
+                // 本人 ±4 dB 内：离手机的距离对得上，直接放行；没验身份，
+                // 不更新声纹/本人电平，免得同电平旁人把本人电平带偏。
+                logLine("speaker_filter_segment sim=na level_db=%.1f self_db=%.1f window_ms=0 decision=pass_level_fast"
+                    .format(levelDb, selfLevelDb))
+                val block = Block(samples, voiced, levelDb, voiced, BlockState.PASS)
+                pending.addLast(block)
+                passSegment(block)
+            }
+            else -> {
+                val window = concat(voicedHistory.map { it.samples })
+                val block = Block(samples, voiced, levelDb, window.size, BlockState.AWAITING)
+                block.job = submitEmbed(window)
+                block.deadlineMs = nowMs() + SPEAKER_FILTER_EMBED_TIMEOUT_MS
+                pending.addLast(block)
+            }
+        }
     }
 
     private fun pushHistory(frame: Frame) {
@@ -479,17 +575,33 @@ internal class SpeakerFilterGate(
         }
     }
 
+    /** 预热还没完成：模型加载耗时不计入判定超时，截止时间顺延。 */
+    private fun warmupPending(): Boolean = warmupJob?.isDone == false
+
+    /** 预热已完成且加载抛错（FutureEmbedJob 读 result 时才置 failed，先读再判）。 */
+    private fun warmupFailed(): Boolean {
+        val job = warmupJob ?: return false
+        if (!job.isDone) return false
+        job.result
+        return job.failed
+    }
+
     /** 查异步判定结果：认人/各段按序落判定；超时/失败一律放行并本次直通。 */
     private fun pollJobs(out: MutableList<FloatArray>) {
+        // 预热加载失败不静默：认人期直接本次直通并提示（音频已原样下送，不丢字）。
+        // ACTIVE 后预热必然已完成（提取排在预热后面），不用再查。
+        if ((state == State.ENROLLING || state == State.ENROLL_WAIT) && warmupFailed()) {
+            bypassFromEnroll("model_load_failed")
+            return
+        }
         if (state == State.ENROLL_WAIT) {
             val job = enrollJob ?: return
             when {
-                job.isDone -> finishEnroll(job.result?.let(::normalized), out)
+                job.isDone -> finishEnroll(job.result?.let(::normalized))
+                warmupPending() -> enrollDeadlineMs = nowMs() + SPEAKER_FILTER_EMBED_TIMEOUT_MS
                 nowMs() > enrollDeadlineMs -> {
                     enrollJob = null
-                    fail("embed_timeout")
-                    drainEnroll(out)
-                    drainSegment(out)
+                    bypassFromEnroll("embed_timeout")
                 }
             }
             return
@@ -508,6 +620,7 @@ internal class SpeakerFilterGate(
                     judge(block, print, out)
                     if (state == State.BYPASSED) return
                 }
+                warmupPending() -> block.deadlineMs = nowMs() + SPEAKER_FILTER_EMBED_TIMEOUT_MS
                 nowMs() > block.deadlineMs -> {
                     bypassAll(out, "embed_timeout")
                     return
@@ -527,35 +640,54 @@ internal class SpeakerFilterGate(
         logLine("speaker_filter_segment sim=%.3f level_db=%.1f self_db=%.1f window_ms=%d decision=%s".format(
             similarity, block.levelDb, selfLevelDb, block.windowSamples * 1000 / 16000, decision))
         if (decision != "block") {
-            consecutiveRejects = 0
-            block.state = BlockState.PASS
-            // 前一段被拒扣着：这一段认出是本人，前一段多半是旁人，静音它。
-            pending.firstOrNull { it.state == BlockState.HELD_REJECT }?.state = BlockState.SILENCE
+            passSegment(block)
             if (similarity >= SPEAKER_FILTER_UPDATE_MIN_SIMILARITY) updateSelf(print, block)
             return
         }
         // 被判拦但电平接近本人：像本人被拦，计入嫌疑段。
-        if (levelGapDb <= SPEAKER_FILTER_LEVEL_MARGIN_DB && !block.suspectCounted) {
+        rejectSegment(block, out, suspect = levelGapDb <= SPEAKER_FILTER_LEVEL_MARGIN_DB,
+            includeTailInBypass = true)
+    }
+
+    /** 一段放行（声纹/电平快速都走这里）：清连续拒绝，扣住的前一段判旁人静音。 */
+    private fun passSegment(block: Block) {
+        consecutiveRejects = 0
+        block.state = BlockState.PASS
+        pending.firstOrNull { it.state == BlockState.HELD_REJECT }?.state = BlockState.SILENCE
+    }
+
+    /**
+     * 一段被拒（声纹判拦/电平快速静音都走这里）：第一段先扣住等下一段——下一段
+     * 放行它就静音，下一段也拒就一起原样放行、本次直通并提示（疑认错人自恢复，
+     * 不丢字优先）。[includeTailInBypass]：声纹判定在 accept 首尾落，尾巴是还没
+     * 下送的旧音频要随直通给出；电平快速判定在分帧中途落，尾巴排在本截剩余帧
+     * 之后，由 accept 的中途直通分支按序给出，这里不能先给。
+     */
+    private fun rejectSegment(
+        block: Block,
+        out: MutableList<FloatArray>,
+        suspect: Boolean,
+        includeTailInBypass: Boolean,
+    ) {
+        if (suspect && !block.suspectCounted) {
             block.suspectCounted = true
             blockedSelfSuspect++
         }
         consecutiveRejects++
         if (consecutiveRejects >= SPEAKER_FILTER_REJECTS_BEFORE_BYPASS) {
-            // 连续被拒：多半认错了人。扣住的第一段和这一段都原样放行，本次直通并提示。
             for (held in pending) {
-                if (held.state == BlockState.HELD_REJECT && !held.suspectCounted) {
+                if (held.state == BlockState.HELD_REJECT && held.suspectOnBypass && !held.suspectCounted) {
                     held.suspectCounted = true
                     blockedSelfSuspect++
                 }
             }
-            if (!block.suspectCounted) {
+            if (block.suspectOnBypass && !block.suspectCounted) {
                 block.suspectCounted = true
                 blockedSelfSuspect++
             }
             block.state = BlockState.PASS
-            bypassAll(out, "consecutive_rejects")
+            bypassAll(out, "consecutive_rejects", includeTail = includeTailInBypass)
         } else {
-            // 第一段被拒先扣住等下一段：下一段认出本人它就静音，下一段也拒就一起放行自恢复。
             block.state = BlockState.HELD_REJECT
         }
     }
@@ -584,14 +716,18 @@ internal class SpeakerFilterGate(
         onNotice()
     }
 
-    /** 本次直通：攒着的与等判定的全部原样放行（判定段计 passed），之后 accept 直接给。 */
-    private fun bypassAll(out: MutableList<FloatArray>, reason: String) {
+    /**
+     * 本次直通（ACTIVE 时）：还没下送的攒着段与等判定段全部原样放行（判定段计
+     * passed），之后 accept 直接给。认人拷贝已下送，只清不给。
+     * [includeTail] 为 false 时尾巴留给调用方按序给出（见 rejectSegment）。
+     */
+    private fun bypassAll(out: MutableList<FloatArray>, reason: String, includeTail: Boolean = true) {
         fail(reason)
-        drainEnroll(out)
+        clearEnrollCopies()
         drainSegment(out)
         for (block in pending) if (block.state != BlockState.SILENCE) block.state = BlockState.PASS
         releaseReady(out)
-        if (frameTail.isNotEmpty()) { out.add(frameTail); frameTail = FloatArray(0) }
+        if (includeTail && frameTail.isNotEmpty()) { out.add(frameTail); frameTail = FloatArray(0) }
     }
 
     private fun hasPendingJob(): Boolean =
@@ -615,13 +751,6 @@ internal class SpeakerFilterGate(
                 else -> return // 等判定/扣住的被拒段：后面的不许越过它，顺序不乱
             }
         }
-    }
-
-    private fun drainEnroll(out: MutableList<FloatArray>) {
-        if (enrollFrames.isEmpty()) return
-        out.add(concat(enrollFrames.map { it.samples }))
-        enrollFrames.clear()
-        enrollVoiced = 0
     }
 
     private fun drainSegment(out: MutableList<FloatArray>) {
@@ -671,5 +800,9 @@ internal class SpeakerFilterGate(
                 null
             }
         }))
+
+        /** 预热与提取同一条线程：先提交先跑，模型加载完认人提取才开始。失败不吞，pollJobs 查 failed。 */
+        private fun defaultSubmitWarmup(task: () -> Unit): SpeakerEmbedJob =
+            FutureEmbedJob(embedExecutor.submit(Callable { task(); null }))
     }
 }

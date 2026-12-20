@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.twotone.BatterySaver
 import androidx.compose.material.icons.twotone.Speed
-import androidx.compose.material.icons.twotone.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -145,12 +144,12 @@ private val ladder = listOf(PerformanceTier.LOW, PerformanceTier.MEDIUM, Perform
 
 /**
  * 性能与省电：一键选档；改任何一项自动变成“自定义”。
- * 和「按设备推荐配置」分工：这页随时调、马上生效（动效、语音模型常驻多久）；用哪些模型、删哪些在那一页，
- * 那里要下载、删文件，点了「按推荐设置」才改。两页互相有入口，设备档位用同一个判断。
+ * 这页随时调、马上生效（动效、语音模型常驻多久）；按设备推荐配置只留首页「快速设置」一个入口，
+ * 这里不再重复放，设备档位用同一个判断。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PerformanceSettingsContent(onBack: () -> Unit, onOpenSetupGuide: (() -> Unit)? = null) {
+fun PerformanceSettingsContent(onBack: () -> Unit) {
     val context = LocalContext.current
     // 只在小米、vivo、OPPO、华为、荣耀上有（其余为 null）；读系统属性，进页面算一次。
     val backgroundSteps = remember {
@@ -369,15 +368,6 @@ fun PerformanceSettingsContent(onBack: () -> Unit, onOpenSetupGuide: (() -> Unit
                 PerformanceCostTotalSection(costSource, f?.on.orEmpty(), currentLoad.takeIf { f != null },
                     voiceResident = voiceResident(settings), t9Model = f?.t9Model == true, dictionaryWords = f?.dictionaryWords ?: 0,
                     shownOff = shownOff, onToggle = ::toggle)
-            }
-            onOpenSetupGuide?.let { open ->
-                item {
-                    SettingsSection(title = "模型") {
-                        SettingsItem(icon = Icons.TwoTone.Tune, title = "按设备推荐配置", searchKey = "快速设置",
-                            subtitle = "语音、整句、联想用哪些模型，删掉用不到的",
-                            onClick = open, showArrow = true)
-                    }
-                }
             }
             item {
                 Text(if (speech) "下次说话时生效。"

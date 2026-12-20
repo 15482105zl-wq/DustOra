@@ -62,9 +62,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 设置首页（2.0.9 最简版，一屏）：搜索；启用/选择提示条只在没设置好时出现；
- * 按键震动、按键声音、键盘高度；语音、键盘、皮肤、剪贴板四入口；
- * 版本更新、官方网站、高级设置（只剩词库与同步、其他）。搜索可达每一项。
+ * 设置首页：搜索；启用/选择提示条只在没设置好时出现；
+ * 按键震动、按键声音、键盘高度；入口顺序：快速设置、语音、键盘、皮肤、剪贴板、
+ * 备份与同步、扩展管理、性能与省电、版本更新、官方网站。列表可滚动，搜索可达每一项。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -289,6 +289,18 @@ fun SettingsMainContent(
             }
             item {
                 SettingsGlassCard {
+                    SimpleRow("备份与同步", subtitle = "备份与恢复、网盘同步", anchor = "备份与同步") {
+                        onNavigateToRoute(SettingsRoutes.BackupSync)
+                    }
+                    SimpleDivider()
+                    SimpleRow("扩展管理", subtitle = "AI 改写、翻译、全部插件", anchor = "扩展管理") {
+                        onNavigateToRoute(SettingsRoutes.Extensions)
+                    }
+                    SimpleDivider()
+                    SimpleRow("性能与省电", subtitle = "卡不卡、耗不耗电，在这里调", anchor = "性能与省电") {
+                        onNavigateToRoute(SettingsRoutes.Performance)
+                    }
+                    SimpleDivider()
                     SimpleRow("版本更新", subtitle = "看当前版本，有新版在这里更新", status = BuildConfig.VERSION_NAME, anchor = "版本更新") {
                         onNavigateToAbout()
                     }
@@ -297,10 +309,6 @@ fun SettingsMainContent(
                         context.startActivity(
                             Intent(Intent.ACTION_VIEW, Uri.parse("https://dustan.lovable.app"))
                         )
-                    }
-                    SimpleDivider()
-                    SimpleRow("高级设置", subtitle = "词库与同步、其他；语音、键盘、皮肤、剪贴板在各页最下面", anchor = "高级设置") {
-                        onNavigateToRoute(SettingsRoutes.Advanced)
                     }
                 }
             }

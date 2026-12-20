@@ -1,133 +1,81 @@
 package com.kingzcheung.xime.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import com.kingzcheung.xime.ui.i18n.Text
 
 /**
- * 高级设置：只剩词库与同步、其他两组，原地折叠，箭头上下。
- * 语音、键盘、皮肤、剪贴板四组已并入各页最下面「更多设置」，一个主题一个页面，这里不再重复。
+ * 高级设置层已删，原来那十项分类归位：
+ * 词库、智能联想进键盘页「更多设置」；备份与恢复、网盘同步合成首页「备份与同步」；
+ * AI 改写、翻译、插件管理合成首页「扩展管理」；性能与省电上首页一行；
+ * 界面语言进关于页；关于点首页「版本更新」进去，不再单独占行。
+ * 这里只剩两个新入口页和旧深链的落点，页面本身和已存设置都不动。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+
+/** 首页「备份与同步」：备份与恢复、网盘同步两项都在。 */
 @Composable
-fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
-    Scaffold(
-        modifier = Modifier.settingsGlassBackground(),
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                title = { Text("高级设置", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            )
-        },
-    ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).settingsVerticalScroll()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Spacer(Modifier.height(2.dp))
-            AdvancedGroup("词库与同步", subtitle = "词库、智能联想、备份恢复、网盘同步", anchors = setOf("词库", "联想推荐", "备份与恢复", "网盘同步")) {
-                SimpleRow("词库", subtitle = "自己加的词、删掉的词都在里面管", anchor = "词库") { onNavigateToRoute(SettingsRoutes.Dictionary) }
-                SimpleDivider()
-                SimpleRow("智能联想", subtitle = "打完一个词，候选栏猜下一个词", anchor = "联想推荐") {
-                    onNavigateToRoute(SettingsRoutes.SmartPrediction)
-                }
-                SimpleDivider()
-                SimpleRow("备份与恢复", subtitle = "把设置和词库存一份，换手机能恢复", anchor = "备份与恢复") { onNavigateToRoute(SettingsRoutes.Backup) }
-                SimpleDivider()
-                SimpleRow("网盘同步", subtitle = "备份自动存到网盘，多台设备共用", anchor = "网盘同步") { onNavigateToRoute(SettingsRoutes.WebDav) }
+fun BackupSyncSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
+    SimpleSettingsScaffold("备份与同步", onBack) {
+        SettingsGlassCard {
+            SimpleRow("备份与恢复", subtitle = "把设置和词库存一份，换手机能恢复", anchor = "备份与恢复") {
+                onNavigateToRoute(SettingsRoutes.Backup)
             }
-            AdvancedGroup("其他", subtitle = "AI 改写、翻译、插件、性能与省电、界面语言、关于", anchors = setOf("AI 改写", "翻译", "扩展", "性能与省电", "其他设置", "关于")) {
-                SimpleRow("AI 改写", subtitle = "润色、改错字，点开直接设置", anchor = "AI 改写") {
-                    onNavigateToRoute(pluginPageRoute("com.kingzcheung.xime.plugin.ai_rewrite"))
-                }
-                SimpleDivider()
-                SimpleRow("翻译", subtitle = "离线和在线翻译，点开直接设置", anchor = "翻译") {
-                    onNavigateToRoute(pluginPageRoute("com.kingzcheung.xime.plugin.translate"))
-                }
-                SimpleDivider()
-                SimpleRow("插件管理", subtitle = "全部插件，安装、启用、卸载", anchor = "扩展") { onNavigateToRoute(SettingsRoutes.Plugins) }
-                SimpleDivider()
-                SimpleRow("性能与省电", subtitle = "卡不卡、耗不耗电，在这里调", anchor = "性能与省电") {
-                    onNavigateToRoute(SettingsRoutes.Performance)
-                }
-                SimpleDivider()
-                SimpleRow("界面语言", subtitle = "设置页面显示中文还是英文", anchor = "其他设置") { onNavigateToRoute(SettingsRoutes.Other) }
-                SimpleDivider()
-                SimpleRow("关于", subtitle = "版本更新、存储空间、日志与反馈、隐私策略、开源许可证", anchor = "关于") { onNavigateToRoute(SettingsRoutes.About) }
+            SimpleDivider()
+            SimpleRow("网盘同步", subtitle = "备份自动存到网盘，多台设备共用", anchor = "网盘同步") {
+                onNavigateToRoute(SettingsRoutes.WebDav)
             }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
-/** 一组：标题行点开原地展开，箭头上下。 */
+/**
+ * 首页「扩展管理」：AI 改写、翻译和全部插件都在这里，
+ * 插件的安装、启用、卸载在「全部插件」里。AI 改写、翻译不在首页单独占行。
+ */
 @Composable
-private fun AdvancedGroup(title: String, subtitle: String? = null, anchors: Set<String> = emptySet(), content: @Composable () -> Unit) {
-    var open by rememberSaveable(title) { mutableStateOf(false) }
-    // 搜索点开组里的某一项时自动展开这一组（2.0.10：以前折叠着，点进来什么都看不见）。
-    val focusRequest = SettingsSearchFocus.request
-    androidx.compose.runtime.LaunchedEffect(focusRequest) {
-        if (focusRequest != null && focusRequest.keys.any { it in anchors }) open = true
-    }
-    SettingsGlassCard {
-        Row(
-            Modifier.settingsSearchAnchor("高级设置：$title").fillMaxWidth()
-                .clickable { open = !open }
-                .heightIn(min = 62.dp).padding(horizontal = 20.dp, vertical = 14.dp)
-                .testTag("advanced-group:$title"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                if (subtitle != null) Text(
-                    subtitle, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+fun ExtensionManagementContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
+    SimpleSettingsScaffold("扩展管理", onBack) {
+        SettingsGlassCard {
+            SimpleRow("AI 改写", subtitle = "润色、改错字，点开直接设置", anchor = "AI 改写") {
+                onNavigateToRoute(pluginPageRoute("com.kingzcheung.xime.plugin.ai_rewrite"))
             }
-            Icon(
-                if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                contentDescription = if (open) "收起" else "展开",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            SimpleDivider()
+            SimpleRow("翻译", subtitle = "离线和在线翻译，点开直接设置", anchor = "翻译") {
+                onNavigateToRoute(pluginPageRoute("com.kingzcheung.xime.plugin.translate"))
+            }
+            SimpleDivider()
+            SimpleRow("全部插件", subtitle = "安装、启用、卸载", anchor = "全部插件") {
+                onNavigateToRoute(SettingsRoutes.Plugins)
+            }
         }
-        AnimatedVisibility(open) { Column { content() } }
+    }
+}
+
+/**
+ * 旧「高级设置 / 更多设置」深链的落点：入口已删，旧跳转不失效，
+ * 落到这一页按新位置指路。正常入口在设置首页，不从这里进。
+ */
+@Composable
+fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
+    SimpleSettingsScaffold("设置", onBack) {
+        SettingsGlassCard {
+            SimpleRow("键盘", subtitle = "词库、智能联想在键盘页更多设置", anchor = "键盘") {
+                onNavigateToRoute(SettingsRoutes.SimpleKeyboard)
+            }
+            SimpleDivider()
+            SimpleRow("备份与同步", subtitle = "备份与恢复、网盘同步", anchor = "备份与同步") {
+                onNavigateToRoute(SettingsRoutes.BackupSync)
+            }
+            SimpleDivider()
+            SimpleRow("扩展管理", subtitle = "AI 改写、翻译、全部插件", anchor = "扩展管理") {
+                onNavigateToRoute(SettingsRoutes.Extensions)
+            }
+            SimpleDivider()
+            SimpleRow("性能与省电", subtitle = "卡不卡、耗不耗电，在这里调", anchor = "性能与省电") {
+                onNavigateToRoute(SettingsRoutes.Performance)
+            }
+            SimpleDivider()
+            SimpleRow("版本更新", subtitle = "版本更新、界面语言、存储空间、日志与反馈", anchor = "版本更新") {
+                onNavigateToRoute(SettingsRoutes.About)
+            }
+        }
     }
 }

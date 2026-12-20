@@ -57,6 +57,11 @@ class OfflineAsrBackend(
      * 系统可以收回整个进程；下次按话筒 [start] 会重新绑定（模型那时本来也要重新加载）。设成常驻时不解绑。
      */
     @Volatile private var sessionActive = false
+    /** 诊断日志快照：最近一次 start 实际选的方案与停顿参数（主进程会话级 dictation_end 用）。 */
+    @Volatile override var diagnosticScheme: String? = null
+        private set
+    @Volatile override var diagnosticPauseParams: String? = null
+        private set
     private val idleUnbind = Runnable { unbindIfIdle() }
 
     private fun scheduleIdleUnbind() {
@@ -69,6 +74,10 @@ class OfflineAsrBackend(
 
     @Synchronized
     private fun unbindIfIdle() {
+        // 空闲解绑撞上正在听写时只记一行不解绑（原有守卫不变）：排查「说着说着引擎没了」先看这行。
+        android.util.Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+            DictationInterruptKind.IDLE_RELEASE,
+            "detail=idle_unbind active=${if (sessionActive) 1 else 0} retired=${if (retired) 1 else 0}"))
         if (sessionActive || retired) return
         FileLogger.w(TAG, "voice idle past unload time: unbinding :asr")
         client.unbind()
@@ -194,6 +203,21 @@ class OfflineAsrBackend(
             val finalizer = SettingsPreferences.getSttWholeFinalizer(context)
             val wholeSentence = SettingsPreferences.isSttWholeSentence(context, finalizer)
             val speakerFilter = SettingsPreferences.isSttSpeakerFilter(context)
+            // 诊断快照按这次实际选择算（与 :asr 里 dictationSelection 同口径），只记不用。
+            val pipeline = SpeechModelSelection.pipeline(selection.mode,
+                language == InputLanguage.CHINESE, wholeSentence, modelManager.isXasrReady(), finalizer)
+            diagnosticScheme = DictationDiagnostics.schemeName(pipeline.preview, pipeline.finalizer)
+            val japanese = SpeechModelCatalog.isJapaneseZipformer(selection.mode)
+            val streaming = selection.first != null && !japanese
+            val hasRefinement = selection.first != null && selection.secondDir != null
+            diagnosticPauseParams = DictationDiagnostics.pauseParams(
+                japanese = japanese,
+                paraformer = selection.first?.modelType == "paraformer",
+                streaming = streaming,
+                hasRefinement = hasRefinement,
+                wholeSentenceActive = wholeSentence &&
+                    (hasRefinement && streaming || !streaming && !japanese),
+            )
             finishTimeoutMs = if (SpeechModelCatalog.isJapaneseZipformer(selection.mode))
                 JapaneseZipformerDecoding.backendTimeoutMs
                 else if (wholeSentence) WHOLE_SENTENCE_DECODE_TIMEOUT_MS + WHOLE_SESSION_BUDGET_MS + 3000L else 8000L

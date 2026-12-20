@@ -34,11 +34,14 @@ object SettingsRoutes {
     const val Handwriting = "handwriting_settings"
     const val InputMode = "input_mode"
     const val MoreSettings = "more_settings"
-    // 四页常用项在上、原高级组并入各页「更多设置」；高级设置只剩词库与同步、其他（旧更多设置路由落到高级设置）。
+    // 高级设置层已删：词库/智能联想进键盘页更多设置，备份与同步、扩展管理、性能与省电上首页，
+    // 界面语言进关于页。Advanced/MoreSettings/Other 只留给旧深链，落到新位置，不再有高级设置入口。
     const val SimpleKeyboard = "simple_keyboard"
     const val SimpleVoice = "simple_voice"
     const val SimpleSkin = "simple_skin"
     const val SimpleClipboard = "simple_clipboard"
+    const val BackupSync = "backup_sync"
+    const val Extensions = "extension_management"
     const val Advanced = "advanced_settings"
     const val ClipboardSync = "clipboard_sync"
     const val ClipboardGroups = "clipboard_groups"

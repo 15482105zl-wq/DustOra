@@ -43,7 +43,8 @@ sealed interface AppUpdateState {
 
 /**
  * 应用内检查更新（方案 A）：先查 GitHub Releases；查成功但版本不比已装的新时，再读仓库里的静态版本清单
- * （经 jsDelivr 分发）两边取版本大的；GitHub 查不到（限流或连不上）也回退静态清单，两边都失败才报错。
+ * （四条 jsDelivr 线路全查取版本最大的、raw 直连兜底）两边取版本大的；
+ * GitHub 查不到（限流或连不上）也回退静态清单，静态查到新版照样触发更新，两边都失败才报错、不报「已是最新」。
  * 两条线路都只指向 DustOra 仓库，不走魔搭副本（那是上游的）。
  * 下载同版本类型（轻量版 / 完整版）的安装包，核对哈希和签名后交给系统安装程序。
  * Android 不允许普通应用静默安装，每次都由用户在系统界面里点「安装」。自动检查默认打开（只查不下载），手动关过的保持关。
@@ -370,10 +371,11 @@ object AppUpdater {
 
     /**
      * 只查咱们 fork，方案 A（boss 2026-12-18 定）：先 GitHub Releases API；查成功但版本不比已装的新时
-     * 再读仓库里的静态版本清单（jsDelivr），两边取版本大的；GitHub 失败时回退静态清单，
-     * 两边都失败才把 GitHub 那次的错误抛出去。不走魔搭副本（那是上游的）。
+     * 再读仓库里的静态版本清单（四条 jsDelivr 全查取最大、raw 兜底），两边取版本大的；
+     * GitHub 失败时回退静态清单，静态新版照样触发更新；两边都失败才把 GitHub 那次的错误抛出去，
+     * 绝不拿失败当「已是最新」。不走魔搭副本（那是上游的）。
      */
-    private fun fetchLatest(): AppRelease? = AppUpdateCatalog.resolveLatest(
+    private suspend fun fetchLatest(): AppRelease? = AppUpdateCatalog.resolveLatest(
         current = BuildConfig.VERSION_NAME,
         first = { fetchFrom() },
         second = {
@@ -401,14 +403,16 @@ object AppUpdater {
         }
     }
 
-    private fun fetchFromStatic(): AppRelease? {
-        // 四个 jsDelivr 域名依次试，每域名 5 秒短超时；日志只记域名和结果，不记用户信息。
+    private suspend fun fetchFromStatic(): AppRelease {
+        // 四个 jsDelivr 域名并行全查取版本最大的（单条旧缓存不能判「已是最新」），
+        // 没查到新版或全挂再查 raw 直连兜底；每条 5 秒短超时。
+        // 日志只记域名和结果，不记用户信息。
         val shortClient = client.newBuilder()
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .callTimeout(5, TimeUnit.SECONDS)
             .build()
-        return AppUpdateCatalog.firstSuccess(AppUpdateCatalog.STATIC_LATEST_URLS) { url ->
+        return AppUpdateCatalog.newestFromStatic(BuildConfig.VERSION_NAME) { url ->
             val host = android.net.Uri.parse(url).host ?: url
             try {
                 val request = Request.Builder().url(url)
@@ -418,7 +422,7 @@ object AppUpdater {
                     val release = AppUpdateCatalog.latestFromStatic(response.body.string(), BuildConfig.BUNDLED_MODELS,
                         Build.SUPPORTED_ABIS.toList(), current = BuildConfig.VERSION_NAME)
                         ?: throw IOException("静态版本清单解析失败")
-                    FileLogger.i(TAG, "静态清单 $host 成功")
+                    FileLogger.i(TAG, "静态清单 $host 成功：${release.version}")
                     release
                 }
             } catch (e: Exception) {

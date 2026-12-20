@@ -73,9 +73,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 设置最简版：首页一屏，语音/键盘/皮肤/剪贴板四页常用项在上，
- * 原高级设置对应组并入各页最下面「更多设置」（语音页叫「更多语音设置」），一个主题一个页面；
- * 高级设置只剩词库与同步、其他。首页和所有子页同一套液态玻璃卡片（[settingsLiquidGlass]）加柔和渐变底；
+ * 设置最简版：语音/键盘/皮肤/剪贴板四页常用项在上，
+ * 对应组并入各页最下面「更多设置」（语音页叫「更多语音设置」），一个主题一个页面；
+ * 高级设置层已删，词库、智能联想在键盘页「更多设置」。首页和所有子页同一套液态玻璃卡片（[settingsLiquidGlass]）加柔和渐变底；
  * Android 13 以下半透明降级，省电时关折射。功能不删、用户设置不变，搜索可达每一项。
  */
 
@@ -313,6 +313,12 @@ fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Uni
             SimpleRow("工具栏与菜单排列", subtitle = "键盘上方那排按钮和菜单放什么、怎么排", anchor = "工具栏") { onNavigateToRoute(SettingsRoutes.ToolbarArrange) }
             SimpleDivider()
             SimpleRow("手写", subtitle = "手写认字、笔画和速度", anchor = "手写") { onNavigateToRoute(SettingsRoutes.Handwriting) }
+            SimpleDivider()
+            SimpleRow("词库", subtitle = "自己加的词、删掉的词都在里面管", anchor = "词库") { onNavigateToRoute(SettingsRoutes.Dictionary) }
+            SimpleDivider()
+            SimpleRow("智能联想", subtitle = "打完一个词，候选栏猜下一个词", anchor = "联想推荐") {
+                onNavigateToRoute(SettingsRoutes.SmartPrediction)
+            }
         }
     }
     if (pickingLayout) SimpleChoiceDialog(

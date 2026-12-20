@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.twotone.GraphicEq
-import androidx.compose.material.icons.twotone.Tune
 import androidx.compose.material.icons.twotone.RecordVoiceOver
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.twotone.VolumeOff
@@ -98,7 +97,7 @@ internal fun VoiceOtherAudioItem() {
 fun SpeechToTextSettingsContent(
     onBack: () -> Unit,
     onNavigateToPluginSettings: (String) -> Unit = {},
-    onNavigateToSetupGuide: () -> Unit = {},
+    onNavigateToRoute: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -168,13 +167,7 @@ fun SpeechToTextSettingsContent(
 
             TranscribeSettingsEntry()
 
-            // 模型名（Paraformer、SenseVoice…）多数人看不懂：先给一个按手机和用法自动选好的入口。
-            SettingsSection(title = "不知道怎么选") {
-                SettingsItem(icon = Icons.TwoTone.Tune, title = "按设备推荐配置", searchKey = "快速设置",
-                    subtitle = "回答几个问题，选好语音模型",
-                    onClick = onNavigateToSetupGuide, showArrow = true)
-            }
-
+            // 推荐配置只留首页「快速设置」一个入口，这里不再重复放。
             SettingsSection(title = "口水词去除") { SpeechFillerSettings() }
 
             SettingsSection(title = "数字") { SpeechNumberSettings() }
@@ -214,8 +207,9 @@ fun SpeechToTextSettingsContent(
                         }
                     }
 
-                    // 本地模型下载与管理
-                    OfflineAsrSettings.ModelSection()
+                    // 本地模型只显示状态：下载、删除、更新都在模型管理（未下载的点状态行进模型详情下载），
+                    // 这里不再放下载按钮，和语音页、模型管理不重复。手动选识别组合仍在这里。
+                    OfflineAsrSettings.ModelSection(onNavigateToRoute)
                 }
             }
 

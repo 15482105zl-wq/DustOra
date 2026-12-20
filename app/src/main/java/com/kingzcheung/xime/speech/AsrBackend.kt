@@ -36,6 +36,10 @@ interface AsrBackend {
     fun setSpeakerFilterRejectedCallback(callback: (() -> Unit)?) {}
     /** 用户点面板提示关闭过滤：本次按住不再过滤。 */
     fun disableSpeakerFilterForSession() {}
+    /** 诊断日志用：最近一次 start 实际用的识别方案名；读不到为 null，日志记 unknown。 */
+    val diagnosticScheme: String? get() = null
+    /** 诊断日志用：最近一次 start 的停顿判定参数串；读不到为 null，日志记 unknown。 */
+    val diagnosticPauseParams: String? get() = null
     fun processAudioChunk(buffer: ByteArray)
     fun stop()
     fun cancel()

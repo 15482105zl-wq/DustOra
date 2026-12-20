@@ -150,7 +150,7 @@ class SettingsSearchTest {
     @Test fun everySettingLivesInOnePlaceUnderTheNewGroups() {
         val dup = SettingsSearchIndex.groupBy { it.title }.filterValues { it.size > 1 }.keys
         assertTrue("重复：$dup", dup.isEmpty())
-        val groups = setOf("设置", "高级设置")
+        val groups = setOf("设置")
         val stray = SettingsSearchIndex.filter { it.path.substringBefore(" › ") !in groups }.map { it.title }
         assertTrue("不在新分组下：$stray", stray.isEmpty())
     }

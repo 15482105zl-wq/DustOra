@@ -141,7 +141,15 @@ internal class LocalSpeechSession(
      * null = 关，和以前完全一样；模型没下好时服务不给门，行为同现在。
      */
     private val speakerFilter: SpeakerFilterGate? = null,
+    /** 诊断日志用：这次的识别方案名（Paraformer+SenseVoice 等），服务层按选择算好传入。 */
+    private val diagnosticScheme: String = "unknown",
+    /** 诊断日志用：「过滤旁人声音」开关是否开着；null 时按声纹门在不在记。 */
+    private val diagnosticFilterEnabled: Boolean? = null,
+    /** 诊断日志用：开关开着但声纹门没给成（模型缺失/加载失败），这次直通不过滤。 */
+    diagnosticFilterBypass: Boolean = false,
 ) : ResidentSession {
+    /** 过滤被旁路（没给成门，或用户中途点提示关掉）：只记日志，不改音频路径。 */
+    @Volatile private var filterBypassed = diagnosticFilterBypass
     // SenseVoice alone (no streaming or rolling preview, e.g. the 完整版 without Paraformer) keeps punctuation and gets
     // the same end-of-input re-read; its segments stay at the engine's 6 s so text still appears while speaking.
     private val wholeSentenceActive = wholeSentence &&
@@ -296,6 +304,7 @@ internal class LocalSpeechSession(
      */
     fun disableSpeakerFilter() {
         val gate = speakerFilter ?: return
+        filterBypassed = true
         synchronized(lifecycle) {
             if (!accepting || abandoned.get() || failed.get()) return
             try {
@@ -314,6 +323,27 @@ internal class LocalSpeechSession(
         // The region ends inside the current capture chunk, after at least 1 s of quiet.
         if (buffering && boundary == SpeechBoundary.PAUSE) sessionPauses.add(sessionSamples)
         onRegion(id, samples.size, boundary)
+        // 段级诊断一行（只记数字/枚举）：停顿/时长上限只结束这一段，会话级结束在主进程另记。
+        // 说完即发开关在主进程，:asr 读不到，记 -1；方案名由服务层传入。
+        android.util.Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationEndLine(
+            scope = "segment",
+            reason = when (boundary) {
+                SpeechBoundary.PAUSE -> DictationEndReason.PAUSE_DETECTED
+                SpeechBoundary.LIMIT -> DictationEndReason.MAX_DURATION
+                SpeechBoundary.STOP -> DictationEndReason.USER_RELEASE
+            },
+            durationMs = samples.size / 16L,
+            lastVoicedAgoMs = segmenter.lastQuietMs,
+            pauseParams = "min_pause_ms=${engine.minimumPauseMs};" +
+                "max_segment_ms=${if (wholeSentenceActive && engine.isStreaming) WHOLE_SENTENCE_MAX_SEGMENT_MS else engine.maxSegmentMs};" +
+                "energy=${if (engine.useEnergyPause) 1 else 0};reset=${if (engine.resetDetectorOnPause) 1 else 0};" +
+                "threshold_ms=${segmenter.lastPauseThresholdMs}",
+            filter = diagnosticFilterEnabled ?: (speakerFilter != null),
+            filterBypass = filterBypassed,
+            // 说完即发在主进程判定，:asr 进程没有这份设置，记 -1 不编。
+            sendAfter = null,
+            scheme = diagnosticScheme,
+        ))
         previewAudio.clear()
         val preview = if (engine.isStreaming) engine.finishStream() else ""
         if (wholeSentenceActive && engine.isStreaming) previewEnds.add(sessionSamples to preview)
@@ -335,7 +365,16 @@ internal class LocalSpeechSession(
                             engine.refineAgainst(samples, preview, wholeSentenceActive) else null
                         val refined = fused ?: if (wholeSentenceActive) engine.refinePunctuated(samples) else engine.refine(samples)
                         val second = keepChinese(preview, refined, engine.lockedChinese)
-                        val text = if (engine.isStreaming && secondPassLostText(preview, second)) preview else second
+                        // 停顿后再认一遍：新结果比上一遍短一半以上（或不足既有 65% 护栏）保留较长那份，
+                        // 不覆盖已显示的文字。上一遍不到 4 个有效字时照旧听第二遍清噪音字。
+                        val prevChars = effectiveShownUnitsForLoss(preview, second)
+                        val newChars = spokenUnits(second)
+                        val keptLonger = engine.isStreaming &&
+                            (secondPassLostText(preview, second) ||
+                                DictationDiagnostics.finalRerecognizeKeepsLonger(prevChars, newChars, minPrevChars = 4))
+                        if (engine.isStreaming && preview.isNotBlank()) android.util.Log.i("CyIME-AsrTiming",
+                            DictationDiagnostics.finalRerecognizeLine(keptLonger, prevChars, newChars))
+                        val text = if (keptLonger) preview else second
                         check(System.nanoTime() < deadline) { "离线识别超时" }
                         synchronized(outputLock) {
                             pending.remove(id)
@@ -421,8 +460,15 @@ internal class LocalSpeechSession(
         // 每块已和首遍逐处融合过（[LocalSpeechEngine.refineAgainst]）；交给 X-ASR 的块按调度表直接用它的结果。
         val shown = synchronized(outputLock) { transcript.text() }
         val merged = whole.text()
-        // 整段重识别的字数不到已显示的一半（噪音里常见）：保留按停顿定稿和预览的文字。
-        if (secondPassLostText(shown, merged)) return skip("lost-text")
+        // 整段重识别比上一遍短一半以上（噪音里常见）：保留按停顿定稿和预览的较长文字，不覆盖。
+        // 既有 65% 护栏（secondPassLostText）一并保留，只会更保守，不放宽。
+        val prevChars = effectiveShownUnitsForLoss(shown, merged)
+        val newChars = spokenUnits(merged)
+        val keptLonger = secondPassLostText(shown, merged) ||
+            DictationDiagnostics.finalRerecognizeKeepsLonger(prevChars, newChars)
+        if (shown.isNotBlank()) android.util.Log.i("CyIME-AsrTiming",
+            DictationDiagnostics.finalRerecognizeLine(keptLonger, prevChars, newChars))
+        if (keptLonger) return skip("lost-text")
         if (merged.isEmpty()) return skip("empty")
         // VAD 没听到、只靠响度放行时，只认出一个字（敲桌、咳嗽上编出的「我。」）不算数。
         if (loudWithoutVad && spokenUnits(merged) < 2) return skip("no-speech-short")

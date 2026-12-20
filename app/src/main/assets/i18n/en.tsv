@@ -1517,6 +1517,11 @@ DustOra {0} 可以更新	DustOra {0} is available
 恢复失败：{0}	Restore failed: {0}
 覆盖并恢复	Overwrite and restore
 备份与恢复	Backup & restore
+备份与同步	Backup & sync
+扩展管理	Extension management
+全部插件	All plugins
+备份与恢复、网盘同步	Backup & restore, cloud sync
+AI 改写、翻译、全部插件	AI rewrite, translation, all plugins
 备份内容	Backup contents
 包含个人词库与学习数据	Include personal dictionary and learning data
 包含剪贴板历史	Include clipboard history
@@ -5537,3 +5542,8 @@ Qwen3-ASR 0.6B · 录音和字幕精修	Qwen3-ASR 0.6B · Refines recordings and
 标点表读不出来	the table can't be read
 标点表里没有 half_shape / full_shape	the table has no half_shape or full_shape
 {0} 的标点表	{0}'s punctuation table
+「{0}」语音包未下载 ({1})	“{0}” speech pack not downloaded ({1})
+「{0}」语音包下载失败	“{0}” speech pack download failed
+「{0}」语音包下载中 {1}%	Downloading “{0}” speech pack {1}%
+下载和管理只在模型管理，这里只看状态	Download and manage in Model management; status only here
+去模型管理	Model management

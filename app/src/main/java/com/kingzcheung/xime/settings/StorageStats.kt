@@ -232,7 +232,7 @@ object StorageStats {
                 Category(
                     id = ID_PLUGINS,
                     title = "插件",
-                    description = "已安装的扩展插件，点此前往插件管理卸载",
+                    description = "已安装的扩展插件，点此前往扩展管理卸载",
                     sizeBytes = pluginsSize,
                     clearable = false,
                     navigable = true,

@@ -1,10 +1,12 @@
 package com.kingzcheung.xime.update
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.ConcurrentLinkedQueue
 
 class AppUpdateCatalogTest {
 
@@ -226,9 +228,12 @@ class AppUpdateCatalogTest {
         assertEquals("2.0.8", AppUpdateCatalog.newerOf(stale to true, null)!!.first.version)
     }
 
+    private fun appRelease(version: String) =
+        AppRelease(version, version, AppUpdateCatalog.RELEASES_PAGE, null)
+
     /** 方案 A：API 旧、静态新时取静态；API 新时不查静态；API 失败回退静态；两边失败抛 API 的错。 */
     @Test
-    fun resolveLatestSchemeA() {
+    fun resolveLatestSchemeA() = runBlocking {
         fun rel(v: String) = AppUpdateCatalog.latest(
             "[" + release(v, asset("DustOra-$v-arm64-v8a.apk")) + "]",
             full = false, abis = listOf("arm64-v8a"))!!
@@ -258,33 +263,130 @@ class AppUpdateCatalogTest {
         } catch (e: java.io.IOException) {
             assertEquals("rate-limited", e.message)
         }
+        // API 查到空、静态也失败 -> 抛错，不拿空结果当「已是最新」
+        try {
+            AppUpdateCatalog.resolveLatest("2.0.16",
+                first = { null },
+                second = { throw java.io.IOException("cdn down") })
+            org.junit.Assert.fail("should throw")
+        } catch (e: java.io.IOException) {
+            assertEquals("cdn down", e.message)
+        }
         // 两条线路都只指向 DustOra 仓库
         assertTrue(AppUpdateCatalog.RELEASES_API.contains("15482105zl-wq/DustOra"))
         assertTrue(AppUpdateCatalog.STATIC_LATEST_URLS.all { it.contains("15482105zl-wq/DustOra") })
+        assertTrue(AppUpdateCatalog.RAW_LATEST_URL.contains("15482105zl-wq/DustOra"))
     }
 
     @Test
-    fun staticUrlsTryInOrder() {
+    fun staticUrlsAreTheFourJsDelivrHostsPlusRaw() {
         assertEquals(listOf("fastly.jsdelivr.net", "gcore.jsdelivr.net",
             "testingcf.jsdelivr.net", "cdn.jsdelivr.net"),
             AppUpdateCatalog.STATIC_LATEST_URLS.map { java.net.URI(it).host })
         assertTrue(AppUpdateCatalog.STATIC_LATEST_URLS.all {
             it.endsWith("/gh/15482105zl-wq/DustOra@main/update/latest.json") })
-        val tried = mutableListOf<String>()
-        val got = AppUpdateCatalog.firstSuccess(AppUpdateCatalog.STATIC_LATEST_URLS) { url ->
+        assertEquals("https://raw.githubusercontent.com/15482105zl-wq/DustOra/main/update/latest.json",
+            AppUpdateCatalog.RAW_LATEST_URL)
+    }
+
+    /**
+     * 旧缓存加新线路（2.0.25 实测）：fastly 还缓存着已装的 2.0.24、gcore 已是 2.0.25。
+     * 四条必须全查取最大，单条旧缓存不能判「已是最新」；已查到新版就不必再等 raw。
+     */
+    @Test
+    fun staleCacheLineDoesNotHideNewerLine() = runBlocking {
+        val tried = ConcurrentLinkedQueue<String>()
+        val got = AppUpdateCatalog.newestFromStatic("2.0.24") { url ->
             tried += url
-            if (tried.size == 1) throw java.io.IOException("HTTP 403")
-            "ok"
+            when {
+                "fastly" in url -> appRelease("2.0.24")
+                "gcore" in url -> appRelease("2.0.25")
+                "testingcf" in url -> throw java.io.IOException("HTTP 403")
+                "cdn.jsdelivr" in url -> appRelease("2.0.24")
+                else -> appRelease("2.0.99")
+            }
         }
-        assertEquals("ok", got)
-        assertEquals(AppUpdateCatalog.STATIC_LATEST_URLS.take(2), tried)
+        assertEquals("2.0.25", got.version)
+        assertTrue(AppUpdateCatalog.isNewer(got.version, "2.0.24"))
+        assertEquals(AppUpdateCatalog.STATIC_LATEST_URLS.toSet(), tried.toSet())
+        assertFalse(AppUpdateCatalog.RAW_LATEST_URL in tried)
+    }
+
+    /** GitHub 失败时静态新版照样触发更新：fastly 旧缓存加 gcore 新版，经 resolveLatest 取到新版。 */
+    @Test
+    fun githubFailureStillFindsStaticNewer() = runBlocking {
+        val got = AppUpdateCatalog.resolveLatest("2.0.24",
+            first = { throw java.io.IOException("rate-limited") },
+            second = {
+                AppUpdateCatalog.newestFromStatic("2.0.24") { url ->
+                    if ("gcore" in url) appRelease("2.0.25") else appRelease("2.0.24")
+                }
+            })!!
+        assertEquals("2.0.25", got.version)
+        assertTrue(AppUpdateCatalog.isNewer(got.version, "2.0.24"))
+    }
+
+    /** 全旧：四条与 raw 都不比已装新，返回其中最大的旧版，调用方这才判「已是最新」。 */
+    @Test
+    fun allStaticLinesOldReturnsNewestOld() = runBlocking {
+        val tried = ConcurrentLinkedQueue<String>()
+        val got = AppUpdateCatalog.newestFromStatic("2.0.25") { url ->
+            tried += url
+            if ("fastly" in url) appRelease("2.0.23") else appRelease("2.0.24")
+        }
+        assertEquals("2.0.24", got.version)
+        assertFalse(AppUpdateCatalog.isNewer(got.version, "2.0.25"))
+        // 没查到新版必须查 raw 兜底核对，不能只凭 jsDelivr 缓存判最新
+        assertEquals((AppUpdateCatalog.STATIC_LATEST_URLS + AppUpdateCatalog.RAW_LATEST_URL).toSet(),
+            tried.toSet())
+        // raw 连不上但四条都成功给了旧版：照样返回旧版，不报错
+        val rawDown = AppUpdateCatalog.newestFromStatic("2.0.25") { url ->
+            if ("raw.githubusercontent" in url) throw java.io.IOException("timeout")
+            appRelease("2.0.24")
+        }
+        assertEquals("2.0.24", rawDown.version)
+    }
+
+    /** raw 兜底救场：四条 jsDelivr 全是旧缓存或挂了，raw 直连查到新版照样触发更新。 */
+    @Test
+    fun rawFallbackFindsNewerWhenJsDelivrStaleOrDown() = runBlocking {
+        val got = AppUpdateCatalog.newestFromStatic("2.0.24") { url ->
+            when {
+                "raw.githubusercontent" in url -> appRelease("2.0.25")
+                "gcore" in url -> throw java.io.IOException("timeout")
+                else -> appRelease("2.0.24")
+            }
+        }
+        assertEquals("2.0.25", got.version)
+        assertTrue(AppUpdateCatalog.isNewer(got.version, "2.0.24"))
+    }
+
+    /** 全失败：四条与 raw 全挂必须抛错；GitHub 也失败时同样抛错，绝不返回空冒充「已是最新」。 */
+    @Test
+    fun allStaticLinesFailThrows() = runBlocking {
+        val tried = ConcurrentLinkedQueue<String>()
         try {
-            AppUpdateCatalog.firstSuccess(AppUpdateCatalog.STATIC_LATEST_URLS) {
+            AppUpdateCatalog.newestFromStatic("2.0.24") { url ->
+                tried += url
                 throw java.io.IOException("down")
             }
             org.junit.Assert.fail("should throw")
         } catch (e: java.io.IOException) {
             assertEquals("down", e.message)
+        }
+        assertEquals((AppUpdateCatalog.STATIC_LATEST_URLS + AppUpdateCatalog.RAW_LATEST_URL).toSet(),
+            tried.toSet())
+        try {
+            AppUpdateCatalog.resolveLatest("2.0.24",
+                first = { throw java.io.IOException("rate-limited") },
+                second = {
+                    AppUpdateCatalog.newestFromStatic("2.0.24") {
+                        throw java.io.IOException("down")
+                    }
+                })
+            org.junit.Assert.fail("should throw")
+        } catch (e: java.io.IOException) {
+            assertEquals("rate-limited", e.message)
         }
     }
 }

@@ -106,7 +106,18 @@ internal class VoiceAudioFocus(
                     .setUsage(AudioAttributes.USAGE_ASSISTANT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build())
-                .setOnAudioFocusChangeListener { }
+                // 焦点被别的 App 抢走只记一行，不停录音（原行为不变）：排查听写中途被打断看这行。
+                // 只有「暂停播放」模式申请焦点；压低/不屏蔽模式没有焦点可丢，不会记。
+                .setOnAudioFocusChangeListener { change ->
+                    if (change == AudioManager.AUDIOFOCUS_LOSS ||
+                        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+                        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                        Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+                            DictationInterruptKind.AUDIO_SOURCE_STOLEN,
+                            "detail=audio_focus_lost change=$change"))
+                        FileLogger.w(TAG, "audio focus lost during dictation: change=$change")
+                    }
+                }
                 .build()
             if (manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                 focusRequest = request

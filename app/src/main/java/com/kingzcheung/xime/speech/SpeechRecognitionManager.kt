@@ -83,6 +83,10 @@ class SpeechRecognitionManager(
             } else null
         }
         if (b != null) {
+            // 延迟释放真执行时记一行：守卫保证录音线程已空，active 应为 0，不是 0 就是打断点。
+            Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+                DictationInterruptKind.IDLE_RELEASE,
+                "detail=backend_release active=${if (recordingThread != null) 1 else 0}"))
             Thread { b.release() }.start()
         }
     }
@@ -321,6 +325,9 @@ class SpeechRecognitionManager(
 
     fun getState(): RecognitionState = currentState
     val finishTimeoutMs: Long get() = maxOf(JOIN_TIMEOUT_MS, backend?.finishTimeoutMs ?: JOIN_TIMEOUT_MS)
+    /** 诊断日志用：后端最近一次 start 的方案名/停顿参数，读不到为 null。 */
+    fun diagnosticScheme(): String? = backend?.diagnosticScheme
+    fun diagnosticPauseParams(): String? = backend?.diagnosticPauseParams
 
     private fun setState(state: RecognitionState) {
         currentState = state
@@ -846,6 +853,12 @@ class SpeechRecognitionManager(
                             enqueue(chunk)
                         }
                     } else if (nread < 0 || draining) {
+                        // 读麦返回错误码（麦被别的 App 抢走/系统回收录音源时常见）：只记一行，
+                        // 收尾照旧。stop_requested=1 多半是自己关麦的余波，=0 才是真被抢。
+                        if (nread < 0) Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+                            DictationInterruptKind.AUDIO_SOURCE_STOLEN,
+                            "detail=audio_record_read code=$nread session=$session " +
+                                "stop_requested=${if (stopRequested) 1 else 0}"))
                         break
                     }
                 }

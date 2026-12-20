@@ -151,6 +151,12 @@ internal class SpeechSegmenter(
     private var quietFrames = 0
     private var speaking = false
     var charactersPerSecond = 0f
+    /** 诊断日志用：上一段结束时已连续安静多久（最后一段人声距段结束），onEnd 里读。 */
+    var lastQuietMs = -1L
+        private set
+    /** 诊断日志用：上一帧算出的停顿门槛（自适应值与 minimumPauseMs 取大），onEnd 里读。 */
+    var lastPauseThresholdMs = -1
+        private set
 
     fun accept(input: FloatArray) {
         var offset = 0
@@ -190,6 +196,7 @@ internal class SpeechSegmenter(
             charactersPerSecond >= 6.5f -> 256
             else -> 384
         })
+        lastPauseThresholdMs = pauseMs
         when {
             quietFrames * 32 >= pauseMs -> finish(SpeechBoundary.PAUSE)
             // Prefer a low-energy break near the cap before forcing an acoustic cut.
@@ -206,6 +213,7 @@ internal class SpeechSegmenter(
     }
 
     private fun finish(reason: SpeechBoundary) {
+        lastQuietMs = quietFrames * 32L
         // Replay 2026-11-30 (real recordings joined with 0.25–1.5 s pauses, SenseVoice per region,
         // against reading each recording whole): 4.7% → 3.4% characters wrong.
         val carried = if (carryPauseTail && reason == SpeechBoundary.PAUSE)

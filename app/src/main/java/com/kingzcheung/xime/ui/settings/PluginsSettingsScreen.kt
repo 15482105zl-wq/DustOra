@@ -108,7 +108,7 @@ fun PluginsSettingsContent(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
-                title = { Text("插件管理") },
+                title = { Text("全部插件") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(

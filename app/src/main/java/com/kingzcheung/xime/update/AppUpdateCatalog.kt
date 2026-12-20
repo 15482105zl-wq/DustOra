@@ -1,5 +1,11 @@
 package com.kingzcheung.xime.update
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -41,8 +47,8 @@ data class AppReleaseAsset(
  * 不需要自己的服务器：版本信息直接取咱们 fork 的 GitHub Releases。
  * 同一个仓库里还有 Windows 版（windows-日期）和模型（models）的发布，只认 x.y.z 标签；草稿和预发布不算。
  * 不走魔搭副本（那是上游的）。GitHub API 无令牌每 IP 每小时 60 次、共享 IP 易被限流，
- * 国内直连也不稳：API 查不到时改读仓库里的静态版本清单 update/latest.json（经 jsDelivr 分发，
- * 发布流程每次发版时自动更新），见 [latestFromStatic]。
+ * 国内直连也不稳：API 查不到时改读仓库里的静态版本清单 update/latest.json（经 jsDelivr 分发、
+ * raw 直连兜底，发布流程每次发版时自动更新），见 [latestFromStatic] 与 [newestFromStatic]。
  */
 object AppUpdateCatalog {
     const val RELEASES_API = "https://api.github.com/repos/15482105zl-wq/DustOra/releases?per_page=30"
@@ -50,24 +56,59 @@ object AppUpdateCatalog {
 
     /** 备用线路：仓库里的静态版本清单，经 jsDelivr 分发；GitHub API 查不到或不比已装的新时用（方案 A）。 */
 
-    /** 同一份清单的四个 jsDelivr 域名，按顺序试，任一读到就用；全部只指向 DustOra 仓库。 */
+    /**
+     * 同一份清单的四个 jsDelivr 域名，全部只指向 DustOra 仓库。
+     * 四条的缓存新旧互不一致（实测 fastly 还缓存着上一版、gcore 已是新版），
+     * 绝不能第一条读到就用：必须四条全查、取版本号最大的，见 [newestFromStatic]。
+     */
     val STATIC_LATEST_URLS: List<String> = listOf(
         "fastly.jsdelivr.net", "gcore.jsdelivr.net", "testingcf.jsdelivr.net", "cdn.jsdelivr.net",
     ).map { "https://$it/gh/15482105zl-wq/DustOra@main/update/latest.json" }
 
-    /** 依次试每条线路，第一个成功就返回；全部失败抛最后一个错误。 */
-    fun <T> firstSuccess(urls: List<String>, fetch: (String) -> T): T {
-        var last: Exception? = null
-        for (url in urls) {
+    /** raw 直连同一份清单：不经 jsDelivr 缓存，四条都没查到新版（或全挂）时兜底核对。 */
+    const val RAW_LATEST_URL = "https://raw.githubusercontent.com/15482105zl-wq/DustOra/main/update/latest.json"
+
+    /**
+     * 静态清单全查：[urls] 四条 jsDelivr 线路并行全查（单条失败不影响其他条），取版本号最大的；
+     * 单条旧缓存盖不住别条的新版。四条已查到比已装 [current] 新的就直接用，不再等 raw
+     * （raw 国内常连不上，徒增超时）；四条都没查到新版或全挂时再查 [rawUrl] 兜底，
+     * raw 查到新版照样触发更新。四条与 raw 全失败才抛错，调用方据此报错、绝不报「已是最新」；
+     * 只要有一条成功（含全是旧版），就返回其中版本最大的，调用方按版本号判有没有更新。
+     * [fetch] 是阻塞式单条请求（调用方给短超时），这里放到 IO 线程并行跑。
+     */
+    suspend fun newestFromStatic(
+        current: String,
+        urls: List<String> = STATIC_LATEST_URLS,
+        rawUrl: String? = RAW_LATEST_URL,
+        fetch: (String) -> AppRelease?,
+    ): AppRelease {
+        suspend fun attempt(url: String): Result<AppRelease> = withContext(Dispatchers.IO) {
             try {
-                return fetch(url)
-            } catch (e: kotlinx.coroutines.CancellationException) {
+                fetch(url)?.let { Result.success(it) }
+                    ?: Result.failure(IllegalStateException("静态版本清单解析失败"))
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                last = e
+                Result.failure(e)
             }
         }
-        throw last ?: IllegalStateException("没有可用的静态清单线路")
+        // awaitAll 保序：同版本留排在前面的线路。
+        val results = coroutineScope { urls.map { async { attempt(it) } }.awaitAll() }
+        var best: AppRelease? = null
+        var lastError: Throwable? = null
+        fun consider(result: Result<AppRelease>) {
+            result.onSuccess { release ->
+                val currentBest = best
+                if (currentBest == null || compareVersions(release.version, currentBest.version) > 0) {
+                    best = release
+                }
+            }.onFailure { lastError = it }
+        }
+        results.forEach(::consider)
+        best?.let { if (isNewer(it.version, current)) return it }
+        if (rawUrl != null && rawUrl !in urls) consider(attempt(rawUrl))
+        return best ?: throw (lastError as? Exception
+            ?: IllegalStateException("没有可用的静态清单线路"))
     }
 
     fun releasesPage(): String = RELEASES_PAGE
@@ -129,23 +170,26 @@ object AppUpdateCatalog {
 
     /**
      * 方案 A（boss 2026-12-18 定）：先查 [first]（GitHub API）；查成功但版本不比已装的新
-     * （[needsOtherSource]）时再查 [second]（jsDelivr 静态清单），两边取版本大的（[newerOf]）。
-     * [first] 失败时回退 [second]；两边都失败才把 [first] 的错误抛出去。
+     * （[needsOtherSource]）时再查 [second]（静态清单四条全查加 raw 兜底，见 [newestFromStatic]），
+     * 两边取版本大的（[newerOf]）。[first] 失败时回退 [second]，静态查到新版照样触发更新；
+     * 两边都失败才把 [first] 的错误抛出去，绝不拿失败当「已是最新」。
+     * [first] 查到旧版、[second] 失败时留 [first] 的结果（GitHub 是源头，它说旧就是旧）；
+     * [first] 查到空、[second] 又失败时无据可依，抛 [second] 的错误同样不报「已是最新」。
      * 两条线路都只指向 DustOra 仓库，不走魔搭副本（那是上游的）。
      */
-    fun resolveLatest(
+    suspend fun resolveLatest(
         current: String,
         first: () -> AppRelease?,
-        second: () -> AppRelease?,
+        second: suspend () -> AppRelease?,
     ): AppRelease? {
         val firstResult = try {
             first()
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             return try {
                 second()
-            } catch (e2: kotlinx.coroutines.CancellationException) {
+            } catch (e2: CancellationException) {
                 throw e2
             } catch (_: Exception) {
                 throw e
@@ -154,10 +198,10 @@ object AppUpdateCatalog {
         if (!needsOtherSource(firstResult, current)) return firstResult
         val secondResult = try {
             second()
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            return firstResult
+        } catch (e: Exception) {
+            return firstResult ?: throw e
         }
         return newerOf(firstResult?.let { it to Unit }, secondResult?.let { it to Unit })?.first
     }

@@ -8,6 +8,9 @@ import android.os.Looper
 import android.os.SystemClock
 import com.kingzcheung.xime.speech.AsrMemoryPressure
 import com.kingzcheung.xime.speech.AsrModelManager
+import com.kingzcheung.xime.speech.DictationDiagnostics
+import com.kingzcheung.xime.speech.DictationInterruptKind
+import com.kingzcheung.xime.speech.SpeechModelCatalog
 import com.kingzcheung.xime.speech.LocalSpeechSession
 import com.kingzcheung.xime.speech.CaptionDictationArbiter
 import com.kingzcheung.xime.speech.ResidentSpeechSessionOwner
@@ -76,6 +79,11 @@ class AsrInferenceService : Service() {
     private var speakerModelPath: String? = null
     private val idleRelease = Runnable {
         synchronized(lock) {
+            // 空闲释放到点记一行：active=1 说明撞上正在听写（守卫会挡住真释放），排查打断看这行。
+            android.util.Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+                DictationInterruptKind.IDLE_RELEASE,
+                "detail=engine_idle active=${if (sessions.isIdle) 0 else 1} " +
+                    "caption=${if (captionOwner != null) 1 else 0} keep_alive=${if (keepAlive) 1 else 0}"))
             if (!keepAlive && captionOwner == null) {
                 sessions.release(onlyIfIdle = true)
                 if (sessions.isIdle) releaseSpeakerModel()
@@ -85,6 +93,10 @@ class AsrInferenceService : Service() {
     // 字幕模式开着时自己要用 SenseVoice，不在阶梯里卸掉。
     private val refinerRelease = Runnable {
         synchronized(lock) {
+            android.util.Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+                DictationInterruptKind.IDLE_RELEASE,
+                "detail=refiner_idle active=${if (sessions.isIdle) 0 else 1} " +
+                    "caption=${if (captionOwner != null) 1 else 0}"))
             if (captionOwner == null) sessions.releaseRefinementIfIdle {
                 FileLogger.i("AsrInferenceService", "idle ladder: second pass released, streaming model kept")
             }
@@ -162,9 +174,12 @@ class AsrInferenceService : Service() {
     /**
      * 这次听写用的声纹门（过滤旁人声音）：开关开着且 CAM++ 声纹模型完整才给。
      * 完整性检查与设置页用同一个函数 [com.kingzcheung.xime.model.ModelManager.isModelDownloaded]
-     * （按版本文件大小核对，不是只看文件在不在）；没下好/加载失败不静默，
-     * 见 [speakerFilterUnavailable]。提取在专用线程异步跑，音频先行不阻塞；
-     * 声纹只活在这次会话的内存里，不写盘不备份不上传。日志只记数字。
+     * （按版本文件大小核对，不是只看文件在不在）；没下好不静默，
+     * 见 [speakerFilterUnavailable]。模型不在会话创建线程同步加载：建门后立刻
+     * [SpeakerFilterGate.warmUp]，加载排到提取线程上先跑，加载耗时不计入判定
+     * 超时；加载失败由门按 model_load_failed 本次直通并提示，同样不静默。
+     * 认人期音频原样先行不阻塞；声纹只活在这次会话的内存里，不写盘不备份不上传。
+     * 日志只记数字。
      */
     private fun speakerFilterGate(onNotice: () -> Unit): SpeakerFilterGate? {
         if (!speakerFilter) return null
@@ -178,28 +193,22 @@ class AsrInferenceService : Service() {
             speakerFilterUnavailable("model_missing", onNotice)
             return null
         }
-        return try {
-            loadSpeakerModel(model.absolutePath)
-            SpeakerFilterGate(
-                embed = { samples -> embed(samples) },
-                onNotice = onNotice,
-                onFailed = { reason ->
-                    setSpeakerFilterLastFailed(true)
-                    FileLogger.w("AsrInferenceService", "speaker filter failed ($reason): passing through this session")
-                },
-                onRecognized = { setSpeakerFilterLastFailed(false) },
-                logLine = { line ->
-                    android.util.Log.i("CyIME-AsrTiming", line)
-                    FileLogger.i("AsrInferenceService", line)
-                },
-            )
-        } catch (e: Exception) {
-            speakerFilterUnavailable("model_load_failed", onNotice)
-            null
-        } catch (e: LinkageError) {
-            speakerFilterUnavailable("model_load_failed", onNotice)
-            null
-        }
+        val modelPath = model.absolutePath
+        return SpeakerFilterGate(
+            embed = { samples -> embed(samples) },
+            onNotice = onNotice,
+            onFailed = { reason ->
+                setSpeakerFilterLastFailed(true)
+                FileLogger.w("AsrInferenceService", "speaker filter failed ($reason): passing through this session")
+            },
+            onRecognized = { setSpeakerFilterLastFailed(false) },
+            logLine = { line ->
+                android.util.Log.i("CyIME-AsrTiming", line)
+                FileLogger.i("AsrInferenceService", line)
+            },
+            // 预热在提取线程加载模型（排在认人提取前面），不在会话创建线程同步等。
+            warmup = { loadSpeakerModel(modelPath) },
+        ).also { it.warmUp() }
     }
 
     private fun scheduleRelease() {
@@ -263,7 +272,16 @@ class AsrInferenceService : Service() {
                         try { SherpaSpeechEngine(this@AsrInferenceService, selection) }
                         finally { modelLoadMs = SystemClock.elapsedRealtime() - loadingAt }
                     },
-                    createSession = { engine -> LocalSpeechSession(engine,
+                    createSession = { engine ->
+                        val gate = speakerFilterGate {
+                            if (generation.get() == token) try { callback.onSpeakerFilterRejected() } catch (_: Exception) { }
+                        }
+                        val pipeline = SpeechModelSelection.pipeline(selection.mode,
+                            selection.recognitionLanguage == "zh", wholeSentence,
+                            selection.finalizerDir != null,
+                            if (selection.finalizerDir != null) SpeechModelCatalog.XASR
+                            else SpeechModelCatalog.SENSEVOICE)
+                        LocalSpeechSession(engine,
                         onText = { text ->
                             // Release builds too: `adb logcat -s CyIME-AsrTiming` measures the delay to the first words.
                             if (text.isNotEmpty() && firstText.compareAndSet(false, true)) android.util.Log.i("CyIME-AsrTiming",
@@ -277,13 +295,15 @@ class AsrInferenceService : Service() {
                         },
                         onRegion = { id, samples, boundary -> recorder?.region(id, samples, boundary) },
                         wholeSentence = wholeSentence,
-                        speakerFilter = speakerFilterGate {
-                            if (generation.get() == token) try { callback.onSpeakerFilterRejected() } catch (_: Exception) { }
-                        },
+                        speakerFilter = gate,
                         // 极速版：说话中的字一个一个出（不改文字，只改节奏）。
                         pace = true,
                         // 极速版：接着说话时不回头改上一段，结束时一起改。
-                        holdLateCorrections = true).also { currentSession = it } },
+                        holdLateCorrections = true,
+                        diagnosticScheme = DictationDiagnostics.schemeName(pipeline.preview, pipeline.finalizer),
+                        diagnosticFilterEnabled = speakerFilter,
+                        diagnosticFilterBypass = speakerFilter && gate == null,
+                        ).also { currentSession = it } },
                     owner = callback.asBinder(), isActive = { generation.get() == token })
                 val readyAt = SystemClock.elapsedRealtime()
                 val modelState = if (constructed) "loaded" else if (ready) "resident" else "superseded"
@@ -364,6 +384,10 @@ class AsrInferenceService : Service() {
             catch (_: Exception) { return }
             if (!AsrMemoryPressure.isTight(memory.availMem, memory.threshold, memory.totalMem, memory.lowMemory)) return
             synchronized(lock) {
+                android.util.Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+                    DictationInterruptKind.MEMORY_RECLAIM,
+                    "detail=keyboard_hidden avail_mb=${memory.availMem shr 20} " +
+                        "active=${if (sessions.isIdle) 0 else 1} caption=${if (captionOwner != null) 1 else 0}"))
                 if (captionOwner != null || !sessions.isIdle) return
                 FileLogger.w("AsrInferenceService", "keyboard hidden, memory tight (avail=${memory.availMem shr 20} MB " +
                     "threshold=${memory.threshold shr 20} MB total=${memory.totalMem shr 20} MB): releasing voice models")
@@ -371,6 +395,10 @@ class AsrInferenceService : Service() {
             }
         }
         override fun releaseIdleModelsNow(): Boolean = synchronized(lock) {
+            android.util.Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+                DictationInterruptKind.MEMORY_RECLAIM,
+                "detail=release_now active=${if (sessions.isIdle) 0 else 1} " +
+                    "caption=${if (captionOwner != null) 1 else 0}"))
             if (captionOwner != null || !sessions.isIdle) return false
             FileLogger.i("AsrInferenceService", "release requested from settings: releasing voice models")
             releaseIdleModels()
@@ -538,6 +566,11 @@ class AsrInferenceService : Service() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         synchronized(lock) {
+            // 系统回收内存撞上正在听写时原代码直接返回不卸模型；记一行证明撞过、没真卸。
+            android.util.Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+                DictationInterruptKind.MEMORY_RECLAIM,
+                "detail=trim_memory level=$level active=${if (sessions.isIdle) 0 else 1} " +
+                    "caption=${if (captionOwner != null) 1 else 0}"))
             if (captionOwner != null || !sessions.isIdle) return
             val all = level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                 level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
@@ -558,6 +591,8 @@ class AsrInferenceService : Service() {
 
     override fun onBind(intent: Intent): IBinder = if (intent.action == ACTION_CAPTION) captionBinder else binder
     override fun onDestroy() {
+        if (!sessions.isIdle) android.util.Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+            DictationInterruptKind.MEMORY_RECLAIM, "detail=service_destroy active=1"))
         generation.incrementAndGet()
         captionGeneration.incrementAndGet()
         arbiter.clear()

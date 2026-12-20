@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,9 +12,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.and
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.or
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -27,18 +39,29 @@ import com.kingzcheung.xime.model.SetupFacts
 import com.kingzcheung.xime.model.SetupGuidePlanner
 import com.kingzcheung.xime.model.VoiceUse
 import com.kingzcheung.xime.speech.SpeechModelCatalog
+import com.kingzcheung.xime.ui.settings.AboutContent
 import com.kingzcheung.xime.ui.settings.AdvancedSettingsContent
+import com.kingzcheung.xime.ui.settings.LogViewerScreen
 import com.kingzcheung.xime.ui.settings.SettingsMainContent
+import com.kingzcheung.xime.ui.settings.SettingsRoutes
 import com.kingzcheung.xime.ui.settings.SetupGuideContent
+import com.kingzcheung.xime.ui.settings.SimpleKeyboardContent
+import com.kingzcheung.xime.ui.settings.SimpleVoiceContent
+import com.kingzcheung.xime.ui.settings.StorageSpaceScreen
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.ui.theme.XimeTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 设置页跟随系统字体：1.5 倍下首页与快速设置能渲染，关键入口仍在。 */
+/**
+ * 设置页跟随系统字体：1.5 倍下首页与快速设置能渲染，关键入口仍在；
+ * 最大字体 2.0 倍下首页、语音、键盘、存储空间、日志查看器、关于六页
+ * 关键按钮仍在、能滚动到、点了真跳转（不只看文字在不在）。
+ */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class, qualifiers = "zh-rCN-w880dp-h2600dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -113,5 +136,102 @@ class SettingsFontScaleTest {
         rule.waitForIdle()
         rule.onNodeWithText("词库、智能联想、备份恢复、网盘同步").assertIsDisplayed()
         rule.onNodeWithText("AI 改写、翻译、插件、性能与省电、界面语言、关于").performScrollTo().assertIsDisplayed()
+    }
+
+    /** 最大字体 2.0：400dp 宽（普通手机）下渲染一页。 */
+    private fun setContentAtFontScale20(content: @Composable () -> Unit) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        KeyboardThemes.initFromConfig(context)
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2.0f)) {
+                XimeTheme(darkTheme = false, settingsMint = true, followSystemFontScale = true) {
+                    Box(Modifier.width(400.dp).fillMaxHeight()) { content() }
+                }
+            }
+        }
+    }
+
+    @Test fun homeAtFontScale20() {
+        var route: String? = null
+        setContentAtFontScale20 {
+            SettingsMainContent(
+                onNavigateToSchema = {}, onNavigateToTheme = {}, onNavigateToKeyEffect = {},
+                onNavigateToLayoutDisplay = {}, onNavigateToDictionary = {}, onNavigateToPlugins = {},
+                onNavigateToSmartPrediction = {}, onNavigateToSpeechToText = {}, onNavigateToAbout = {},
+                onNavigateToRoute = { route = it },
+            )
+        }
+        // 首页每 0.5 秒刷新状态的循环不会停，手动推进时钟（同 1.5 倍那条）。
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1000)
+        rule.onNodeWithTag("simple-row:快速设置").performScrollTo()
+            .assertIsDisplayed().assertHasClickAction().performClick()
+        assertEquals(SettingsRoutes.SetupGuide, route)
+    }
+
+    @Test fun voiceAtFontScale20() {
+        var route: String? = null
+        setContentAtFontScale20 {
+            SimpleVoiceContent(onBack = {}, onNavigateToRoute = { route = it })
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("simple-toggle:高准确模式").assertIsDisplayed()
+        rule.onNodeWithTag("simple-row:本地模型").performScrollTo()
+            .assertIsDisplayed().assertHasClickAction().performClick()
+        assertEquals(SettingsRoutes.ModelLocal, route)
+    }
+
+    @Test fun keyboardAtFontScale20() {
+        var route: String? = null
+        setContentAtFontScale20 {
+            SimpleKeyboardContent(onBack = {}, onNavigateToRoute = { route = it })
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("simple-row:简繁").assertIsDisplayed()
+        rule.onNodeWithTag("simple-row:模糊音").performScrollTo()
+            .assertIsDisplayed().assertHasClickAction().performClick()
+        assertEquals(SettingsRoutes.ChineseInput, route)
+    }
+
+    @Test fun storageAtFontScale20() {
+        var performanceOpens = 0
+        setContentAtFontScale20 {
+            StorageSpaceScreen(onBack = {}, onNavigateToPerformance = { performanceOpens++ })
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("存储空间").assertIsDisplayed()
+        rule.onNodeWithContentDescription("返回").assertIsDisplayed()
+        // 首屏「语音模型空闲…」一行点跳性能与省电：不依赖异步扫描结果，2.0 倍下要能滚到、能点。
+        rule.onNodeWithTag("storage-voice-idle-status").performScrollTo()
+            .assertIsDisplayed().assertHasClickAction().performClick()
+        assertEquals(1, performanceOpens)
+    }
+
+    @Test fun logViewerAtFontScale20() {
+        var backs = 0
+        setContentAtFontScale20 {
+            LogViewerScreen(onBack = { backs++ })
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("日志查看器").assertIsDisplayed()
+        rule.onNodeWithContentDescription("刷新").assertIsDisplayed()
+        rule.onNode(hasClickAction() and
+            (hasContentDescription("返回") or hasAnyDescendant(hasContentDescription("返回"))))
+            .assertIsDisplayed().performClick()
+        assertEquals(1, backs)
+    }
+
+    @Test fun aboutAtFontScale20() {
+        var storageOpens = 0
+        setContentAtFontScale20 {
+            AboutContent(onBack = {}, onNavigateToPrivacy = {}, onNavigateToLicenses = {},
+                onNavigateToStorageSpace = { storageOpens++ })
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("关于").assertIsDisplayed()
+        // 行本身可点、标题文字不可点：按「可点且含这行标题」找那一行。
+        rule.onNode(hasClickAction() and hasAnyDescendant(hasText("存储空间")))
+            .performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(1, storageOpens)
     }
 }

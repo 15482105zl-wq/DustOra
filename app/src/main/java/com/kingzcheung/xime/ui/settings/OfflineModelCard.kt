@@ -8,6 +8,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.twotone.Download
 import com.kingzcheung.xime.service.VoicePunctuationPreset
 import com.kingzcheung.xime.service.VoicePunctuationSwitches
 import androidx.compose.material3.*
@@ -32,10 +33,12 @@ import kotlinx.coroutines.withContext
 
 /**
  * 每种语言一组：默认由调度器按已下载的语音包和实测效果定（[AsrModelManager.plannedDictation]），
- * 也可以在每种语言下自己指定组合来试；这里说明现在怎么认，并给出还没下载、能让识别更准的包。
+ * 也可以在每种语言下自己指定组合来试；这里说明现在怎么认。
+ * 模型下载只在模型管理：这里只显示还没下载的包的状态，点状态行进模型详情下载，
+ * 已下载模型的删除、更新在「本地模型」一行跳模型管理（[SettingsRoutes.ModelLocal]）。
  */
 @Composable
-internal fun OfflineModelCard() {
+internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
     val context = LocalContext.current
     val manager = remember { AsrModelManager(context) }
     val models by ModelManager.modelsFlow.collectAsState()
@@ -80,7 +83,6 @@ internal fun OfflineModelCard() {
             qwenNumbers = QWEN_ROWS.associate { it.scenario to (manager.pathNumbers(it.scenario, it.off, it.offFused) to manager.pathNumbers(it.scenario, it.on, false)) }
         }
     }
-    fun download(id: String) { ModelManager.getModel(id)?.let { ModelManager.downloadModelInBackground(context, it) } }
     // 没开日语不列「日语语音」（用户 11-22）；韩语语音（#453）同样只在开了韩语时列出。
     val shownLanguages = remember { InputLanguage.speech.filter {
         when (it) {
@@ -111,7 +113,11 @@ internal fun OfflineModelCard() {
                 }
                 val missing = speechPacks(language).filter { it !in ready }
                 if (missing.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    missing.forEach { id -> ModelDownloadAction(id, downloads) { download(id) } }
+                    missing.forEach { id ->
+                        ModelStatusAction(id, downloads) {
+                            onNavigateToRoute(SettingsRoutes.modelMarketDetail(id))
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -128,7 +134,9 @@ internal fun OfflineModelCard() {
                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!refineReady) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                ModelDownloadAction(SpeechModelCatalog.QWEN3_ASR_06B, downloads) { download(SpeechModelCatalog.QWEN3_ASR_06B) }
+                ModelStatusAction(SpeechModelCatalog.QWEN3_ASR_06B, downloads) {
+                    onNavigateToRoute(SettingsRoutes.modelMarketDetail(SpeechModelCatalog.QWEN3_ASR_06B))
+                }
             }
             // 千问再听一遍：录音转文字、实时字幕各自可以指定用或不用；自动 = 按实测（这种语言千问更准、手机算得过来才用）。
             QWEN_ROWS.forEach { group ->
@@ -146,6 +154,13 @@ internal fun OfflineModelCard() {
                     manager.setManualQwen(group.scenario, AsrModelManager.QWEN_ON); choiceVersion++ }
             }
             Spacer(Modifier.height(8.dp))
+        }
+        // 已下载模型的删除、更新只在模型管理，这里只给状态入口，不再重复一套下载区。
+        SettingsSection(title = "本地模型") {
+            SettingsItem(icon = Icons.TwoTone.Download, title = "本地模型",
+                subtitle = "下载和管理只在模型管理，这里只看状态",
+                status = "去模型管理", searchKey = "本地模型",
+                onClick = { onNavigateToRoute(SettingsRoutes.ModelLocal) }, showArrow = true)
         }
         Text("默认按已下载的语音包和实测效果自动安排；也可以在每种语言下自己指定，指定了就照它用。下次说话时生效。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -229,18 +244,36 @@ internal fun speechPackName(id: String): String = when (id) {
     else -> "语音包"
 }
 
+/**
+ * 还没下载的语音包只显示状态：点一行进模型详情下载（下载、删除、更新都在模型管理那边做，
+ * 模型管理页只列已下载的，没下载的包在详情页才有下载入口）。下载中显示进度，失败显示原因。
+ */
 @Composable
-private fun ModelDownloadAction(id: String, downloads: Map<String, ModelDownloadState>, onDownload: () -> Unit) {
+private fun ModelStatusAction(id: String, downloads: Map<String, ModelDownloadState>, onOpenModel: () -> Unit) {
     val name = speechPackName(id)
     when (val state = downloads[id]) {
         is ModelDownloadState.Downloading -> {
             LinearProgressIndicator(progress = { state.progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-            Text("「$name」语音包下载中 ${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+            Row(Modifier.fillMaxWidth().clickable(onClick = onOpenModel)
+                .testTag("speech-model-status:$id").padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("「$name」语音包下载中 ${(state.progress * 100).toInt()}%",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text("去模型管理", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
         }
         else -> {
-            TextButton(onClick = onDownload, modifier = Modifier.testTag("speech-download:$id")) {
-                Text(if (state is ModelDownloadState.Error) "重试下载「$name」语音包"
-                    else "下载「$name」语音包 (${speechModelFacts(id).substringAfterLast(" · ")})") }
+            Row(Modifier.fillMaxWidth().clickable(onClick = onOpenModel)
+                .testTag("speech-model-status:$id").padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (state is ModelDownloadState.Error) "「$name」语音包下载失败"
+                    else "「$name」语音包未下载 (${speechModelFacts(id).substringAfterLast(" · ")})",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text("去下载", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
             if (state is ModelDownloadState.Error) Text(state.message, color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall)
         }

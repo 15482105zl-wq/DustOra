@@ -8,6 +8,8 @@ import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.widget.Toast
 import com.kingzcheung.xime.speech.AsrBackendFactory
+import com.kingzcheung.xime.speech.DictationDiagnostics
+import com.kingzcheung.xime.speech.DictationEndReason
 import com.kingzcheung.xime.speech.RecognitionState
 import com.kingzcheung.xime.speech.SpeechRecognitionManager
 import com.kingzcheung.xime.speech.SpeechSegment
@@ -76,6 +78,7 @@ class VoiceRecognitionHandler(
 
     /** 用户点说话面板提示关闭过滤：本次按住不再过滤。 */
     fun disableSpeakerFilterForSession() {
+        diagFilterBypass = true
         if (::speechRecognitionManager.isInitialized) speechRecognitionManager.disableSpeakerFilterForSession()
     }
 
@@ -189,6 +192,18 @@ class VoiceRecognitionHandler(
             Thread({ convert("语音") }, "voice-traditional-warm").start()
         }
 
+        // 上一次会话还没记结束行就又开始（快速重按）：先给上一次记一行（原因用已定的，如松手收尾中），不丢。
+        logDictationEnd(diagPendingReason)
+        diagActive = true
+        diagStartMs = clockMs()
+        diagLastVoicedMs = -1L
+        diagFilter = SettingsPreferences.isSttSpeakerFilter(context)
+        diagFilterBypass = false
+        diagSendAfter = SettingsPreferences.isSttAutoSend(context)
+        diagPendingReason = DictationEndReason.OTHER
+        diagScheme = null
+        diagPauseParams = null
+
         speechRecognitionManager.startRecognition(language)
     }
 
@@ -214,7 +229,7 @@ class VoiceRecognitionHandler(
     }
 
     fun release() {
-        abandonSession()
+        abandonSession(DictationEndReason.ENGINE_RELEASED)
         cancelPreStart()
         if (::speechRecognitionManager.isInitialized) {
             speechRecognitionManager.release()
@@ -263,7 +278,7 @@ class VoiceRecognitionHandler(
             abandonSession()
             cancelPreStart()
             if (::speechRecognitionManager.isInitialized) speechRecognitionManager.cancelRecognition()
-            onVoiceComplete(false, sessionCommittedText)
+            completeVoice(false, sessionCommittedText)
         }
         return false
     }
@@ -297,10 +312,58 @@ class VoiceRecognitionHandler(
     private var finishDeadlineMs: Long = 0L
     private var lastKnownHostCaret: Int? = null
 
+    // ---- 听写诊断日志（只记数字/枚举，不记文字）----
+    // 一次会话只记一行 scope=session；段级（停顿/时长上限）在 :asr 的 LocalSpeechSession 另记。
+    private var diagActive = false
+    private var diagStartMs = 0L
+    private var diagLastVoicedMs = -1L
+    private var diagFilter = false
+    private var diagFilterBypass = false
+    private var diagSendAfter = false
+    private var diagPendingReason = DictationEndReason.OTHER
+    private var diagScheme: String? = null
+    private var diagPauseParams: String? = null
+
+    /** 后端 start 后才有方案/停顿参数快照，趁会话还活着抓一份，免得释放后读不到。 */
+    private fun captureDiagBackend() {
+        if (!::speechRecognitionManager.isInitialized) return
+        if (diagScheme == null) diagScheme = speechRecognitionManager.diagnosticScheme()
+        if (diagPauseParams == null) diagPauseParams = speechRecognitionManager.diagnosticPauseParams()
+    }
+
+    private fun logDictationEnd(reason: DictationEndReason) {
+        if (!diagActive) return
+        diagActive = false
+        captureDiagBackend()
+        val now = clockMs()
+        val line = DictationDiagnostics.dictationEndLine(
+            scope = "session",
+            reason = reason,
+            durationMs = (now - diagStartMs).coerceAtLeast(0L),
+            // 最后一段人声按振幅阈值估（VoiceAutoSend.SPEAKING_AMPLITUDE 同档）；没测到记 -1。
+            lastVoicedAgoMs = if (diagLastVoicedMs < 0L) -1L else (now - diagLastVoicedMs).coerceAtLeast(0L),
+            pauseParams = diagPauseParams,
+            filter = diagFilter,
+            filterBypass = diagFilterBypass,
+            sendAfter = diagSendAfter,
+            scheme = diagScheme,
+        )
+        Log.i("CyIME-AsrTiming", line)
+        FileLogger.i(TAG, line)
+    }
+
+    /** 会话收尾统一出口：先记诊断行（只记一次），再照旧通知宿主。 */
+    private fun completeVoice(recognized: Boolean, hasText: Boolean,
+                              reason: DictationEndReason = diagPendingReason) {
+        logDictationEnd(reason)
+        onVoiceComplete(recognized, hasText)
+    }
+
     /** 输入法隐藏/切换输入框时调用：丢弃当前会话的未识别文本，忽略迟到的最终结果 */
     fun abandonPendingOnManualInput() { if (finishing) abandonSession() }
 
-    fun abandonSession() {
+    fun abandonSession(reason: DictationEndReason = DictationEndReason.OTHER) {
+        logDictationEnd(reason)
         sessionAbandoned = true
         toolbarText.reset()
         toolbarSentencePrefix = null
@@ -361,7 +424,7 @@ class VoiceRecognitionHandler(
     private fun cancelPendingWriteOnSelectionChange() {
         val wasWaiting = finishing
         abandonSession()
-        if (wasWaiting) onVoiceComplete(false, sessionCommittedText)
+        if (wasWaiting) completeVoice(false, sessionCommittedText)
     }
 
     /** 说话开始时的光标位置（读不到为 null），上滑取消时用来算这次写进了多少字。 */
@@ -440,6 +503,8 @@ class VoiceRecognitionHandler(
     fun finishRecognition() {
         if (!::speechRecognitionManager.isInitialized) return
         if (finishing) return
+        diagPendingReason = DictationEndReason.USER_RELEASE
+        captureDiagBackend()
         if (sessionAbandoned) {
             speechRecognitionManager.stopRecognition()
             return
@@ -448,7 +513,7 @@ class VoiceRecognitionHandler(
             // 无已识别文本（没说话/极短语音）：无内容可等，直接结束；
             // 迟到的最终结果仍走正常提交路径（说了话就该上屏）
             speechRecognitionManager.stopRecognition()
-            onVoiceComplete(true, sessionCommittedText)
+            completeVoice(true, sessionCommittedText)
             return
         }
         finishing = true
@@ -475,7 +540,8 @@ class VoiceRecognitionHandler(
         // partial; the recognizer language was already validated at session start.
         // commitPendingOnRelease also rejects late finals after this fallback.
         commitPendingOnRelease()
-        onVoiceComplete(true, sessionCommittedText)
+        // 松手后等最终结果超时兜底：诊断原因记 send_after_speech_wait，与正常松手区分。
+        completeVoice(true, sessionCommittedText, DictationEndReason.SEND_AFTER_SPEECH_WAIT)
     }
 
     private fun receiveFinal(text: String, parts: List<SpeechSegment>?) {
@@ -499,7 +565,7 @@ class VoiceRecognitionHandler(
         if (sessionAbandoned) {
             sessionAbandoned = false
             lastPartialText = ""
-            onVoiceComplete(false, sessionCommittedText)
+            completeVoice(false, sessionCommittedText)
             return
         }
 
@@ -507,7 +573,7 @@ class VoiceRecognitionHandler(
             // 抬起时已提交，忽略迟到的重复最终结果
             suppressDuplicateFinal = false
             lastPartialText = ""
-            onVoiceComplete(true, sessionCommittedText)
+            completeVoice(true, sessionCommittedText)
             return
         }
 
@@ -532,7 +598,8 @@ class VoiceRecognitionHandler(
             lastPartialText = ""
             if (wasFinishing) {
                 suppressDuplicateFinal = true
-                onVoiceComplete(!isErrorText, sessionCommittedText)
+                completeVoice(!isErrorText, sessionCommittedText,
+                    if (isErrorText) DictationEndReason.ENGINE_ERROR else diagPendingReason)
             }
             return
         }
@@ -553,7 +620,8 @@ class VoiceRecognitionHandler(
             // （isVoiceMode || isRecording）全部失效，录音线程会一直在后台运行。
             return
         }
-        onVoiceComplete(!isErrorText, sessionCommittedText)
+        completeVoice(!isErrorText, sessionCommittedText,
+                    if (isErrorText) DictationEndReason.ENGINE_ERROR else diagPendingReason)
     }
     
     // 增量语音模式：先结束 composing，再只提交增量，避免重复与整段重写。
@@ -694,6 +762,7 @@ class VoiceRecognitionHandler(
         trailing = SettingsPreferences.isSttPunctuationTrailing(context))
 
     private fun handlePartialResult(text: String, parts: List<SpeechSegment>? = null) {
+        captureDiagBackend()
         if (!acceptsInputSession()) return
         if (sessionAbandoned || suppressDuplicateFinal) return
         val cleanText = normalizeResult(text, parts)
@@ -758,7 +827,7 @@ class VoiceRecognitionHandler(
             errorToast = Toast.makeText(context, error, Toast.LENGTH_LONG)
             errorToast?.show()
         }
-        onVoiceComplete(false, sessionCommittedText)
+        completeVoice(false, sessionCommittedText, DictationEndReason.ENGINE_ERROR)
         if (userVisible && error.isNotBlank()) showVoiceNotice(error)
     }
 
@@ -803,6 +872,7 @@ class VoiceRecognitionHandler(
             VoiceFillerWords.parseCustom(SettingsPreferences.getSttFillerCustomText(context)))
 
     private fun handleAmplitudeUpdate(amplitude: Float) {
+        if (diagActive && amplitude >= VoiceAutoSend.SPEAKING_AMPLITUDE) diagLastVoicedMs = clockMs()
         val now = System.currentTimeMillis()
         if (now - lastAmplitudeUpdate < 80) return
         lastAmplitudeUpdate = now

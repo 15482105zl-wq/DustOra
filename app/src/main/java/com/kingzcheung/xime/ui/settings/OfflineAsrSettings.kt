@@ -11,9 +11,9 @@ object OfflineAsrSettings {
     /** 当前构建是否包含离线语音功能 */
     fun isSupported(): Boolean = true
 
-    /** 本地模型下载/管理卡片，仅在开启本地识别时渲染。 */
+    /** 本地模型状态卡片：只显示状态并跳转模型管理，不在这里下载。 */
     @Composable
-    fun ModelSection() {
-        OfflineAsrSettingsSupport.ModelSection()
+    fun ModelSection(onNavigateToRoute: (String) -> Unit = {}) {
+        OfflineAsrSettingsSupport.ModelSection(onNavigateToRoute)
     }
 }

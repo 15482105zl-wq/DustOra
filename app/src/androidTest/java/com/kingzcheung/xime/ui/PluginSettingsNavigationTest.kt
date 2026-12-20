@@ -15,12 +15,12 @@ class PluginSettingsNavigationTest {
 
     @Test fun pluginManagementCanBrowseMarketAndImportFromFile() {
         rule.setContent { XimeTheme { SettingsScreen(initialRoute = "plugins") } }
-        rule.onNodeWithText("插件管理").assertIsDisplayed()
+        rule.onNodeWithText("全部插件").assertIsDisplayed()
         rule.onNodeWithContentDescription("从文件安装插件").assertIsDisplayed()
         rule.onNodeWithContentDescription("插件市场").performClick()
         rule.onNodeWithText("插件市场").assertIsDisplayed()
         rule.onNodeWithTag("market-installed").performClick()
-        rule.onNodeWithText("插件管理").assertIsDisplayed()
+        rule.onNodeWithText("全部插件").assertIsDisplayed()
     }
 
     @Test fun clipboardSetupIsReachableBeforeSyncIsEnabled() {

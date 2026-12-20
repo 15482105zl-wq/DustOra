@@ -174,8 +174,14 @@ class InferenceClient(context: Context) {
      * 15–20 秒，含首次加载模型），超时就取消并返回 null
      * （调用方回退规则版整理，不卡打字）。模型文件路径由调用方给（下载时已校验哈希）。
      */
-    suspend fun tidyText(modelPath: String, text: String, timeoutMs: Int): String? {
-        if (!ensureBound()) return null
+    /** 整理结果与是否超时放弃分开报：诊断日志要区分超时和服务自己回空。 */
+    internal data class TidyOutcome(val text: String?, val timeout: Boolean)
+
+    suspend fun tidyText(modelPath: String, text: String, timeoutMs: Int): String? =
+        tidyTextOutcome(modelPath, text, timeoutMs).text
+
+    internal suspend fun tidyTextOutcome(modelPath: String, text: String, timeoutMs: Int): TidyOutcome {
+        if (!ensureBound()) return TidyOutcome(null, timeout = false)
         val requestId = tidyRequestSeq.incrementAndGet()
         val previous = activeTidyRequestId.getAndSet(requestId)
         // tidyCancel 在 AIDL 里是 oneway，但 binder 发送本身仍可能在事务缓冲满时阻塞：
@@ -191,7 +197,7 @@ class InferenceClient(context: Context) {
         } catch (e: Exception) {
             FileLogger.w(TAG, "tidyText failed, fallback to rules", e)
             activeTidyRequestId.compareAndSet(requestId, 0L)
-            return null
+            return TidyOutcome(null, timeout = false)
         }
         Thread({
             try {
@@ -206,7 +212,8 @@ class InferenceClient(context: Context) {
         }, "tidy-binder-$requestId").apply { isDaemon = true }.start()
         return try {
             val tidied = kotlinx.coroutines.withTimeoutOrNull(timeoutMs.toLong()) { result.await() }
-            if (tidied == null && !result.isCompleted) {
+            val timedOut = tidied == null && !result.isCompleted
+            if (timedOut) {
                 // 超时：立刻取消，不等阻塞线程。result 已完成但为 null 是服务自己回的空，不用取消。
                 withContext(Dispatchers.IO) { runCatching { svc.tidyCancel(requestId) } }
                 FileLogger.i(TAG, "tidyText timeout after ${System.currentTimeMillis() - startedAt}ms " +
@@ -215,7 +222,7 @@ class InferenceClient(context: Context) {
                 FileLogger.i(TAG, "tidyText done in ${System.currentTimeMillis() - startedAt}ms " +
                     "(${text.length} chars, result ${if (tidied == null) "null" else "${tidied.length} chars"})")
             }
-            tidied
+            TidyOutcome(tidied, timeout = timedOut)
         } catch (e: kotlinx.coroutines.CancellationException) {
             // 已被取消的协程里 withContext 会立刻抛取消：用 NonCancellable 把取消通知发出去。
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {

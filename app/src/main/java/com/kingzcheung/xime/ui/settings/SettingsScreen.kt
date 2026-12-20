@@ -248,8 +248,7 @@ fun SettingsScreen(
             )
         }
         composable(SettingsRoutes.Performance) {
-            PerformanceSettingsContent(onBack = { navController.popBackStack() },
-                onOpenSetupGuide = { navController.navigate(SettingsRoutes.SetupGuide) })
+            PerformanceSettingsContent(onBack = { navController.popBackStack() })
         }
         composable(SettingsRoutes.KeyEffect) {
             KeyEffectSettingsContent(
@@ -276,7 +275,7 @@ fun SettingsScreen(
         composable(SettingsRoutes.SpeechToText) {
             SpeechToTextSettingsContent(
                 onBack = { navController.popBackStack() },
-                onNavigateToSetupGuide = { navController.navigate(SettingsRoutes.SetupGuide) },
+                onNavigateToRoute = { navController.navigate(it) },
                 onNavigateToPluginSettings = { pluginId ->
                     navController.navigate("${SettingsRoutes.PluginSettings}/$pluginId")
                 },
@@ -316,8 +315,25 @@ fun SettingsScreen(
         composable(SettingsRoutes.ToolbarArrange) {
             KeyboardPanelSettingsContent(com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Panel.ARRANGE) { navController.popBackStack() }
         }
+        // 旧「其他设置」深链：界面语言已进关于页，落到关于页不失效。
         composable(SettingsRoutes.Other) {
-            OtherSettingsContent(onBack = { navController.popBackStack() }, onNavigateToRoute = { navController.navigate(it) })
+            AboutContent(
+                onBack = { navController.popBackStack() },
+                onNavigateToPrivacy = { navController.navigate(SettingsRoutes.Privacy) },
+                onNavigateToLicenses = { navController.navigate(SettingsRoutes.Licenses) },
+                onNavigateToReleaseNotes = { navController.navigate(SettingsRoutes.ReleaseNotes) },
+                onNavigateToLogViewer = { navController.navigate(SettingsRoutes.LogViewer) },
+                onNavigateToFeedback = { navController.navigate(SettingsRoutes.Feedback) },
+                onNavigateToStorageSpace = { navController.navigate(SettingsRoutes.StorageSpace) }
+            )
+        }
+        composable(SettingsRoutes.BackupSync) {
+            BackupSyncSettingsContent(onBack = { navController.popBackStack() },
+                onNavigateToRoute = { navController.navigate(it) })
+        }
+        composable(SettingsRoutes.Extensions) {
+            ExtensionManagementContent(onBack = { navController.popBackStack() },
+                onNavigateToRoute = { navController.navigate(it) })
         }
         composable(SettingsRoutes.SimpleKeyboard) {
             SimpleKeyboardContent(onBack = { navController.popBackStack() },
@@ -339,7 +355,7 @@ fun SettingsScreen(
             AdvancedSettingsContent(onBack = { navController.popBackStack() },
                 onNavigateToRoute = { navController.navigate(it) })
         }
-        // 旧「更多设置」深链落到高级设置，入口已取消。
+        // 旧「高级设置 / 更多设置」深链落到新位置指路页，入口已取消。
         composable(SettingsRoutes.MoreSettings) {
             AdvancedSettingsContent(onBack = { navController.popBackStack() },
                 onNavigateToRoute = { navController.navigate(it) })

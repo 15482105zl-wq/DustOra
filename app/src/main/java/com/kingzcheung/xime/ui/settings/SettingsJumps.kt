@@ -33,7 +33,14 @@ private val Bracketed = Regex("「([^「」]+)」")
 internal fun settingsJumpEntry(label: String, index: List<SettingsSearchEntry> = SettingsSearchIndex): SettingsSearchEntry? {
     val parts = label.split('›').map { it.substringBefore('：').trim() }.filter { it.isNotEmpty() }
     for (i in parts.indices.reversed()) {
-        val name = parts[i]
+        // 高级设置层已删，旧指路里的旧名字落到新入口：插件管理/扩展→扩展管理，其他设置→界面语言（关于页），
+        // 高级设置/词库与同步→备份与同步（其余各项在首页和键盘页，说明里写到具体项时按具体项找）。
+        val name = when (parts[i]) {
+            "插件管理", "扩展" -> "扩展管理"
+            "其他设置" -> "界面语言"
+            "高级设置", "词库与同步" -> "备份与同步"
+            else -> parts[i]
+        }
         val parent = parts.getOrNull(i - 1)
         val titled = index.filter { it.title == name }
         (titled.firstOrNull { parent != null && parent in it.path } ?: titled.firstOrNull())?.let { return it }

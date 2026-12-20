@@ -1445,6 +1445,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      *  条先消失也不作废：只认 generation 和已上屏文字，用户中途改字/挪光标就静默放弃。 */
     private fun requestModelTidy(text: String, generation: Int) {
         serviceScope.launch {
+            // 智能整理（模型版）替换诊断一行：只记用时和字数。模型没下载时根本没发起
+            // 模型替换（规则版已上屏），不记这一行。
+            val tidyStartedAt = System.nanoTime()
+            fun logTidyReplace(outChars: Int, timeout: Boolean, cancelledByTyping: Boolean) {
+                val line = com.kingzcheung.xime.speech.DictationDiagnostics.smartTidyReplaceLine(
+                    elapsedMs = (System.nanoTime() - tidyStartedAt) / 1_000_000L,
+                    inChars = text.length, outChars = outChars,
+                    timeout = timeout, cancelledByTyping = cancelledByTyping)
+                Log.i("CyIME-AsrTiming", line)
+                FileLogger.i("SmartTidy", line)
+            }
             val modelPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val catalog = com.kingzcheung.xime.model.BuiltinModelCatalog
                 if (!com.kingzcheung.xime.model.ModelManager.isModelDownloaded(
@@ -1453,15 +1464,36 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     .getModelStorageDir(this@XimeInputMethodService, catalog.TIDY_MODEL)
                     ?.let { java.io.File(it, catalog.TIDY_MODEL_FILE).absolutePath }
             } ?: return@launch
-            val tidied = tidyInferenceClient.tidyText(
-                modelPath, text, com.kingzcheung.xime.speech.TidyLlm.timeoutMs(text))
-                ?: return@launch
-            if (generation != voiceCleanupGeneration) return@launch
-            if (voiceCleanupOriginal != text) return@launch
-            if (voiceCleanupSessionId != uiState.value.inputSessionId) return@launch
-            val applied = voiceCleanupApplied ?: return@launch
-            if (tidied == applied) return@launch
-            val ic = currentInputConnection ?: return@launch
+            val outcome = try {
+                tidyInferenceClient.tidyTextOutcome(
+                    modelPath, text, com.kingzcheung.xime.speech.TidyLlm.timeoutMs(text))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                logTidyReplace(outChars = -1, timeout = false, cancelledByTyping = false)
+                throw e
+            }
+            val tidied = outcome.text ?: run {
+                logTidyReplace(outChars = -1, timeout = outcome.timeout, cancelledByTyping = false)
+                return@launch
+            }
+            // generation/原文/会话对不上是撤回、关闭条、换框或新一次整理，不是中途打字。
+            if (generation != voiceCleanupGeneration ||
+                voiceCleanupOriginal != text ||
+                voiceCleanupSessionId != uiState.value.inputSessionId) {
+                logTidyReplace(tidied.length, timeout = false, cancelledByTyping = false)
+                return@launch
+            }
+            val applied = voiceCleanupApplied ?: run {
+                logTidyReplace(tidied.length, timeout = false, cancelledByTyping = false)
+                return@launch
+            }
+            if (tidied == applied) {
+                logTidyReplace(tidied.length, timeout = false, cancelledByTyping = false)
+                return@launch
+            }
+            val ic = currentInputConnection ?: run {
+                logTidyReplace(tidied.length, timeout = false, cancelledByTyping = false)
+                return@launch
+            }
             // 两种落点都认：已上屏那版还被选中着（选区模式规则版没变化、原文仍是选区，
             // 或用户又把整理版选上了）就直接提交替换选区；光标正停在它后面就删掉再提交。
             // 都对不上说明用户改过字/挪过光标，静默放弃，不动正文。
@@ -1472,7 +1504,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             } else {
                 val beforeNow = runCatching {
                     ic.getTextBeforeCursor(applied.length, 0)?.toString() }.getOrNull()
-                if (beforeNow != applied) { ic.endBatchEdit(); return@launch }
+                if (beforeNow != applied) {
+                    // 已上屏那版不在光标前了：用户中途打字/删字/挪光标，放弃替换。
+                    ic.endBatchEdit()
+                    logTidyReplace(tidied.length, timeout = false, cancelledByTyping = true)
+                    return@launch
+                }
                 ic.deleteSurroundingText(applied.length, 0)
                 ic.commitText(tidied, 1)
             }
@@ -1484,6 +1521,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             mainHandler.removeCallbacks(clearVoiceCleanup)
             mainHandler.postDelayed(clearVoiceCleanup,
                 SettingsPreferences.getTidyUndoSeconds(this@XimeInputMethodService) * 1000L)
+            logTidyReplace(tidied.length, timeout = false, cancelledByTyping = false)
         }
     }
 

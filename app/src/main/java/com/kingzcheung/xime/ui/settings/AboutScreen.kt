@@ -376,6 +376,11 @@ fun AboutContent(
                 )
             }
 
+            // 界面语言跟版本、日志放一起（原高级设置「其他设置」那一行搬到这里）。
+            SettingsSection(title = "显示") {
+                AppLanguageItem()
+            }
+
             SettingsSection(title = "许可与声明") {
                 AboutSettingsRow(
                     icon = Icons.TwoTone.PrivacyTip,

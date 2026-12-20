@@ -81,7 +81,7 @@ class PluginMarketTest {
         assertTrue(SettingsPreferences.isPluginEnabled(app, plugin.id))
         assertTrue(SettingsPreferences.getPluginAuthorizedHosts(app, plugin.id).isEmpty())
         rule.onNodeWithTag("market-installed").performClick()
-        rule.onNodeWithText("插件管理").assertIsDisplayed()
+        rule.onNodeWithText("全部插件").assertIsDisplayed()
     }
 
     @Test fun wrongIdentityOrBrokenUpdateKeepsInstalledFiles() = runBlocking {
