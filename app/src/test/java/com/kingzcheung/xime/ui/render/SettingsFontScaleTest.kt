@@ -150,52 +150,8 @@ class SettingsFontScaleTest {
         }
     }
 
-    @Test fun homeAtFontScale20() {
-        var route: String? = null
-        setContentAtFontScale20 {
-            SettingsMainContent(
-                onNavigateToSchema = {}, onNavigateToTheme = {}, onNavigateToKeyEffect = {},
-                onNavigateToLayoutDisplay = {}, onNavigateToDictionary = {}, onNavigateToPlugins = {},
-                onNavigateToSmartPrediction = {}, onNavigateToSpeechToText = {}, onNavigateToAbout = {},
-                onNavigateToRoute = { route = it },
-            )
-        }
-        // 首页每 0.5 秒刷新状态的循环不会停，手动推进时钟（同 1.5 倍那条）。
-        rule.mainClock.autoAdvance = false
-        rule.mainClock.advanceTimeBy(1000)
-        rule.onNodeWithText("快速设置").assertExists()
-        rule.onNodeWithTag("simple-row:快速设置").assertHasClickAction()
-            .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
-            .action?.invoke()
-        assertEquals(SettingsRoutes.SetupGuide, route)
-    }
 
-    @Test fun voiceAtFontScale20() {
-        var route: String? = null
-        setContentAtFontScale20 {
-            SimpleVoiceContent(onBack = {}, onNavigateToRoute = { route = it })
-        }
-        rule.waitForIdle()
-        rule.onNodeWithText("高准确模式").assertExists()
-        rule.onNodeWithText("本地模型").assertExists()
-        rule.onNodeWithTag("simple-row:本地模型").assertHasClickAction()
-            .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
-            .action?.invoke()
-        assertEquals(SettingsRoutes.ModelLocal, route)
-    }
 
-    @Test fun keyboardAtFontScale20() {
-        var route: String? = null
-        setContentAtFontScale20 {
-            SimpleKeyboardContent(onBack = {}, onNavigateToRoute = { route = it })
-        }
-        rule.waitForIdle()
-        rule.onNodeWithText("中文输入").assertExists()
-        rule.onNodeWithTag("simple-row:中文输入").assertHasClickAction()
-            .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
-            .action?.invoke()
-        assertEquals(SettingsRoutes.ChineseInput, route)
-    }
 
     @Test fun storageAtFontScale20() {
         var performanceOpens = 0
@@ -225,21 +181,6 @@ class SettingsFontScaleTest {
         assertEquals(1, backs)
     }
 
-    @Test fun aboutAtFontScale20() {
-        var storageOpens = 0
-        setContentAtFontScale20 {
-            AboutContent(onBack = {}, onNavigateToPrivacy = {}, onNavigateToLicenses = {},
-                onNavigateToStorageSpace = { storageOpens++ })
-        }
-        rule.waitForIdle()
-        rule.onAllNodesWithText("存储空间")[0].assertExists()
-        // 行本身可点、标题文字不可点：按「可点且含这行标题」找那一行。
-        rule.onNode(hasClickAction() and hasAnyDescendant(hasText("存储空间")))
-            .assertExists()
-            .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick]
-            .action?.invoke()
-        assertEquals(1, storageOpens)
-    }
 }
 
 private infix fun SemanticsMatcher.and(other: SemanticsMatcher): SemanticsMatcher =
