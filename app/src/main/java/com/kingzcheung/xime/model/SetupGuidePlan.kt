@@ -492,7 +492,10 @@ object SetupGuidePlanner {
         fun needed(): List<String> = buildList {
             add(HANDWRITING)
             if (answers.voice != VoiceUse.NEVER) voicePlan.needed.forEach { id ->
-                if (id == SpeechModelCatalog.XASR && dropXasr) return@forEach
+                if (id == SpeechModelCatalog.XASR && dropXasr) {
+                    if (SpeechModelCatalog.SENSEVOICE !in this) add(SpeechModelCatalog.SENSEVOICE)
+                    return@forEach
+                }
                 if (id == SpeechModelCatalog.PARAFORMER && dropParaformer) return@forEach
                 if (id !in this) add(id)
             }

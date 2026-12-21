@@ -139,8 +139,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry(title, path, target, keywords, anchor = null)
     listOf(
         // 2.0.9 最简首页与四页
-        SettingsSearchEntry("按键反馈", main, SettingsRoutes.Main, "震动 振动 按键震动 按键声音 静音 仅声音 仅震动", anchor = "按键反馈"),
-        SettingsSearchEntry("按键声音", main, SettingsRoutes.Main, "声音 按键音 音效 静音", anchor = "按键反馈"),
+        SettingsSearchEntry("按键反馈四档", main, SettingsRoutes.Main, "震动 振动 按键震动 按键声音 静音 仅声音 仅震动", anchor = "按键反馈"),
         SettingsSearchEntry("键盘高度", main, SettingsRoutes.Main, "高度 大小 键盘高度 调节", anchor = null),
         page("键盘", main, SettingsRoutes.SimpleKeyboard, "键盘 九键 全键 手写 简繁 模糊音"),
         SettingsSearchEntry("九键、全键、手写", "$main › 键盘", SettingsRoutes.SimpleKeyboard, "九键 全键 26键 手写 键盘类型", anchor = "键盘"),

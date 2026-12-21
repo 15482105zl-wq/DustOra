@@ -119,6 +119,7 @@ class SetupGuideRenderTest {
             }
         }
         rule.waitForIdle()
+        rule.onNodeWithTag("setup-custom").performClick(); rule.waitForIdle()
         rule.onNodeWithTag("setup-voice:OFTEN").assertIsSelected()
         rule.onNodeWithTag("setup-voice:SOMETIMES").assertIsNotSelected()
         rule.onNodeWithTag("setup-t9:false").assertIsSelected()
@@ -221,6 +222,7 @@ class SetupGuideRenderTest {
             }
         }
         rule.waitForIdle()
+        rule.onNodeWithTag("setup-custom").performClick(); rule.waitForIdle()
         rule.onNodeWithTag("candidate-right-key:expand").performScrollTo().assertIsSelected()
         rule.onNodeWithText("方便收起键盘", substring = true).assertExists()
         val top = listOf("expand", "close", "hide").map { rule.onNodeWithTag("candidate-right-key:$it").getBoundsInRoot().top }
