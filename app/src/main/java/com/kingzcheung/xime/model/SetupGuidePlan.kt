@@ -2,6 +2,8 @@ package com.kingzcheung.xime.model
 
 import com.kingzcheung.xime.runtime.adaptation.PerformanceTier
 import com.kingzcheung.xime.speech.SpeechModelCatalog
+import com.kingzcheung.xime.speech.VoicePlan
+import com.kingzcheung.xime.speech.VoiceSimpleChoice
 import kotlin.math.roundToInt
 
 /** 语音输入打算怎么用：推荐/边说边出字/说完再出字/不用语音，说法面向不懂模型名的人。 */
@@ -65,6 +67,8 @@ data class SetupFacts(
     val metered: Boolean = false,
     /** 启用了日语，或系统语言是日语。 */
     val japanese: Boolean = false,
+    /** 语音方言（mandarin/yue 等）；粤语默认 SenseVoice。 */
+    val dialect: String? = null,
     val sttEnabled: Boolean = true,
     /** 中文语音当前是否边说边出字（流式预览＋校正）。 */
     val streamingVoice: Boolean = false,
@@ -255,10 +259,9 @@ object SetupGuidePlanner {
         voice = when {
             !facts.sttEnabled -> VoiceUse.NEVER
             // 和语音页同一状态：选哪个显示哪个，不再一律推荐。
-            facts.manualVoiceKnown -> when (facts.manualVoice) {
-                null -> VoiceUse.RECOMMENDED
-                "paraformer:sensevoice", "paraformer:", "paraformer:xasr", "paraformer:sensevoice,xasr" -> VoiceUse.OFTEN
-                ":xasr", ":sensevoice" -> VoiceUse.SOMETIMES
+            facts.manualVoiceKnown -> when (VoicePlan.choiceOf(facts.manualVoice)) {
+                VoiceSimpleChoice.STREAMING -> VoiceUse.OFTEN
+                VoiceSimpleChoice.WHOLE -> VoiceUse.SOMETIMES
                 else -> VoiceUse.RECOMMENDED
             }
             else -> VoiceUse.RECOMMENDED
@@ -450,21 +453,24 @@ object SetupGuidePlanner {
         val notes = mutableListOf<String>()
         fun available(id: String) = id in facts.installed || id in facts.inPackage
 
-        // 语音：说完出字（SenseVoice，错字约为单独边说边出字的一半、带标点）是默认；
-        // 边说边出字要再加 226 MB，并且说话时两个模型一起跑，入门机型和空间紧张时不推荐。
+        // 语音选模型和语音页同一份逻辑（VoicePlan）：默认推荐 X-ASR（约 136 MB，说完再出字带标点），
+        // 边说边出字才下 Paraformer；粤语、日语默认 SenseVoice。入门机型/空间紧/省内存时边说降为说完。
         val voiceNeeded = answers.voice != VoiceUse.NEVER || answers.caption
-        // 字幕只用说完出字时一整句一下子冒出来，看的人跟不上，所以用字幕也配边说边出字。
         var streaming = voiceNeeded && !light && !tight && !saver &&
-            (answers.voice == VoiceUse.OFTEN || answers.voice == VoiceUse.RECOMMENDED || answers.caption)
-        // 整句精修（X-ASR，136 MB）：不再主动推荐下载。11-01 的「8.5% → 5.5%」是电脑外放给平板听、多半靠网络录音拉开的；
-        // 用户本人在平板上实际说话 X-ASR 明显不如 SenseVoice（2026-11-22），整句定稿默认改回 SenseVoice，X-ASR 要在语音页自己选。
-        // 已经下好的留着（可能选着它），空间极紧或有内存焦虑才删，以后在语音设置里还能下。
-        var xasr = answers.voice != VoiceUse.NEVER && !saver &&
-            SpeechModelCatalog.XASR in facts.installed && !veryTight
+            (answers.voice == VoiceUse.OFTEN || answers.caption)
+        val readyVoice = facts.installed.keys + facts.inPackage
+        val choice = when {
+            answers.voice == VoiceUse.OFTEN && streaming -> VoiceSimpleChoice.STREAMING
+            answers.voice == VoiceUse.OFTEN || answers.voice == VoiceUse.SOMETIMES -> VoiceSimpleChoice.WHOLE
+            else -> VoiceSimpleChoice.RECOMMENDED
+        }
+        val voicePlan = VoicePlan.plan(choice, readyVoice, facts.dialect, facts.japanese)
+        var dropXasr = saver && SpeechModelCatalog.SENSEVOICE in readyVoice
+        var dropParaformer = false
         if (answers.voice == VoiceUse.OFTEN && !streaming) notes += when {
-            light -> "这台${facts.device}${memoryText(facts.memoryBytes)}。同时运行两个语音模型可能卡顿，建议先用「停顿后出字」。"
-            saver && !tight -> "已选择优先节省内存，先用「停顿后出字」可少占 226 MB。"
-            else -> "${facts.device}剩余空间不到 3 GB，先用「停顿后出字」可少占 226 MB。"
+            light -> "这台${facts.device}${memoryText(facts.memoryBytes)}。同时运行两个语音模型可能卡顿，建议先用「说完再出字」。"
+            saver && !tight -> "已选择优先节省内存，先用「说完再出字」可少占 226 MB。"
+            else -> "${facts.device}剩余空间不到 3 GB，先用「说完再出字」可少占 226 MB。"
         }
 
         // 整句模型：完整 198 MB、精简 49 MB、小 24 MB。已经有哪一档就留哪一档。
@@ -485,15 +491,21 @@ object SetupGuidePlanner {
 
         fun needed(): List<String> = buildList {
             add(HANDWRITING)
-            if (voiceNeeded) add(SpeechModelCatalog.SENSEVOICE)
-            if (streaming) add(SpeechModelCatalog.PARAFORMER)
-            if (xasr) add(SpeechModelCatalog.XASR)
-            if (voiceNeeded && facts.japanese) {
-                // 日语已经单独选了模型就留着；SenseVoice 本身也能听日语。
-                listOf(SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA)
-                    .filter { it in facts.installed }.forEach(::add)
+            if (answers.voice != VoiceUse.NEVER) voicePlan.needed.forEach { id ->
+                if (id == SpeechModelCatalog.XASR && dropXasr) return@forEach
+                if (id == SpeechModelCatalog.PARAFORMER && dropParaformer) return@forEach
+                if (id !in this) add(id)
             }
-            if (answers.caption) add(BuiltinModelCatalog.SPEAKER_MODEL)
+            // 字幕按自己的需要保留 Paraformer 和 SenseVoice，规则不变。
+            if (answers.caption) {
+                if (SpeechModelCatalog.PARAFORMER !in this && !dropParaformer) add(SpeechModelCatalog.PARAFORMER)
+                if (SpeechModelCatalog.SENSEVOICE !in this) add(SpeechModelCatalog.SENSEVOICE)
+                add(BuiltinModelCatalog.SPEAKER_MODEL)
+            }
+            if (voiceNeeded && facts.japanese) {
+                listOf(SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA)
+                    .filter { it in facts.installed }.forEach { if (it !in this) add(it) }
+            }
             t9Model?.let(::add)
         }
         fun downloadBytes() = needed().filterNot(::available).sumOf { facts.sizes[it] ?: 0L }
@@ -501,8 +513,8 @@ object SetupGuidePlanner {
         // 要下载的放不下：按“少了影响最小”的顺序换成更省空间的。
         if (free != null) {
             val steps = listOf(
-                { if (xasr) { xasr = false; true } else false },
-                { if (streaming && !available(SpeechModelCatalog.PARAFORMER)) { streaming = false; true } else false },
+                { if (!dropXasr && SpeechModelCatalog.SENSEVOICE in readyVoice && !available(SpeechModelCatalog.XASR)) { dropXasr = true; true } else false },
+                { if (!dropParaformer && !available(SpeechModelCatalog.PARAFORMER)) { dropParaformer = true; streaming = false; true } else false },
                 { if (t9Model == CandidateModelCatalog.NGRAM && !available(CandidateModelCatalog.NGRAM)) {
                     t9Model = CandidateModelCatalog.NGRAM_LITE; true } else false },
             )
@@ -543,8 +555,11 @@ object SetupGuidePlanner {
         }
         val voiceMode = when {
             answers.voice == VoiceUse.NEVER -> null
-            streaming -> SpeechModelCatalog.TWO_PASS
-            else -> SpeechModelCatalog.SENSEVOICE
+            voicePlan.manual == "paraformer:sensevoice" -> SpeechModelCatalog.TWO_PASS
+            voicePlan.manual == ":sensevoice" -> SpeechModelCatalog.SENSEVOICE
+            voicePlan.manual == ":xasr" -> SpeechModelCatalog.XASR
+            streaming -> SpeechModelCatalog.PARAFORMER
+            else -> voicePlan.finalizer
         }
         // 有内存焦虑：语音空闲 1 分钟就从内存卸掉（性能与省电里同一项）。不用语音、也不用字幕时没有模型可卸，不改。
         val voiceIdle = SAVER_VOICE_IDLE_MINUTES.takeIf { saver && voiceNeeded }
@@ -564,7 +579,7 @@ object SetupGuidePlanner {
         }
         SpeechModelCatalog.PARAFORMER -> if (answers.voice == VoiceUse.OFTEN || answers.voice == VoiceUse.RECOMMENDED) "说话时文字跟着出来。"
             else "实时生成字幕。"
-        SpeechModelCatalog.XASR -> "已下载并保留。可在语音设置的「说完后」中选它整句定稿。"
+        SpeechModelCatalog.XASR -> "说完整句再认一遍，带标点，默认推荐。"
         SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA -> "保留当前使用的日语识别模型。"
         BuiltinModelCatalog.SPEAKER_MODEL -> "用于区分字幕中的说话人。"
         CandidateModelCatalog.NGRAM -> "根据常用表达调整整句候选顺序，支持九键、14 键、26 键和双拼。"

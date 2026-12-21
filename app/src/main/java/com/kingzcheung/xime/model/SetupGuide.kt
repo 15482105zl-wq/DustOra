@@ -113,6 +113,7 @@ object SetupGuide {
             online = network != null,
             metered = network != null && !network.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
             japanese = InputLanguage.JAPANESE in LanguagePreferences.enabled(context) || Locale.getDefault().language == "ja",
+            dialect = SettingsPreferences.getVoiceDialect(context),
             sttEnabled = SettingsPreferences.isSttEnabled(context),
             streamingVoice = chinese != null && SpeechModelSelection.hasCorrection(chinese),
             manualVoice = runCatching { manager.manualDictation(InputLanguage.CHINESE) }.getOrNull(),
@@ -211,13 +212,23 @@ object SetupGuide {
         }
         // 傻瓜选项落到手动组合：推荐回到自动，边说边出字/说完再出字钉住对应组合。
         runCatching {
-            when (plan.answers.voice) {
-                VoiceUse.RECOMMENDED -> manager.setManualDictation(InputLanguage.CHINESE, null)
-                VoiceUse.OFTEN -> manager.setManualDictation(InputLanguage.CHINESE,
-                    if (manager.isXasrReady()) "paraformer:xasr" else "paraformer:sensevoice")
-                VoiceUse.SOMETIMES -> manager.setManualDictation(InputLanguage.CHINESE,
-                    if (manager.isXasrReady()) ":xasr" else ":sensevoice")
-                VoiceUse.NEVER -> Unit
+            if (plan.answers.voice != VoiceUse.NEVER) {
+                val ready = buildSet {
+                    if (manager.isXasrReady()) add(SpeechModelCatalog.XASR)
+                    listOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE).forEach { id ->
+                        if (runCatching { manager.selection(id).ready }.getOrDefault(false)) add(id)
+                    }
+                    // 方案里要下载的也算将有：手动组合照方案落，下好即生效。
+                    plan.keep.forEach { add(it.id) }
+                }
+                val choice = when (plan.answers.voice) {
+                    VoiceUse.OFTEN -> com.kingzcheung.xime.speech.VoiceSimpleChoice.STREAMING
+                    VoiceUse.SOMETIMES -> com.kingzcheung.xime.speech.VoiceSimpleChoice.WHOLE
+                    else -> com.kingzcheung.xime.speech.VoiceSimpleChoice.RECOMMENDED
+                }
+                manager.setManualDictation(InputLanguage.CHINESE,
+                    com.kingzcheung.xime.speech.VoicePlan.plan(choice, ready,
+                        SettingsPreferences.getVoiceDialect(app)).manual)
             }
             // 边说边出字有纠错模型时也开整句定稿（与语音页同一口径）；说完/推荐同样开。
             if (plan.answers.voice != VoiceUse.NEVER &&

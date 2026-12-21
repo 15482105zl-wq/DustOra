@@ -613,6 +613,36 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 SettingsPreferences.setSttEnabled(context, it)
             }
         }
+        // 状态卡：读同一个 VoicePlan，不另算。缺模型直达详情下载。
+        run {
+            val dialect = SettingsPreferences.getVoiceDialect(context)
+            val choice = voiceSimpleOf(simpleManual) ?: VoiceSimpleChoice.RECOMMENDED
+            val plan = com.kingzcheung.xime.speech.VoicePlan.plan(choice, voiceReadyModels, dialect)
+            val modelNames = plan.needed.joinToString("、") {
+                com.kingzcheung.xime.speech.SpeechModelSelection.displayName(it) ?: it }
+            SettingsGlassCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
+                    .testTag("voice-status-card")) {
+                    Text("现在：" + plan.wayText, style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("用的模型：" + modelNames + if (plan.missing.isEmpty()) "（已齐）" else "（还缺）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("过滤旁人声音：" + if (speakerFilter && speakerModelReady == true) "开着" else "关着",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    plan.missing.firstOrNull()?.let { miss ->
+                        Text("缺 " + (com.kingzcheung.xime.speech.SpeechModelSelection.displayName(miss) ?: miss) +
+                            "，点这里下载",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable(enabled = sttEnabled) {
+                                onNavigateToRoute(SettingsRoutes.modelMarketDetail(miss))
+                            }.padding(vertical = 6.dp).testTag("voice-status-download"))
+                    }
+                }
+            }
+        }
         SettingsGlassCard {
             Text(
                 "语音怎么出字（只管中文，英文、日语自动选）", style = MaterialTheme.typography.bodyLarge,
@@ -620,7 +650,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 modifier = Modifier.settingsSearchAnchor("语音怎么出字").padding(horizontal = 20.dp, vertical = 12.dp),
             )
             VoiceSimpleChoice.entries.forEach { choice ->
-                val missing = voiceSimpleMissing(choice, voiceReadyModels)
+                val missing = voiceSimpleMissing(choice, voiceReadyModels, SettingsPreferences.getVoiceDialect(context))
                 Row(
                     Modifier.fillMaxWidth().alpha(if (sttEnabled) 1f else 0.45f).clickable(enabled = sttEnabled) {
                         if (missing.isNotEmpty()) {
@@ -632,9 +662,8 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                             voiceSimpleOf(simpleManual) == VoiceSimpleChoice.STREAMING) {
                             onNavigateToRoute(SettingsRoutes.modelMarketDetail(SpeechModelCatalog.XASR))
                         } else {
-                            val manual = if (choice == VoiceSimpleChoice.WHOLE &&
-                                SettingsPreferences.getVoiceDialect(context) == "yue") ":sensevoice"
-                                else voiceSimpleManual(choice, voiceReadyModels)
+                            val manual = voiceSimpleManual(choice, voiceReadyModels,
+                                SettingsPreferences.getVoiceDialect(context))
                             manager.setManualDictation(
                                 com.kingzcheung.xime.settings.InputLanguage.CHINESE, manual)
                             simpleManual = manual

@@ -124,12 +124,83 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                             contentDescription = if (advanced) "收起" else "展开")
                     }
                     if (advanced) {
-                        ChoiceRadio("自动（按实测）",
-                            SpeechPlanner.autoRowDetail(auto),
+                        ChoiceRadio("自动（按实测）", "按已下载的模型自动挑最准的",
                             picked == null, "speech-choice:${language.id}:auto") { manager.setManualDictation(language, null); choiceVersion++ }
-                        rows.forEach { row ->
-                            ChoiceRadio(row.label + if (row.downloaded) "" else "（未下载）", row.numbers, picked == row.id,
-                                "speech-choice:${language.id}:${row.id}") { manager.setManualDictation(language, row.id); choiceVersion++ }
+                        if (picked != null && !com.kingzcheung.xime.speech.VoicePlan.representable(picked, language.id)) {
+                            ChoiceRadio("自定义（旧）", "以前选的组合，保持原样不改", true,
+                                "speech-choice:${language.id}:legacy") {}
+                        }
+                        // 按阶段选：实时出字 / 说完整句纠错，写回现有手动组合字符串。
+                        val preview = com.kingzcheung.xime.speech.VoicePlan.stagePreview(picked)
+                        val final = com.kingzcheung.xime.speech.VoicePlan.stageFinal(picked)
+                        fun applyStages(pre: String?, fin: String?) {
+                            val manual = com.kingzcheung.xime.speech.VoicePlan.manualOf(pre, fin)
+                            if (manual != null && manual in manager.dictationChoices(language)) {
+                                manager.setManualDictation(language, manual); choiceVersion++
+                            }
+                        }
+                        val previewOptions = buildList {
+                            add(null to "不用")
+                            if (language != InputLanguage.JAPANESE) add(SpeechModelCatalog.PARAFORMER to "Paraformer")
+                            if (SpeechModelCatalog.ZIPFORMER in ready) add(SpeechModelCatalog.ZIPFORMER to "Zipformer（旧版）")
+                            if (language == InputLanguage.JAPANESE) {
+                                add(SpeechModelCatalog.ZIPFORMER_JA_INT8 to "Zipformer 日语轻量")
+                                add(SpeechModelCatalog.ZIPFORMER_JA to "Zipformer 日语原版")
+                            }
+                        }
+                        Text("实时出字", style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        previewOptions.forEach { (id, name) ->
+                            val detail = if (id == null) "说完才出字" else
+                                speechModelFacts(id) + if (id in ready) " · 已下载" else " · 未下载，点一下去下载"
+                            ChoiceRadio(name, detail, picked != null && preview == id,
+                                "speech-stage-preview:${language.id}:${id ?: "none"}") {
+                                if (id != null && id !in ready) onNavigateToRoute(SettingsRoutes.modelMarketDetail(id))
+                                else applyStages(id, final)
+                            }
+                        }
+                        val finalOptions = buildList {
+                            add(null to "不用")
+                            if (language != InputLanguage.JAPANESE) add(SpeechModelCatalog.XASR to "X-ASR（默认）")
+                            add(SpeechModelCatalog.SENSEVOICE to "SenseVoice")
+                            if (language != InputLanguage.JAPANESE) add("sensevoice+xasr" to "SenseVoice 再 X-ASR")
+                        }
+                        Text("说完整句纠错", style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        finalOptions.forEach { (id, name) ->
+                            val need = when (id) { "sensevoice+xasr" -> listOf(SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.XASR)
+                                null -> emptyList(); else -> listOf(id) }
+                            val miss = need.firstOrNull { it !in ready }
+                            val detail = when {
+                                id == null -> "不纠错，没有标点"
+                                miss != null -> speechModelFacts(miss) + " · 未下载，点一下去下载"
+                                else -> need.joinToString("、") { speechModelFacts(it) } + " · 已下载"
+                            }
+                            ChoiceRadio(name, detail, picked != null && final == id,
+                                "speech-stage-final:${language.id}:${id ?: "none"}") {
+                                if (miss != null) onNavigateToRoute(SettingsRoutes.modelMarketDetail(miss))
+                                else applyStages(preview, id)
+                            }
+                        }
+                        var detailOpen by remember(language.id) { mutableStateOf(false) }
+                        Row(Modifier.fillMaxWidth().clickable { detailOpen = !detailOpen }
+                            .testTag("speech-choice-detail:${language.id}")
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("详情（错字率、耗时）", style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f))
+                            Icon(if (detailOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                contentDescription = if (detailOpen) "收起" else "展开")
+                        }
+                        if (detailOpen) {
+                            Text(SpeechPlanner.autoRowDetail(auto), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                            rows.forEach { row ->
+                                Text(row.label + "：" + row.numbers, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                            }
                         }
                     }
                 }

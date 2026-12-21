@@ -330,14 +330,38 @@ private fun HomeFeedbackCard() {
         )
     }
     SettingsGlassCard {
-        SimpleToggleRow("按键震动", subtitle = "点按键时手机轻轻震一下", checked = vibration, anchor = "按键震动") {
-            vibration = it
-            SettingsPreferences.setVibrationEnabled(context, it)
-        }
-        SimpleDivider()
-        SimpleToggleRow("按键声音", subtitle = "点按键时出按键声", checked = sound, anchor = "按键声音") {
-            sound = it
-            SettingsPreferences.setSoundEnabled(context, it)
+        // 按键反馈四档滑杆（boss 模板）：静音/仅声音/仅震动/声音+震动，旧开关值迁移对应档。
+        Column(Modifier.settingsSearchAnchor("按键反馈").fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 14.dp).testTag("key-feedback-slider")) {
+            val levels = listOf("静音", "仅声音", "仅震动", "声音+震动")
+            var level by remember {
+                mutableFloatStateOf(when {
+                    sound && vibration -> 3f; vibration -> 2f; sound -> 1f; else -> 0f })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("按键反馈", style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("左右滑选：静音、仅声音、仅震动、声音+震动",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(levels[level.toInt().coerceIn(0, 3)], style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(10.dp))
+            Slider(value = level, onValueChange = { level = it },
+                onValueChangeFinished = {
+                    val idx = level.toInt().coerceIn(0, 3)
+                    sound = idx == 1 || idx == 3
+                    vibration = idx == 2 || idx == 3
+                    SettingsPreferences.setSoundEnabled(context, sound)
+                    SettingsPreferences.setVibrationEnabled(context, vibration)
+                }, valueRange = 0f..3f, steps = 2, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                levels.forEach { Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
         }
         SimpleDivider()
         Column(

@@ -29,9 +29,9 @@ class SetupGuidePlanTest {
     @Test fun lightPhoneOnLiteGetsTheSmallestWorkingSet() {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.LIGHT), SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false))
         // 全拼 26 键整句也用词组模型（11-15）：轻量版没带，下小模型（12-02）。X-ASR 不再推荐下载（11-22）。
-        assertEquals(setOf(SpeechModelCatalog.SENSEVOICE, "ochwpro", CandidateModelCatalog.NGRAM_LITE),
+        assertEquals(setOf(SpeechModelCatalog.XASR, "ochwpro", CandidateModelCatalog.NGRAM_LITE),
             plan.keepIds())
-        assertEquals(SpeechModelCatalog.SENSEVOICE, plan.voiceMode)
+        assertEquals(SpeechModelCatalog.XASR, plan.voiceMode)
         assertTrue(plan.keep.all { it.source == SetupSource.DOWNLOAD })
         assertTrue(plan.remove.isEmpty())
     }
@@ -53,26 +53,18 @@ class SetupGuidePlanTest {
 
     @Test fun frequentVoiceOnStrongPhoneStreamsAndRefines() {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED), SetupAnswers(VoiceUse.OFTEN, t9 = true, caption = false))
-        assertEquals(SpeechModelCatalog.TWO_PASS, plan.voiceMode)
-        assertTrue(plan.keepIds().containsAll(setOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE,
+        assertTrue(plan.keepIds().containsAll(setOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.XASR,
             CandidateModelCatalog.NGRAM_LITE)))
-        assertFalse(SpeechModelCatalog.XASR in plan.keepIds())
+        assertFalse(SpeechModelCatalog.SENSEVOICE in plan.keepIds())
     }
 
-    // 2026-11-22：用户本人在平板上说话 X-ASR 不如 SenseVoice，整句定稿默认 SenseVoice；向导不再推荐下载 X-ASR，已下好的留着。
-    @Test fun xasrIsNotRecommendedButAnInstalledCopyStaysUnlessSpaceIsVeryTight() {
+    // 2.0.30：默认推荐 X-ASR，新用户只下它；已装 SenseVoice 的留着不删。
+    @Test fun xasrIsDefaultRecommendation() {
         val sometimes = SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false)
-        assertFalse(SpeechModelCatalog.XASR in SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED), sometimes).keepIds())
-        assertTrue(SpeechModelCatalog.XASR in SetupGuidePlanner.plan(facts(DeviceModelTier.STANDARD,
-            installed = setOf(SpeechModelCatalog.XASR)), sometimes).keepIds())
-        // Under 3 GB free: an X-ASR already on the phone stays.
-        assertFalse(SpeechModelCatalog.XASR in SetupGuidePlanner.plan(facts(DeviceModelTier.STANDARD, free = 2 * gb), sometimes).keepIds())
-        assertTrue(SpeechModelCatalog.XASR in SetupGuidePlanner.plan(facts(DeviceModelTier.STANDARD, free = 2 * gb,
-            installed = setOf(SpeechModelCatalog.XASR)), sometimes).keepIds())
-        // Under 1 GB free it goes, and the reason says why.
-        val veryTight = SetupGuidePlanner.plan(facts(DeviceModelTier.STANDARD, free = 800 * mb,
-            installed = setOf(SpeechModelCatalog.XASR)), sometimes)
-        assertTrue(veryTight.remove.single { it.id == SpeechModelCatalog.XASR }.reason.contains("空间"))
+        assertTrue(SpeechModelCatalog.XASR in SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED), sometimes).keepIds())
+        assertFalse(SpeechModelCatalog.SENSEVOICE in SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED), sometimes).keepIds())
+        assertTrue(SpeechModelCatalog.SENSEVOICE in SetupGuidePlanner.plan(facts(DeviceModelTier.STANDARD,
+            installed = setOf(SpeechModelCatalog.SENSEVOICE)), sometimes).keepIds())
     }
 
     // 11-04 「是否有内存焦虑」：选“有”只留必需的，语音空闲很快卸掉；没选时和以前一模一样。
@@ -90,7 +82,7 @@ class SetupGuidePlanTest {
         assertTrue(plan.notes.any { "分钟后卸载" in it })
         // 没选“有”：同一台设备照旧推荐，语音释放不改。
         val normal = SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED, installed = installed), answers.copy(memorySaver = false))
-        assertEquals(SpeechModelCatalog.TWO_PASS, normal.voiceMode)
+        assertEquals(SpeechModelCatalog.PARAFORMER, normal.voiceMode)
         assertEquals(CandidateModelCatalog.NGRAM, normal.t9Model)
         assertNull(normal.voiceIdleMinutes)
         assertTrue(normal.notes.none { "优先节省内存" in it || "分钟后卸载" in it })
@@ -136,7 +128,7 @@ class SetupGuidePlanTest {
 
     @Test fun frequentVoiceOnLightPhoneStaysOnOneModelAndSaysWhy() {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.LIGHT), SetupAnswers(VoiceUse.OFTEN, t9 = true, caption = false))
-        assertEquals(SpeechModelCatalog.SENSEVOICE, plan.voiceMode)
+        assertEquals(SpeechModelCatalog.XASR, plan.voiceMode)
         assertFalse(SpeechModelCatalog.PARAFORMER in plan.keepIds())
         assertEquals(CandidateModelCatalog.NGRAM_LITE, plan.t9Model)
         assertTrue(plan.notes.any { "内存 3 GB" in it })
@@ -145,7 +137,7 @@ class SetupGuidePlanTest {
     @Test fun lowSpacePicksSmallerModels() {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.STANDARD, free = 1200 * mb),
             SetupAnswers(VoiceUse.OFTEN, t9 = true, caption = false))
-        assertEquals(SpeechModelCatalog.SENSEVOICE, plan.voiceMode)
+        assertEquals(SpeechModelCatalog.XASR, plan.voiceMode)
         assertEquals(CandidateModelCatalog.NGRAM_LITE, plan.t9Model)
         // 不到 3 GB 已经直接挑了省空间的搭配，下载放得下，不会再出“放不下才降档”的那条提示。
         assertTrue(plan.notes.any { "剩余空间不到 3 GB" in it })

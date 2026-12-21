@@ -276,13 +276,38 @@ internal fun SetupGuideContent(
                 ResultSection(result, onDone, onOpenMore)
                 Spacer(Modifier.height(24.dp))
             } else {
-                // 先问怎么打字（打开就看到），设备情况放到模型推荐前面。
+                // 默认只三块：这台手机一句话、按推荐会做的事、大按钮；自定义展开全部问题。
+                var customOpen by rememberSaveable { mutableStateOf(false) }
+                GuideHeading("这台${facts.device}")
+                Text(tierNames.getValue(facts.performanceTier) + "，" +
+                    listOfNotNull(facts.memoryBytes?.let { "内存 ${(it + SetupGuidePlanner.GIB / 2) / SetupGuidePlanner.GIB} GB" },
+                        facts.freeBytes?.let { "剩余空间 ${SetupGuidePlanner.gbText(it)}" }).joinToString("，"),
+                    style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                GuideHeading("按推荐设置会做的事")
+                GuideCard {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        plan.input.lines.forEach { Text(it, style = GuideText.body()) }
+                        Text("要下载 ${SetupGuidePlanner.mbText(plan.downloadBytes)}，要删掉 ${SetupGuidePlanner.mbText(plan.freedBytes)}。",
+                            style = GuideText.body())
+                        plan.notes.forEach { Text(it, style = GuideText.body(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clickable { customOpen = !customOpen }
+                    .testTag("setup-custom").padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("自定义", style = GuideText.optionTitle(), modifier = Modifier.weight(1f))
+                    Text(if (customOpen) "收起" else "展开全部问题", style = GuideText.body(),
+                        color = MaterialTheme.colorScheme.primary)
+                }
+                if (customOpen) {
                 AnswerSection(facts, plan.answers, onAnswers)
                 InputSection(plan.input, hideDoublePinyin, onHideDoublePinyin)
                 DeviceSection(facts, onOpenPerformance)
                 KeepSection(plan.keep, facts.device)
                 if (plan.remove.isNotEmpty()) RemoveSection(plan.remove, removeIds, onToggleRemove)
                 SummarySection(facts, plan, removeIds)
+                }
                 if (facts.metered && facts.online && plan.downloadBytes > 0) GuideCard {
                     GuideSwitchRow(title = "使用移动数据下载",
                         subtitle = "需下载 ${SetupGuidePlanner.mbText(plan.downloadBytes)}。关闭后将在连接 Wi-Fi 时自动下载。",
