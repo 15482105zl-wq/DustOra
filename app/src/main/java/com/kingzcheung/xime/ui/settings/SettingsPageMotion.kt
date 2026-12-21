@@ -12,6 +12,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -28,14 +30,15 @@ import kotlinx.coroutines.launch
  * 返回时当前页向右退出、上一级从左回来。系统关闭动画时直接切换。
  */
 internal object SettingsPageMotion {
-    private const val DURATION_MS = 300
+    private const val DURATION_MS = 220
     private fun <T> spec() = tween<T>(DURATION_MS, easing = FastOutSlowInEasing)
 
-    // 上一级只让开四分之一宽度，和系统设置一样留出层次感，又不拖泥带水。
-    val enter: EnterTransition = slideInHorizontally(spec()) { it }
-    val exit: ExitTransition = slideOutHorizontally(spec()) { -it / 4 }
-    val popEnter: EnterTransition = slideInHorizontally(spec()) { -it / 4 }
-    val popExit: ExitTransition = slideOutHorizontally(spec()) { it }
+    // 页面底是半透明玻璃：整页推入时两页叠着透出影子（boss 2026-12-21 跳转粗糙留阴影）。
+    // 改小位移加淡入淡出，旧页先淡掉，不叠影、干净顺滑。
+    val enter: EnterTransition = slideInHorizontally(spec()) { it / 6 } + fadeIn(spec())
+    val exit: ExitTransition = slideOutHorizontally(spec()) { -it / 12 } + fadeOut(tween(140, easing = FastOutSlowInEasing))
+    val popEnter: EnterTransition = slideInHorizontally(spec()) { -it / 12 } + fadeIn(spec())
+    val popExit: ExitTransition = slideOutHorizontally(spec()) { it / 6 } + fadeOut(tween(140, easing = FastOutSlowInEasing))
 
     val push: ContentTransform get() = (enter togetherWith exit).apply { targetContentZIndex = 1f }
     val pop: ContentTransform get() = (popEnter togetherWith popExit).apply { targetContentZIndex = -1f }

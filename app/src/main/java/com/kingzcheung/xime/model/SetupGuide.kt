@@ -114,6 +114,8 @@ object SetupGuide {
             japanese = InputLanguage.JAPANESE in LanguagePreferences.enabled(context) || Locale.getDefault().language == "ja",
             sttEnabled = SettingsPreferences.isSttEnabled(context),
             streamingVoice = chinese != null && SpeechModelSelection.hasCorrection(chinese),
+            manualVoice = runCatching { manager.manualDictation(InputLanguage.CHINESE) }.getOrNull(),
+            manualVoiceKnown = true,
             usesT9 = t9Layout || t9Download,
             usesCaption = com.kingzcheung.xime.BuildConfig.ELDER ||
                 runCatching { com.kingzcheung.xime.ui.caption.CaptionLauncherIcon.isEnabled(context) }.getOrDefault(false),
@@ -210,7 +212,8 @@ object SetupGuide {
         runCatching {
             when (plan.answers.voice) {
                 VoiceUse.RECOMMENDED -> manager.setManualDictation(InputLanguage.CHINESE, null)
-                VoiceUse.OFTEN -> manager.setManualDictation(InputLanguage.CHINESE, "paraformer:sensevoice")
+                VoiceUse.OFTEN -> manager.setManualDictation(InputLanguage.CHINESE,
+                    if (manager.isXasrReady()) "paraformer:xasr" else "paraformer:sensevoice")
                 VoiceUse.SOMETIMES -> manager.setManualDictation(InputLanguage.CHINESE,
                     if (manager.isXasrReady()) ":xasr" else ":sensevoice")
                 VoiceUse.NEVER -> Unit

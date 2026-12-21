@@ -34,10 +34,10 @@ private val MODEL_INTROS: Map<String, String> = mapOf(
     // 拍照与翻译
     "ocr-ppocr-v5" to "拍照识字：拍下文字变可复制的文本。用拍照识别的人下载，完整版已内置",
     "ocr-engine" to "拍照识字的图片处理引擎，和拍照识别模型一起用。完整版已内置",
-    "translate-zh-en" to "离线中译英，不联网。用离线翻译的人下载",
-    "translate-en-zh" to "离线英译中，不联网。用离线翻译的人下载",
-    "translate-en-ja" to "离线英译日；中译日要它和中译英两个。用离线翻译的人下载",
-    "translate-ja-en" to "离线日译英；日译中要它和英译中两个。用离线翻译的人下载",
+    "translate-zh-en" to "离线翻译模型·中译英：给「翻译」插件断网时用，插件是入口、模型是数据包，两个方向分开下",
+    "translate-en-zh" to "离线翻译模型·英译中：给「翻译」插件断网时用，插件是入口、模型是数据包，两个方向分开下",
+    "translate-en-ja" to "离线翻译模型·英译日：给「翻译」插件断网时用；中译日要它和中译英两个包接力",
+    "translate-ja-en" to "离线翻译模型·日译英：给「翻译」插件断网时用；日译中要它和英译中两个包接力",
     // 语言
     "japanese-handwriting" to "日语手写认假名和汉字。用日语手写的人下载",
     "japanese-dictionary" to "日语假名转汉字的词库。用日语输入的人下载",

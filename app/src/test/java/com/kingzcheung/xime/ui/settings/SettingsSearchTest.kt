@@ -352,5 +352,13 @@ class SettingsSearchTest {
         }
         // 界面语言直达关于页并定位到那一行。
         assertEquals("界面语言", searchSettings("界面语言").first().anchor)
+        // Windows 剪贴板同步：三个词都能搜到它；高准确模式指到三项单选。
+        for (q in listOf("Windows", "同步", "电脑")) {
+            assertTrue("搜「$q」应能找到 Windows 剪贴板同步",
+                searchSettings(q).any { it.title == "Windows 剪贴板同步" })
+        }
+        val high = searchSettings("高准确模式").first()
+        assertEquals(SettingsRoutes.SimpleVoice, high.target)
+        assertEquals("语音怎么出字", high.anchor)
     }
 }

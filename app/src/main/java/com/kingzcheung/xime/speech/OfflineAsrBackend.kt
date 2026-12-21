@@ -180,7 +180,7 @@ class OfflineAsrBackend(
         if (retired || language == InputLanguage.UNSPECIFIED || !client.isConnected) return false
         return try {
             val selection = AsrModelManager(context).selectionForLanguage(language)
-            val finalizer = SettingsPreferences.getSttWholeFinalizer(context)
+            val finalizer = SettingsPreferences.getSttWholeFinalizer(context, language)
             client.isDictationResident(selection.mode, language, SettingsPreferences.isSttWholeSentence(context, finalizer), finalizer)
         } catch (_: Exception) { false }
     }
@@ -200,12 +200,12 @@ class OfflineAsrBackend(
             val selection = modelManager.selectionForLanguage(language)
             activeMode = selection.mode
             // 定稿模型只查一遍调度表（要看模型文件在不在），整句定稿开没开和发给 :asr 的定稿模型都用它。
-            val finalizer = SettingsPreferences.getSttWholeFinalizer(context)
+            val finalizer = SettingsPreferences.getSttWholeFinalizer(context, language)
             val wholeSentence = SettingsPreferences.isSttWholeSentence(context, finalizer)
             val speakerFilter = SettingsPreferences.isSttSpeakerFilter(context)
             // 诊断快照按这次实际选择算（与 :asr 里 dictationSelection 同口径），只记不用。
             val pipeline = SpeechModelSelection.pipeline(selection.mode,
-                language == InputLanguage.CHINESE, wholeSentence, modelManager.isXasrReady(), finalizer)
+                language == InputLanguage.CHINESE || language == InputLanguage.ENGLISH, wholeSentence, modelManager.isXasrReady(), finalizer)
             diagnosticScheme = DictationDiagnostics.schemeName(pipeline.preview, pipeline.finalizer)
             val japanese = SpeechModelCatalog.isJapaneseZipformer(selection.mode)
             val streaming = selection.first != null && !japanese

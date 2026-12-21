@@ -71,10 +71,20 @@ class ClipboardCategoryTest {
         ).forEach { assertFalse(it, phone(it)) }
     }
 
-    @Test fun recordWithPhoneAndEmailIsInBoth() {
+    @Test fun recordWithPhoneAndEmailHasOneMainCategory() {
+        // 主分类：一条只进一类，不串类（boss 2026-12-21）。
         val card = "张三 13812345678 zhangsan@example.com"
-        assertTrue(phone(card))
-        assertTrue(email(card))
+        assertTrue(email(card) xor phone(card))
+    }
+
+    @Test fun longTextWithLinkOrNumberIsText() {
+        val link = clipboardTextMatches(
+            "boss，发完了，2.0.27。下载 https://github.com/15482105zl-wq/DustOra/releases/download/2.0.27/DustOra-2.0.27-arm64-v8a.apk 这版改了语音逻辑",
+            ClipboardFilter.LINK)
+        assertTrue(!link)
+        assertTrue(clipboardTextMatches("https://example.com/a", ClipboardFilter.LINK))
+        assertTrue(clipboardTextMatches("example.com/a", ClipboardFilter.LINK))
+        assertTrue(!clipboardTextMatches("12月20日 周日 农历冬月十二 13812345678 这是电话吗不是这是长文本记录", ClipboardFilter.PHONE))
     }
 
     @Test fun addressNeedsANumberBeforeHao() {

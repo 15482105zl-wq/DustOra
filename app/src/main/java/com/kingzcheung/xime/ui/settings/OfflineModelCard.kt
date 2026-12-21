@@ -217,7 +217,7 @@ private fun ChoiceRadio(title: String, detail: String, selected: Boolean, tag: S
 /** 这种语言能用上的语音包（下载后调度器会用到）。 */
 internal fun speechPacks(language: InputLanguage): List<String> = when (language) {
     InputLanguage.CHINESE -> listOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.XASR)
-    InputLanguage.ENGLISH -> listOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE)
+    InputLanguage.ENGLISH -> listOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.XASR)
     InputLanguage.JAPANESE -> listOf(SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.SENSEVOICE)
     else -> listOf(SpeechModelCatalog.SENSEVOICE)
 }
@@ -259,7 +259,7 @@ internal fun speechModelFacts(id: String): String = when (id) {
 internal fun speechPackName(id: String): String = when (id) {
     SpeechModelCatalog.PARAFORMER -> "边说边出字"
     SpeechModelCatalog.SENSEVOICE -> "停顿后校正（中英日粤韩）"
-    SpeechModelCatalog.XASR -> "中文定稿更准"
+    SpeechModelCatalog.XASR -> "中英定稿更准"
     SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA -> "日语识别"
     SpeechModelCatalog.ZIPFORMER -> "边说边出字（旧版）"
     SpeechModelCatalog.QWEN3_ASR_06B -> "精修"

@@ -57,3 +57,14 @@ plugins:
     downloadUrl:
     - url: https://raw.githubusercontent.com/15482105zl-wq/DustOra/main/store/plugins/packages/transcribe-0.1.1.xipk
       sha256: ee770764feb0e5146bdff3d8480d6cad0ca298c82398f3acc323c0f26f07011f
+- id: com.cyime.plugin.windows_clipboard
+  name: Windows 剪贴板同步
+  description: 和同一局域网内的电脑双向同步复制的文字；填写电脑地址和配对码后启用。
+  pluginType: clipboard_sync
+  appVersion: '>=1.3.20'
+  currentVersion: 0.1.0
+  versions:
+  - version: 0.1.0
+    downloadUrl:
+    - url: https://raw.githubusercontent.com/15482105zl-wq/DustOra/main/store/plugins/packages/cyime-windows-sync-0.1.0.xipk
+      sha256: 0177d0cbe9eb848cd87ccbe58be420673221346fc00c06f845bbd7711f239da4

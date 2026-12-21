@@ -38,7 +38,7 @@ internal object SpeechModelSelection {
     }
 
     /**
-     * 整句定稿 really changes one language's dictation: Chinese only. 没 SenseVoice 也能整句定稿
+     * 整句定稿 really changes one language's dictation: Chinese and English (X-ASR is zh-en); 粤语/日语/韩语不走。 没 SenseVoice 也能整句定稿
      * （2.0.27 打通 X-ASR）：流式预览（Paraformer/Zipformer）后接 X-ASR、X-ASR 单独整句、
      * SenseVoice 单独、流式+SenseVoice 都算；真正用哪个定稿由 finalizer 决定，没下载定稿
      * 模型时引擎照旧只出预览/初稿，显示与实际一致。其他语言不走这条。
@@ -96,7 +96,7 @@ internal object SpeechModelSelection {
     fun dictationChoices(languageId: String): List<String> = when (languageId) {
         "zh" -> listOf("paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:xasr", ":xasr",
             "paraformer:", "zipformer:sensevoice", "zipformer:", ":sensevoice")
-        "en" -> listOf("paraformer:sensevoice", "paraformer:", ":sensevoice")
+        "en" -> listOf("paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:xasr", ":xasr", "paraformer:", ":sensevoice")
         "ja" -> listOf("zipformer-ja-fp32:", "zipformer-ja-int8:", ":sensevoice")
         else -> emptyList()
     }

@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -132,10 +133,12 @@ internal fun SimpleRow(
     status: String? = null,
     arrow: Boolean = true,
     anchor: String = title,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.settingsSearchAnchor(anchor).fillMaxWidth().clickable(onClick = onClick)
+        Modifier.settingsSearchAnchor(anchor).fillMaxWidth().alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, onClick = onClick)
             .heightIn(min = 58.dp).padding(horizontal = 20.dp, vertical = 12.dp)
             .testTag("simple-row:$anchor"),
         verticalAlignment = Alignment.CenterVertically,
@@ -168,11 +171,12 @@ internal fun SimpleToggleRow(
     subtitle: String? = null,
     checked: Boolean,
     anchor: String = title,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier.settingsSearchAnchor(anchor).fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+        Modifier.settingsSearchAnchor(anchor).fillMaxWidth().alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .heightIn(min = 58.dp).padding(horizontal = 20.dp, vertical = 12.dp)
             .testTag("simple-toggle:$anchor"),
         verticalAlignment = Alignment.CenterVertically,
@@ -186,7 +190,7 @@ internal fun SimpleToggleRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange, colors = settingsSwitchColors())
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled, colors = settingsSwitchColors())
     }
 }
 
@@ -416,6 +420,20 @@ fun SimpleClipboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Un
             SimpleRow("剪贴板同步", subtitle = "复制内容在设备之间同步", anchor = "剪贴板同步") {
                 onNavigateToRoute(SettingsRoutes.ClipboardSync)
             }
+            SimpleDivider()
+            val windowsSyncInstalled = remember {
+                runCatching {
+                    com.kingzcheung.xime.plugin.ExtensionManager.getAllInstalledPlugins()
+                        .any { it.id == "com.cyime.plugin.windows_clipboard" }
+                }.getOrDefault(false)
+            }
+            SimpleRow(
+                "Windows 剪贴板同步",
+                subtitle = if (windowsSyncInstalled) "已安装，和电脑双向同步复制内容"
+                    else "未安装，点击安装，和电脑双向同步复制内容",
+                status = if (windowsSyncInstalled) "已安装" else "去安装",
+                anchor = "Windows 剪贴板同步",
+            ) { onNavigateToRoute(SettingsRoutes.MarketPlugins) }
         }
     }
     if (confirmingClear) AlertDialog(
@@ -480,13 +498,13 @@ internal const val SPEAKER_FILTER_LAST_FAILED_KEY = "speaker_filter_last_failed"
 /** 过滤旁人声音开关下的状态行：下载中 / 未下载 / 已就绪（上次没生效时写明）。 */
 internal fun speakerFilterStatusText(modelReady: Boolean?, downloadingPercent: Int?, lastFailed: Boolean): String = when {
     downloadingPercent != null -> "声纹模型下载中 $downloadingPercent%，下好自动打开"
-    modelReady == false -> "声纹模型未下载，点开开关去模型管理下载，下好自动打开"
+    modelReady == false -> "声纹模型未下载（约 27 MB），点开开关直达下载，下好自动打开"
     lastFailed -> "模型已就绪 · 上次没生效"
     else -> "模型已就绪"
 }
 
 /**
- * 语音页（一个主题一个页面）：常用在上——高准确模式、常说的词、标点、说完即发、智能整理、
+ * 语音页（一个主题一个页面）：常用在上——语音怎么出字、常说的词、标点、说完即发、智能整理、
  * 屏蔽外放音、蓝牙耳机麦克风；最下面「更多语音设置」——语音转文本（纠错/口水词/数字/方言都在里面）、
  * 屏蔽外放音方式、过滤旁人声音（实验）、本地模型。
  * 模型下载只在模型管理：这里只显示状态，点开开关/状态行跳模型管理下载。
@@ -552,36 +570,12 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         simpleManual = manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.CHINESE)
     }
     var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
+    var sttEnabled by remember { mutableStateOf(SettingsPreferences.isSttEnabled(context)) }
 
-    // 上游 1.16.12 换了语音调度（speech-arch-1214）：定稿模型不再手选存 stt_whole_finalizer，
-    // 由调度表按已下载模型定（AsrModelManager.plannedFinalizer），手动指定走中文听写组合
-    // （语音转文本页 OfflineModelCard 同一条路）。高准确开关就落到这条手动组合上：
-    // 开 = paraformer:sensevoice,xasr（组合里唯一带 X-ASR 定稿的）+ 整句定稿开；
-    // 关 = paraformer:sensevoice（不带 X-ASR，自动调度也不会再把它选回来），整句开关不动，和旧版一样。
-    fun applyHighAccuracy(on: Boolean) {
-        manager.setManualDictation(
-            com.kingzcheung.xime.settings.InputLanguage.CHINESE,
-            if (on) "paraformer:sensevoice,xasr" else "paraformer:sensevoice",
-        )
-        if (on) {
-            wholeSentence = true
-            SettingsPreferences.setSttWholeSentence(context, true)
-        }
-        finalizer = SettingsPreferences.getSttWholeFinalizer(context)
-    }
-
+    // 三项单选是唯一入口（高准确开关已删）：不再自动钉组合。
     LaunchedEffect(downloads) {
-        val ready = withContext(Dispatchers.IO) {
-            runCatching { manager.isXasrReady() }.getOrDefault(false)
-        }
-        xasrReady = ready
-        // 下载状态变了，调度结果可能跟着变（自动时 X-ASR 下好就用它定稿），重读一遍开关状态。
+        xasrReady = withContext(Dispatchers.IO) { runCatching { manager.isXasrReady() }.getOrDefault(false) }
         finalizer = SettingsPreferences.getSttWholeFinalizer(context)
-        // 下载好默认启用：没手动指定过中文听写组合、且说完后再认一遍本来就开着的人才自动开，
-        // 用户自己选过（含关过高准确）的不动。自动调度已经选了 X-ASR 时不用再钉手动组合。
-        if (ready && manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.CHINESE) == null &&
-            finalizer != SpeechModelCatalog.XASR && wholeSentence
-        ) applyHighAccuracy(true)
     }
     // 整理模型下没下好：下载状态一变就重查（只查文件大小，不哈希整文件）。
     LaunchedEffect(downloads) {
@@ -616,34 +610,39 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         lastFailed = speakerFilterLastFailed,
     )
     val tidyDownloadState = downloads[BuiltinModelCatalog.TIDY_MODEL]
-    val downloadState = downloads[SpeechModelCatalog.XASR]
-    val downloading = downloadState is ModelDownloadState.Downloading
-    val highAccuracyOn = xasrReady == true && finalizer == SpeechModelCatalog.XASR && wholeSentence
-    val highAccuracySubtitle = when {
-        downloading -> {
-            val percent = ((downloadState as ModelDownloadState.Downloading).progress * 100).toInt()
-            "模型下载中 $percent%，下好后在这里打开；下载在模型管理"
-        }
-        xasrReady == false -> "说完再认一遍，更准。模型未下载（约 136MB），点开去模型管理下载"
-        else -> "说完再认一遍，中文更准，就是慢一点"
-    }
 
     SimpleSettingsScaffold("语音", onBack) {
         SettingsGlassCard {
+            SimpleToggleRow(
+                "语音转文本", subtitle = "语音输入总开关，关了下面选项不能用",
+                checked = sttEnabled, anchor = "语音转文本总开关",
+            ) {
+                sttEnabled = it
+                SettingsPreferences.setSttEnabled(context, it)
+            }
+        }
+        SettingsGlassCard {
             Text(
-                "语音怎么出字", style = MaterialTheme.typography.bodyLarge,
+                "语音怎么出字（只管中文，英文、日语自动选）", style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier.settingsSearchAnchor("语音怎么出字").padding(horizontal = 20.dp, vertical = 12.dp),
             )
             VoiceSimpleChoice.entries.forEach { choice ->
                 val missing = voiceSimpleMissing(choice, voiceReadyModels)
                 Row(
-                    Modifier.fillMaxWidth().clickable {
+                    Modifier.fillMaxWidth().alpha(if (sttEnabled) 1f else 0.45f).clickable(enabled = sttEnabled) {
                         if (missing.isNotEmpty()) {
-                            // 缺模型提示下载：去第一个缺的模型详情下载，下完回来再点这一项。
+                            // 缺模型提示下载：直达该模型详情页，下完回来再点这一项。
                             onNavigateToRoute(SettingsRoutes.modelMarketDetail(missing.first()))
+                        } else if (choice == VoiceSimpleChoice.STREAMING &&
+                            SpeechModelCatalog.XASR !in voiceReadyModels &&
+                            SpeechModelCatalog.SENSEVOICE !in voiceReadyModels &&
+                            voiceSimpleOf(simpleManual) == VoiceSimpleChoice.STREAMING) {
+                            onNavigateToRoute(SettingsRoutes.modelMarketDetail(SpeechModelCatalog.XASR))
                         } else {
-                            val manual = voiceSimpleManual(choice, voiceReadyModels)
+                            val manual = if (choice == VoiceSimpleChoice.WHOLE &&
+                                SettingsPreferences.getVoiceDialect(context) == "yue") ":sensevoice"
+                                else voiceSimpleManual(choice, voiceReadyModels)
                             manager.setManualDictation(
                                 com.kingzcheung.xime.settings.InputLanguage.CHINESE, manual)
                             simpleManual = manual
@@ -662,7 +661,17 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                         Text(choice.title, style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            choice.subtitle + if (missing.isNotEmpty()) "。还没下载，点这里去下载" else "",
+                            choice.subtitle + when {
+                                missing.isNotEmpty() -> "。还没下载，点这里去下载"
+                                choice == VoiceSimpleChoice.STREAMING &&
+                                    SpeechModelCatalog.XASR !in voiceReadyModels &&
+                                    SpeechModelCatalog.SENSEVOICE !in voiceReadyModels ->
+                                    "。没有纠错和标点，下载 X-ASR 可补上，点这里去下载"
+                                choice == VoiceSimpleChoice.WHOLE &&
+                                    SettingsPreferences.getVoiceDialect(context) == "yue" ->
+                                    "。粤语用 SenseVoice"
+                                else -> ""
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -671,16 +680,10 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
             }
         }
         SettingsGlassCard {
-            SimpleToggleRow(
-                "高准确模式", subtitle = highAccuracySubtitle,
-                checked = highAccuracyOn, anchor = "高准确模式",
-            ) { checked ->
-                if (!checked) applyHighAccuracy(false)
-                else if (xasrReady == true) applyHighAccuracy(true)
-                else onNavigateToRoute(SettingsRoutes.ModelLocal)
-            }
-            SimpleDivider()
-            SimpleRow("常说的词", subtitle = "人名、店名写进去，说的时候更容易认对。只收 2 到 6 个汉字", anchor = "常说的词") { editingWords = true }
+            SimpleRow("常说的词", subtitle = "人名、店名写进去，说的时候更容易认对。只收 2 到 6 个汉字。需要 X-ASR 或 SenseVoice 才生效" +
+                if (SpeechModelCatalog.XASR !in voiceReadyModels && SpeechModelCatalog.SENSEVOICE !in voiceReadyModels)
+                    "。需先下载 X-ASR 或 SenseVoice" else "",
+                anchor = "常说的词", enabled = sttEnabled) { editingWords = true }
             SimpleDivider()
             Row(
                 Modifier.settingsSearchAnchor("标点").fillMaxWidth()
@@ -710,7 +713,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
             }
             if (punctuationOpen) SpeechPunctuationSettings()
             SimpleDivider()
-            SimpleToggleRow("说完即发", subtitle = "说完倒数几秒自动发送，不用再点发送", checked = autoSend, anchor = "说完即发") {
+            SimpleToggleRow("说完即发", subtitle = "说完倒数几秒自动发送，不用再点发送", checked = autoSend, anchor = "说完即发", enabled = sttEnabled) {
                 autoSend = it
                 SettingsPreferences.setSttAutoSend(context, it)
             }
@@ -718,23 +721,34 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
             SimpleToggleRow(
                 "智能整理",
                 subtitle = "打完字点扩展栏或菜单栏的羽毛图标，删口水词、补标点，可撤回修改。" +
-                    "需 Qwen3-0.6B 语言模型（约397MB），下载只在模型管理，下载后本地整理，不联网",
-                checked = tidy, anchor = "智能整理",
+                    "需 Qwen3-0.6B 语言模型（约397MB），下载后本地整理，不联网。说完即发开着时不整理",
+                checked = tidy, anchor = "智能整理", enabled = sttEnabled,
             ) {
                 tidy = it
                 SettingsPreferences.setSttTidyEnabled(context, it)
             }
-            // 整理模型状态行：下载只在模型管理，这里只看状态、点过去下载。
+            if (tidy && autoSend) Text(
+                "说完即发开着，智能整理不会运行",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+            // 整理模型状态行：已下载只显示状态不跳转（本地模型入口在下面，只留一个）；
+            // 未下载直达该模型详情页下载。
             SimpleRow(
                 when {
                     tidyDownloadState is ModelDownloadState.Downloading ->
                         "整理模型下载中 ${(tidyDownloadState.progress * 100).toInt()}%"
                     tidyModelReady == true -> "整理模型已下载"
-                    else -> "整理模型未下载"
+                    else -> "整理模型未下载，点这里下载"
                 },
-                subtitle = "下载和管理只在模型管理，这里只看状态",
-                status = "去模型管理", anchor = "整理模型",
-            ) { onNavigateToRoute(SettingsRoutes.ModelLocal) }
+                subtitle = if (tidyModelReady == true) "已就绪，管理在下面「本地模型」" else "约 397 MB，点这里直达下载",
+                status = if (tidyModelReady == true) null else "去下载",
+                arrow = tidyModelReady != true, anchor = "整理模型", enabled = sttEnabled,
+            ) {
+                if (tidyModelReady != true)
+                    onNavigateToRoute(SettingsRoutes.modelMarketDetail(BuiltinModelCatalog.TIDY_MODEL))
+            }
             Row(
                 Modifier.settingsSearchAnchor("撤回修改显示时长").fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 4.dp)
@@ -763,7 +777,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
             SimpleDivider()
             SimpleToggleRow(
                 "屏蔽外放音", subtitle = "说话时把音乐视频的声音压低或暂停，免得吵着识别",
-                checked = otherAudio != VoiceOtherAudio.OFF, anchor = "屏蔽外放音",
+                checked = otherAudio != VoiceOtherAudio.OFF, anchor = "屏蔽外放音", enabled = sttEnabled,
             ) { checked ->
                 // 开：恢复老选择（压低/暂停在下面「更多语音设置」里选，没选过默认压低）；关：不屏蔽。
                 val next = if (!checked) VoiceOtherAudio.OFF
@@ -772,7 +786,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 SettingsPreferences.setSttOtherAudio(context, next)
             }
             SimpleDivider()
-            SimpleToggleRow("蓝牙耳机麦克风", subtitle = "连着蓝牙耳机时，用耳机上的麦克风说话", checked = bluetoothMic, anchor = "蓝牙耳机麦克风") {
+            SimpleToggleRow("蓝牙耳机麦克风", subtitle = "连着蓝牙耳机时，用耳机上的麦克风说话", checked = bluetoothMic, anchor = "蓝牙耳机麦克风", enabled = sttEnabled) {
                 bluetoothMic = it
                 SettingsPreferences.setSttBluetoothMic(context, it)
             }
@@ -787,7 +801,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
             Column {
                 SimpleToggleRow(
                     "过滤旁人声音（实验）", subtitle = speakerFilterSubtitle,
-                    checked = speakerFilter && speakerModelReady == true, anchor = "过滤旁人声音",
+                    checked = speakerFilter && speakerModelReady == true, anchor = "过滤旁人声音", enabled = sttEnabled,
                 ) { checked ->
                     if (!checked) {
                         speakerFilter = false
@@ -797,9 +811,9 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                         speakerFilter = true
                         SettingsPreferences.setSttSpeakerFilter(context, true)
                     } else {
-                        // 模型没下好：记下待打开，去模型管理下载（约 27 MB），下好回来自动打开。
+                        // 模型没下好：记下待打开，直达声纹模型详情页下载（约 27 MB），下好自动打开。
                         setSpeakerFilterPending(true)
-                        onNavigateToRoute(SettingsRoutes.ModelLocal)
+                        onNavigateToRoute(SettingsRoutes.modelMarketDetail(BuiltinModelCatalog.SPEAKER_MODEL))
                     }
                 }
                 Text(
@@ -812,7 +826,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 SimpleToggleRow(
                     "近场录音源（实验）",
                     subtitle = "过滤开着时改用通话录音源加降噪回声消除，看旁人声音是否变小；默认关",
-                    checked = speakerVoiceCommExperiment, anchor = "近场录音源",
+                    checked = speakerVoiceCommExperiment, anchor = "近场录音源", enabled = sttEnabled,
                 ) { checked ->
                     speakerVoiceCommExperiment = checked
                     speakerPrefs.edit()

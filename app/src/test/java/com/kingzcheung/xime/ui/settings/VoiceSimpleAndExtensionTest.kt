@@ -82,5 +82,14 @@ class VoiceSimpleAndExtensionTest {
             voiceSimpleMissing(VoiceSimpleChoice.STREAMING, setOf(SpeechModelCatalog.XASR)))
         assertEquals(emptyList<String>(), voiceSimpleMissing(
             VoiceSimpleChoice.RECOMMENDED, setOf(SpeechModelCatalog.XASR)))
+        // 双下边说边出字用 paraformer:xasr；推荐只有 Paraformer 时缺定稿模型 X-ASR。
+        assertEquals("paraformer:xasr", voiceSimpleManual(VoiceSimpleChoice.STREAMING,
+            setOf(SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.XASR)))
+        assertEquals(listOf(SpeechModelCatalog.XASR), voiceSimpleMissing(
+            VoiceSimpleChoice.RECOMMENDED, setOf(SpeechModelCatalog.PARAFORMER)))
+        // 英文手动列表也有 X-ASR 单独与组合。
+        val en = SpeechModelSelection.dictationChoices(InputLanguage.ENGLISH.id)
+        assertTrue(":xasr" in en && "paraformer:xasr" in en && "paraformer:sensevoice,xasr" in en)
+        assertTrue(SpeechModelCatalog.XASR in speechPacks(InputLanguage.ENGLISH))
     }
 }

@@ -1532,8 +1532,9 @@ object SettingsPreferences {
     }
 
     /** 整句定稿用哪个模型：调度器按已下载的模型和实测定（[com.kingzcheung.xime.speech.AsrModelManager.plannedFinalizer]），不再手选。 */
-    fun getSttWholeFinalizer(context: Context): String =
-        runCatching { com.kingzcheung.xime.speech.AsrModelManager(context).plannedFinalizer() }
+    fun getSttWholeFinalizer(context: Context,
+        language: com.kingzcheung.xime.settings.InputLanguage = com.kingzcheung.xime.settings.InputLanguage.CHINESE): String =
+        runCatching { com.kingzcheung.xime.speech.AsrModelManager(context).plannedFinalizer(language) }
             .getOrDefault(com.kingzcheung.xime.speech.SpeechModelSelection.DEFAULT_WHOLE_FINALIZER)
 
 

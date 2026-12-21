@@ -9,7 +9,7 @@ STORE = ROOT / "store/plugins"
 PUBLIC = "https://raw.githubusercontent.com/15482105zl-wq/DustOra/main/store/plugins/packages"
 # 语言不是插件（12-14）：日语在「语言与方案」开关，词库在模型目录，见 settings/LanguagePacks.kt。
 # ai-reply 已删（精简改版，RETIRED_PLUGIN_IDS）；contacts 是咱们预装的，保留。
-PLUGINS = ("ai-rewrite", "translate", "caption", "contacts", "transcribe")
+PLUGINS = ("ai-rewrite", "translate", "caption", "contacts", "transcribe", "cyime-windows-sync")
 
 
 def package(name):

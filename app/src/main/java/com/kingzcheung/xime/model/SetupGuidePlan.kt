@@ -68,6 +68,9 @@ data class SetupFacts(
     val sttEnabled: Boolean = true,
     /** 中文语音当前是否边说边出字（流式预览＋校正）。 */
     val streamingVoice: Boolean = false,
+    /** 中文手动听写组合（和语音页三项同一状态）；null 自动，专业组合为其他值。 */
+    val manualVoice: String? = null,
+    val manualVoiceKnown: Boolean = false,
     val usesT9: Boolean = false,
     val usesCaption: Boolean = false,
     /** 已经在手机上的模型：id → 实际占用字节。 */
@@ -251,6 +254,13 @@ object SetupGuidePlanner {
     fun suggest(facts: SetupFacts): SetupAnswers = SetupAnswers(
         voice = when {
             !facts.sttEnabled -> VoiceUse.NEVER
+            // 和语音页同一状态：选哪个显示哪个，不再一律推荐。
+            facts.manualVoiceKnown -> when (facts.manualVoice) {
+                null -> VoiceUse.RECOMMENDED
+                "paraformer:sensevoice", "paraformer:", "paraformer:xasr", "paraformer:sensevoice,xasr" -> VoiceUse.OFTEN
+                ":xasr", ":sensevoice" -> VoiceUse.SOMETIMES
+                else -> VoiceUse.RECOMMENDED
+            }
             else -> VoiceUse.RECOMMENDED
         },
         t9 = facts.usesT9,

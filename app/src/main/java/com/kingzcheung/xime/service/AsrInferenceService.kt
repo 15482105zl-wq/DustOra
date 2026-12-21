@@ -277,7 +277,7 @@ class AsrInferenceService : Service() {
                             if (generation.get() == token) try { callback.onSpeakerFilterRejected() } catch (_: Exception) { }
                         }
                         val pipeline = SpeechModelSelection.pipeline(selection.mode,
-                            selection.recognitionLanguage == "zh", wholeSentence,
+                            selection.recognitionLanguage == "zh" || language == InputLanguage.ENGLISH, wholeSentence,
                             selection.finalizerDir != null,
                             if (selection.finalizerDir != null) SpeechModelCatalog.XASR
                             else SpeechModelCatalog.SENSEVOICE)
@@ -632,9 +632,10 @@ internal fun dictationSelection(
     val chosen = startSelection(manager, modelId, language)
     // 整句定稿只用于中文（规则见 SpeechModelSelection.wholeSentenceApplies，设置页同一条）：
     // 语音页选了 X-ASR 且已下载时用它定稿（代替 SenseVoice），否则用 SenseVoice。
+    val zhOrEn = chosen.recognitionLanguage == "zh" || language == InputLanguage.ENGLISH
     val wholeSentence = wholeSentenceOn &&
-        SpeechModelSelection.wholeSentenceApplies(chosen.mode, chosen.recognitionLanguage == "zh")
-    return (if (wholeSentence) manager.wholeSentenceFinalizer(chosen, finalizer) else chosen) to wholeSentence
+        SpeechModelSelection.wholeSentenceApplies(chosen.mode, zhOrEn)
+    return (if (wholeSentence) manager.wholeSentenceFinalizer(chosen, finalizer, language) else chosen) to wholeSentence
 }
 
 internal fun startFailureMessage(error: Exception): String =

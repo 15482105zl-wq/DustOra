@@ -117,14 +117,43 @@ internal fun containsPhoneNumber(text: String): Boolean {
     }
 }
 
+private val bareDomainPattern = Regex(
+    "(?:[A-Za-z0-9-]+\\.)+(?:com|cn|net|org|io|app|dev|me|tv|cc|top|xyz|site|online|gov|edu)(?:/\\S*)?",
+    RegexOption.IGNORE_CASE)
+
+/**
+ * 一条记录的主分类（boss 2026-12-21：链接只放真链接、电话只放电话号、地址邮箱各归各，
+ * 认不准进文本）：链接/邮箱/电话要占这条的大头（或带「电话：」这类标签）才算，
+ * 长文里顺带带个链接、号码、邮箱的进「文本」，不再串类。
+ */
+internal fun clipboardCategoryOf(text: String): ClipboardFilter {
+    val t = text.trim()
+    if (t.isEmpty()) return ClipboardFilter.TEXT
+    val body = t.replace(Regex("^(电话|手机|座机|邮箱|邮件|地址|链接|网址|Tel|Email)[:：\\s]*", RegexOption.IGNORE_CASE), "")
+    fun dominant(match: MatchResult?): Boolean {
+        if (match == null) return false
+        val compact = body.replace(Regex("\\s+"), "")
+        return compact.isNotEmpty() && match.value.replace(Regex("\\s+"), "").length * 10 >= compact.length * 6
+    }
+    if (dominant(linkPattern.find(body)) || dominant(bareDomainPattern.find(body))) return ClipboardFilter.LINK
+    if (dominant(emailPattern.find(body))) return ClipboardFilter.EMAIL
+    if (containsPhoneNumber(body)) {
+        val m = phonePatterns.firstNotNullOfOrNull { (pattern, digits) ->
+            pattern.findAll(body).firstOrNull { it.value.count { c -> c in '0'..'9' } in digits }
+        }
+        if (dominant(m) || body.length <= 24) return ClipboardFilter.PHONE
+    }
+    if (body.length <= 80 && body.count { it == '\n' } <= 1 &&
+        !body.contains('。') && !body.contains('！') && !body.contains('？') && containsAddress(body))
+        return ClipboardFilter.ADDRESS
+    return ClipboardFilter.TEXT
+}
+
 /** 一条文字记录算不算 [filter] 这一类（全部、未分类、图片之外的分类）。剪贴板面板和「按类型清空」都用它。 */
 internal fun clipboardTextMatches(text: String, filter: ClipboardFilter): Boolean = when (filter) {
     ClipboardFilter.ALL, ClipboardFilter.TEXT -> true
-    ClipboardFilter.LINK -> linkPattern.containsMatchIn(text)
-    ClipboardFilter.EMAIL -> containsEmail(text)
-    ClipboardFilter.ADDRESS -> containsAddress(text)
-    ClipboardFilter.PHONE -> containsPhoneNumber(text)
     ClipboardFilter.UNGROUPED, ClipboardFilter.IMAGE -> false
+    else -> clipboardCategoryOf(text) == filter
 }
 
 /*

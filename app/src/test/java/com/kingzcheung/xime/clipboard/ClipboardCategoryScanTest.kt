@@ -24,12 +24,14 @@ class ClipboardCategoryScanTest {
     }
 
     @Test fun emailDeepInsideLongRecordStillFound() {
-        assertTrue(clipboardMatches(text(blob + " 联系 someone.name+tag@mail.example.com " + blob), ClipboardFilter.EMAIL))
+        // 长文里顺带带邮箱进「文本」不串类；邮箱本身仍认得出（性能口径不变）。
+        assertFalse(clipboardMatches(text(blob + " 联系 someone.name+tag@mail.example.com " + blob), ClipboardFilter.EMAIL))
+        assertTrue(containsEmail(blob + " 联系 someone.name+tag@mail.example.com " + blob))
         assertTrue(containsEmail("a@b.cn"))
         assertFalse(containsEmail("@@@ no mail here @"))
         // 邮箱里的数字不当电话（1234569016@qq.com），挖邮箱改成按 @ 找之后照旧。
         assertFalse(clipboardTextMatches("1234569016@qq.com", ClipboardFilter.PHONE))
-        assertTrue(clipboardTextMatches("13812345678 someone@mail.example.com", ClipboardFilter.PHONE))
+        assertTrue(clipboardTextMatches("13812345678 someone@mail.example.com", ClipboardFilter.EMAIL))
     }
 
     @Test fun addressOnLaterLineFound() {

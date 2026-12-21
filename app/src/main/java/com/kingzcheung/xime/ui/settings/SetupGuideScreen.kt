@@ -529,9 +529,9 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
             note = "整句模型用于改善九键、14 键、26 键和双拼的长句选词。") { onAnswers(answers.copy(sentenceModel = it)) }
     }
     GuideQuestion("语音怎么出字", listOf(
-        Triple(VoiceUse.RECOMMENDED, "推荐", "不用想，自动选最合适的：边说边出字，停顿后纠错带标点。模型都下好约 454 MB，缺的会提示下载"),
-        Triple(VoiceUse.OFTEN, "边说边出字", "说话时文字立刻出来，最快；停顿后自动纠错。约需 226 MB 起"),
-        Triple(VoiceUse.SOMETIMES, "说完再出字", "说完整句才出字，带标点，最准，就是慢一点。约需 136 MB 起"),
+        Triple(VoiceUse.RECOMMENDED, "推荐", "自动按已下载的模型挑最准的。没下载任何模型时先下 X-ASR（约 136 MB，只能说完再出字）；下载 Paraformer（约 226 MB）才有边说边出字"),
+        Triple(VoiceUse.OFTEN, "边说边出字", "说话时文字立刻出来。需要 Paraformer（约 226 MB）；有 X-ASR 或 SenseVoice 时停顿后纠错带标点"),
+        Triple(VoiceUse.SOMETIMES, "说完再出字", "说完整句才出字，带标点，最准。需要 X-ASR（约 136 MB）或 SenseVoice（约 228 MB）"),
         Triple(VoiceUse.NEVER, "不用语音", "关闭语音输入，仅保留字幕所需的语音模型"),
     ), answers.voice, "setup-voice") { onAnswers(answers.copy(voice = it)) }
     val speaker = facts.sizes[BuiltinModelCatalog.SPEAKER_MODEL]?.takeIf { it > 0 }?.let { "(${SetupGuidePlanner.mbText(it)})" }.orEmpty()
