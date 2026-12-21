@@ -101,6 +101,13 @@ internal object SpeechModelSelection {
         else -> emptyList()
     }
 
+    /** 粤语运行时口径（2.0.29）：方言=yue 时识别与定稿只走 SenseVoice，X-ASR/Paraformer 不参与。 */
+    fun cantonese(dialect: String?): Boolean = dialect == "yue"
+    fun runtimeMode(planned: String?, dialect: String?): String? =
+        if (cantonese(dialect)) SpeechModelCatalog.SENSEVOICE else planned
+    fun runtimeFinalizer(planned: String, dialect: String?): String =
+        if (cantonese(dialect)) SpeechModelCatalog.SENSEVOICE else planned
+
     fun displayName(model: String): String? = when (model) {
         SpeechModelCatalog.ZIPFORMER -> "Zipformer · 中文"
         SpeechModelCatalog.ZIPFORMER_JA -> "Zipformer · 日语原版"

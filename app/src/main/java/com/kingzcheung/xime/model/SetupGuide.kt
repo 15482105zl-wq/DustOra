@@ -25,6 +25,7 @@ import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.SpellingPatches
 import com.kingzcheung.xime.speech.AsrModelManager
+import com.kingzcheung.xime.speech.SpeechModelCatalog
 import com.kingzcheung.xime.speech.SpeechModelSelection
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.Dispatchers
@@ -218,6 +219,11 @@ object SetupGuide {
                     if (manager.isXasrReady()) ":xasr" else ":sensevoice")
                 VoiceUse.NEVER -> Unit
             }
+            // 边说边出字有纠错模型时也开整句定稿（与语音页同一口径）；说完/推荐同样开。
+            if (plan.answers.voice != VoiceUse.NEVER &&
+                (plan.answers.voice != VoiceUse.OFTEN || manager.isXasrReady() ||
+                    runCatching { manager.selection(SpeechModelCatalog.SENSEVOICE).ready }.getOrDefault(false)))
+                SettingsPreferences.setSttWholeSentence(app, true)
         }
         val keepIds = plan.keep.map { it.id }.toSet()
         // 不在方案里的首次默认模型不再自动下载。

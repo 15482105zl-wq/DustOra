@@ -91,5 +91,21 @@ class VoiceSimpleAndExtensionTest {
         val en = SpeechModelSelection.dictationChoices(InputLanguage.ENGLISH.id)
         assertTrue(":xasr" in en && "paraformer:xasr" in en && "paraformer:sensevoice,xasr" in en)
         assertTrue(SpeechModelCatalog.XASR in speechPacks(InputLanguage.ENGLISH))
+        // 旧钉组合显示：两个都显示边说边出字。
+        assertEquals(VoiceSimpleChoice.STREAMING, voiceSimpleOf("paraformer:sensevoice,xasr"))
+    }
+
+    @Test fun cantoneseRuntimeAlwaysSenseVoice() {
+        // 方言=yue：无论手动/推荐/边说落到什么模式，运行时只走 SenseVoice，定稿也只走它。
+        for (planned in listOf(SpeechModelCatalog.XASR, SpeechModelCatalog.PARAFORMER,
+            SpeechModelCatalog.TWO_PASS, null))
+            assertEquals(SpeechModelCatalog.SENSEVOICE,
+                SpeechModelSelection.runtimeMode(planned, "yue"))
+        assertEquals(SpeechModelCatalog.SENSEVOICE,
+            SpeechModelSelection.runtimeFinalizer(SpeechModelCatalog.XASR, "yue"))
+        // 普通话/未选方言不受影响。
+        assertEquals(SpeechModelCatalog.XASR, SpeechModelSelection.runtimeMode(SpeechModelCatalog.XASR, "zh"))
+        assertEquals(SpeechModelCatalog.XASR,
+            SpeechModelSelection.runtimeFinalizer(SpeechModelCatalog.XASR, null))
     }
 }

@@ -371,12 +371,13 @@ class AsrModelManager(private val context: Context) {
      * 日语 Zipformer（原版 / 轻量），只下了 SenseVoice 就用它；日语 Zipformer 之后再过整句模型的组合这版没有，只用初稿。
      */
     fun plannedMode(language: InputLanguage): String? {
-        // 粤语一律走 SenseVoice：X-ASR 是中英模型，选了说完再出字也不能把粤语交给它。
-        val yue = language == InputLanguage.CHINESE && SettingsPreferences.getVoiceDialect(context) == "yue"
+        // 粤语运行时保证（2.0.29）：方言=yue 时无论手动组合、推荐还是边说边出字，
+        // 识别与定稿都只走 SenseVoice（yue 解码，见 selection），X-ASR/Paraformer 不参与；
+        // 方言每次现读，改完立即生效，不依赖重新点单选。手动组合原样保留，切回普通话恢复。
+        val dialect = if (language == InputLanguage.CHINESE) SettingsPreferences.getVoiceDialect(context) else null
+        if (SpeechModelSelection.cantonese(dialect)) return SpeechModelCatalog.SENSEVOICE
         manualDictation(language)?.let { id ->
-            manualMode(id)?.takeIf { SpeechLanguages.supports(it, language) }?.let {
-                return if (yue && it == SpeechModelCatalog.XASR) SpeechModelCatalog.SENSEVOICE else it
-            }
+            manualMode(id)?.takeIf { SpeechLanguages.supports(it, language) }?.let { return it }
         }
         val plan = plannedDictation(language) ?: return null
         val sense = runCatching { selection(SpeechModelCatalog.SENSEVOICE).ready }.getOrDefault(false)
@@ -389,7 +390,7 @@ class AsrModelManager(private val context: Context) {
             "zipformer-ja-fp32" -> SpeechModelCatalog.ZIPFORMER_JA
             "zipformer-ja-int8" -> SpeechModelCatalog.ZIPFORMER_JA_INT8
             null -> when {
-                plan.finalModel == "xasr" && !yue -> SpeechModelCatalog.XASR
+                plan.finalModel == "xasr" -> SpeechModelCatalog.XASR
                 sense -> SpeechModelCatalog.SENSEVOICE
                 else -> null
             }
@@ -399,7 +400,10 @@ class AsrModelManager(private val context: Context) {
 
     /** 整句定稿用哪个模型：调度器的最后一步是 X-ASR 就用它，否则 SenseVoice。 */
     fun plannedFinalizer(language: InputLanguage = InputLanguage.CHINESE): String =
-        if (plannedDictation(language)?.finalModel == "xasr") SpeechModelCatalog.XASR else SpeechModelCatalog.SENSEVOICE
+        SpeechModelSelection.runtimeFinalizer(
+            if (plannedDictation(language)?.finalModel == "xasr") SpeechModelCatalog.XASR
+            else SpeechModelCatalog.SENSEVOICE,
+            if (language == InputLanguage.CHINESE) SettingsPreferences.getVoiceDialect(context) else null)
 
     /** Language choices are independent. Legacy global choices remain a read-only migration fallback. */
     fun getSelectedModelId(language: InputLanguage): String {

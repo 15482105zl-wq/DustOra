@@ -507,10 +507,10 @@ internal fun speakerFilterStatusText(modelReady: Boolean?, downloadingPercent: I
  * 语音页（一个主题一个页面）：常用在上——语音怎么出字、常说的词、标点、说完即发、智能整理、
  * 屏蔽外放音、蓝牙耳机麦克风；最下面「更多语音设置」——语音转文本（纠错/口水词/数字/方言都在里面）、
  * 屏蔽外放音方式、过滤旁人声音（实验）、本地模型。
- * 模型下载只在模型管理：这里只显示状态，点开开关/状态行跳模型管理下载。
- * 过滤旁人声音默认关；没下载声纹模型时点开记下持久化 pending 并跳模型管理，
+ * 缺模型点哪项直达该模型详情页下载，不跳模型管理列表。
+ * 过滤旁人声音默认关；没下载声纹模型时点开记下持久化 pending 并直达声纹模型详情，
  * 下载完成后回本页/重进本页自动打开；模型没下好不生效。
- * 高准确 = 中文说完后用 X-ASR 再认一遍；下载好默认启用，用户自己选过识别方式的不改。
+ * 「推荐 / 边说边出字 / 说完再出字」三项单选是唯一入口，只管中文。
  * 整理默认关；Qwen3-0.6B 智能整理语言模型（约397MB）下载后本地整理，超时回退规则版。
  * 屏蔽外放音这里只开关，压低还是暂停在下面「更多语音设置」里选，老选择保持。
  */
@@ -519,13 +519,10 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
     val context = LocalContext.current
     val manager = remember { AsrModelManager(context) }
     val downloads by ModelManager.downloadStates.collectAsState()
-    var xasrReady by remember { mutableStateOf<Boolean?>(null) }
-    var finalizer by remember { mutableStateOf(SettingsPreferences.getSttWholeFinalizer(context)) }
-    var wholeSentence by remember { mutableStateOf(SettingsPreferences.isSttWholeSentence(context)) }
     var speakerFilter by remember { mutableStateOf(SettingsPreferences.isSttSpeakerFilter(context)) }
     var speakerModelReady by remember { mutableStateOf<Boolean?>(null) }
     // 点开开关、模型还没下好：pending 记进 SharedPreferences（离开页面/杀进程不丢），
-    // 去模型管理下载，下好后回本页/重进本页自动打开，不用再点一次开关。
+    // 直达声纹模型详情下载，下好后回本页/重进本页自动打开，不用再点一次开关。
     val speakerPrefs = remember { context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE) }
     var speakerFilterPending by remember {
         mutableStateOf(speakerPrefs.getBoolean(SPEAKER_FILTER_PENDING_KEY, false))
@@ -572,11 +569,6 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
     var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
     var sttEnabled by remember { mutableStateOf(SettingsPreferences.isSttEnabled(context)) }
 
-    // 三项单选是唯一入口（高准确开关已删）：不再自动钉组合。
-    LaunchedEffect(downloads) {
-        xasrReady = withContext(Dispatchers.IO) { runCatching { manager.isXasrReady() }.getOrDefault(false) }
-        finalizer = SettingsPreferences.getSttWholeFinalizer(context)
-    }
     // 整理模型下没下好：下载状态一变就重查（只查文件大小，不哈希整文件）。
     LaunchedEffect(downloads) {
         tidyModelReady = withContext(Dispatchers.IO) {
@@ -614,8 +606,8 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
     SimpleSettingsScaffold("语音", onBack) {
         SettingsGlassCard {
             SimpleToggleRow(
-                "语音转文本", subtitle = "语音输入总开关，关了下面选项不能用",
-                checked = sttEnabled, anchor = "语音转文本",
+                "语音输入", subtitle = "语音输入总开关，关了下面选项不能用",
+                checked = sttEnabled, anchor = "语音输入",
             ) {
                 sttEnabled = it
                 SettingsPreferences.setSttEnabled(context, it)
@@ -646,11 +638,12 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                             manager.setManualDictation(
                                 com.kingzcheung.xime.settings.InputLanguage.CHINESE, manual)
                             simpleManual = manual
-                            if (choice != VoiceSimpleChoice.STREAMING) {
-                                wholeSentence = true
+                            // 边说边出字有纠错模型（X-ASR/SenseVoice）时也开整句定稿，和说完再出字一致，
+                            // 停顿后纠错带标点才生效；没纠错模型只边说边出字，不开。
+                            if (choice != VoiceSimpleChoice.STREAMING ||
+                                SpeechModelCatalog.XASR in voiceReadyModels ||
+                                SpeechModelCatalog.SENSEVOICE in voiceReadyModels)
                                 SettingsPreferences.setSttWholeSentence(context, true)
-                            }
-                            finalizer = SettingsPreferences.getSttWholeFinalizer(context)
                         }
                     }.heightIn(min = 58.dp).padding(horizontal = 20.dp, vertical = 8.dp)
                         .testTag("voice-simple:${choice.name}"),
