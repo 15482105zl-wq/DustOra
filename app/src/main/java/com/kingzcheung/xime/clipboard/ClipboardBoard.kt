@@ -132,13 +132,15 @@ internal fun clipboardCategoryOf(text: String): ClipboardFilter {
     // 长记录不可能是纯链接/邮箱/电话/地址，直接进文本；也免得正则在几十万字上平方耗时卡死。
     if (t.length > 500) return ClipboardFilter.TEXT
     val body = t.replace(Regex("^(电话|手机|座机|邮箱|邮件|地址|链接|网址|Tel|Email)[:：\\s]*", RegexOption.IGNORE_CASE), "")
-    fun dominant(match: MatchResult?): Boolean {
+    fun dominant(match: MatchResult?, maxRemainder: Int = 16): Boolean {
         if (match == null) return false
         val compact = body.replace(Regex("\\s+"), "")
         val m = match.value.replace(Regex("\\s+"), "").length
-        return compact.isNotEmpty() && (compact.length - m <= 12 || m * 20 >= compact.length * 17)
+        return compact.isNotEmpty() && (compact.length - m <= maxRemainder || m * 20 >= compact.length * 17)
     }
-    if (dominant(linkPattern.find(body)) || dominant(bareDomainPattern.find(body))) return ClipboardFilter.LINK
+    // 裸域名要整条就是域名才算链接，邮箱里的 qq.com 不能抢成链接。
+    val bare = bareDomainPattern.find(body)?.takeIf { it.range.first <= 2 && '@' !in body }
+    if (dominant(linkPattern.find(body), 8) || dominant(bare, 8)) return ClipboardFilter.LINK
     if (dominant(emailPattern.find(body))) return ClipboardFilter.EMAIL
     if (containsPhoneNumber(body)) {
         val m = phonePatterns.firstNotNullOfOrNull { (pattern, digits) ->
