@@ -129,6 +129,8 @@ private val bareDomainPattern = Regex(
 internal fun clipboardCategoryOf(text: String): ClipboardFilter {
     val t = text.trim()
     if (t.isEmpty()) return ClipboardFilter.TEXT
+    // 长记录不可能是纯链接/邮箱/电话/地址，直接进文本；也免得正则在几十万字上平方耗时卡死。
+    if (t.length > 500) return ClipboardFilter.TEXT
     val body = t.replace(Regex("^(电话|手机|座机|邮箱|邮件|地址|链接|网址|Tel|Email)[:：\\s]*", RegexOption.IGNORE_CASE), "")
     fun dominant(match: MatchResult?): Boolean {
         if (match == null) return false
