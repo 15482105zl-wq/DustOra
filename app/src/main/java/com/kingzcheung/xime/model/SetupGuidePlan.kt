@@ -560,9 +560,9 @@ object SetupGuidePlanner {
             answers.voice == VoiceUse.NEVER -> null
             voicePlan.manual == "paraformer:sensevoice" -> SpeechModelCatalog.TWO_PASS
             voicePlan.manual == ":sensevoice" -> SpeechModelCatalog.SENSEVOICE
+            dropXasr -> SpeechModelCatalog.SENSEVOICE
             voicePlan.manual == ":xasr" -> SpeechModelCatalog.XASR
             streaming -> SpeechModelCatalog.PARAFORMER
-            dropXasr -> SpeechModelCatalog.SENSEVOICE
             else -> voicePlan.finalizer
         }
         // 有内存焦虑：语音空闲 1 分钟就从内存卸掉（性能与省电里同一项）。不用语音、也不用字幕时没有模型可卸，不改。
