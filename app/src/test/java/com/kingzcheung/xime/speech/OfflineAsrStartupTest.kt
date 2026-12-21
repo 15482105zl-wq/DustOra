@@ -151,7 +151,7 @@ class OfflineAsrStartupTest {
             mockConstruction(AsrModelManager::class.java) { manager, _ ->
                 whenever(manager.selectionForLanguage(any())).thenAnswer { select(it.getArgument(0)) }
                 // 开始说话时定稿模型查一遍调度表；mock 默认给 null，而真的调度表总有一个模型。
-                whenever(manager.plannedFinalizer()).thenReturn(SpeechModelSelection.DEFAULT_WHOLE_FINALIZER)
+                whenever(manager.plannedFinalizer(any())).thenReturn(SpeechModelSelection.DEFAULT_WHOLE_FINALIZER)
             }.use { managers ->
                 val backend = OfflineAsrBackend(context, timer)
                 test(backend, clients.constructed().single(), managers)

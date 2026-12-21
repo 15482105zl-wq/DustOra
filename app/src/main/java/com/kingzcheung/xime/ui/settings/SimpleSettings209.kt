@@ -615,7 +615,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         SettingsGlassCard {
             SimpleToggleRow(
                 "语音转文本", subtitle = "语音输入总开关，关了下面选项不能用",
-                checked = sttEnabled, anchor = "语音转文本总开关",
+                checked = sttEnabled, anchor = "语音转文本",
             ) {
                 sttEnabled = it
                 SettingsPreferences.setSttEnabled(context, it)

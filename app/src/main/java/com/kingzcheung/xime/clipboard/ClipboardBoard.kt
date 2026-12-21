@@ -135,7 +135,8 @@ internal fun clipboardCategoryOf(text: String): ClipboardFilter {
     fun dominant(match: MatchResult?): Boolean {
         if (match == null) return false
         val compact = body.replace(Regex("\\s+"), "")
-        return compact.isNotEmpty() && match.value.replace(Regex("\\s+"), "").length * 10 >= compact.length * 6
+        val m = match.value.replace(Regex("\\s+"), "").length
+        return compact.isNotEmpty() && (compact.length - m <= 12 || m * 20 >= compact.length * 17)
     }
     if (dominant(linkPattern.find(body)) || dominant(bareDomainPattern.find(body))) return ClipboardFilter.LINK
     if (dominant(emailPattern.find(body))) return ClipboardFilter.EMAIL
@@ -145,7 +146,7 @@ internal fun clipboardCategoryOf(text: String): ClipboardFilter {
         }
         if (dominant(m) || body.length <= 24) return ClipboardFilter.PHONE
     }
-    if (body.length <= 80 && body.count { it == '\n' } <= 1 &&
+    if (body.length <= 80 && body.count { it == '\n' } <= 3 &&
         !body.contains('。') && !body.contains('！') && !body.contains('？') && containsAddress(body))
         return ClipboardFilter.ADDRESS
     return ClipboardFilter.TEXT
