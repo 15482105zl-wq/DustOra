@@ -139,7 +139,7 @@ class SetupGuideRenderTest {
         rule.onNodeWithTag("setup-typing:FULL_PINYIN").assertIsSelected()
         rule.onNodeWithTag("setup-keyboard:QWERTY").assertIsSelected()
         for (tag in listOf("setup-keyboard:QWERTY", "setup-keyboard:K14", "setup-keyboard:T9")) {
-            val bounds = rule.onNodeWithTag(tag).getBoundsInRoot()
+            val bounds = rule.onNodeWithTag(tag).performScrollTo().getBoundsInRoot()
             assertTrue("$tag 只有 ${bounds.bottom - bounds.top} 高", bounds.bottom - bounds.top >= 76.dp)
         }
         rule.onNodeWithTag("setup-keyboard:K14").performScrollTo().performClick()
@@ -308,7 +308,7 @@ class SetupGuideRenderTest {
         rule.onNodeWithTag("setup-more-open:common-words").performScrollTo().assertExists()
         rule.onNodeWithTag("setup-more-apply").performScrollTo().assertTextEquals("跳过")
         for (tag in listOf("setup-more-space:REPEAT", "setup-more-feedback:NONE", "setup-more-glass:true")) {
-            val bounds = rule.onNodeWithTag(tag).getBoundsInRoot()
+            val bounds = rule.onNodeWithTag(tag).performScrollTo().getBoundsInRoot()
             assertTrue("$tag 只有 ${bounds.bottom - bounds.top} 高", bounds.bottom - bounds.top >= 76.dp)
         }
         rule.onNodeWithTag("setup-more-space:VOICE_TOGGLE").performScrollTo().performClick()
