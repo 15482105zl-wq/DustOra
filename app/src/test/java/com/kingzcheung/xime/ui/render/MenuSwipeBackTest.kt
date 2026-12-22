@@ -63,6 +63,11 @@ class MenuSwipeBackTest {
         rule.onNodeWithText("按键效果").assertIsDisplayed()
         shot("settings-scrolled")
         rule.onRoot().performTouchInput { edgeSwipe() }
+        // 返回过渡 220ms：等标题真正显示再断言（首页删滑杆后列表变短，过渡时序与以前不同）。
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText(rule.activity.getString(R.string.settings_title))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithText(rule.activity.getString(R.string.settings_title)).assertIsDisplayed()
         shot("settings-returned")
         rule.onRoot().performTouchInput { edgeSwipe() }
