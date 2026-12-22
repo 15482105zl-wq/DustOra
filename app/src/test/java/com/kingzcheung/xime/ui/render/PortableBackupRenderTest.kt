@@ -2,6 +2,7 @@ package com.kingzcheung.xime.ui.render
 
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -38,7 +39,8 @@ class PortableBackupRenderTest {
         rule.setContent { XimeTheme { BackupSettingsContent(onBack = {}) } }
         rule.onNodeWithText("导出备份").performScrollTo().assertIsEnabled()
         rule.onNodeWithText("从备份恢复").assertIsEnabled()
-        rule.onNodeWithText("管理符号预设").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("管理符号预设").assertDoesNotExist()
+        rule.onNodeWithText("备份包含设置、按键、常用语、剪贴板固定和分组条目，其中常用语里可能有手机号和地址，分享备份文件前请留意。词库与剪贴板历史按上面开关。传到网盘走上一页「网盘同步」。").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("导入 JSON").performScrollTo().assertIsDisplayed().assertIsEnabled()
         rule.onNodeWithText("导出 JSON").assertIsDisplayed().assertIsEnabled()
         System.getenv("CYIME_RENDER_OUT")?.let { out ->
@@ -96,7 +98,7 @@ class PortableBackupRenderTest {
             }
         }
         rule.onNodeWithText("备份（ZIP）").assertIsDisplayed()
-        rule.onNodeWithText("管理符号预设").assertIsDisplayed()
+        rule.onNodeWithText("管理符号预设").assertDoesNotExist()
         capture("backup-key-section.png")
 
         rule.runOnIdle { showEditor.value = true }

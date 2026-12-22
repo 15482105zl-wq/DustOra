@@ -4370,7 +4370,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                   onReset = { defaultHeight ->
                                        uiState.value = uiState.value.copy(
                                            resizePreviewHeightDp = defaultHeight,
-                                           keyboardBottomPaddingDp = 0,
+                                           keyboardBottomPaddingDp = SettingsPreferences.DEFAULT_KEYBOARD_BOTTOM_PADDING_DP,
                                            stretchFactor = 1f
                                        )
                                    },

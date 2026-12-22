@@ -323,7 +323,7 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                             }
                         }
                         Text(
-                            text = "一个备份包含设置、按键、常用语和固定的剪贴板记录；词库与剪贴板历史按上面开关。传到网盘走上一页「网盘同步」。",
+                            text = "备份包含设置、按键、常用语、剪贴板固定和分组条目，其中常用语里可能有手机号和地址，分享备份文件前请留意。词库与剪贴板历史按上面开关。传到网盘走上一页「网盘同步」。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -336,18 +336,6 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                         }
                     }
                 }
-            )
-
-            SettingsSection(
-                title = "符号预设",
-                content = {
-                    KeyEditorJumpRow(
-                        title = "管理符号预设",
-                        detail = "在「$KEY_EDITOR_TITLE」查看、保存和载入符号预设",
-                        tag = "backup-key-editor-jump",
-                        modifier = Modifier.settingsSearchAnchor("管理符号预设"),
-                    )
-                },
             )
 
             SettingsSection(

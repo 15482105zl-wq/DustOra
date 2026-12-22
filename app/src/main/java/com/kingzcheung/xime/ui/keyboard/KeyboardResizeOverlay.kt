@@ -1047,9 +1047,13 @@ internal fun KeyboardResizeOverlay(
                                 currentHeightDp = reset.height / density.density - footerDp
                             } else currentOnPreviewRectChange(initial)
                         } else {
-                            currentBottomPaddingDpState = defaultBottomPaddingDp.toFloat()
-                            previewState.onBottomPaddingChange(defaultBottomPaddingDp)
-                            currentOnPaddingEdited(defaultBottomPaddingDp)
+                            // Reset bottom padding to the default 14dp above the system
+                            // minimum (boss 2026-12-23: reset went to 0 on gesture nav).
+                            val resetPaddingDp = defaultBottomPaddingDp +
+                                com.kingzcheung.xime.settings.SettingsPreferences.DEFAULT_KEYBOARD_BOTTOM_PADDING_DP
+                            currentBottomPaddingDpState = resetPaddingDp.toFloat()
+                            previewState.onBottomPaddingChange(resetPaddingDp)
+                            currentOnPaddingEdited(resetPaddingDp)
                             val range = previewState.fixedHeightRange ?:
                                 keyboardHeightBounds(configuration.screenHeightDp, isLandscape, minHeightDp = heightFloorDp)
                             val availableWidth = (viewRect.width / density.density).roundToInt()
@@ -1057,7 +1061,7 @@ internal fun KeyboardResizeOverlay(
                                 defaultHeightDp.coerceIn(range), 0, previewState.aspectLimits)
                             val height = size.height
                             currentOnPreviewRectChange(fixedKeyboardRect(
-                                viewRect.width, viewRect.height, height * density.density, defaultBottomPaddingDp * density.density,
+                                viewRect.width, viewRect.height, height * density.density, resetPaddingDp * density.density,
                                 previewState.fixedBottomInsetDp * density.density,
                                 widthPx = if (splitActive) viewRect.width else size.width * density.density,
                                 density = density.density,

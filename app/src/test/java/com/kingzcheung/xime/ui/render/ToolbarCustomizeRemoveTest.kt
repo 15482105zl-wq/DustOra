@@ -15,6 +15,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import java.io.File
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.keyboard.QuickActionLayout
@@ -81,6 +88,117 @@ class ToolbarCustomizeRemoveTest {
             .performTouchInput { swipeRight(startX = centerX, endX = centerX + 120f, durationMillis = 300) }
         rule.runOnIdle {
             assertEquals(listOf("settings", "emoji", "symbol", "translate"), layout.toolbar)
+        }
+    }
+
+    private val twelve = listOf("float", "emoji", "clipboard", "schema", "symbol", "edit",
+        "voice", "settings", "translate", "help", "scan", "phrases")
+
+    private fun setTwelve(fontScale: Float = 1f): () -> QuickActionLayout {
+        var layout by mutableStateOf(QuickActionLayout(twelve, listOf("settings")))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                Box(Modifier.fillMaxSize()) {
+                    ToolbarCustomizeView(
+                        toolbarButtons = layout.toolbar, menuButtons = layout.menu,
+                        keyTextColor = Color.White, backgroundColor = Color.Black,
+                        accentColor = Color.Cyan, keyBgColor = Color.DarkGray,
+                        onUpdateQuickActions = { layout = it }, onDismiss = {},
+                        modifier = Modifier.width(390.dp).height(640.dp))
+                }
+            }
+        }
+        rule.waitForIdle()
+        return { layout }
+    }
+
+    @Test fun twelveIconsAllVisibleAndRemovableLastMiddleFirst() {
+        val layout = setTwelve()
+        twelve.forEach { id ->
+            val b = rule.onNodeWithTag("quick-action-top:$id", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue("$id out of screen: $b", b.left >= 0f && b.right <= 390f && b.top >= 0f)
+        }
+        System.getenv("CYIME_RENDER_OUT")?.let { out ->
+            rule.runOnIdle {
+                val view = rule.activity.window.decorView
+                val bitmap = android.graphics.Bitmap.createBitmap(
+                    view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+                view.draw(android.graphics.Canvas(bitmap))
+                File(out).mkdirs()
+                File(out, "toolbar-customize-12.png").outputStream()
+                    .use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        // Last, middle, first all removable by tapping the icon.
+        rule.onNodeWithTag("quick-action-top:phrases", useUnmergedTree = true)
+            .performTouchInput { click() }
+        rule.onNodeWithTag("quick-action-top:edit", useUnmergedTree = true)
+            .performTouchInput { click() }
+        rule.onNodeWithTag("quick-action-top:float", useUnmergedTree = true)
+            .performTouchInput { click() }
+        rule.runOnIdle {
+            assertEquals(twelve - setOf("phrases", "edit", "float"), layout().toolbar)
+        }
+    }
+
+    @Test fun removeThreeThenAddBackFromGridInOrder() {
+        val layout = setTwelve()
+        listOf("float", "emoji", "clipboard").forEach { id ->
+            rule.onNodeWithTag("quick-action-top:$id", useUnmergedTree = true)
+                .performTouchInput { click() }
+        }
+        rule.runOnIdle { assertEquals(twelve.drop(3), layout().toolbar) }
+        listOf("float", "emoji", "clipboard").forEach { id ->
+            rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true)
+                .performTouchInput { click() }
+        }
+        rule.runOnIdle { assertEquals(twelve.drop(3) + listOf("float", "emoji", "clipboard"), layout().toolbar) }
+    }
+
+    @Test fun dragFirstToLastAndLastToFirstAcrossRows() {
+        val layout = setTwelve()
+        val first = rule.onNodeWithTag("quick-action-top:float", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.center
+        val last = rule.onNodeWithTag("quick-action-top:phrases", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.center
+        rule.onNodeWithTag("quick-actions-top-row", useUnmergedTree = true)
+            .performTouchInput { swipe(first, last, 600) }
+        rule.runOnIdle { assertEquals(twelve.drop(1) + "float", layout().toolbar) }
+    }
+
+    @Test fun dragLastToFirstAcrossRows() {
+        val layout = setTwelve()
+        val first = rule.onNodeWithTag("quick-action-top:float", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.center
+        val last = rule.onNodeWithTag("quick-action-top:phrases", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.center
+        rule.onNodeWithTag("quick-actions-top-row", useUnmergedTree = true)
+            .performTouchInput { swipe(last, first, 600) }
+        rule.runOnIdle { assertEquals(listOf("phrases") + twelve.dropLast(1), layout().toolbar) }
+    }
+
+    @Test fun verticalSwipeDoesNotRemoveButTapAndSlowPressDo() {
+        val layout = setTwelve()
+        rule.onNodeWithTag("quick-action-top:emoji", useUnmergedTree = true)
+            .performTouchInput { swipeDown(startY = centerY, endY = centerY + 160f, durationMillis = 300) }
+        rule.runOnIdle { assertEquals(twelve, layout().toolbar) }
+        // Slight slide under touchSlop still removes.
+        rule.onNodeWithTag("quick-action-top:emoji", useUnmergedTree = true)
+            .performTouchInput { down(center); moveBy(Offset(4f, 4f)); up() }
+        rule.runOnIdle { assertEquals(twelve - "emoji", layout().toolbar) }
+        // Slow press removes.
+        rule.onNodeWithTag("quick-action-top:clipboard", useUnmergedTree = true)
+            .performTouchInput { down(center); advanceEventTime(700); up() }
+        rule.runOnIdle { assertEquals(twelve - setOf("emoji", "clipboard"), layout().toolbar) }
+    }
+
+    @Test fun twelveIconsVisibleAtFontScale15() {
+        setTwelve(fontScale = 1.5f)
+        twelve.forEach { id ->
+            val b = rule.onNodeWithTag("quick-action-top:$id", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue("$id out of screen at 1.5: $b", b.left >= 0f && b.right <= 390f)
         }
     }
 }
