@@ -418,6 +418,7 @@ class ResizeOpacityPanelRenderTest {
         rule.onNodeWithContentDescription("确认").performClick()
         rule.runOnIdle { assertEquals(0, confirmedPadding); assertEquals(260, confirmedHeight) }
         rule.onNodeWithContentDescription("重置").performClick()
-        rule.runOnIdle { assertEquals(36, padding.intValue) }
+        // Reset returns to system minimum (36 here) + default 14dp.
+        rule.runOnIdle { assertEquals(50, padding.intValue) }
     }
 }
