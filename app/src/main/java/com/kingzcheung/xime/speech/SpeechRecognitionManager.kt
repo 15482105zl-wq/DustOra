@@ -715,17 +715,12 @@ class SpeechRecognitionManager(
                 var callbacks = SegmentCallbacks(emptyList(), language).also { it.bind() }
                 var activeLanguage = language
                 attempted = true
-                // 冷加载给足时间：以前和收尾共用 8 秒看门狗，空闲释放后第一次加载慢就被打断，整句作废。
-                backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs, ENGINE_START_BUDGET_MS)
+                backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs)
                 backendOperationStartedAt = System.nanoTime()
                 // The later failure line replaces the backend's toast/notice, so it must carry the backend's reason.
                 if (!currentBackend.start(language)) throw SpeechStartFailure(callbacks.reportedError ?: SpeechStartProblems.UNKNOWN)
                 backendOperationStartedAt = 0L
                 backendReady = true
-                // 模型加载完才报「正在听」：之前面板显示正在准备，录下的音在队列里排着没丢。
-                if (drainBytes < 0 && !stopRequested && !cancelRequested) mainHandler.post {
-                    if (!released && !stopRequested && recordingThread === this) setState(RecognitionState.LISTENING)
-                }
                 FileLogger.i(TAG, "ASR backend ready session=$session elapsedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt)}")
                 while (!cancelRequested && !released) {
                     val chunk = audioQueue.poll(50, TimeUnit.MILLISECONDS)
@@ -811,8 +806,9 @@ class SpeechRecognitionManager(
                 deliveryThread = Thread(::deliverAudio, "AsrAudioDelivery").also { it.start() }
                 deliveryStarted = true
                 val draining = drainBytes >= 0
-                // 不在这里报 LISTENING：麦克风开了不等于模型好了。引擎就绪由送音线程报，
-                // 之前状态停在 PROCESSING，面板显示「正在准备…」，录音照常排队。
+                if (!draining) mainHandler.post {
+                    if (!released && !stopRequested && recordingThread === this) setState(RecognitionState.LISTENING)
+                }
                 var drained = 0L
 
                 val buffer = ShortArray((SAMPLE_RATE * BUFFER_SIZE_SECONDS).toInt())

@@ -145,6 +145,7 @@ class SettingsEffectGateTest {
             "contributor" to "词库贡献文件里的匿名编号，只在贡献页生成和用",
             "stt_other_audio_before_off" to "语音页「屏蔽外放音」关掉前记住的模式，只在设置页重新打开时读来恢复，键盘读的是 stt_other_audio 本身",
             "speaker_filter_pending_enable" to "语音页过滤旁人声音下载待打开标记：只在语音页下载完成回页时读来自动打开，键盘读的是过滤开关本身",
+            "speaker_filter_pending_enable_at" to "待打开标记的写入时刻：只在语音页判 7 天过期时读，键盘不读",
             "quick_actions_one_handed_inserted" to "豆包迁移时写的旧标志位，单手恢复已改用 quick_actions_one_handed_restored_1212；旧的只写不读，留着给降级版认",
         )
 
