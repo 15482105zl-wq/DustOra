@@ -133,8 +133,10 @@ class ToolbarCustomizeRemoveTest {
         // Last, middle, first all removable by tapping the icon.
         rule.onNodeWithTag("quick-action-top:phrases", useUnmergedTree = true)
             .performTouchInput { click() }
+        rule.waitForIdle()
         rule.onNodeWithTag("quick-action-top:edit", useUnmergedTree = true)
             .performTouchInput { click() }
+        rule.waitForIdle()
         rule.onNodeWithTag("quick-action-top:float", useUnmergedTree = true)
             .performTouchInput { click() }
         rule.runOnIdle {
@@ -147,21 +149,25 @@ class ToolbarCustomizeRemoveTest {
         listOf("float", "emoji", "clipboard").forEach { id ->
             rule.onNodeWithTag("quick-action-top:$id", useUnmergedTree = true)
                 .performTouchInput { click() }
+            rule.waitForIdle()
         }
         rule.runOnIdle { assertEquals(twelve.drop(3), layout().toolbar) }
         listOf("float", "emoji", "clipboard").forEach { id ->
             rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true)
                 .performTouchInput { click() }
+            rule.waitForIdle()
         }
         rule.runOnIdle { assertEquals(twelve.drop(3) + listOf("float", "emoji", "clipboard"), layout().toolbar) }
     }
 
     @Test fun dragFirstToLastAndLastToFirstAcrossRows() {
         val layout = setTwelve()
+        val origin = rule.onNodeWithTag("quick-actions-top-row", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.topLeft
         val first = rule.onNodeWithTag("quick-action-top:float", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot.center
+            .fetchSemanticsNode().boundsInRoot.center - origin
         val last = rule.onNodeWithTag("quick-action-top:phrases", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot.center
+            .fetchSemanticsNode().boundsInRoot.center - origin
         rule.onNodeWithTag("quick-actions-top-row", useUnmergedTree = true)
             .performTouchInput { swipe(first, last, 600) }
         rule.runOnIdle { assertEquals(twelve.drop(1) + "float", layout().toolbar) }
@@ -169,10 +175,12 @@ class ToolbarCustomizeRemoveTest {
 
     @Test fun dragLastToFirstAcrossRows() {
         val layout = setTwelve()
+        val origin = rule.onNodeWithTag("quick-actions-top-row", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.topLeft
         val first = rule.onNodeWithTag("quick-action-top:float", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot.center
+            .fetchSemanticsNode().boundsInRoot.center - origin
         val last = rule.onNodeWithTag("quick-action-top:phrases", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot.center
+            .fetchSemanticsNode().boundsInRoot.center - origin
         rule.onNodeWithTag("quick-actions-top-row", useUnmergedTree = true)
             .performTouchInput { swipe(last, first, 600) }
         rule.runOnIdle { assertEquals(listOf("phrases") + twelve.dropLast(1), layout().toolbar) }
