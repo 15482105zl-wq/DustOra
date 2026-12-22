@@ -123,14 +123,21 @@ fun ToolbarCustomizeView(
     val circleBg = lerp(keyBgColor, keyTextColor, .08f)
     val cardBg = lerp(backgroundColor, keyTextColor, .06f)
 
+    // Always read the latest layout/saved/hidden: gesture coroutines may hold an
+    // older toggle reference, and sequential taps must not resurrect removed icons.
+    val currentLayout by rememberUpdatedState(layout)
+    val currentSaved by rememberUpdatedState(saved)
+    val currentHidden by rememberUpdatedState(hidden)
     fun save(edited: QuickActionLayout) {
-        onUpdateQuickActions?.invoke(QuickActionLayout.restoreHidden(edited, saved, hidden))
+        onUpdateQuickActions?.invoke(
+            QuickActionLayout.restoreHidden(edited, currentSaved, currentHidden))
     }
     fun toggle(id: String) {
+        val layout = currentLayout
         if (ToolbarBlanks.isBlank(id)) {
             val placed = layout.toolbar.filter { ToolbarBlanks.isBlank(it) }
             if (placed.isNotEmpty()) save(layout.copy(toolbar = layout.toolbar - placed.last()))
-            else ToolbarBlanks.nextFree(saved.toolbar + saved.menu + saved.bottom)?.let { free ->
+            else ToolbarBlanks.nextFree(currentSaved.toolbar + currentSaved.menu + currentSaved.bottom)?.let { free ->
                 save(layout.copy(toolbar = layout.toolbar + free))
             }
             return
@@ -157,7 +164,7 @@ fun ToolbarCustomizeView(
                 isActive = isActive,
                 onRemove = ::toggle,
                 onReorder = { order ->
-                    save(layout.copy(toolbar = reorderVisibleToolbar(layout.toolbar, order)))
+                    save(currentLayout.copy(toolbar = reorderVisibleToolbar(currentLayout.toolbar, order)))
                 },
                 modifier = Modifier.weight(1f),
             )
