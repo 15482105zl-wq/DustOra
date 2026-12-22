@@ -228,7 +228,7 @@ object SetupGuide {
                 }
                 manager.setManualDictation(InputLanguage.CHINESE,
                     com.kingzcheung.xime.speech.VoicePlan.plan(choice, ready,
-                        SettingsPreferences.getVoiceDialect(app)).manual)
+                        SettingsPreferences.getVoiceDialect(app), facts.japanese).manual)
             }
             // 边说边出字有纠错模型时也开整句定稿（与语音页同一口径）；说完/推荐同样开。
             if (plan.answers.voice != VoiceUse.NEVER &&
