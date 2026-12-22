@@ -74,7 +74,7 @@ class FixedKeyboardBottomInsetTest {
         assertEquals(-20, SettingsPreferences.getKeyboardBottomAdjustmentDp(activity))
         // 自动档的老用户：旧键是贴底默认开之前按系统建议调的，不搬过来。
         prefs.edit().putString(SettingsPreferences.KEY_KEYBOARD_BOTTOM_POSITION, "AUTO").commit()
-        assertEquals(0, SettingsPreferences.getKeyboardBottomAdjustmentDp(activity))
+        assertEquals(14, SettingsPreferences.getKeyboardBottomAdjustmentDp(activity))
         // 写过新键之后只认新键。
         prefs.edit().putString(SettingsPreferences.KEY_KEYBOARD_BOTTOM_POSITION, "KEEP_BUTTONS").commit()
         SettingsPreferences.setKeyboardBottomAdjustmentDp(activity, -6)

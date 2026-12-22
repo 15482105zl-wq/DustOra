@@ -38,8 +38,6 @@ class PortableBackupRenderTest {
         rule.setContent { XimeTheme { BackupSettingsContent(onBack = {}) } }
         rule.onNodeWithText("导出备份").performScrollTo().assertIsEnabled()
         rule.onNodeWithText("从备份恢复").assertIsEnabled()
-        rule.onNodeWithText("导出按键").performScrollTo().assertIsDisplayed().assertIsEnabled()
-        rule.onNodeWithText("导入按键").assertIsDisplayed().assertIsEnabled()
         rule.onNodeWithText("管理符号预设").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("导入 JSON").performScrollTo().assertIsDisplayed().assertIsEnabled()
         rule.onNodeWithText("导出 JSON").assertIsDisplayed().assertIsEnabled()
@@ -86,7 +84,7 @@ class PortableBackupRenderTest {
         capture("portable-webdav.png")
     }
 
-    @Test fun backupPageShowsKeySectionAndSymbolEditorUsesPresetLabels() {
+    @Test fun backupPageShowsUnifiedBackupAndSymbolEditorUsesPresetLabels() {
         QwertySwipeSymbols.saveVersion(rule.activity, "测试预设", QwertySwipeSymbols.slotIds.associateWith { "★" })
         val showEditor = androidx.compose.runtime.mutableStateOf(false)
         rule.setContent {
@@ -97,9 +95,7 @@ class PortableBackupRenderTest {
                 }
             }
         }
-        rule.onNodeWithText("自定义按键备份").assertIsDisplayed()
-        rule.onNodeWithText("导出按键").assertIsDisplayed().assertIsEnabled()
-        rule.onNodeWithText("导入按键").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithText("备份（ZIP）").assertIsDisplayed()
         rule.onNodeWithText("管理符号预设").assertIsDisplayed()
         capture("backup-key-section.png")
 

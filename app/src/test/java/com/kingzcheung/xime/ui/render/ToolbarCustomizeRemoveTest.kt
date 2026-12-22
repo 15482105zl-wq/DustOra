@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.keyboard.QuickActionLayout
@@ -59,6 +60,27 @@ class ToolbarCustomizeRemoveTest {
         rule.onNodeWithTag("quick-action-remove:emoji", useUnmergedTree = true).performTouchInput { click() }
         rule.runOnIdle {
             assertEquals(listOf("settings", "translate", "symbol"), layout.toolbar)
+        }
+    }
+
+    @Test fun directHorizontalDragReordersTopRow() {
+        var layout by mutableStateOf(QuickActionLayout(
+            listOf("settings", "translate", "emoji", "symbol"), listOf("settings", "emoji")))
+        rule.setContent {
+            Box(Modifier.fillMaxSize()) {
+                ToolbarCustomizeView(
+                    toolbarButtons = layout.toolbar, menuButtons = layout.menu,
+                    keyTextColor = Color.White, backgroundColor = Color.Black,
+                    accentColor = Color.Cyan, keyBgColor = Color.DarkGray,
+                    onUpdateQuickActions = { layout = it }, onDismiss = {},
+                    modifier = Modifier.width(390.dp).height(600.dp))
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("quick-action-top:translate", useUnmergedTree = true)
+            .performTouchInput { swipeRight(startX = centerX, endX = centerX + 120f, durationMillis = 300) }
+        rule.runOnIdle {
+            assertEquals(listOf("settings", "emoji", "symbol", "translate"), layout.toolbar)
         }
     }
 }

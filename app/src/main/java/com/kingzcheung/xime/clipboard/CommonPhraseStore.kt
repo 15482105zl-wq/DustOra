@@ -17,6 +17,11 @@ class CommonPhraseStore private constructor(context: Context) {
 
     val migratedFromGroups: Boolean get() = prefs.getBoolean(KEY_MIGRATED, false)
 
+    /** Backup restore rewrites prefs file directly; refresh memory copy. */
+    @Synchronized fun reload() {
+        _phrases.value = CommonPhraseOps.sorted(CommonPhraseCodec.decode(prefs.getString(KEY_PHRASES, null)))
+    }
+
     @Synchronized private fun save(next: List<CommonPhrase>): Boolean {
         val sorted = CommonPhraseOps.sorted(next)
         if (sorted == _phrases.value) return true

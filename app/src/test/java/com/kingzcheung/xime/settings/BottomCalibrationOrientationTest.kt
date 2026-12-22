@@ -32,7 +32,7 @@ class BottomCalibrationOrientationTest {
         assertEquals(Configuration.ORIENTATION_PORTRAIT, app.resources.configuration.orientation)
         SettingsPreferences.setKeyboardBottomAdjustmentDp(app, 12)
         orient(true)
-        assertEquals(0, SettingsPreferences.getKeyboardBottomAdjustmentDp(app))
+        assertEquals(14, SettingsPreferences.getKeyboardBottomAdjustmentDp(app))
         SettingsPreferences.setKeyboardBottomAdjustmentDp(app, -8)
         assertEquals(-8, SettingsPreferences.getKeyboardBottomAdjustmentDp(app))
         orient(false)
@@ -59,9 +59,9 @@ class BottomCalibrationOrientationTest {
         orient(false); SettingsPreferences.setKeyboardBottomAdjustmentDp(app, 10)
         orient(true); SettingsPreferences.setKeyboardBottomAdjustmentDp(app, -6)
         SettingsPreferences.resetKeyboardBottomCalibration(app)
-        assertEquals(0, SettingsPreferences.getKeyboardBottomAdjustmentDp(app))
+        assertEquals(14, SettingsPreferences.getKeyboardBottomAdjustmentDp(app))
         orient(false)
-        assertEquals(0, SettingsPreferences.getKeyboardBottomAdjustmentDp(app))
+        assertEquals(14, SettingsPreferences.getKeyboardBottomAdjustmentDp(app))
     }
 
     @Test fun bothOrientationKeysCountAsCalibrationChanges() {

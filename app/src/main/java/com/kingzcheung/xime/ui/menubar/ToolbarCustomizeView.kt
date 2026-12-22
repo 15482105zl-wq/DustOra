@@ -110,7 +110,11 @@ fun ToolbarCustomizeView(
     val hidden = allButtons.map { it.id }.filterNot { it == QuickActionLayout.PINNED || isShown(it) }.toSet()
     val layout = QuickActionLayout(saved.toolbar - hidden, saved.menu - hidden, saved.bottom - hidden)
     // 网格只列当前键盘真有的功能；空位只列一个（点一下加一个空位，再点拿掉最后一个）。
-    val gridItems = allButtons.filter { it.id !in hidden && it !is ToolbarButtonItem.Blank } +
+    // Mode entries (one-handed/floating) pinned to first page next to keyboard adjust:
+    // boss could not find one-handed buried on later pages (2026-12-23).
+    val modeFirst = listOf("float", "one_handed", "floating")
+    val gridItems = allButtons.filter { it.id !in hidden && it !is ToolbarButtonItem.Blank }
+        .sortedBy { modeFirst.indexOf(it.id).let { i -> if (i < 0) modeFirst.size else i } } +
         listOf(ToolbarButtonItem.Blank(ToolbarBlanks.ALL_IDS.first()))
     var alignRight by remember { mutableStateOf(SettingsPreferences.isToolbarAlignRight(context)) }
     val circleBg = lerp(keyBgColor, keyTextColor, .08f)
@@ -215,7 +219,9 @@ private fun AlignOption(label: String, selected: Boolean, accentColor: Color, te
     }
 }
 
-/** 顶部现在的工具栏：圆形按钮右上角「−」小圆标；点按钮或「−」拿下来，长按拖动排序。 */
+/** Top row: tap removes, horizontal drag reorders. Gesture lives on the stationary Row
+ * (not on moving icons) and reads live order, so selecting then dragging works and
+ * slow/slightly-sliding taps on the minus badge still remove (boss 2026-12-23). */
 @Composable
 private fun CustomizeTopRow(
     ids: List<String>,
@@ -227,88 +233,81 @@ private fun CustomizeTopRow(
     onReorder: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var order by remember(ids) { mutableStateOf(ids) }
+    var order by remember { mutableStateOf(ids) }
     var dragging by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
     val currentIds by rememberUpdatedState(ids)
     val currentOnRemove by rememberUpdatedState(onRemove)
     val currentOnReorder by rememberUpdatedState(onReorder)
+    LaunchedEffect(ids) { if (dragging == null) order = ids }
     val pitchPx = with(LocalDensity.current) { 52.dp.toPx() }
-    Row(modifier.horizontalScroll(rememberScrollState(), enabled = dragging == null)
+    val scroll = rememberScrollState()
+    Row(modifier.horizontalScroll(scroll, enabled = false)
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val startIndex = ((down.position.x + scroll.value) / pitchPx).toInt()
+                val id = order.getOrNull(startIndex) ?: return@awaitEachGesture
+                var totalX = 0f
+                var draggingNow = false
+                var up = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) { up = true; break }
+                    totalX = change.position.x - down.position.x
+                    val totalY = change.position.y - down.position.y
+                    if (!draggingNow && kotlin.math.abs(totalX) > viewConfiguration.touchSlop &&
+                        kotlin.math.abs(totalX) >= kotlin.math.abs(totalY)) {
+                        draggingNow = true; dragging = id
+                    }
+                    if (draggingNow) {
+                        change.consume()
+                        val from = order.indexOf(id)
+                        val to = (startIndex + (totalX / pitchPx).roundToInt())
+                            .coerceIn(0, order.lastIndex)
+                        if (from >= 0 && to != from) {
+                            order = order.toMutableList().apply { add(to, removeAt(from)) }
+                        }
+                        dragOffset = totalX - (order.indexOf(id) - startIndex) * pitchPx
+                        // Edge auto-scroll so icons beyond the visible row can be reached.
+                        if (change.position.x > size.width - pitchPx) scroll.dispatchRawDelta(pitchPx / 4)
+                        else if (change.position.x < pitchPx && scroll.value > 0) scroll.dispatchRawDelta(-pitchPx / 4)
+                    }
+                }
+                if (draggingNow) {
+                    if (order != currentIds) currentOnReorder(order)
+                } else if (up) {
+                    currentOnRemove(id)
+                }
+                dragging = null; dragOffset = 0f
+            }
+        }
         .testTag("quick-actions-top-row"), verticalAlignment = Alignment.CenterVertically) {
         order.forEach { id ->
             val item = itemById[id] ?: return@forEach
             androidx.compose.runtime.key(id) {
-                var appeared by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { appeared = true }
-                AnimatedVisibility(visible = appeared, enter = fadeIn() + scaleIn(initialScale = .6f)) {
-                    Box(Modifier.size(52.dp)
-                        .zIndex(if (dragging == id) 1f else 0f)
-                        .offset { IntOffset(if (dragging == id) dragOffset.roundToInt() else 0, 0) }
-                        // 点一下拿下来、长按拖动排序，同一个手势自己判：原来长按拖动在外层、
-                        // 点击在内层小圆标上，减号点下去没反应（boss 2026-12-22 真机）。
-                        .pointerInput(id) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                var tapped = false
-                                val finished = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) { tapped = true; break }
-                                        if ((change.position - down.position).getDistance() >
-                                            viewConfiguration.touchSlop) break
-                                    }
-                                    true
-                                }
-                                val longPressed = finished == null
-                                if (tapped) {
-                                    currentOnRemove(id)
-                                    return@awaitEachGesture
-                                }
-                                if (!longPressed) return@awaitEachGesture
-                                dragging = id; dragOffset = 0f
-                                val completed = drag(down.id) { change ->
-                                    change.consume()
-                                    dragOffset += change.positionChange().x
-                                    val from = order.indexOf(id)
-                                    val to = (from + (dragOffset / pitchPx).roundToInt())
-                                        .coerceIn(0, order.lastIndex)
-                                    if (from >= 0 && to != from) {
-                                        order = order.toMutableList().apply { add(to, removeAt(from)) }
-                                        dragOffset -= (to - from) * pitchPx
-                                    }
-                                }
-                                if (completed) {
-                                    if (order != currentIds) currentOnReorder(order)
-                                } else {
-                                    order = currentIds
-                                }
-                                dragging = null; dragOffset = 0f
-                            }
-                        }
-                        .semantics {
-                            contentDescription = "从工具栏移除${item.label}"
-                            onClick { currentOnRemove(id); true }
-                        }
-                        .testTag("quick-action-top:$id"),
+                Box(Modifier.size(52.dp)
+                    .zIndex(if (dragging == id) 1f else 0f)
+                    .offset { IntOffset(if (dragging == id) dragOffset.roundToInt() else 0, 0) }
+                    .semantics {
+                        contentDescription = "从工具栏移除${item.label}"
+                        onClick { currentOnRemove(id); true }
+                    }
+                    .testTag("quick-action-top:$id"),
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(circleBg),
                         contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(circleBg),
+                        ToolbarButtonIcon(item, tint = keyTextColor.copy(alpha = .85f),
+                            modifier = Modifier.size(22.dp), active = isActive(id))
+                    }
+                    Box(Modifier.align(Alignment.TopEnd).size(36.dp)
+                        .testTag("quick-action-remove:$id"),
+                        contentAlignment = Alignment.TopEnd) {
+                        Box(Modifier.size(22.dp).clip(CircleShape)
+                            .background(lerp(circleBg, keyTextColor, .35f)),
                             contentAlignment = Alignment.Center) {
-                            ToolbarButtonIcon(item, tint = keyTextColor.copy(alpha = .85f),
-                                modifier = Modifier.size(22.dp), active = isActive(id))
-                        }
-                        // 减号小圆标只有 22dp，手指点偏一点就落在两个图标之间的死区里没反应
-                        // （boss 2026-12-22 真机：减号点不动）。命中区放大到 36dp，样子不变：
-                        // 小圆标仍贴右上角，命中区向左下多盖一圈（盖住的也是这个图标，点哪都是拿下来）。
-                        Box(Modifier.align(Alignment.TopEnd).size(36.dp)
-                            .testTag("quick-action-remove:$id"),
-                            contentAlignment = Alignment.TopEnd) {
-                            Box(Modifier.size(22.dp).clip(CircleShape)
-                                .background(lerp(circleBg, keyTextColor, .35f)),
-                                contentAlignment = Alignment.Center) {
-                                Text("−", color = keyTextColor, fontSize = 13.sp, lineHeight = 13.sp, textAlign = TextAlign.Center)
-                            }
+                            Text("−", color = keyTextColor, fontSize = 13.sp, lineHeight = 13.sp, textAlign = TextAlign.Center)
                         }
                     }
                 }

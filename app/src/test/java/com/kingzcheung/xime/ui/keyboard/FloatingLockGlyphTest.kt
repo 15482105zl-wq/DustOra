@@ -13,7 +13,7 @@ class FloatingLockGlyphTest {
 
     @Test fun phoneFooterKeepsTheLockInsideTheBarWithMargins() {
         val band = floatingFooterHeightDp(400).toFloat()
-        assertEquals(16f, band, 0f)
+        assertEquals(28f, band, 0f)
         assertTrue("top ${top(band)}", top(band) <= band - FLOATING_LOCK_GLYPH_MARGIN_DP + 0.001f)
         val (scale, centre) = floatingLockGlyphPlacement(band)
         assertTrue("bottom", centre - FLOATING_LOCK_GLYPH_DP * scale / 2f >= FLOATING_LOCK_GLYPH_MARGIN_DP - 0.001f)

@@ -48,7 +48,7 @@ object BackupManager {
     internal const val PREFS_NAME_SETTINGS = "kime_settings"
 
     /** 除 kime_settings 外随备份保存的设置文件（字幕显示、手写公式模式、模型下载源）。 */
-    internal val SETTINGS_PREFS = listOf("caption_mode", "handwriting", "model_download_source")
+    internal val SETTINGS_PREFS = listOf("caption_mode", "handwriting", "model_download_source", "common_phrases")
 
     /**
      * 只带其中几个键的设置文件：clipboard_board 里还存着固定条目（pins），备份只带卡片文字大小、平铺/列表和图片占用上限。
@@ -400,7 +400,7 @@ object BackupManager {
 
     internal fun unrecognizedBackupMessage(bytes: ByteArray, downloaded: Boolean = false): String = when (detectJsonBackupKind(bytes)) {
         KeySettingsBackup.FORMAT ->
-            "所选文件是「自定义按键备份」（.cyime-keys.json），请使用下方「自定义按键备份 → 导入按键」恢复"
+            "所选文件是旧的「自定义按键备份」（.cyime-keys.json），请在「从备份恢复」里选它恢复"
         PORTABLE_JSON_KIND ->
             "所选文件是「跨端备份（JSON）」，请使用下方「跨端备份（JSON） → 导入 JSON」恢复"
         else -> if (downloaded) "此文件不是有效的 DustOra 备份" else "所选文件不是 DustOra 备份"
@@ -453,6 +453,7 @@ object BackupManager {
         // 自定义双拼只备份键位表，方案文件按它重新生成。
         DoublePinyinSchemes.install(context, SchemaManager.getRimeDir(context))
         KeysConfigHelper.loadConfig(context)
+        com.kingzcheung.xime.clipboard.CommonPhraseStore.getInstance(context).reload()
     }
 
     /** 剪贴板记录、打字统计合并进来，已有的不重复；这一步失败不算恢复失败。只在恢复成功后做（合并的记录退不回去）。 */

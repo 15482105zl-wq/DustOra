@@ -1890,7 +1890,7 @@ object SettingsPreferences {
             .putBoolean(KEY_EDGE_TO_EDGE_KEYBOARD, position != KeyboardBottomPosition.KEEP_BUTTONS).apply()
     }
 
-    private const val DEFAULT_KEYBOARD_BOTTOM_PADDING_DP = 0
+    private const val DEFAULT_KEYBOARD_BOTTOM_PADDING_DP = 14
 
     /**
      * 底部留白、调低按横竖屏分开记（#329：1.15.69 撤回 1.15.68 的贴底算法时连分开记也一起撤了，调竖屏横屏也跟着变）。

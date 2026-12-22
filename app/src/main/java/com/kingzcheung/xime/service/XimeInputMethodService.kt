@@ -222,6 +222,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         internal const val SAFE_TEXT_LIMIT = 262144
         /** 剪贴板长按「翻译」交给的插件（AI 改写，它有「翻译」动作 `mode:translate`）。 */
         internal const val CLIPBOARD_TRANSLATE_PLUGIN_ID = "com.kingzcheung.xime.plugin.ai_rewrite"
+        /** Built-in toolbar buttons already cover these plugins; old manifests declaring buttons would duplicate. */
+        private val HOST_COVERED_PLUGIN_IDS = setOf("com.kingzcheung.xime.plugin.translate", "com.kingzcheung.xime.plugin.caption", "com.cyletix.cyime.plugin.transcribe")
 
     }
 
@@ -2680,6 +2682,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         serviceScope.launch(Dispatchers.IO) {
             val buttons = ExtensionManager.getAllInstalledPlugins()
                 .filter { SettingsPreferences.isPluginEnabled(this@XimeInputMethodService, it.id) }
+                .filterNot { it.id in HOST_COVERED_PLUGIN_IDS }
                 .flatMap { info ->
                     info.toolbarButtons.map { btn ->
                         ToolbarButtonItem.Plugin(
@@ -4811,6 +4814,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 调节界面里切模式时优先用这次调过还没确认的值（resizeOpacityDrafts），调节框的滑条跟着 initialOpacity 换。
      */
     internal fun restoreKeyboardDisplayMode(enabled: Boolean, navBarDp: Int = 0, persist: Boolean = true) {
+        // One-handed -> floating: reset fixed geometry to normal first, so docking
+        // floating lands on normal keyboard, not back in one-handed (boss 2026-12-23).
+        if (enabled && !uiState.value.isFloatingMode) {
+            oneHandedCardWidthDp(uiState.value)?.let { w ->
+                val land = resources.configuration.screenWidthDp > resources.configuration.screenHeightDp
+                SettingsPreferences.setLastOneHandedWidthDp(this, land, w)
+                SettingsPreferences.takeOneHandedReturn(this, land)
+                SettingsPreferences.setFixedHorizontalGeometry(this, 0, 0, land)
+                uiState.value = uiState.value.copy(fixedWidthDp = 0, fixedOffsetX = 0)
+            }
+        }
         val config = resources.configuration
         val landscape = config.screenWidthDp > config.screenHeightDp
         val before = uiState.value

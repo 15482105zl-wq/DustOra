@@ -57,6 +57,7 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
     var qwenNumbers by remember { mutableStateOf(emptyMap<SpeechScenario, kotlin.Pair<String, String>>()) }
     // 「高级：自己选模型组合」展开状态（按语言）；没手动指定过默认收起。
     var advancedOpen by remember { mutableStateOf(emptyMap<String, Boolean>()) }
+    var transcribeOpen by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ModelManager.loadFromRemote(context) } }
     LaunchedEffect(models, downloads) {
         ready = withContext(Dispatchers.IO) {
@@ -231,8 +232,22 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                     onNavigateToRoute(SettingsRoutes.modelMarketDetail(SpeechModelCatalog.QWEN3_ASR_06B))
                 }
             }
-            // 千问再听一遍：录音转文字、实时字幕各自可以指定用或不用；自动 = 按实测（这种语言千问更准、手机算得过来才用）。
-            QWEN_ROWS.forEach { group ->
+            // 千问再听一遍收起折叠，和中文/英文语音的高级区一样点开展开；手动指定过的自动展开。
+            val transcribeAdvanced = transcribeOpen ?: qwen.values.any { it != null }
+            Row(Modifier.fillMaxWidth().clickable { transcribeOpen = !transcribeAdvanced }
+                .testTag("speech-advanced:transcribe")
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("高级：千问再听一遍", style = MaterialTheme.typography.bodyLarge)
+                    Text("录音转文字、实时字幕各自指定用或不用；平时不用点开",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(if (transcribeAdvanced) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = if (transcribeAdvanced) "收起" else "展开")
+            }
+            if (transcribeAdvanced) QWEN_ROWS.forEach { group ->
                 val value = qwen[group.scenario]
                 Column(Modifier.fillMaxWidth().then(if (group.scenario == SpeechScenario.FILE) Modifier.settingsSearchAnchor("千问再听一遍") else Modifier)
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp)) {

@@ -126,7 +126,10 @@ enum class ToolbarButton(
 
         fun normalizeIds(ids: List<String>): List<String> =
             ids.filter { it != LEGACY_SUPER_PREDICTION }
-                .map { when (it) { LEGACY_QUICK_PHRASE -> CLIPBOARD.id; in LEGACY_EDITING -> EDIT.id; else -> it } }.distinct()
+                .map { when (it) { LEGACY_QUICK_PHRASE -> CLIPBOARD.id; in LEGACY_EDITING -> EDIT.id;
+                    "com.kingzcheung.xime.plugin.translate:open" -> TRANSLATE.id;
+                    "com.kingzcheung.xime.plugin.caption:open" -> CAPTION.id;
+                    "com.cyletix.cyime.plugin.transcribe:open" -> TRANSCRIBE.id; else -> it } }.distinct()
 
         fun fromId(id: String): ToolbarButton? =
             entries.find { it.id == id }

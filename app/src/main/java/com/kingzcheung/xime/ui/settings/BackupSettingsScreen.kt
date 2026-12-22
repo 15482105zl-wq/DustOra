@@ -64,7 +64,7 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
+fun BackupSettingsContent(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 和其他开关一样记住选择（以前只存在页面状态里，退出再进来就变回关）。
@@ -79,36 +79,6 @@ fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
     var keyMessage by remember { mutableStateOf<String?>(null) }
     var pendingPortable by remember { mutableStateOf<PortableBackup.Plan?>(null) }
     var portableMessage by remember { mutableStateOf<String?>(null) }
-
-    val keyExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        busyOp = "exportKeys"
-        keyMessage = null
-        scope.launch {
-            keyMessage = runCatching { withContext(Dispatchers.IO) { KeySettingsBackup.exportTo(context, uri) } }
-                .fold(
-                    onSuccess = { it },
-                    onFailure = { "导出失败：${it.message ?: "请检查所选位置后重试"}" },
-                )
-            busyOp = null
-        }
-    }
-
-    val keyImport = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        busyOp = "readKeys"
-        keyMessage = null
-        scope.launch {
-            runCatching { withContext(Dispatchers.IO) { KeySettingsBackup.readFrom(context, uri) } }
-                .onSuccess { pendingKeyImport = it }
-                .onFailure { keyMessage = "无法导入：${it.message ?: "请检查文件后重试"}" }
-            busyOp = null
-        }
-    }
 
     pendingKeyImport?.let { plan ->
         AlertDialog(
@@ -303,7 +273,7 @@ fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
                         onCheckedChange = { includeClipboardHistory = it; BackupChoices.setIncludeClipboardHistory(context, it) }
                     )
                     Text(
-                        text = "手机 ZIP 备份总会包含设置、主题、布局、打字统计和固定的剪贴板记录。不含插件、模型、图片和密码。常说的词、语音纠错规则属于设置，关闭“包含词库和学习记录”也会一起导出。",
+                        text = "一个备份总会包含设置、按键、主题、布局、常用语、打字统计和固定的剪贴板记录。不含插件、模型、图片和密码。常说的词、语音纠错规则属于设置，关闭“包含词库和学习记录”也会一起导出。旧的按键单独备份仍可在「从备份恢复」里选入。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
@@ -312,7 +282,7 @@ fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
             )
 
             SettingsSection(
-                title = "手机备份（ZIP）",
+                title = "备份（ZIP）",
                 content = {
                     Column(
                         modifier = Modifier
@@ -353,7 +323,7 @@ fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
                             }
                         }
                         Text(
-                            text = "备份只存到你选的位置；要传到网盘，用下面的 WebDAV。",
+                            text = "一个备份包含设置、按键、常用语和固定的剪贴板记录；词库与剪贴板历史按上面开关。传到网盘走上一页「网盘同步」。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -369,57 +339,8 @@ fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
             )
 
             SettingsSection(
-                title = "自定义按键备份",
+                title = "符号预设",
                 content = {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            "单独保存上下角标符号、滑动动作、固定符号栏和符号预设，不影响词库、主题及其他设置。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Button(
-                                onClick = {
-                                    val date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                                    keyExport.launch("DustOra-按键配置-$date${KeySettingsBackup.FILE_SUFFIX}")
-                                },
-                                modifier = Modifier.weight(1f).testTag("backup-keys-export"),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                enabled = !busy,
-                            ) {
-                                BusyIcon(busyOp == "exportKeys") {
-                                    Icon(Icons.TwoTone.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                }
-                                Text("导出按键", modifier = Modifier.padding(start = 6.dp))
-                            }
-                            OutlinedButton(
-                                onClick = { keyImport.launch(arrayOf("*/*")) },
-                                modifier = Modifier.weight(1f).testTag("backup-keys-import"),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                enabled = !busy,
-                            ) {
-                                BusyIcon(busyOp == "readKeys" || busyOp == "importKeys") {
-                                    Icon(Icons.TwoTone.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                }
-                                Text("导入按键", modifier = Modifier.padding(start = 6.dp))
-                            }
-                        }
-                        keyMessage?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("backup-keys-message"),
-                            )
-                        }
-                    }
-                    HorizontalDivider()
                     KeyEditorJumpRow(
                         title = "管理符号预设",
                         detail = "在「$KEY_EDITOR_TITLE」查看、保存和载入符号预设",
@@ -453,20 +374,6 @@ fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
                 }
             )
 
-            SettingsSection(
-                title = "云端",
-                content = {
-                    val configured = remember { com.kingzcheung.xime.webdav.WebDav.isConfigured(context) }
-                    SettingsItem(
-                        icon = Icons.TwoTone.Sync,
-                        title = "WebDAV 云端备份",
-                        subtitle = "填一次服务器，备份传到网盘，剪贴板同步也能用",
-                        onClick = onOpenWebDav,
-                        showArrow = true,
-                        status = if (configured) "已设置" else "未设置",
-                    )
-                }
-            )
         }
     }
 }

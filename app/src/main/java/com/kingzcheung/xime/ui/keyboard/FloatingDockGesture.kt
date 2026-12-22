@@ -43,7 +43,7 @@ internal fun floatingDockOnRelease(previewProgress: Float, onBottomEdge: Boolean
     hasDestination && onBottomEdge && previewProgress >= 1f
 internal const val FLOATING_DRAG_BAR_HEIGHT_DP = 28
 internal fun floatingFooterHeightDp(shortSideDp: Int): Int =
-    if (shortSideDp in 1 until 600) 16 else FLOATING_DRAG_BAR_HEIGHT_DP
+    FLOATING_DRAG_BAR_HEIGHT_DP
 
 internal val android.content.res.Configuration.floatingFooterHeightDp: Int
     get() = floatingFooterHeightDp(minOf(screenWidthDp, screenHeightDp))
