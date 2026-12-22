@@ -258,74 +258,9 @@ private fun CustomizeTopRow(
             else ((display.size + 2) / 3).coerceAtLeast(1)
         val pitchPx = if (cols == colsAtBase) basePitch else widthPx / cols
         val cellDp = with(density) { pitchPx.toDp() }
-        FlowRow(
-            Modifier.fillMaxWidth()
-                .pointerInput(cols, pitchPx) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val startCol = (down.position.x / pitchPx).toInt()
-                        val startRow = (down.position.y / pitchPx).toInt()
-                        val startIndex = startRow * cols + startCol
-                        val id = currentIds.getOrNull(startIndex)
-                        if (id == null || startCol >= cols) return@awaitEachGesture
-                        var draggingNow = false
-                        var cancelled = false
-                        var up = false
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) { up = true; break }
-                                val totalX = change.position.x - down.position.x
-                                val totalY = change.position.y - down.position.y
-                                if (!draggingNow) {
-                                    val slop = viewConfiguration.touchSlop
-                                    if (kotlin.math.abs(totalY) > slop &&
-                                        kotlin.math.abs(totalY) > kotlin.math.abs(totalX)) {
-                                        // Vertical swipe: cancel, do not remove, do not consume
-                                        // (outer clipboardPanelExpandGesture keeps working).
-                                        cancelled = true; break
-                                    }
-                                    if (kotlin.math.abs(totalX) > slop) {
-                                        draggingNow = true; dragging = id
-                                        preview = currentIds
-                                    }
-                                }
-                                if (draggingNow) {
-                                    change.consume()
-                                    val order = preview ?: currentIds
-                                    val fingerCol = ((down.position.x + totalX) / pitchPx).toInt()
-                                        .coerceIn(0, cols - 1)
-                                    val fingerRow = ((down.position.y + totalY) / pitchPx).toInt()
-                                        .coerceAtLeast(0)
-                                    val to = (fingerRow * cols + fingerCol)
-                                        .coerceIn(0, order.lastIndex)
-                                    val from = order.indexOf(id)
-                                    if (from >= 0 && to != from) {
-                                        preview = order.toMutableList().apply { add(to, removeAt(from)) }
-                                    }
-                                    val now = (preview ?: order).indexOf(id)
-                                    dragOffset = Offset(
-                                        totalX - (now % cols - startIndex % cols) * pitchPx,
-                                        totalY - (now / cols - startIndex / cols) * pitchPx,
-                                    )
-                                }
-                            }
-                            if (draggingNow) {
-                                val order = preview
-                                if (order != null && order != currentIds) currentOnReorder(order)
-                                else preview = null
-                            } else if (up && !cancelled) {
-                                currentOnRemove(id)
-                            }
-                        } finally {
-                            dragging = null; dragOffset = Offset.Zero
-                            if (!draggingNow) preview = null
-                        }
-                    }
-                },
-            maxItemsInEachRow = cols,
-        ) {
+        val currentCols by rememberUpdatedState(cols)
+        val currentPitch by rememberUpdatedState(pitchPx)
+        FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = cols) {
             display.forEach { id ->
                 val item = itemById[id] ?: return@forEach
                 androidx.compose.runtime.key(id) {
@@ -334,6 +269,66 @@ private fun CustomizeTopRow(
                         .offset { IntOffset(
                             if (dragging == id) dragOffset.x.roundToInt() else 0,
                             if (dragging == id) dragOffset.y.roundToInt() else 0) }
+                        .pointerInput(id) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val startIndex = currentIds.indexOf(id)
+                                if (startIndex < 0) return@awaitEachGesture
+                                val colsNow = currentCols
+                                val pitchNow = currentPitch
+                                var draggingNow = false
+                                var cancelled = false
+                                var up = false
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) { up = true; break }
+                                        val totalX = change.position.x - down.position.x
+                                        val totalY = change.position.y - down.position.y
+                                        if (!draggingNow) {
+                                            val slop = viewConfiguration.touchSlop
+                                            if (kotlin.math.abs(totalY) > slop &&
+                                                kotlin.math.abs(totalY) > kotlin.math.abs(totalX)) {
+                                                cancelled = true; break
+                                            }
+                                            if (kotlin.math.abs(totalX) > slop) {
+                                                draggingNow = true; dragging = id
+                                                preview = currentIds
+                                            }
+                                        }
+                                        if (draggingNow) {
+                                            change.consume()
+                                            val order = preview ?: currentIds
+                                            val to = (startIndex +
+                                                (totalX / pitchNow).roundToInt() +
+                                                (totalY / pitchNow).roundToInt() * colsNow)
+                                                .coerceIn(0, order.lastIndex)
+                                            val from = order.indexOf(id)
+                                            if (from >= 0 && to != from) {
+                                                preview = order.toMutableList()
+                                                    .apply { add(to, removeAt(from)) }
+                                            }
+                                            val now = (preview ?: order).indexOf(id)
+                                            dragOffset = Offset(
+                                                totalX - (now % colsNow - startIndex % colsNow) * pitchNow,
+                                                totalY - (now / colsNow - startIndex / colsNow) * pitchNow,
+                                            )
+                                        }
+                                    }
+                                    if (draggingNow) {
+                                        val order = preview
+                                        if (order != null && order != currentIds) currentOnReorder(order)
+                                        else preview = null
+                                    } else if (up && !cancelled) {
+                                        currentOnRemove(id)
+                                    }
+                                } finally {
+                                    dragging = null; dragOffset = Offset.Zero
+                                    if (!draggingNow) preview = null
+                                }
+                            }
+                        }
                         .semantics {
                             contentDescription = "从工具栏移除${item.label}"
                             onClick { currentOnRemove(id); true }
