@@ -51,6 +51,10 @@ class ToolbarCustomizeRemoveTest {
                 )
             }
         }
+        // 等入场动画结束再点，免得缩放中点偏（CI 偶发）。
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
         // 减号命中区至少 36dp，手指点偏不落死区。
         val badge = rule.onNodeWithTag("quick-action-remove:emoji", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
