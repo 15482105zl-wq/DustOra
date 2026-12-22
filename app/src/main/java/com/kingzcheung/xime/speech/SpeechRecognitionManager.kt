@@ -621,7 +621,11 @@ class SpeechRecognitionManager(
             Thread({
                 while (!backendFinished.await(250, TimeUnit.MILLISECONDS)) {
                     val started = backendOperationStartedAt
-                    if (started != 0L && System.nanoTime() - started >= TimeUnit.MILLISECONDS.toNanos(backendOperationBudgetMs)) {
+                    // start 预算放宽到冷启动上限只为正常松手不丢句；已经取消（队列溢出/用户取消）
+                    // 且模型还没起来时仍按 8 秒打断，别让下一次录音干等 30 秒。
+                    val budgetMs = if (cancelRequested && !backendReady)
+                        minOf(backendOperationBudgetMs, JOIN_TIMEOUT_MS) else backendOperationBudgetMs
+                    if (started != 0L && System.nanoTime() - started >= TimeUnit.MILLISECONDS.toNanos(budgetMs)) {
                         // Interrupt the actual model/IPC owner, never advertise it as free early.
                         deliveryThread?.interrupt()
                         break
