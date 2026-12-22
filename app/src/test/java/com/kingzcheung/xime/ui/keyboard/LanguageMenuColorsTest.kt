@@ -32,19 +32,18 @@ class LanguageMenuColorsTest {
         }
     }
 
-    @Test fun `glass menu over live blur is translucent yet readable over white and black pages`() {
+    @Test fun `glass menu over live blur follows user opacity no auto deepen`() {
+        // boss 2026-12-22：手动调设多少用多少，菜单也不自动加深；文字本身不淡化。
         for (p in palettes) for (glass in glassConfigs) {
             val colors = languageMenuColors(p, Color.White, Color.Black, Color.Blue, glass, blurBehind = true)
-            for (page in listOf(Color.White, Color.Black)) {
-                val seen = colors.surface.compositeOver(page)
-                assertTrue("contrast over $page for $glass", textContrast(colors.text, seen) >= 4.5f)
-            }
             assertEquals("menu text itself is never faded", 1f, colors.text.alpha, 0f)
             assertEquals(1f, colors.secondary.alpha, 0f)
         }
-        // 默认玻璃参数下确实透出后面（不是悄悄变回不透明）。
         val dark = languageMenuColors(palettes[0], Color.White, Color.Black, Color.Blue, glassConfigs[0], true)
         assertTrue(dark.surface.alpha < 1f)
+        // 用户设全透就全透，不偷偷抬。
+        val clear = languageMenuColors(palettes[0], Color.White, Color.Black, Color.Blue, glassConfigs[1], true)
+        assertEquals(0f, clear.surface.alpha, 0.01f)
     }
 
     @Test fun `menu keeps the theme surface instead of falling back to the material surface`() {
