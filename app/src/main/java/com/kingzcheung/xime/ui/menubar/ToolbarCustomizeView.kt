@@ -9,7 +9,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.PointerEventTimeoutCancellationException
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.withTimeout
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,10 +48,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -224,6 +230,9 @@ private fun CustomizeTopRow(
     var order by remember(ids) { mutableStateOf(ids) }
     var dragging by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
+    val currentIds by rememberUpdatedState(ids)
+    val currentOnRemove by rememberUpdatedState(onRemove)
+    val currentOnReorder by rememberUpdatedState(onReorder)
     val pitchPx = with(LocalDensity.current) { 52.dp.toPx() }
     Row(modifier.horizontalScroll(rememberScrollState(), enabled = dragging == null)
         .testTag("quick-actions-top-row"), verticalAlignment = Alignment.CenterVertically) {
@@ -236,12 +245,35 @@ private fun CustomizeTopRow(
                     Box(Modifier.size(52.dp)
                         .zIndex(if (dragging == id) 1f else 0f)
                         .offset { IntOffset(if (dragging == id) dragOffset.roundToInt() else 0, 0) }
+                        // 点一下拿下来、长按拖动排序，同一个手势自己判：原来长按拖动在外层、
+                        // 点击在内层小圆标上，减号点下去没反应（boss 2026-12-22 真机）。
                         .pointerInput(id) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { dragging = id; dragOffset = 0f },
-                                onDrag = { change, amount ->
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var tapped = false
+                                var longPressed = false
+                                try {
+                                    withTimeout(viewConfiguration.longPressTimeoutMillis) {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!change.pressed) { tapped = true; break }
+                                            if ((change.position - down.position).getDistance() >
+                                                viewConfiguration.touchSlop) break
+                                        }
+                                    }
+                                } catch (_: PointerEventTimeoutCancellationException) {
+                                    longPressed = true
+                                }
+                                if (tapped) {
+                                    currentOnRemove(id)
+                                    return@awaitEachGesture
+                                }
+                                if (!longPressed) return@awaitEachGesture
+                                dragging = id; dragOffset = 0f
+                                val completed = drag(down.id) { change ->
                                     change.consume()
-                                    dragOffset += amount.x
+                                    dragOffset += change.positionChange().x
                                     val from = order.indexOf(id)
                                     val to = (from + (dragOffset / pitchPx).roundToInt())
                                         .coerceIn(0, order.lastIndex)
@@ -249,19 +281,22 @@ private fun CustomizeTopRow(
                                         order = order.toMutableList().apply { add(to, removeAt(from)) }
                                         dragOffset -= (to - from) * pitchPx
                                     }
-                                },
-                                onDragEnd = {
-                                    if (order != ids) onReorder(order)
-                                    dragging = null; dragOffset = 0f
-                                },
-                                onDragCancel = { order = ids; dragging = null; dragOffset = 0f },
-                            )
+                                }
+                                if (completed) {
+                                    if (order != currentIds) currentOnReorder(order)
+                                } else {
+                                    order = currentIds
+                                }
+                                dragging = null; dragOffset = 0f
+                            }
+                        }
+                        .semantics {
+                            contentDescription = "从工具栏移除${item.label}"
+                            onClick { currentOnRemove(id); true }
                         }
                         .testTag("quick-action-top:$id"),
                         contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(circleBg)
-                            .clickable { onRemove(id) }
-                            .semantics { contentDescription = "从工具栏移除${item.label}" },
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(circleBg),
                             contentAlignment = Alignment.Center) {
                             ToolbarButtonIcon(item, tint = keyTextColor.copy(alpha = .85f),
                                 modifier = Modifier.size(22.dp), active = isActive(id))
@@ -270,9 +305,7 @@ private fun CustomizeTopRow(
                         // （boss 2026-12-22 真机：减号点不动）。命中区放大到 36dp，样子不变：
                         // 小圆标仍贴右上角，命中区向左下多盖一圈（盖住的也是这个图标，点哪都是拿下来）。
                         Box(Modifier.align(Alignment.TopEnd).size(36.dp)
-                            .clickable { onRemove(id) }
-                            .testTag("quick-action-remove:$id")
-                            .semantics { contentDescription = "从工具栏移除${item.label}" },
+                            .testTag("quick-action-remove:$id"),
                             contentAlignment = Alignment.TopEnd) {
                             Box(Modifier.size(22.dp).clip(CircleShape)
                                 .background(lerp(circleBg, keyTextColor, .35f)),

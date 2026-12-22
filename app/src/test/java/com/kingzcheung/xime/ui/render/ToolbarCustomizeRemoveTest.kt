@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -56,7 +55,7 @@ class ToolbarCustomizeRemoveTest {
         val badge = rule.onNodeWithTag("quick-action-remove:emoji", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         assertTrue("minus hit area too small: $badge", badge.width >= 36f && badge.height >= 36f)
-        rule.onNodeWithTag("quick-action-remove:emoji", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("quick-action-remove:emoji", useUnmergedTree = true).performTouchInput { click() }
         rule.runOnIdle {
             assertEquals(listOf("settings", "translate", "symbol"), layout.toolbar)
         }
