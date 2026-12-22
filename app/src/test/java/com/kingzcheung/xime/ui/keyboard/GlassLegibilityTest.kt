@@ -8,7 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 玻璃材质在白底、黑底宿主上，任意透明度设置下键面文字都要清楚。 */
+/** 手动调的玻璃设多少用多少（boss 2026-12-22）：不自动加深，不合适再调或重置。 */
 class GlassLegibilityTest {
     private data class Palette(val surface: Color, val keys: List<Pair<Color, Color>>)
 
@@ -31,21 +31,17 @@ class GlassLegibilityTest {
         p.keys.minOf { (key, text) -> contrast(text, frostedKeyColor(key, text, config).compositeOver(panel)) }
     }
 
-    @Test fun everyOpacityPairStaysReadableOverWhiteAndBlack() {
+    @Test fun userOpacityIsKeptExactlyNoAutoDeepen() {
         val levels = listOf(0f, 0.2f, 0.35f, 0.5f, 0.8f, 1f)
         for (p in palettes) for (bg in levels) for (key in levels) {
             val user = FrostedGlassConfig(enabled = true, backgroundOpacity = bg, keyOpacity = key)
-            val shown = user.legibleOver(p.surface, p.keys)
-            assertTrue("$p bg=$bg key=$key → ${worst(p, shown)}", worst(p, shown) >= GLASS_LABEL_CONTRAST)
-            // 只会更不透明，不会反向改动用户设置。
-            assertTrue(shown.backgroundOpacity >= bg - 0.0001f && shown.keyOpacity >= key - 0.0001f)
+            assertEquals(user, user.legibleOver(p.surface, p.keys))
         }
     }
 
     @Test fun readableSettingsAreKeptExactly() {
         val dark = FrostedGlassConfig.defaults(isDark = true, enabled = true)
         val p = palettes.first()
-        assertTrue(worst(p, dark) >= GLASS_LABEL_CONTRAST)
         assertEquals(dark, dark.legibleOver(p.surface, p.keys))
         val off = FrostedGlassConfig(enabled = false, backgroundOpacity = 0f, keyOpacity = 0f)
         assertEquals(off, off.legibleOver(p.surface, p.keys))

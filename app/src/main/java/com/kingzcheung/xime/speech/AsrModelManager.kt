@@ -399,6 +399,17 @@ class AsrModelManager(private val context: Context) {
     }
 
     /** 整句定稿用哪个模型：调度器的最后一步是 X-ASR 就用它，否则 SenseVoice。 */
+    /** 状态卡读实际在用的计划：plannedMode + plannedFinalizer + 已下载完整，不用 VoicePlan 推算。 */
+    fun actualVoicePlan(): ActualVoicePlan {
+        val finalizer = plannedFinalizer()
+        val ready = listOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE,
+            SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.ZIPFORMER_JA, SpeechModelCatalog.ZIPFORMER_JA_INT8)
+            .filter { runCatching { selection(it).ready }.getOrDefault(false) }.toMutableSet()
+        if (runCatching { isXasrReady() }.getOrDefault(false)) ready += SpeechModelCatalog.XASR
+        return VoicePlan.actual(plannedMode(InputLanguage.CHINESE), finalizer, ready,
+            SettingsPreferences.isSttWholeSentence(context, finalizer))
+    }
+
     fun plannedFinalizer(language: InputLanguage = InputLanguage.CHINESE): String =
         SpeechModelSelection.runtimeFinalizer(
             if (plannedDictation(language)?.finalModel == "xasr") SpeechModelCatalog.XASR

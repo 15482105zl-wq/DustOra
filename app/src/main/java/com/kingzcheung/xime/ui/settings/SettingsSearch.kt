@@ -139,8 +139,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry(title, path, target, keywords, anchor = null)
     listOf(
         // 2.0.9 最简首页与四页
-        SettingsSearchEntry("按键反馈四档", main, SettingsRoutes.Main, "震动 振动 按键震动 按键声音 静音 仅声音 仅震动", anchor = "按键反馈"),
-        SettingsSearchEntry("键盘高度", main, SettingsRoutes.Main, "高度 大小 键盘高度 调节", anchor = null),
+        SettingsSearchEntry("按键反馈", keyboardMore, SettingsRoutes.KeyEffect, "震动 振动 按键震动 按键声音 静音 仅声音 仅震动 按键反馈四档", anchor = "按键反馈"),
+        SettingsSearchEntry("键盘高度", keyboardMore, SettingsRoutes.KeyboardResize, "高度 大小 键盘高度 调节 键盘尺寸与位置", anchor = null),
         page("键盘", main, SettingsRoutes.SimpleKeyboard, "键盘 九键 全键 手写 简繁 模糊音"),
         SettingsSearchEntry("九键、全键、手写", "$main › 键盘", SettingsRoutes.SimpleKeyboard, "九键 全键 26键 手写 键盘类型", anchor = "键盘"),
         SettingsSearchEntry("简繁", "$main › 键盘", SettingsRoutes.SimpleKeyboard, "简体 繁体 简繁 繁體"),
@@ -194,7 +194,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         page("按键技巧", gestures, layoutPage("key_tips"), "技巧 说明 教程 帮助 Shift Ctrl 大写 锁定 快捷键 复制 粘贴 隐藏 功能 拖动 九键 数字键"),
         page("主题与外观", "$main › 皮肤", SettingsRoutes.Theme, "主题 皮肤 颜色 配色 深色 浅色 夜间 玻璃 背景 外观 视觉样式 定制"),
         page("候选词", "$main › 皮肤", candidatePage, "候选 候选栏 字号 候选注释 每页候选数"),
-        page("按键反馈", keyboardMore, SettingsRoutes.KeyEffect, "按键效果 按键音 声音 音效 振动 震动 反馈 发光 动画 炫光"),
         page("输入模式", keyboardMore, SettingsRoutes.InputMode, "输入模式 输入方式 本地模式 基础模式 智能模式 离线 不上传 隐私 不联网 在线功能 密钥"),
         page("词库", keyboardMore, SettingsRoutes.Dictionary, "我的短语 分类词库 删掉的候选 查词 个人词库 用户词 自定义短语 方案词库 词典 词库管理 高级设置"),
         page("联想推荐", keyboardMore, SettingsRoutes.SmartPrediction, "智能联想 联想推荐 输入推荐 中文联想 英文联想 中英文联想 分开 预测 个人学习 下一个词 高级设置"),

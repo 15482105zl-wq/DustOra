@@ -7,9 +7,11 @@ internal typealias VoiceSimpleChoice = com.kingzcheung.xime.speech.VoiceSimpleCh
 
 internal fun voiceSimpleOf(manual: String?) = VoicePlan.choiceOf(manual)
 
-internal fun voiceSimpleManual(choice: VoiceSimpleChoice, ready: Set<String>, dialect: String? = null): String? =
-    VoicePlan.plan(choice, ready, dialect).manual
+internal fun voiceSimpleManual(choice: VoiceSimpleChoice, ready: Set<String>, dialect: String? = null,
+    japanese: Boolean = false): String? =
+    VoicePlan.plan(choice, ready, dialect, japanese).manual
 
-/** 缺哪个必需模型；方言=粤语时三项缺的都是 SenseVoice。 */
-internal fun voiceSimpleMissing(choice: VoiceSimpleChoice, ready: Set<String>, dialect: String? = null): List<String> =
-    VoicePlan.plan(choice, ready, dialect).missing
+/** 缺哪个必需模型；方言=粤语或日语时三项缺的都是 SenseVoice（与引导页同一口径）。 */
+internal fun voiceSimpleMissing(choice: VoiceSimpleChoice, ready: Set<String>, dialect: String? = null,
+    japanese: Boolean = false): List<String> =
+    VoicePlan.plan(choice, ready, dialect, japanese).missing

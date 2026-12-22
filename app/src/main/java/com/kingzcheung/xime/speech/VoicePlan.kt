@@ -6,7 +6,7 @@ package com.kingzcheung.xime.speech
  * 粤语、日语默认 SenseVoice。字幕的保留规则在引导页另加，不在这里改。
  */
 enum class VoiceSimpleChoice(val title: String, val subtitle: String) {
-    RECOMMENDED("推荐", "自动按已下载的模型挑最准的。没下载任何模型时先下 X-ASR（约 136 MB，只能说完再出字）；下载 Paraformer（约 226 MB）才有边说边出字"),
+    RECOMMENDED("推荐", "自动按已下载的模型挑最准的。没下载任何模型时先下 X-ASR（约 136.4 MB，只能说完再出字）；下载 Paraformer（约 226.2 MB）才有边说边出字"),
     STREAMING("边说边出字", "说话时文字立刻出来。需要 Paraformer（约 226 MB）；有 X-ASR 或 SenseVoice 时停顿后纠错带标点"),
     WHOLE("说完再出字", "说完整句才出字，带标点，最准。需要 X-ASR（约 136 MB）或 SenseVoice（约 228 MB）"),
 }
@@ -32,7 +32,62 @@ data class VoiceModelPlan(
     }
 }
 
+/** 实际在用的计划（2.0.31）：读 AsrModelManager.plannedMode/plannedFinalizer 的结果，不推算。 */
+data class ActualVoicePlan(
+    val mode: String?,
+    val models: List<String>,
+    val missing: List<String>,
+    val streaming: Boolean,
+    val finalizer: String?,
+) {
+    val usable: Boolean get() = mode != null && missing.isEmpty()
+    val wayText: String get() = when {
+        !usable -> "还没有可用的语音模型"
+        streaming && finalizer != null -> "边说边出字，停顿后纠错带标点"
+        streaming -> "边说边出字，没有纠错和标点"
+        else -> "说完再出字，带标点"
+    }
+}
+
 object VoicePlan {
+    /** 实际计划：[mode]/[plannedFinalizer] 是运行时真读到的，[ready] 是已下载完整的目录 id。 */
+    fun actual(mode: String?, plannedFinalizer: String, ready: Set<String>,
+        wholeSentence: Boolean): ActualVoicePlan {
+        val p = SpeechModelCatalog.PARAFORMER; val s = SpeechModelCatalog.SENSEVOICE
+        val x = SpeechModelCatalog.XASR; val z = SpeechModelCatalog.ZIPFORMER
+        val models = when (mode) {
+            SpeechModelCatalog.TWO_PASS -> listOf(p, s)
+            SpeechModelCatalog.ZIPFORMER_TWO_PASS -> listOf(z, s)
+            null -> emptyList()
+            else -> listOf(mode)
+        }
+        val streaming = mode in setOf(p, SpeechModelCatalog.TWO_PASS, z, SpeechModelCatalog.ZIPFORMER_TWO_PASS)
+        val finalizer = when {
+            mode == x -> x.takeIf { it in ready }
+            mode == s -> s.takeIf { it in ready }
+            mode == SpeechModelCatalog.TWO_PASS || mode == SpeechModelCatalog.ZIPFORMER_TWO_PASS ->
+                s.takeIf { it in ready }
+            streaming && wholeSentence -> plannedFinalizer.takeIf { it in ready }
+            else -> null
+        }
+        return ActualVoicePlan(mode, models, models.filter { it !in ready }, streaming, finalizer)
+    }
+
+    /** 「推荐」说明按实际已下载写；大小是目录实际数字（Paraformer 226.2 / X-ASR 136.4 / SenseVoice 228.5 MB）。 */
+    fun recommendedSubtitle(ready: Set<String>, dialect: String? = null, japanese: Boolean = false): String {
+        val x = SpeechModelCatalog.XASR; val s = SpeechModelCatalog.SENSEVOICE; val p = SpeechModelCatalog.PARAFORMER
+        return when {
+            senseVoiceDefault(dialect, japanese) ->
+                if (s in ready) "已在用 SenseVoice（说完再出字，带标点）"
+                else "先下 SenseVoice（约 228.5 MB，说完再出字，带标点）"
+            p in ready && (x in ready || s in ready) -> "已在边说边出字，停顿后纠错带标点"
+            x in ready -> "已在用 X-ASR（说完再出字，带标点）；下载 Paraformer（约 226.2 MB）可以边说边出字"
+            s in ready -> "已在用 SenseVoice（说完再出字，带标点）；下载 Paraformer（约 226.2 MB）可以边说边出字"
+            p in ready -> "已在边说边出字，没有纠错和标点；下载 X-ASR（约 136.4 MB）可停顿后纠错带标点"
+            else -> "先下 X-ASR（约 136.4 MB，说完再出字，带标点）；下载 Paraformer（约 226.2 MB）才有边说边出字"
+        }
+    }
+
     fun senseVoiceDefault(dialect: String?, japanese: Boolean): Boolean =
         SpeechModelSelection.cantonese(dialect) || japanese
 

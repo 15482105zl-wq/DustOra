@@ -28,14 +28,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -63,7 +60,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * 设置首页：搜索；启用/选择提示条只在没设置好时出现；
- * 按键震动、按键声音、键盘高度；入口顺序：快速设置、语音、键盘、皮肤、剪贴板、
+ * 入口顺序：快速设置、语音、键盘、皮肤、剪贴板、
  * 备份与同步、扩展管理、性能与省电、版本更新、官方网站。列表可滚动，搜索可达每一项。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -271,7 +268,6 @@ fun SettingsMainContent(
                     }
                 }
             }
-            item { HomeFeedbackCard() }
             item {
                 SettingsGlassCard {
                     SimpleRow("快速设置", subtitle = "按手机性能推荐设置，常用选项一页看完；改之前先给你看", anchor = "快速设置") { onNavigateToRoute(SettingsRoutes.SetupGuide) }
@@ -312,92 +308,6 @@ fun SettingsMainContent(
                     }
                 }
             }
-        }
-    }
-}
-
-/** 按键震动、按键声音、键盘高度：文字和滑条拉开，高度带数字。 */
-@Composable
-private fun HomeFeedbackCard() {
-    val context = LocalContext.current
-    var vibration by remember { mutableStateOf(SettingsPreferences.isVibrationEnabled(context)) }
-    var sound by remember { mutableStateOf(SettingsPreferences.isSoundEnabled(context)) }
-    val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val maxHeight = (screenHeightDp / 2).coerceAtLeast(280)
-    var height by remember {
-        mutableFloatStateOf(
-            SettingsPreferences.getKeyboardHeightDp(context).toFloat().coerceIn(200f, maxHeight.toFloat())
-        )
-    }
-    SettingsGlassCard {
-        // 按键反馈四档滑杆（boss 模板）：静音/仅声音/仅震动/声音+震动，旧开关值迁移对应档。
-        Column(Modifier.settingsSearchAnchor("按键反馈").fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 14.dp).testTag("key-feedback-slider")) {
-            val levels = listOf("静音", "仅声音", "仅震动", "声音+震动")
-            var level by remember {
-                mutableFloatStateOf(when {
-                    sound && vibration -> 3f; vibration -> 2f; sound -> 1f; else -> 0f })
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("按键反馈", style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("左右滑选：静音、仅声音、仅震动、声音+震动",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(levels[level.toInt().coerceIn(0, 3)], style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(10.dp))
-            Slider(value = level, onValueChange = { level = it },
-                onValueChangeFinished = {
-                    val idx = level.toInt().coerceIn(0, 3)
-                    sound = idx == 1 || idx == 3
-                    vibration = idx == 2 || idx == 3
-                    SettingsPreferences.setSoundEnabled(context, sound)
-                    SettingsPreferences.setVibrationEnabled(context, vibration)
-                }, valueRange = 0f..3f, steps = 2, modifier = Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                levels.forEach { Text(it, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-        }
-        SimpleDivider()
-        Column(
-            Modifier.settingsSearchAnchor("键盘高度").fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-                .testTag("simple-slider:键盘高度"),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "键盘高度", style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        "拖动调整键盘占屏幕多高",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Text(
-                    "${height.toInt()}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Slider(
-                value = height,
-                onValueChange = { height = it },
-                onValueChangeFinished = {
-                    SettingsPreferences.setKeyboardHeightDp(context, height.toInt())
-                },
-                valueRange = 200f..maxHeight.toFloat(),
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }

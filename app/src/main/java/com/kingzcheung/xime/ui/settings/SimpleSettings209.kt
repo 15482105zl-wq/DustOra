@@ -312,7 +312,7 @@ fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Uni
             SimpleDivider()
             SimpleRow("按键声音、振动和光效", subtitle = "按键音、振动强度、按下亮起", anchor = "按键反馈") { onNavigateToRoute(SettingsRoutes.KeyEffect) }
             SimpleDivider()
-            SimpleRow("键盘尺寸与位置", subtitle = "键盘高低宽窄、单手靠边，首页高度滑条调的也是这里", anchor = "键盘大小") { onNavigateToRoute(SettingsRoutes.KeyboardResize) }
+            SimpleRow("键盘尺寸与位置", subtitle = "键盘高低宽窄、单手靠边", anchor = "键盘大小") { onNavigateToRoute(SettingsRoutes.KeyboardResize) }
             SimpleDivider()
             SimpleRow("工具栏与菜单排列", subtitle = "键盘上方那排按钮和菜单放什么、怎么排", anchor = "工具栏") { onNavigateToRoute(SettingsRoutes.ToolbarArrange) }
             SimpleDivider()
@@ -556,6 +556,11 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         mutableStateOf(manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.CHINESE))
     }
     var voiceReadyModels by remember { mutableStateOf(emptySet<String>()) }
+    // 日语口径与引导页一致（SetupGuide）：启用了日语方案或系统语言日语。
+    val voiceJapanese = com.kingzcheung.xime.settings.InputLanguage.JAPANESE in
+        com.kingzcheung.xime.settings.LanguagePreferences.enabled(context) ||
+        java.util.Locale.getDefault().language == "ja"
+    var actualPlan by remember { mutableStateOf<com.kingzcheung.xime.speech.ActualVoicePlan?>(null) }
     LaunchedEffect(downloads) {
         voiceReadyModels = withContext(Dispatchers.IO) {
             listOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.XASR)
@@ -565,6 +570,17 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 }.toSet()
         }
         simpleManual = manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.CHINESE)
+        // 状态卡读实际在用的计划；与 VoicePlan 推算不一致时以实际为准，日志记一行。
+        actualPlan = withContext(Dispatchers.IO) { runCatching { manager.actualVoicePlan() }.getOrNull() }
+        val expected = com.kingzcheung.xime.speech.VoicePlan.plan(
+            voiceSimpleOf(simpleManual) ?: VoiceSimpleChoice.RECOMMENDED, voiceReadyModels,
+            SettingsPreferences.getVoiceDialect(context), voiceJapanese)
+        actualPlan?.let { actual ->
+            if (actual.wayText != expected.wayText) runCatching {
+                com.kingzcheung.xime.util.FileLogger.i("VoiceStatus",
+                    "actual mode=${actual.mode} finalizer=${actual.finalizer} way=${actual.wayText} expected=${expected.wayText}")
+            }
+        }
     }
     var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
     var sttEnabled by remember { mutableStateOf(SettingsPreferences.isSttEnabled(context)) }
@@ -613,25 +629,29 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 SettingsPreferences.setSttEnabled(context, it)
             }
         }
-        // 状态卡：读同一个 VoicePlan，不另算。缺模型直达详情下载。
+        // 状态卡：读实际在用的计划（actualVoicePlan），不推算；缺模型标题明说、直达详情下载。
         run {
             val dialect = SettingsPreferences.getVoiceDialect(context)
             val choice = voiceSimpleOf(simpleManual) ?: VoiceSimpleChoice.RECOMMENDED
-            val plan = com.kingzcheung.xime.speech.VoicePlan.plan(choice, voiceReadyModels, dialect)
-            val modelNames = plan.needed.joinToString("、") {
+            val plan = com.kingzcheung.xime.speech.VoicePlan.plan(choice, voiceReadyModels, dialect, voiceJapanese)
+            val actual = actualPlan
+            val missing = actual?.missing?.takeIf { it.isNotEmpty() } ?: plan.missing
+            val usable = actual?.usable == true
+            val modelNames = (actual?.models?.takeIf { it.isNotEmpty() } ?: plan.needed).joinToString("、") {
                 com.kingzcheung.xime.speech.SpeechModelSelection.displayName(it) ?: it }
             SettingsGlassCard {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                     .testTag("voice-status-card")) {
-                    Text("现在：" + plan.wayText, style = MaterialTheme.typography.bodyLarge,
+                    Text(if (usable) "现在：" + actual!!.wayText else "还没有可用的语音模型",
+                        style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("用的模型：" + modelNames + if (plan.missing.isEmpty()) "（已齐）" else "（还缺）",
+                    if (usable) Text("用的模型：" + modelNames + "（已齐）",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("过滤旁人声音：" + if (speakerFilter && speakerModelReady == true) "开着" else "关着",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    plan.missing.firstOrNull()?.let { miss ->
+                    if (!usable) missing.firstOrNull()?.let { miss ->
                         Text("缺 " + (com.kingzcheung.xime.speech.SpeechModelSelection.displayName(miss) ?: miss) +
                             "，点这里下载",
                             style = MaterialTheme.typography.bodyMedium,
@@ -650,7 +670,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 modifier = Modifier.settingsSearchAnchor("语音怎么出字").padding(horizontal = 20.dp, vertical = 12.dp),
             )
             VoiceSimpleChoice.entries.forEach { choice ->
-                val missing = voiceSimpleMissing(choice, voiceReadyModels, SettingsPreferences.getVoiceDialect(context))
+                val missing = voiceSimpleMissing(choice, voiceReadyModels, SettingsPreferences.getVoiceDialect(context), voiceJapanese)
                 Row(
                     Modifier.fillMaxWidth().alpha(if (sttEnabled) 1f else 0.45f).clickable(enabled = sttEnabled) {
                         if (missing.isNotEmpty()) {
@@ -663,7 +683,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                             onNavigateToRoute(SettingsRoutes.modelMarketDetail(SpeechModelCatalog.XASR))
                         } else {
                             val manual = voiceSimpleManual(choice, voiceReadyModels,
-                                SettingsPreferences.getVoiceDialect(context))
+                                SettingsPreferences.getVoiceDialect(context), voiceJapanese)
                             manager.setManualDictation(
                                 com.kingzcheung.xime.settings.InputLanguage.CHINESE, manual)
                             simpleManual = manual
@@ -683,7 +703,11 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                         Text(choice.title, style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            choice.subtitle + when {
+                            (if (choice == VoiceSimpleChoice.RECOMMENDED)
+                                com.kingzcheung.xime.speech.VoicePlan.recommendedSubtitle(
+                                    voiceReadyModels, SettingsPreferences.getVoiceDialect(context), voiceJapanese)
+                             else choice.subtitle) + when {
+                                choice == VoiceSimpleChoice.RECOMMENDED -> ""
                                 missing.isNotEmpty() -> "。还没下载，点这里去下载"
                                 choice == VoiceSimpleChoice.STREAMING &&
                                     SpeechModelCatalog.XASR !in voiceReadyModels &&

@@ -132,31 +132,14 @@ internal const val GLASS_HINT_ALPHA = 0.75f
 internal const val GLASS_LABEL_CONTRAST = 4.5f
 
 /**
- * 玻璃材质的可读性下限：键盘后面可能是纯白页面，也可能是纯黑页面，两种最坏情况下键面文字都要清楚。
- * 用户设得太透时，背景与按键两个不透明度按同一比例向不透明靠拢，刚好达标为止；本来就清楚的设置原样保留。
+ * 手动调的玻璃不自动加深（boss 2026-12-22 定）：设多少用多少，太透不合适用户再调或点重置。
+ * 保留函数签名供各调用方，返回值就是用户设的原值（只做 normalized 钳制）。
  */
 internal fun FrostedGlassConfig.legibleOver(
     surface: Color,
     keys: List<Pair<Color, Color>>,
     target: Float = GLASS_LABEL_CONTRAST,
-): FrostedGlassConfig {
-    if (!enabled || keys.isEmpty()) return this
-    val base = normalized()
-    fun worst(config: FrostedGlassConfig): Float = listOf(Color.White, Color.Black).minOf { backdrop ->
-        val panel = surface.copy(alpha = config.backgroundOpacity).compositeOver(backdrop)
-        keys.minOf { (key, text) -> contrastRatio(text, frostedKeyColor(key, text, config).compositeOver(panel)) }
-    }
-    if (worst(base) >= target) return base
-    for (step in 1..20) {
-        val t = step / 20f
-        val raised = base.copy(
-            backgroundOpacity = base.backgroundOpacity + (1f - base.backgroundOpacity) * t,
-            keyOpacity = base.keyOpacity + (1f - base.keyOpacity) * t,
-        )
-        if (worst(raised) >= target) return raised
-    }
-    return base.copy(backgroundOpacity = 1f, keyOpacity = 1f)
-}
+): FrostedGlassConfig = if (!enabled) this else normalized()
 
 /** 当前主题的字母键与功能键都参与检查。白色玻璃先把底色补到 [WHITE_GLASS_PANEL_OPACITY]。 */
 internal fun FrostedGlassConfig.legibleForTheme(themeId: String, isDark: Boolean): FrostedGlassConfig {

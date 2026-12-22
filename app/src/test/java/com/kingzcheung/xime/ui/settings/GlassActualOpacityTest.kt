@@ -1,14 +1,16 @@
 package com.kingzcheung.xime.ui.settings
 
+import com.kingzcheung.xime.settings.FrostedGlassConfig
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** GitHub #63: sliders set below the legibility floor now say what the keyboard really uses. */
+/** 毛玻璃重置默认：深色模糊10/背景80%/按键20%，浅色模糊10/背景20%/按键80%，开关不变。 */
 class GlassActualOpacityTest {
-    @Test fun raisedValueIsShown() {
-        assertEquals(" · 实际 62%", actualSuffix(0.07f, 0.62f))
-        assertEquals("", actualSuffix(0.80f, 0.80f))
-        assertEquals("", actualSuffix(0.80f, 0.804f))
-        assertEquals("", actualSuffix(0.30f, null))
+    @Test fun resetDefaults() {
+        val dark = FrostedGlassConfig.defaults(isDark = true, enabled = true)
+        assertEquals(10f, dark.blurRadiusDp); assertEquals(0.8f, dark.backgroundOpacity)
+        assertEquals(0.2f, dark.keyOpacity); assertEquals(true, dark.enabled)
+        val light = FrostedGlassConfig.defaults(isDark = false, enabled = true)
+        assertEquals(0.2f, light.backgroundOpacity); assertEquals(0.8f, light.keyOpacity)
     }
 }

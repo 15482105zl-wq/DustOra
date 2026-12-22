@@ -56,6 +56,38 @@ class VoicePlanTest {
         assertEquals(":xasr", SpeechModelSelection.runtimeMode(":xasr", "mandarin"))
     }
 
+    @Test fun actualPlanReadsRuntimeNotEstimate() {
+        // 没模型：还没有可用，不写说完再出字
+        assertEquals("还没有可用的语音模型", VoicePlan.actual(null, x, emptySet(), true).wayText)
+        // 手选 X 但没下载：缺 X，还没有可用
+        val missX = VoicePlan.actual(x, x, emptySet(), true)
+        assertEquals(listOf(x), missX.missing); assertEquals(false, missX.usable)
+        // 只下 X：说完再出字带标点
+        assertEquals("说完再出字，带标点", VoicePlan.actual(x, x, setOf(x), true).wayText)
+        // 只下 P、定稿 X 没下：边说边出字没有纠错（推算曾误报带标点）
+        assertEquals("边说边出字，没有纠错和标点", VoicePlan.actual(p, x, setOf(p), true).wayText)
+        // P+X 都下、整句开：边说+纠错；整句关：没有纠错
+        assertEquals("边说边出字，停顿后纠错带标点",
+            VoicePlan.actual(p, x, setOf(p, x), true).wayText)
+        assertEquals("边说边出字，没有纠错和标点",
+            VoicePlan.actual(p, x, setOf(p, x), false).wayText)
+        // 粤语实际 SenseVoice 没下：缺 SenseVoice
+        assertEquals(listOf(s), VoicePlan.actual(s, s, setOf(x), true).missing)
+    }
+
+    @Test fun recommendedSubtitleByActualDownloads() {
+        assertTrue(VoicePlan.recommendedSubtitle(emptySet()).startsWith("先下 X-ASR（约 136.4 MB"))
+        assertEquals("已在用 X-ASR（说完再出字，带标点）；下载 Paraformer（约 226.2 MB）可以边说边出字",
+            VoicePlan.recommendedSubtitle(setOf(x)))
+        assertEquals("已在边说边出字，停顿后纠错带标点",
+            VoicePlan.recommendedSubtitle(setOf(p, x)))
+        assertEquals("已在边说边出字，停顿后纠错带标点",
+            VoicePlan.recommendedSubtitle(setOf(p, s)))
+        // 日语参数：与引导页同一口径，缺 SenseVoice
+        assertEquals(listOf(s), VoicePlan.plan(VoiceSimpleChoice.RECOMMENDED, setOf(x), null, japanese = true).missing)
+        assertTrue(VoicePlan.recommendedSubtitle(setOf(x), japanese = true).startsWith("先下 SenseVoice"))
+    }
+
     @Test fun oldManualRoundTrip() {
         for (manual in SpeechModelSelection.dictationChoices("zh") +
             SpeechModelSelection.dictationChoices("en") + SpeechModelSelection.dictationChoices("ja")) {
