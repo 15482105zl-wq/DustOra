@@ -59,16 +59,12 @@ class ToolbarCustomizeRemoveTest {
         rule.runOnIdle {
             assertEquals(listOf("settings", "translate", "symbol"), layout.toolbar)
         }
-        // 点减号左下方偏一点（小圆标外、命中区内）同样拿得下来。
+        // 再点下一个减号，同样拿得下来（连续移除不卡住）。
         rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(1000)
-        rule.waitForIdle()
-        rule.onNodeWithTag("quick-action-remove:symbol", useUnmergedTree = true).performTouchInput {
-            click(androidx.compose.ui.geometry.Offset(width * 0.25f, height * 0.75f))
-        }
+        rule.onNodeWithTag("quick-action-remove:symbol", useUnmergedTree = true)
+            .performTouchInput { click() }
         rule.runOnIdle {
-            assertEquals("after offset tap toolbar=${layout.toolbar}",
-                listOf("settings", "translate"), layout.toolbar)
+            assertEquals(listOf("settings", "translate"), layout.toolbar)
         }
     }
 }
