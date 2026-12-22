@@ -375,7 +375,7 @@ private fun GridCell(
     onClick: () -> Unit,
 ) {
     val tint = if (onToolbar) accentColor else keyTextColor.copy(alpha = .55f)
-    Column(modifier.height(if (compact) 68.dp else 84.dp)).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+    Column(modifier.height(if (compact) 68.dp else 84.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
         .testTag("quick-action:${item.id}")
         .semantics { contentDescription = "${item.label}${if (onToolbar) "，已在工具栏" else ""}" },
         horizontalAlignment = Alignment.CenterHorizontally,
