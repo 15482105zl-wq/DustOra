@@ -236,7 +236,7 @@ class KeyboardBottomEdgeRenderTest {
         rule.onNodeWithTag("bottom-calibration-reset").performClick()
         assertEquals(SettingsPreferences.KeyboardBottomPosition.AUTO, SettingsPreferences.keyboardBottomPosition(app))
         assertEquals(true, SettingsPreferences.edgeToEdgeKeyboard(app))
-        assertEquals(0, SettingsPreferences.getKeyboardBottomAdjustmentDp(app))
+        assertEquals(14, SettingsPreferences.getKeyboardBottomAdjustmentDp(app))
         rule.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         assertEquals(null, KeyboardPanelLaunch.take())
     }

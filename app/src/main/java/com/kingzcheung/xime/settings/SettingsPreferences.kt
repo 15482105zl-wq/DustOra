@@ -1923,8 +1923,14 @@ object SettingsPreferences {
      * 贴底时的「调低」另存一项（[KEY_KEYBOARD_BOTTOM_EDGE_LOWERING_DP]，从贴底位置往下算）：贴底默认打开后，
      * 原来按系统建议调低的值不会被搬到贴底位置下面去，三键导航时也就不会压到系统按钮。
      */
-    internal fun getKeyboardBottomAdjustmentDp(context: Context): Int =
-        getKeyboardBottomPaddingDp(context).takeIf { it > 0 } ?: -keyboardBottomLoweringDp(context)
+    internal fun getKeyboardBottomAdjustmentDp(context: Context): Int {
+        val prefs = getPrefs(context)
+        val stored = prefs.contains(KEY_KEYBOARD_BOTTOM_PADDING_DP + bottomOrientationSuffix(context)) ||
+            prefs.contains(KEY_KEYBOARD_BOTTOM_PADDING_DP)
+        // Default padding 14 must not mask a stored lowering value.
+        if (!stored && keyboardBottomLoweringDp(context) > 0) return -keyboardBottomLoweringDp(context)
+        return getKeyboardBottomPaddingDp(context).takeIf { it > 0 } ?: -keyboardBottomLoweringDp(context)
+    }
 
     internal const val KEY_KEYBOARD_BOTTOM_EDGE_LOWERING_DP = "keyboard_bottom_edge_lowering_dp"
 
