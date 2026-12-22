@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.ui.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,6 +18,17 @@ class SettingsConsolidationTest {
         assertTrue(speakerFilterStatusText(modelReady = false, downloadingPercent = 40, lastFailed = false).contains("40%"))
         // 还没查到（null）且没在下载时按已就绪写，不吓人。
         assertEquals("模型已就绪", speakerFilterStatusText(modelReady = null, downloadingPercent = null, lastFailed = false))
+    }
+
+    @Test fun speakerFilterPendingExpiresAfterSevenDays() {
+        val day = 24L * 60 * 60 * 1000
+        val now = 100 * day
+        assertTrue(speakerFilterPendingValid(true, now - day, now))
+        assertTrue(speakerFilterPendingValid(true, now - 7 * day, now))
+        // 超过 7 天、没记时刻（老版本留下的）、本来就没标记：都无效。
+        assertFalse(speakerFilterPendingValid(true, now - 7 * day - 1, now))
+        assertFalse(speakerFilterPendingValid(true, 0L, now))
+        assertFalse(speakerFilterPendingValid(false, now, now))
     }
 
     @Test fun voiceIdleStatusTextReadsMinutes() {

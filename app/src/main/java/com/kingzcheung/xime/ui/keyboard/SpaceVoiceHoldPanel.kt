@@ -79,6 +79,8 @@ internal fun SpaceVoiceHoldPanel(
     recognizing: Boolean = false,
     /** 过滤旁人声音连续两段没认出本人：显示可点的关闭过滤提示（第二根手指点）。 */
     speakerFilterRejected: Boolean = false,
+    /** 模型还在加载（空闲释放后第一次按住）：录音已在排队，面板明说正在准备，不装已经在听。 */
+    preparing: Boolean = false,
     onDisableSpeakerFilter: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -173,6 +175,18 @@ internal fun SpaceVoiceHoldPanel(
                             modifier = Modifier.offset(x = w * 0.76f - capsuleW / 2f, y = capsuleCy - capsuleH / 2f)
                                 .size(capsuleW, capsuleH)
                                 .testTag("space-voice-hold-lock"))
+                        if (preparing && holding) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                                Text(
+                                    "正在准备…",
+                                    color = fg.copy(alpha = 0.92f), fontSize = 15.sp,
+                                    modifier = Modifier.offset(y = h * 0.36f)
+                                        .background(capsuleIdle, RoundedCornerShape(50))
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .testTag("space-voice-preparing"),
+                                )
+                            }
+                        }
                         if (speakerFilterRejected && holding) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                                 Text(

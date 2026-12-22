@@ -509,9 +509,10 @@ class VoiceRecognitionHandler(
             speechRecognitionManager.stopRecognition()
             return
         }
-        if (!toolbarSession && lastPartialText.isEmpty()) {
-            // 无已识别文本（没说话/极短语音）：无内容可等，直接结束；
-            // 迟到的最终结果仍走正常提交路径（说了话就该上屏）
+        if (!toolbarSession && lastPartialText.isEmpty() && !speechRecognitionManager.enginePreparing()) {
+            // 无已识别文本且引擎已就绪（没说话/极短语音）：无内容可等，直接结束。
+            // 引擎还在加载（空闲释放后第一次按住）时不能走这里：录音在排队，
+            // 直接结束会把整句作废，必须走下面等最终结果的收尾。
             speechRecognitionManager.stopRecognition()
             completeVoice(true, sessionCommittedText)
             return

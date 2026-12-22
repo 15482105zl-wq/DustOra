@@ -3314,6 +3314,7 @@ fun KeyboardView(
                 rightIsSend = callbacks.voiceHoldRightIsSend?.invoke() ?: false,
                 internalTarget = callbacks.voiceHoldInternalTarget?.invoke() ?: false,
                 recognizing = voiceRecognizingState.value,
+                preparing = state.voiceRecognitionState == com.kingzcheung.xime.speech.RecognitionState.PROCESSING,
                 speakerFilterRejected = voiceSpeakerFilterRejectedState.value,
                 onDisableSpeakerFilter = callbacks.onDisableSpeakerFilter)
             }

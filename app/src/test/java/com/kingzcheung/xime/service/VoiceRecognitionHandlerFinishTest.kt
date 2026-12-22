@@ -240,6 +240,23 @@ class VoiceRecognitionHandlerFinishTest {
     }
 
     @Test
+    fun `引擎还在加载时松手没字也等最终结果不作废整句`() {
+        // 空闲释放后第一次按住：模型还在加载、录音在排队，一个字还没出就松手。
+        whenever(mockManager.enginePreparing()).thenReturn(true)
+        handler.finishRecognition()
+        // 不能直接结束：进入收尾等最终结果，预算含加载时间（mock 的 finishTimeoutMs 已含）。
+        verify(mockManager).stopRecognition()
+        assertEquals(0, voiceCompleteCount)
+        assertEquals(1, posted.size)
+        assertEquals(RecognitionState.PROCESSING, stateChanges.last().voiceRecognitionState)
+        // 加载完识别出的整句照常上屏。
+        onResult.invoke("释放后第一句")
+        verify(mockInputConnection).commitText(eq("释放后第一句"), eq(1))
+        assertEquals(1, voiceCompleteCount)
+        assertTrue(posted.isEmpty())
+    }
+
+    @Test
     fun `收尾中重复调用幂等`() {
         onPartial.invoke("你好")
         handler.finishRecognition()

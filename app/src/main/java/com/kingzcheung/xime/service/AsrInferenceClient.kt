@@ -28,6 +28,8 @@ class AsrInferenceClient(
     companion object {
         private const val TAG = "AsrInferenceClient"
         private const val START_FAILURE_WAIT_MS = 500
+        /** 冷启动拉起 :asr 进程的等待上限：空闲解绑后第一次按住，进程冷启慢，5 秒等不到就误报服务不可用。 */
+        private const val BIND_WAIT_MS = 20_000L
     }
 
     interface AsrCallback {
@@ -146,7 +148,7 @@ class AsrInferenceClient(
                 active to active.ready
             }
         }
-        val connected = withTimeoutOrNull(5_000L) { ready.await() }
+        val connected = withTimeoutOrNull(BIND_WAIT_MS) { ready.await() }
         return synchronized(this) {
             if (connected == null && binding === attempt && attempt.ready === ready && service == null)
                 discard(attempt)

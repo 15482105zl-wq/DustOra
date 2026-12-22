@@ -53,6 +53,8 @@ class SpeechRecognitionManager(
         private const val PRE_START_BUFFER_SECS = 6f
         /** 加载中停止时，松手之后再多留这么长的音，最后一个字的尾音不被剪掉。 */
         private const val STOP_TAIL_MS = 300L
+        /** 冷启动加载模型（空闲释放后第一次按住）的等待上限：录音先排队，加载完再送识别，不丢头一句。 */
+        internal const val ENGINE_START_BUDGET_MS = 30_000L
     }
 
     @Volatile private var backend: AsrBackend? = null
@@ -324,7 +326,12 @@ class SpeechRecognitionManager(
     }
 
     fun getState(): RecognitionState = currentState
-    val finishTimeoutMs: Long get() = maxOf(JOIN_TIMEOUT_MS, backend?.finishTimeoutMs ?: JOIN_TIMEOUT_MS)
+    val finishTimeoutMs: Long get() = maxOf(JOIN_TIMEOUT_MS, backend?.finishTimeoutMs ?: JOIN_TIMEOUT_MS) +
+        // 松手时模型还在加载：收尾预算把加载时间算进去，不然最终结果没回来就超时作废（空闲释放后第一次说话不出字）。
+        if (enginePreparing()) ENGINE_START_BUDGET_MS else 0L
+
+    /** 引擎还在准备（后端没建好，或模型还在加载、录音在排队）：松手不能当没说话直接结束。 */
+    fun enginePreparing(): Boolean = loadPending || recordingThread?.let { !it.backendReady && !it.cancelRequested } == true
     /** 诊断日志用：后端最近一次 start 的方案名/停顿参数，读不到为 null。 */
     fun diagnosticScheme(): String? = backend?.diagnosticScheme
     fun diagnosticPauseParams(): String? = backend?.diagnosticPauseParams
@@ -604,6 +611,9 @@ class SpeechRecognitionManager(
         @Volatile private var captureEnded = false
         @Volatile private var deliveryThread: Thread? = null
         @Volatile private var backendOperationStartedAt = 0L
+        @Volatile private var backendOperationBudgetMs = JOIN_TIMEOUT_MS
+        /** 后端 start 已返回（模型加载完）：之前录下的音都在队列里排着，加载完按序送识别。 */
+        @Volatile var backendReady = false
         private val shutdownWatched = AtomicBoolean()
 
         private fun watchShutdown() {
@@ -611,7 +621,7 @@ class SpeechRecognitionManager(
             Thread({
                 while (!backendFinished.await(250, TimeUnit.MILLISECONDS)) {
                     val started = backendOperationStartedAt
-                    if (started != 0L && System.nanoTime() - started >= TimeUnit.MILLISECONDS.toNanos(maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs))) {
+                    if (started != 0L && System.nanoTime() - started >= TimeUnit.MILLISECONDS.toNanos(backendOperationBudgetMs)) {
                         // Interrupt the actual model/IPC owner, never advertise it as free early.
                         deliveryThread?.interrupt()
                         break
@@ -705,14 +715,22 @@ class SpeechRecognitionManager(
                 var callbacks = SegmentCallbacks(emptyList(), language).also { it.bind() }
                 var activeLanguage = language
                 attempted = true
+                // 冷加载给足时间：以前和收尾共用 8 秒看门狗，空闲释放后第一次加载慢就被打断，整句作废。
+                backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs, ENGINE_START_BUDGET_MS)
                 backendOperationStartedAt = System.nanoTime()
                 // The later failure line replaces the backend's toast/notice, so it must carry the backend's reason.
                 if (!currentBackend.start(language)) throw SpeechStartFailure(callbacks.reportedError ?: SpeechStartProblems.UNKNOWN)
                 backendOperationStartedAt = 0L
+                backendReady = true
+                // 模型加载完才报「正在听」：之前面板显示正在准备，录下的音在队列里排着没丢。
+                if (drainBytes < 0 && !stopRequested && !cancelRequested) mainHandler.post {
+                    if (!released && !stopRequested && recordingThread === this) setState(RecognitionState.LISTENING)
+                }
                 FileLogger.i(TAG, "ASR backend ready session=$session elapsedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt)}")
                 while (!cancelRequested && !released) {
                     val chunk = audioQueue.poll(50, TimeUnit.MILLISECONDS)
                     if (chunk != null) {
+                        backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs)
                         backendOperationStartedAt = System.nanoTime()
                         if (chunk.language != activeLanguage) {
                             if (!currentBackend.canContinueIn(chunk.language)) {
@@ -739,6 +757,7 @@ class SpeechRecognitionManager(
                 forceStopAudio()
             } finally {
                 if (attempted) try {
+                    backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs, ENGINE_START_BUDGET_MS)
                     backendOperationStartedAt = System.nanoTime()
                     finishingBackend = true
                     if (cancelRequested || released) currentBackend.cancel() else currentBackend.stop()
@@ -792,9 +811,8 @@ class SpeechRecognitionManager(
                 deliveryThread = Thread(::deliverAudio, "AsrAudioDelivery").also { it.start() }
                 deliveryStarted = true
                 val draining = drainBytes >= 0
-                if (!draining) mainHandler.post {
-                    if (!released && !stopRequested && recordingThread === this) setState(RecognitionState.LISTENING)
-                }
+                // 不在这里报 LISTENING：麦克风开了不等于模型好了。引擎就绪由送音线程报，
+                // 之前状态停在 PROCESSING，面板显示「正在准备…」，录音照常排队。
                 var drained = 0L
 
                 val buffer = ShortArray((SAMPLE_RATE * BUFFER_SIZE_SECONDS).toInt())

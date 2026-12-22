@@ -492,6 +492,13 @@ private fun VerificationCodeSimpleRow() {
 
 /** 过滤旁人声音：点了开、模型还没下好时记下的待打开标记（持久化，离开语音页/杀进程不丢）。 */
 internal const val SPEAKER_FILTER_PENDING_KEY = "speaker_filter_pending_enable"
+/** 待打开标记的写入时刻（毫秒）：超过 7 天没下好就清掉，用户可能已经改主意，不许以后下载好突然自动打开。 */
+internal const val SPEAKER_FILTER_PENDING_AT_KEY = "speaker_filter_pending_enable_at"
+internal const val SPEAKER_FILTER_PENDING_TTL_MS = 7L * 24 * 60 * 60 * 1000
+
+/** 待打开标记还有效吗：没记时刻（老版本留下的）或超过 7 天都算过期。 */
+internal fun speakerFilterPendingValid(pending: Boolean, pendingAtMs: Long, nowMs: Long): Boolean =
+    pending && pendingAtMs > 0L && nowMs - pendingAtMs in 0..SPEAKER_FILTER_PENDING_TTL_MS
 /** 过滤旁人声音上次没生效的标记（只读；写入方不在设置页，默认 false）。 */
 internal const val SPEAKER_FILTER_LAST_FAILED_KEY = "speaker_filter_last_failed"
 
@@ -529,7 +536,11 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
     }
     fun setSpeakerFilterPending(pending: Boolean) {
         speakerFilterPending = pending
-        speakerPrefs.edit().putBoolean(SPEAKER_FILTER_PENDING_KEY, pending).apply()
+        speakerPrefs.edit().putBoolean(SPEAKER_FILTER_PENDING_KEY, pending)
+            .apply {
+                if (pending) putLong(SPEAKER_FILTER_PENDING_AT_KEY, System.currentTimeMillis())
+                else remove(SPEAKER_FILTER_PENDING_AT_KEY)
+            }.apply()
     }
     var speakerVoiceCommExperiment by remember {
         mutableStateOf(speakerPrefs.getBoolean("stt_speaker_filter_voice_comm_experiment", false))
@@ -599,8 +610,17 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 .getOrDefault(false)
         }
         speakerModelReady = ready
+        // 待打开标记过期（7 天没下好）就清掉：以后无论怎么下载好都不自动打开。
+        val pendingAt = speakerPrefs.getLong(SPEAKER_FILTER_PENDING_AT_KEY, 0L)
+        if (!speakerFilterPendingValid(
+                speakerPrefs.getBoolean(SPEAKER_FILTER_PENDING_KEY, false), pendingAt, System.currentTimeMillis())
+            && speakerPrefs.getBoolean(SPEAKER_FILTER_PENDING_KEY, false)) {
+            setSpeakerFilterPending(false)
+        }
         // 每次进页/下载状态变化都读持久化 pending：下载时离开了页面，回来也自动打开。
-        if (ready && speakerPrefs.getBoolean(SPEAKER_FILTER_PENDING_KEY, false)) {
+        if (ready && speakerFilterPendingValid(
+                speakerPrefs.getBoolean(SPEAKER_FILTER_PENDING_KEY, false),
+                speakerPrefs.getLong(SPEAKER_FILTER_PENDING_AT_KEY, 0L), System.currentTimeMillis())) {
             setSpeakerFilterPending(false)
             speakerFilter = true
             SettingsPreferences.setSttSpeakerFilter(context, true)
@@ -648,7 +668,9 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                     if (usable) Text("用的模型：" + modelNames + "（已齐）",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("过滤旁人声音：" + if (speakerFilter && speakerModelReady == true) "开着" else "关着",
+                    // 声纹模型状态还没查完先不显示这一行，免得短暂闪一下「关着」。
+                    if (speakerModelReady != null) Text(
+                        "过滤旁人声音：" + if (speakerFilter && speakerModelReady == true) "开着" else "关着",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!usable) missing.firstOrNull()?.let { miss ->
