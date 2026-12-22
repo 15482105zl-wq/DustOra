@@ -266,12 +266,19 @@ private fun CustomizeTopRow(
                             ToolbarButtonIcon(item, tint = keyTextColor.copy(alpha = .85f),
                                 modifier = Modifier.size(22.dp), active = isActive(id))
                         }
-                        Box(Modifier.align(Alignment.TopEnd).size(22.dp).clip(CircleShape)
-                            .background(lerp(circleBg, keyTextColor, .35f))
+                        // 减号小圆标只有 22dp，手指点偏一点就落在两个图标之间的死区里没反应
+                        // （boss 2026-12-22 真机：减号点不动）。命中区放大到 36dp，样子不变：
+                        // 小圆标仍贴右上角，命中区向左下多盖一圈（盖住的也是这个图标，点哪都是拿下来）。
+                        Box(Modifier.align(Alignment.TopEnd).size(36.dp)
                             .clickable { onRemove(id) }
-                            .testTag("quick-action-remove:$id"),
-                            contentAlignment = Alignment.Center) {
-                            Text("−", color = keyTextColor, fontSize = 13.sp, lineHeight = 13.sp, textAlign = TextAlign.Center)
+                            .testTag("quick-action-remove:$id")
+                            .semantics { contentDescription = "从工具栏移除${item.label}" },
+                            contentAlignment = Alignment.TopEnd) {
+                            Box(Modifier.size(22.dp).clip(CircleShape)
+                                .background(lerp(circleBg, keyTextColor, .35f)),
+                                contentAlignment = Alignment.Center) {
+                                Text("−", color = keyTextColor, fontSize = 13.sp, lineHeight = 13.sp, textAlign = TextAlign.Center)
+                            }
                         }
                     }
                 }

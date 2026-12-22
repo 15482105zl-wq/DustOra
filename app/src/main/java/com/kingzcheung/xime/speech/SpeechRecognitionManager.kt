@@ -715,10 +715,14 @@ class SpeechRecognitionManager(
                 var callbacks = SegmentCallbacks(emptyList(), language).also { it.bind() }
                 var activeLanguage = language
                 attempted = true
-                backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs)
+                // 冷启动（空闲释放后第一次按住）start 里要绑定+加载模型，可能超过 8 秒；
+                // 预算不含 ENGINE_START_BUDGET_MS 时，用户已松手 watchShutdown 会 interrupt
+                // 送音线程，这一句丢掉。start 前放宽，返回后恢复（Cloud 2026-12-22）。
+                backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs, ENGINE_START_BUDGET_MS)
                 backendOperationStartedAt = System.nanoTime()
                 // The later failure line replaces the backend's toast/notice, so it must carry the backend's reason.
                 if (!currentBackend.start(language)) throw SpeechStartFailure(callbacks.reportedError ?: SpeechStartProblems.UNKNOWN)
+                backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs)
                 backendOperationStartedAt = 0L
                 backendReady = true
                 FileLogger.i(TAG, "ASR backend ready session=$session elapsedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt)}")
@@ -736,8 +740,13 @@ class SpeechRecognitionManager(
                                 val prefix = callbacks.parts
                                 if (cancelRequested || released) break
                                 callbacks = SegmentCallbacks(prefix, chunk.language).also { it.bind() }
+                                // 换语言重新 start 同样可能冷加载，预算同样先放宽、返回后恢复。
+                                backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs, ENGINE_START_BUDGET_MS)
+                                backendOperationStartedAt = System.nanoTime()
                                 if (!currentBackend.start(chunk.language)) throw SpeechStartFailure(callbacks.reportedError
                                     ?: "无法切换到${chunk.language.displayName}语音，请检查该语言模型。${SpeechStartProblems.OPEN_SETTINGS}")
+                                backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs)
+                                backendOperationStartedAt = System.nanoTime()
                             }
                             activeLanguage = chunk.language
                         }

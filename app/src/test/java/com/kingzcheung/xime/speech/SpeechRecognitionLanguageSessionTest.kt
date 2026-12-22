@@ -352,6 +352,26 @@ class SpeechRecognitionLanguageSessionTest {
         assertTrue(f.errors.isEmpty())
     }
 
+    // Cloud 2026-12-22：冷启动 start 超过 8 秒且用户已松手，watchShutdown 不能 interrupt 送音线程丢掉这一句。
+    @Test fun coldStartOverEightSecondsAfterReleaseStillDeliversFinalText() = Fixture().use { f ->
+        f.backend.startGate = CountDownLatch(1)
+        f.manager.startRecognition()
+        f.session()
+        val mic = f.microphones.single()
+        mic.feed(1000)
+        f.await { mic.reads.get() == 1 }
+        // 2 秒时松手，假后端 start 共耗时 12 秒（2 秒后开始计时再等 10 秒放行）。
+        Thread.sleep(2000)
+        f.manager.stopRecognition()
+        Thread({ Thread.sleep(10_000); f.backend.startGate?.countDown() }, "cold-start-gate").start()
+        f.backend.allowClose.countDown()
+        f.await(timeoutSeconds = 20) { f.backend.completedStops.get() == 1 }
+        assertEquals("送音线程不能被打断", 0, f.backend.startInterruptions.get())
+        assertEquals(listOf(1000.toShort()), f.backend.audio.map { (_, pcm) -> pcm.toShortSample() })
+        assertEquals(listOf("closing result"), f.results)
+        assertTrue(f.errors.isEmpty())
+    }
+
     @Test fun cancellingWhileTheModelLoadsStillDiscardsTheAudio() = Fixture(preload = false, duckMedia = true).use { f ->
         f.backend.initGate = CountDownLatch(1)
         f.manager.startRecognition()

@@ -50,9 +50,11 @@ object PerformanceProfile {
         PerformanceTier.LOW to PerformanceSettings(keyAnimation = false, keyGlow = false, keyHighlight = false,
             speechRefinerIdleMinutes = 1, speechEngineIdleMinutes = 1),
         // 12-14：原来是 5 / 30 分钟。手机 24 小时里语音进程 47% 的时间挂在内存里（平均每次用完留 47 分钟、最高 826 MB），
-        // 真在识别只占 1%：用户看到「CyIME 占 1G 多内存」。用户定：用完 10 分钟全部释放。
+        // 真在识别只占 1%：用户看到「CyIME 占 1G 多内存」。用户当时定：用完 10 分钟全部释放。
+        // 12-22 boss 改定：默认 30 分钟，少撞上冷启动等出字；「永不」仍是选项。
+        // 只改新装默认（新装按自动档写这一组）和没存过值的默认；老用户存过的值不覆盖。
         PerformanceTier.MEDIUM to PerformanceSettings(keyAnimation = false, keyGlow = false,
-            speechRefinerIdleMinutes = 5, speechEngineIdleMinutes = 10),
+            speechRefinerIdleMinutes = 5, speechEngineIdleMinutes = 30),
         PerformanceTier.HIGH to PerformanceSettings(keyAnimation = true, keyGlow = true,
             speechRefinerIdleMinutes = 30, speechEngineIdleMinutes = 0),
     )

@@ -1478,10 +1478,10 @@ object SettingsPreferences {
         return prefs.getInt(KEY_STT_REFINER_IDLE_MINUTES, if (prefs.getBoolean(KEY_STT_KEEP_ENGINE_ALIVE, false)) 0 else 1)
     }
 
-    /** 空闲这么多分钟后释放全部语音模型（0 = 常驻）。 */
+    /** 空闲这么多分钟后释放全部语音模型（0 = 常驻/永不）。没存过值默认 30 分钟（boss 2026-12-22）；存过的不动。 */
     fun getSttEngineIdleMinutes(context: Context): Int {
         val prefs = getPrefs(context)
-        return prefs.getInt(KEY_STT_ENGINE_IDLE_MINUTES, if (prefs.getBoolean(KEY_STT_KEEP_ENGINE_ALIVE, false)) 0 else 1)
+        return prefs.getInt(KEY_STT_ENGINE_IDLE_MINUTES, if (prefs.getBoolean(KEY_STT_KEEP_ENGINE_ALIVE, false)) 0 else 30)
     }
 
     fun setSttIdleLadder(context: Context, refinerMinutes: Int, engineMinutes: Int) {

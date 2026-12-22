@@ -54,8 +54,9 @@ class VoiceIdleUpgradeTest {
         assertFalse(prefs.contains(refinerKey))
     }
 
-    @Test fun theNewMediumIsShorterThanTheOld() {
-        assertTrue(medium.speechEngineIdleMinutes in 1 until PerformanceProfile.OLD_MEDIUM_ENGINE_MINUTES)
+    @Test fun theNewMediumDefaultsToThirtyMinutes() {
+        // boss 2026-12-22：默认空闲 30 分钟全部释放，少撞冷启动；老用户存过的值不覆盖（见 otherValuesAreKept）。
+        assertEquals(30, medium.speechEngineIdleMinutes)
         assertEquals(PerformanceTier.MEDIUM, PerformanceProfile.matching(medium))
     }
 }

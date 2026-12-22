@@ -76,7 +76,7 @@ private fun tierHint(tier: PerformanceTier, speech: Boolean, hasSecondPass: Bool
     PerformanceTier.LOW -> "关闭按键亮灭、动效、气泡、玻璃和动态背景"
 } + if (!speech) "" else when (tier) {
     PerformanceTier.LOW -> "\n语音空闲 1 分钟后全部释放"
-    PerformanceTier.MEDIUM -> if (hasSecondPass) "\n语音空闲 5 分钟释放校正模型，10 分钟全部释放" else "\n语音空闲 10 分钟后全部释放"
+    PerformanceTier.MEDIUM -> if (hasSecondPass) "\n语音空闲 5 分钟释放校正模型，30 分钟全部释放" else "\n语音空闲 30 分钟后全部释放"
     PerformanceTier.HIGH -> if (hasSecondPass) "\n语音主模型常驻，空闲 30 分钟释放校正模型" else "\n语音主模型常驻"
 }
 

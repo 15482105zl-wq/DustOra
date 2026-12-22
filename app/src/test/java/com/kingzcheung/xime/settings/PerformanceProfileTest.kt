@@ -81,7 +81,7 @@ class PerformanceProfileTest {
         val medium = PerformanceProfile.presets.getValue(PerformanceTier.MEDIUM)
         val high = PerformanceProfile.presets.getValue(PerformanceTier.HIGH)
         assertEquals(0, PerformanceProfile.score(low))
-        assertEquals(22, PerformanceProfile.score(medium))
+        assertEquals(30, PerformanceProfile.score(medium))
         assertEquals(88, PerformanceProfile.score(high))
         assertEquals(100, PerformanceProfile.score(PerformanceSettings(true, true, 0, 0)))
     }
@@ -94,7 +94,7 @@ class PerformanceProfileTest {
     @Test fun offLevelValuesScoreLikeTheNearestSliderLevel() {
         val medium = PerformanceProfile.presets.getValue(PerformanceTier.MEDIUM)
         assertEquals(PerformanceProfile.idleLevelIndex(10), PerformanceProfile.idleLevelIndex(12))
-        assertEquals(PerformanceProfile.score(medium), PerformanceProfile.score(medium.copy(speechEngineIdleMinutes = 12)))
+        assertEquals(PerformanceProfile.score(medium), PerformanceProfile.score(medium.copy(speechEngineIdleMinutes = 35)))
     }
 
     @Test fun lowerTiersAlsoTurnOffHeavyEffectsButHighNeverTurnsThemOn() {

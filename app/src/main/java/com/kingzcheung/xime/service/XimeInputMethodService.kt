@@ -6913,6 +6913,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         startVoiceAfterPermission()
         // 收起期间模型可能被空闲卸载、设置里换了模型：语音图标重查一次是否「按下就能说」（后台查，不拉起语音进程）。
         com.kingzcheung.xime.speech.VoiceModelResidency.refresh(this, uiState.value.voiceKeyboardLanguages.recognitionLanguage)
+        // 语音输入开着就趁键盘打开提前加载模型（boss 2026-12-22），按住说话不用等冷启动；
+        // 没开语音输入不加载。后台做，不卡键盘弹出；设置预览不加载。
+        if (!settingsPreviewEditor) {
+            val app = applicationContext
+            val language = uiState.value.voiceKeyboardLanguages.recognitionLanguage
+            serviceScope.launch(Dispatchers.IO) {
+                com.kingzcheung.xime.speech.AsrBackendFactory.preloadOnKeyboardShown(app, language)
+            }
+        }
         requestHardwareCursorUpdates()
         startRuntimeObservation()
         // 键盘弹出时对比系统取色与缓存的动态主题色，壁纸取色变化则重建主题并热更新 UI。

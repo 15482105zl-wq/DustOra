@@ -26,6 +26,11 @@ object AsrBackendFactory {
         if (language != InputLanguage.UNSPECIFIED) AsrSupport.warmup(context, language)
     }
 
+    /** 键盘打开时提前加载模型：语音输入开着才加载（boss 2026-12-22）。后台线程调。 */
+    fun preloadOnKeyboardShown(context: Context, language: InputLanguage) {
+        if (language != InputLanguage.UNSPECIFIED) AsrSupport.preloadOnKeyboardShown(context, language)
+    }
+
     /** 卸载常驻模型（关闭"本地识别"开关时调用）。 */
     fun releaseModel() = AsrSupport.releaseModel()
 

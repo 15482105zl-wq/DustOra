@@ -185,6 +185,34 @@ class OfflineAsrBackend(
         } catch (_: Exception) { false }
     }
 
+    /**
+     * 键盘打开时提前加载模型（boss 2026-12-22：语音输入开着才加载，没开不加载）：
+     * 按住说话时模型已经好了，不用等冷启动。已在内存里就跳过；正在说话不碰；
+     * 模型没下载等失败只记日志，不打扰打字。后台线程调。
+     */
+    @Synchronized
+    fun preload(language: InputLanguage) {
+        if (retired || sessionActive || language == InputLanguage.UNSPECIFIED) return
+        if (dictationResident(language)) return
+        cancelIdleUnbind()
+        try {
+            val selection = AsrModelManager(context).selectionForLanguage(language)
+            if (!runBlocking { client.ensureBound() }) return
+            syncKeepAlive()
+            runBlocking {
+                if (client.startAsr(selection.mode, asrCallback, language)) {
+                    client.stopAsr()
+                    initialized = true
+                    FileLogger.i(TAG, "voice model preloaded on keyboard shown")
+                }
+            }
+        } catch (e: Exception) {
+            FileLogger.w(TAG, "voice model preload skipped: ${e.message}")
+        } finally {
+            scheduleIdleUnbind()
+        }
+    }
+
     @Synchronized
     override fun start(language: InputLanguage): Boolean {
         if (!initialized || retired) {
@@ -223,18 +251,32 @@ class OfflineAsrBackend(
                 else if (wholeSentence) WHOLE_SENTENCE_DECODE_TIMEOUT_MS + WHOLE_SESSION_BUDGET_MS + 3000L else 8000L
             // 每次会话开始都重新 startAsr：服务端会重置语音会话并重设回调，
             // 否则 preload 预热时 stop() 清空的 callback 会导致 partial 结果丢失
-            runBlocking {
+            // 冷启动耗时只记数字（boss 复制这一行就能看慢在哪段）：绑定、加载、总耗时、是否冷启动
+            // （start 前 :asr 没连着 = 之前已解绑，这次要重新拉起进程）。
+            val coldStart = !client.isConnected
+            val startBeganNs = System.nanoTime()
+            var bindMs = -1L
+            var loadMs = -1L
+            val bound = runBlocking {
                 if (!client.ensureBound()) {
                     problem = SpeechStartProblems.SERVICE_UNAVAILABLE
                     return@runBlocking false
                 }
+                bindMs = (System.nanoTime() - startBeganNs) / 1_000_000
+                val loadBeganNs = System.nanoTime()
                 client.setKeepModelAlive(SettingsPreferences.isSttKeepEngineAlive(context))
                 client.setSaveTuningAudio(SettingsPreferences.isSttDebugRecord(context))
                 client.setWholeSentenceFinal(wholeSentence)
                 client.setWholeSentenceFinalizer(finalizer)
                 client.setSpeakerFilter(speakerFilter)
-                client.startAsr(selection.mode, asrCallback, language).also { if (!it) problem = client.startProblem }
+                client.startAsr(selection.mode, asrCallback, language).also {
+                    loadMs = (System.nanoTime() - loadBeganNs) / 1_000_000
+                    if (!it) problem = client.startProblem
+                }
             }
+            FileLogger.i(TAG, "asr_cold_start bind_ms=$bindMs load_ms=$loadMs " +
+                "total_ms=${(System.nanoTime() - startBeganNs) / 1_000_000} cold=${if (coldStart) 1 else 0} ok=${if (bound) 1 else 0}")
+            bound
         } catch (e: InterruptedException) {
             // 快速取消竞态：stopRecognition/cancelRecognition 会 interrupt 录音线程，
             // 中断正好落在等待 :asr 绑定/模型加载的 runBlocking 上——属正常取消，不算错误，

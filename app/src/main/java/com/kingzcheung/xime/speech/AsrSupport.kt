@@ -41,6 +41,16 @@ internal object AsrSupport {
         }
     }
 
+    /**
+     * 键盘打开时提前加载（boss 2026-12-22）：语音输入开关开着才加载，没开一点内存不占。
+     * 后台线程调；模型已在内存里时后端自己跳过。
+     */
+    fun preloadOnKeyboardShown(context: Context, language: InputLanguage) {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isSttEnabled(context)) return
+        create(context)
+        warmBackend?.preload(language)
+    }
+
     fun updateRetention() { warmBackend?.syncKeepAlive() }
 
     /** 按麦克风说 [language] 时模型是否已在内存里；没用过语音（没有后端）就是不在。后台线程调。 */
