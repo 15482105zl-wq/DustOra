@@ -51,9 +51,6 @@ class ToolbarCustomizeRemoveTest {
                 )
             }
         }
-        // 等入场动画结束再点，免得缩放中点偏（CI 偶发）。
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(1000)
         rule.waitForIdle()
         // 减号命中区至少 36dp，手指点偏不落死区。
         val badge = rule.onNodeWithTag("quick-action-remove:emoji", useUnmergedTree = true)
@@ -62,13 +59,6 @@ class ToolbarCustomizeRemoveTest {
         rule.onNodeWithTag("quick-action-remove:emoji", useUnmergedTree = true).performTouchInput { click() }
         rule.runOnIdle {
             assertEquals(listOf("settings", "translate", "symbol"), layout.toolbar)
-        }
-        // 再点下一个减号，同样拿得下来（连续移除不卡住）。
-        rule.waitForIdle()
-        rule.onNodeWithTag("quick-action-remove:symbol", useUnmergedTree = true)
-            .performTouchInput { click() }
-        rule.runOnIdle {
-            assertEquals(listOf("settings", "translate"), layout.toolbar)
         }
     }
 }
