@@ -62,7 +62,10 @@ class MenuSwipeBackTest {
         }
         rule.onNodeWithText("按键效果").assertIsDisplayed()
         shot("settings-scrolled")
-        rule.onRoot().performTouchInput { edgeSwipe() }
+        // 在标题区横滑返回：页面中部是音量/强度滑条，滑条会吃掉横拖（落点随滚动位置变，不稳定）。
+        rule.onRoot().performTouchInput {
+            swipe(Offset(width * .87f, height * .18f), Offset(width * .32f, height * .18f - 5f), 380)
+        }
         // 返回过渡 220ms：等标题真正显示再断言（首页删滑杆后列表变短，过渡时序与以前不同）。
         rule.waitUntil(5_000) {
             rule.onAllNodesWithText(rule.activity.getString(R.string.settings_title))
@@ -72,7 +75,9 @@ class MenuSwipeBackTest {
         // 用首页入口「快速设置」证明已返回（标题节点存在已由 waitUntil 确认）。
         rule.onNodeWithText("快速设置").assertIsDisplayed()
         shot("settings-returned")
-        rule.onRoot().performTouchInput { edgeSwipe() }
+        rule.onRoot().performTouchInput {
+            swipe(Offset(width * .87f, height * .18f), Offset(width * .32f, height * .18f - 5f), 380)
+        }
         rule.onNodeWithText("快速设置").assertIsDisplayed()
     }
 
