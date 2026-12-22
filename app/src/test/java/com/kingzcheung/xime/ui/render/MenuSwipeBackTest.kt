@@ -68,10 +68,12 @@ class MenuSwipeBackTest {
             rule.onAllNodesWithText(rule.activity.getString(R.string.settings_title))
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText(rule.activity.getString(R.string.settings_title)).assertIsDisplayed()
+        // 首页删滑杆后列表变短，MediumTopAppBar 标题可能处于折叠态不在显示区；
+        // 用首页入口「快速设置」证明已返回（标题节点存在已由 waitUntil 确认）。
+        rule.onNodeWithText("快速设置").assertIsDisplayed()
         shot("settings-returned")
         rule.onRoot().performTouchInput { edgeSwipe() }
-        rule.onNodeWithText(rule.activity.getString(R.string.settings_title)).assertIsDisplayed()
+        rule.onNodeWithText("快速设置").assertIsDisplayed()
     }
 
     @Test fun slidersOwnTheirHorizontalDragAndAnInitiallyVerticalGestureCannotBecomeBack() {
