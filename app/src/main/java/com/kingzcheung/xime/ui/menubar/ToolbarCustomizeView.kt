@@ -9,10 +9,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.PointerEventTimeoutCancellationException
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.gestures.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -251,20 +251,17 @@ private fun CustomizeTopRow(
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 var tapped = false
-                                var longPressed = false
-                                try {
-                                    withTimeout(viewConfiguration.longPressTimeoutMillis) {
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                            if (!change.pressed) { tapped = true; break }
-                                            if ((change.position - down.position).getDistance() >
-                                                viewConfiguration.touchSlop) break
-                                        }
+                                val finished = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) { tapped = true; break }
+                                        if ((change.position - down.position).getDistance() >
+                                            viewConfiguration.touchSlop) break
                                     }
-                                } catch (_: PointerEventTimeoutCancellationException) {
-                                    longPressed = true
+                                    true
                                 }
+                                val longPressed = finished == null
                                 if (tapped) {
                                     currentOnRemove(id)
                                     return@awaitEachGesture
