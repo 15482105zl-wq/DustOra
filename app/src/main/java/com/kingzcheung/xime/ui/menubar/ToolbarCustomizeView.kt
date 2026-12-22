@@ -289,10 +289,11 @@ private fun CustomizeTopRow(
                                         if (!draggingNow) {
                                             val slop = viewConfiguration.touchSlop
                                             if (kotlin.math.abs(totalY) > slop &&
-                                                kotlin.math.abs(totalY) > kotlin.math.abs(totalX)) {
+                                                kotlin.math.abs(totalX) < slop * 0.25f) {
                                                 cancelled = true; break
                                             }
-                                            if (kotlin.math.abs(totalX) > slop) {
+                                            if (kotlin.math.abs(totalX) > slop ||
+                                                (kotlin.math.abs(totalY) > slop && kotlin.math.abs(totalX) >= slop * 0.25f)) {
                                                 draggingNow = true; dragging = id
                                                 preview = currentIds
                                             }

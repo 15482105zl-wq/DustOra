@@ -109,6 +109,8 @@ class ToolbarCustomizeRemoveTest {
             }
         }
         rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
         return { layout }
     }
 
@@ -132,13 +134,13 @@ class ToolbarCustomizeRemoveTest {
         }
         // Last, middle, first all removable by tapping the icon.
         rule.onNodeWithTag("quick-action-top:phrases", useUnmergedTree = true)
-            .performTouchInput { click() }
+            .performTouchInput { down(center); advanceEventTime(120); up() }
         rule.waitForIdle()
         rule.onNodeWithTag("quick-action-top:edit", useUnmergedTree = true)
-            .performTouchInput { click() }
+            .performTouchInput { down(center); advanceEventTime(120); up() }
         rule.waitForIdle()
         rule.onNodeWithTag("quick-action-top:float", useUnmergedTree = true)
-            .performTouchInput { click() }
+            .performTouchInput { down(center); advanceEventTime(120); up() }
         rule.runOnIdle {
             assertEquals(twelve - setOf("phrases", "edit", "float"), layout().toolbar)
         }
@@ -148,7 +150,7 @@ class ToolbarCustomizeRemoveTest {
         val layout = setTwelve()
         listOf("float", "emoji", "clipboard").forEach { id ->
             rule.onNodeWithTag("quick-action-top:$id", useUnmergedTree = true)
-                .performTouchInput { click() }
+                .performTouchInput { down(center); advanceEventTime(120); up() }
             rule.waitForIdle()
         }
         rule.runOnIdle { assertEquals(twelve.drop(3), layout().toolbar) }
