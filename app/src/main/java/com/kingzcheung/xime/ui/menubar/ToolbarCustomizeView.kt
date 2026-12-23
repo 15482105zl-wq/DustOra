@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -430,7 +431,6 @@ private fun CustomizeTopRow(
                                         // 重组里一起生效，图标不瞬跳。没重排（to==原位）
                                         // 直接滑回原槽；报了重排的等两帧看 ids 真变没变，
                                         // 规整回原位（ids 不变）滑回原槽，真重排滑进新槽。
-                                        returnAnim.snapTo(total)
                                         returnToken += 1
                                         val token = returnToken
                                         returnStartIndex = startIndex
@@ -438,8 +438,9 @@ private fun CustomizeTopRow(
                                             currentOnReorder(currentIds.toMutableList()
                                                 .apply { add(to, removeAt(startIndex)) })
                                         }
-                                        returnJob = scope.launch {
+                                        returnJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                             try {
+                                                returnAnim.snapTo(total)
                                                 // 等两帧让重排结果落到 ids 上再定终点，
                                                 // 免得帧回调顺序抢在重组前面误判规整回原位。
                                                 if (to != startIndex) repeat(2) { withFrameNanos { } }
