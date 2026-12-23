@@ -48,7 +48,7 @@ class VoiceCommSwitchTest {
         rule.onNodeWithText("用通话麦克风加降噪，旁边的声音可能会变小，部分手机效果不同")
             .assertIsDisplayed()
         // Filter is off by default: tapping must not flip the preference.
-        rule.onNodeWithTag("simple-toggle:近场降噪").performClick()
+        rule.onNodeWithText("近场降噪（实验）").performClick()
         rule.waitForIdle()
         assertFalse(prefs.getBoolean("stt_speaker_filter_voice_comm_experiment", false))
     }

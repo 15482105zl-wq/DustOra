@@ -55,8 +55,10 @@ internal object AsrSupport {
 
     /** 开始录音时记一笔：以后键盘打开只给最近 7 天用过语音的人提前加载。 */
     fun noteVoiceUsed(context: Context, nowMs: Long = System.currentTimeMillis()) {
-        context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
-            .edit().putLong(LAST_VOICE_USED_KEY, nowMs).apply()
+        runCatching {
+            context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
+                .edit().putLong(LAST_VOICE_USED_KEY, nowMs).apply()
+        }
     }
 
     /**
