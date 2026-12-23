@@ -1314,8 +1314,10 @@ fun KeyboardView(
             if (item is ToolbarButtonItem.Builtin && item.button in CONDITIONAL_TOOL_BUTTONS &&
                 !item.button.usableIn(ToolbarToolContext(
                     kind = state.inputProfile.layout.kind,
-                    captionPluginActive = com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(quickContext),
-                    transcribePluginActive = com.kingzcheung.xime.transcribe.TranscribePlugin.isActive(quickContext),
+                    captionPluginActive = item.button == ToolbarButton.CAPTION &&
+                        com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(quickContext),
+                    transcribePluginActive = item.button == ToolbarButton.TRANSCRIBE &&
+                        com.kingzcheung.xime.transcribe.TranscribePlugin.isActive(quickContext),
                     sttEnabled = state.isSttEnabled,
                     asciiMode = state.isAsciiMode,
                     chineseGlideMenu = chineseGlideMenu,
