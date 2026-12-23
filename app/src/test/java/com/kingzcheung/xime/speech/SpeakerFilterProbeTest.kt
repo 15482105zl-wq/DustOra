@@ -114,7 +114,7 @@ class SpeakerFilterProbeTest {
     }
 
     /** 同步假提取的门，段/状态/汇总事件喂进面板状态，和设置页同一条数据流。 */
-    private class Probe {
+    private inner class Probe {
         var state = SpeakerFilterProbeState()
         val gate = SpeakerFilterGate(
             embed = { samples -> signEmbed(samples) },
