@@ -1311,13 +1311,15 @@ fun KeyboardView(
             val widthSwitch = if (state.isAsciiMode) null else state.schemaSwitches.firstOrNull { it.name == "full_shape" }
             // 当前用不了的工具一律不出现（工具栏/菜单/编辑页同一判定，见 usableIn）：
             // 未装插件、布局不适用、语音关着、全角/简繁当前不适用，都不列不显示。
-            if (item is ToolbarButtonItem.Builtin && !item.button.usableIn(ToolbarToolContext(
+            if (item is ToolbarButtonItem.Builtin && item.button in CONDITIONAL_TOOL_BUTTONS &&
+                !item.button.usableIn(ToolbarToolContext(
                     kind = state.inputProfile.layout.kind,
                     captionPluginActive = com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(quickContext),
                     transcribePluginActive = com.kingzcheung.xime.transcribe.TranscribePlugin.isActive(quickContext),
                     sttEnabled = state.isSttEnabled,
                     asciiMode = state.isAsciiMode,
                     chineseGlideMenu = chineseGlideMenu,
+                    nineGlideMenu = nineGlideMenu,
                     fullShapeAvailable = widthSwitch != null,
                     traditionalApplies = traditionalSwitchApplies))) return null
             val onClick: () -> Unit = when (item) {

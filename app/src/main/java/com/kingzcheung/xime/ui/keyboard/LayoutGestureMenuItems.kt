@@ -28,6 +28,11 @@ internal fun ToolbarButton.appliesTo(kind: LayoutKind): Boolean = when (this) {
  * 所以编辑页列出的加了必显示能用；切布局/卸载插件后变不适用的已加项只是隐藏，
  * 排布保留，切回/装回原位回来（QuickActionLayout.restoreHidden）。
  */
+/** 当前能不能用要看条件的工具；其余工具任何键盘都能用，不走判定。 */
+internal val CONDITIONAL_TOOL_BUTTONS = setOf(
+    ToolbarButton.CAPTION, ToolbarButton.TRANSCRIBE, ToolbarButton.VOICE,
+    ToolbarButton.FULL_SHAPE, ToolbarButton.TRADITIONAL) + ToolbarButton.LAYOUT_GESTURES
+
 internal data class ToolbarToolContext(
     val kind: LayoutKind,
     val captionPluginActive: Boolean,
@@ -35,6 +40,7 @@ internal data class ToolbarToolContext(
     val sttEnabled: Boolean,
     val asciiMode: Boolean,
     val chineseGlideMenu: Boolean,
+    val nineGlideMenu: Boolean,
     val fullShapeAvailable: Boolean,
     val traditionalApplies: Boolean,
 )
@@ -46,7 +52,7 @@ internal fun ToolbarButton.usableIn(ctx: ToolbarToolContext): Boolean = when (th
     ToolbarButton.FULL_SHAPE -> ctx.fullShapeAvailable
     ToolbarButton.TRADITIONAL -> ctx.traditionalApplies
     ToolbarButton.GLIDE -> appliesTo(ctx.kind) &&
-        (ctx.kind == LayoutKind.T9 || ctx.asciiMode || ctx.chineseGlideMenu)
+        (ctx.nineGlideMenu || ctx.asciiMode || ctx.chineseGlideMenu)
     ToolbarButton.T9_FLICK, ToolbarButton.FOURTEEN_SWIPE,
     ToolbarButton.KANA_HINTS, ToolbarButton.FLICK_DISC -> appliesTo(ctx.kind)
     else -> true

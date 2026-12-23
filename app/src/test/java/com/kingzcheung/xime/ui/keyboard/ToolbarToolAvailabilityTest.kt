@@ -21,7 +21,8 @@ class ToolbarToolAvailabilityTest {
         chineseGlide: Boolean = false,
         fullShape: Boolean = true,
         traditional: Boolean = true,
-    ) = ToolbarToolContext(kind, caption, transcribe, stt, ascii, chineseGlide, fullShape, traditional)
+    ) = ToolbarToolContext(kind, caption, transcribe, stt, ascii, chineseGlide,
+        kind == LayoutKind.T9, fullShape, traditional)
 
     @Test fun uninstalledPluginToolsHiddenInstalledShownEveryLayout() {
         for (kind in LayoutKind.entries) {
