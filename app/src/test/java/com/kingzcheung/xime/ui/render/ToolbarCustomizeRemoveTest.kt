@@ -231,7 +231,7 @@ class ToolbarCustomizeRemoveTest {
         // Grid lists every tool even when conditionally hidden (caption/transcribe/voice...).
         // First grid page: mode entries pinned first; caption/transcribe/voice are
         // on later pages (pager only composes the current page).
-        listOf("float", "one_handed", "floating", "emoji", "clipboard", "schema", "symbol", "edit")
+        listOf("float", "one_handed", "floating", "emoji", "clipboard", "schema", "symbol", "handwriting_lookup")
             .forEach { id ->
                 rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true).assertExists()
             }
@@ -239,7 +239,7 @@ class ToolbarCustomizeRemoveTest {
         rule.onNodeWithTag("quick-actions-grid", useUnmergedTree = true)
             .performTouchInput { swipeLeft(durationMillis = 300) }
         rule.waitForIdle()
-        listOf("voice", "caption", "transcribe").forEach { id ->
+        listOf("edit", "voice", "caption", "transcribe").forEach { id ->
             rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true).assertExists()
         }
         rule.onNodeWithTag("quick-action-top:settings", useUnmergedTree = true)
