@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
@@ -234,6 +235,13 @@ class ToolbarCustomizeRemoveTest {
             .forEach { id ->
                 rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true).assertExists()
             }
+        // Page 2 carries caption/transcribe/voice even though isShown is false for all.
+        rule.onNodeWithTag("quick-actions-grid", useUnmergedTree = true)
+            .performTouchInput { swipeLeft(durationMillis = 300) }
+        rule.waitForIdle()
+        listOf("voice", "caption", "transcribe").forEach { id ->
+            rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true).assertExists()
+        }
         rule.onNodeWithTag("quick-action-top:settings", useUnmergedTree = true)
             .performTouchInput { down(center); advanceEventTime(120); up() }
         rule.runOnIdle {
