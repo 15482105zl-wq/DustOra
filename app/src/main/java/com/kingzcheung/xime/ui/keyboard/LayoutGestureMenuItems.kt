@@ -21,6 +21,37 @@ internal fun ToolbarButton.appliesTo(kind: LayoutKind): Boolean = when (this) {
     else -> true
 }
 
+/**
+ * 工具当前能不能用（boss 2026-12-24：装了、当前键盘能用的才显示，没装、用不了的不显示；
+ * 上了工具栏必须能用）。工具栏、菜单、定制编辑页共用这一份判定：
+ * [com.kingzcheung.xime.ui.keyboard] 的 quickAction 先过这里，编辑页 isShown 也是它，
+ * 所以编辑页列出的加了必显示能用；切布局/卸载插件后变不适用的已加项只是隐藏，
+ * 排布保留，切回/装回原位回来（QuickActionLayout.restoreHidden）。
+ */
+internal data class ToolbarToolContext(
+    val kind: LayoutKind,
+    val captionPluginActive: Boolean,
+    val transcribePluginActive: Boolean,
+    val sttEnabled: Boolean,
+    val asciiMode: Boolean,
+    val chineseGlideMenu: Boolean,
+    val fullShapeAvailable: Boolean,
+    val traditionalApplies: Boolean,
+)
+
+internal fun ToolbarButton.usableIn(ctx: ToolbarToolContext): Boolean = when (this) {
+    ToolbarButton.CAPTION -> ctx.captionPluginActive
+    ToolbarButton.TRANSCRIBE -> ctx.transcribePluginActive
+    ToolbarButton.VOICE -> ctx.sttEnabled
+    ToolbarButton.FULL_SHAPE -> ctx.fullShapeAvailable
+    ToolbarButton.TRADITIONAL -> ctx.traditionalApplies
+    ToolbarButton.GLIDE -> appliesTo(ctx.kind) &&
+        (ctx.kind == LayoutKind.T9 || ctx.asciiMode || ctx.chineseGlideMenu)
+    ToolbarButton.T9_FLICK, ToolbarButton.FOURTEEN_SWIPE,
+    ToolbarButton.KANA_HINTS, ToolbarButton.FLICK_DISC -> appliesTo(ctx.kind)
+    else -> true
+}
+
 internal fun ToolbarButton.gestureOn(prefs: KeyboardInputPreferences, chinese: Boolean = false, nine: Boolean = false): Boolean = when (this) {
     ToolbarButton.GLIDE -> if (nine) prefs.t9GlideActive else if (chinese) prefs.chineseGlideActive else prefs.englishGlideActive
     ToolbarButton.T9_FLICK -> prefs.t9FlickLettersActive

@@ -15,6 +15,8 @@ class QuickActionLayoutTest {
             layout.menu.filter { it !in ToolbarButton.LAYOUT_GESTURES.map { g -> g.id } })
         // 字幕是插件的按钮：新装的默认菜单里没有，装了字幕插件才放进去。
         assertTrue("caption" !in QuickActionLayout.defaultMenu(emptyList()))
+        // 拂动圆盘不默认放（boss 2026-12-24），留在定制编辑页可加。
+        assertTrue("flick_disc" !in QuickActionLayout.defaultMenu(emptyList()))
     }
 
     @Test fun toolbarAndMenuMayShareAnEntryAndSettingsCannotBeRemoved() {

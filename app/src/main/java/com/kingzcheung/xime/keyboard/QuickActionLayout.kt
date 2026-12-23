@@ -66,7 +66,8 @@ data class QuickActionLayout(val toolbar: List<String>, val menu: List<String>, 
         /** 未保存过菜单时使用默认菜单：豆包式 13 项原样排；布局手势开关只在适用布局出现，跟在 13 项后面（不打断豆包顺序）。 */
         fun defaultMenu(toolbar: List<String>): List<String> {
             val base = ToolbarButton.DEFAULT_MENU.toMutableList()
-            base.addAll(ToolbarButton.LAYOUT_GESTURES.filter { it !in base })
+            // 拂动圆盘不默认放（boss 2026-12-24：没什么用），留在定制编辑页可加；已保存排布不动。
+            base.addAll(ToolbarButton.LAYOUT_GESTURES.filter { it !in base && it != ToolbarButton.FLICK_DISC })
             return base.map { it.id }
         }
 

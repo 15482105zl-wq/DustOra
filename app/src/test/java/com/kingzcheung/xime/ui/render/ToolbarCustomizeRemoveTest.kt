@@ -213,7 +213,7 @@ class ToolbarCustomizeRemoveTest {
         }
     }
 
-    @Test fun settingsRemovableAndGridListsEveryTool() {
+    @Test fun settingsRemovableAndGridListsOnlyUsableTools() {
         var layout by mutableStateOf(QuickActionLayout(
             listOf("settings", "emoji"), listOf("emoji")))
         rule.setContent {
@@ -228,20 +228,13 @@ class ToolbarCustomizeRemoveTest {
             }
         }
         rule.waitForIdle()
-        // Grid lists every tool even when conditionally hidden (caption/transcribe/voice...).
-        // First grid page: mode entries pinned first; caption/transcribe/voice are
-        // on later pages (pager only composes the current page).
-        listOf("float", "one_handed", "floating", "emoji", "clipboard", "schema", "symbol", "handwriting_lookup")
-            .forEach { id ->
-                rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true).assertExists()
-            }
-        // Page 2 carries caption/transcribe/voice even though isShown is false for all.
-        rule.onNodeWithTag("quick-actions-grid", useUnmergedTree = true)
-            .performTouchInput { swipeLeft(durationMillis = 300) }
-        rule.waitForIdle()
-        listOf("edit", "voice", "caption", "transcribe").forEach { id ->
-            rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true).assertExists()
+        // boss 2026-12-24: grid lists only tools usable right now. isShown=false
+        // for everything (uninstalled plugins / wrong layout / voice off), so no
+        // tool cells at all; settings stays reachable on top and removable.
+        listOf("float", "emoji", "voice", "caption", "transcribe", "flick_disc").forEach { id ->
+            rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true).assertDoesNotExist()
         }
+        rule.onNodeWithTag("quick-action-top:settings", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("quick-action-top:settings", useUnmergedTree = true)
             .performTouchInput { down(center); advanceEventTime(120); up() }
         rule.runOnIdle {

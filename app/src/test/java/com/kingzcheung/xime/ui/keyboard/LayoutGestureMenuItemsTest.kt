@@ -57,7 +57,8 @@ class LayoutGestureMenuItemsTest {
     @Test fun arrangeableTogglesInDefaultMenuAfterTheDoubaoThirteen() {
         assertTrue(ToolbarButton.LAYOUT_GESTURES.all { it in ToolbarButton.CUSTOMIZABLE && it in ToolbarButton.TOGGLES })
         val menu = QuickActionLayout.defaultMenu(emptyList())
-        assertEquals(ToolbarButton.LAYOUT_GESTURES.map { it.id }, menu.takeLast(ToolbarButton.LAYOUT_GESTURES.size))
+        assertEquals((ToolbarButton.LAYOUT_GESTURES - ToolbarButton.FLICK_DISC).map { it.id },
+            menu.takeLast(ToolbarButton.LAYOUT_GESTURES.size - 1))
         // 豆包式「定制工具栏」在 13 项里排第 6（第一页末尾），布局手势开关跟在 13 项后面，不打断豆包顺序。
         assertEquals(ToolbarButton.ARRANGE.id, menu[6])
     }

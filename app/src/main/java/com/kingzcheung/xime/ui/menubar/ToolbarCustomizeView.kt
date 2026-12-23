@@ -4,9 +4,9 @@ import com.kingzcheung.xime.ui.keyboard.clipboardPanelCollapseGesture
 import com.kingzcheung.xime.ui.keyboard.clipboardPanelExpandGesture
 import com.kingzcheung.xime.ui.keyboard.keyboardPanelBackground
 import com.kingzcheung.xime.ui.keyboard.stateLabel
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,7 +59,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -71,12 +69,11 @@ import com.kingzcheung.xime.keyboard.ToolbarButtonItem
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.ToolbarButtonIcon
 import com.kingzcheung.xime.ui.keyboard.reorderVisibleToolbar
-import kotlin.math.roundToInt
 
 /**
  * 定制工具栏（豆包式点选）：顶部是现在的工具栏，每个按钮右上角带「−」，点一下拿下来；
  * 最左边蓝色圆形「✓」是完成。中间选按钮不满一行时靠左还是靠右吸附。下面圆角卡片里
- * 4 列 × 2 行翻页列全部功能，已经在工具栏上的图标是蓝色、没在的是灰色，点一下就上去、
+ * 4 列 × 2 行翻页只列当前能用的功能，已经在工具栏上的图标是蓝色、没在的是灰色，点一下就上去、
  * 再点一下拿下来。菜单和底部按钮栏原样留着（同一个入口可以工具栏和菜单两处都放）；
  * 顶部直接拖动排序（不用长按），点图标或减号拿下来。面板能像剪贴板一样拉高。
  */
@@ -110,14 +107,17 @@ fun ToolbarCustomizeView(
         ToolbarButton.normalizeIds(toolbarButtons).filter { it in itemById },
         ToolbarButton.normalizeIds(menuButtons).filter { it in itemById },
         if (bottomRowEnabled) ToolbarButton.normalizeIds(bottomButtons).filter { it in itemById } else emptyList())
-    // 下方网格列全部工具（boss 2026-12-23：缺工具）：字幕/录音未装、语音关着、
-    // 布局手势不适用等条件隐藏的也列出来能加，加了等条件满足就出现。
-    val hidden = emptySet<String>()
-    val layout = saved
+    // 编辑页与真工具栏同一规则（boss 2026-12-23：安装的就显示、没安装的不要显示）：
+    // 字幕/录音转文字插件未装或未启用、布局手势不适用于当前键盘、语音关着等
+    // quickAction 为 null 的工具，网格不列、顶部不显示，加不进去也不会加了不显示。
+    // 已保存的这类入口界面上不占位，保存时按原区原位保留（restoreHidden）：
+    // 装上插件或切回适用键盘时回到原位置，不因这次编辑被删掉。
+    val hidden = allButtons.map { it.id }.filterNot { it == QuickActionLayout.PINNED || isShown(it) }.toSet()
+    val layout = QuickActionLayout(saved.toolbar - hidden, saved.menu - hidden, saved.bottom - hidden)
     // Mode entries (one-handed/floating) pinned to first page next to keyboard adjust:
     // boss could not find one-handed buried on later pages (2026-12-23).
     val modeFirst = listOf("float", "one_handed", "floating")
-    val gridItems = allButtons.filter { it !is ToolbarButtonItem.Blank }
+    val gridItems = allButtons.filter { it.id !in hidden && it !is ToolbarButtonItem.Blank }
         .sortedBy { modeFirst.indexOf(it.id).let { i -> if (i < 0) modeFirst.size else i } } +
         listOf(ToolbarButtonItem.Blank(ToolbarBlanks.ALL_IDS.first()))
     var alignRight by remember { mutableStateOf(SettingsPreferences.isToolbarAlignRight(context)) }
@@ -236,12 +236,39 @@ private fun AlignOption(label: String, selected: Boolean, accentColor: Color, te
     }
 }
 
+/**
+ * 拖动目标步数（带迟滞）：手指在半格边界附近小幅来回时目标不反复翻转，
+ * 越过半格再多 [hysteresisFraction] 格才换位，退回同样要越过。纯函数可测。
+ */
+internal fun toolbarDragSteps(currentSteps: Int, deltaPx: Float, pitchPx: Float,
+                              hysteresisFraction: Float = 0.14f): Int {
+    if (pitchPx <= 0f) return currentSteps
+    val pos = deltaPx / pitchPx
+    var steps = currentSteps
+    while (pos > steps + 0.5f + hysteresisFraction) steps++
+    while (pos < steps - 0.5f - hysteresisFraction) steps--
+    return steps
+}
+
+/** 拖动中每个图标视觉上占的槽位：被拖的去目标位，中间的依次让一位。 */
+internal fun toolbarSlotFor(index: Int, start: Int, target: Int): Int = when {
+    index == start -> target
+    start < target && index in (start + 1)..target -> index - 1
+    target < start && index in target until start -> index + 1
+    else -> index
+}
+
 /** Top area: all toolbar icons wrap (FlowRow) so every icon is visible and tappable,
  * no horizontal scrolling (boss 2026-12-23: rightmost icons were cut off).
  * Tap (both axes under touchSlop) removes; exceeding slop drags to reorder by
- * row/column, cross-row allowed. A mainly-vertical swipe cancels without removing
- * and is not consumed, so the outer panel expand gesture still works.
- * Order comes straight from [ids]; drag preview is a temporary copy. */
+ * row/column, cross-row allowed. A mainly-vertical fast swipe cancels without
+ * removing and is not consumed, so the outer panel expand gesture still works.
+ *
+ * 拖动不改布局顺序（boss 2026-12-23：来回拖抖动不顺滑）：旧做法每越过半格就
+ * 重排预览列表，被拖图标的布局位置跳一格，手指坐标以图标自身为原点随之跳变，
+ * 目标在边界两侧反复翻转，其他图标瞬移让位。现在槽位固定：被拖图标用
+ * graphicsLayer 平移跟手指（增量累积，坐标系不动），其他图标动画滑到让位槽，
+ * 目标步数带迟滞，松手才真正重排一次。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CustomizeTopRow(
@@ -254,35 +281,43 @@ private fun CustomizeTopRow(
     onReorder: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var preview by remember { mutableStateOf<List<String>?>(null) }
     var dragging by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    var dragStart by remember { mutableStateOf(-1) }
+    var dragTarget by remember { mutableStateOf(-1) }
     val currentIds by rememberUpdatedState(ids)
     val currentOnRemove by rememberUpdatedState(onRemove)
     val currentOnReorder by rememberUpdatedState(onReorder)
-    LaunchedEffect(ids) { preview = null }
-    val display = preview ?: ids
     BoxWithConstraints(modifier.testTag("quick-actions-top-row")) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         // 52dp pitch normally; shrink pitch only if icons would exceed 3 rows.
         val basePitch = with(density) { 52.dp.toPx() }
         val colsAtBase = (widthPx / basePitch).toInt().coerceAtLeast(1)
-        val cols = if (display.size <= colsAtBase * 3) colsAtBase
-            else ((display.size + 2) / 3).coerceAtLeast(1)
+        val cols = if (ids.size <= colsAtBase * 3) colsAtBase
+            else ((ids.size + 2) / 3).coerceAtLeast(1)
         val pitchPx = if (cols == colsAtBase) basePitch else widthPx / cols
         val cellDp = with(density) { pitchPx.toDp() }
         val currentCols by rememberUpdatedState(cols)
         val currentPitch by rememberUpdatedState(pitchPx)
         FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = cols) {
-            display.forEach { id ->
-                val item = itemById[id] ?: return@forEach
+            ids.forEachIndexed { index, id ->
+                val item = itemById[id] ?: return@forEachIndexed
                 androidx.compose.runtime.key(id) {
+                    val isDragged = dragging == id
+                    val slot = if (dragging != null && dragStart >= 0 && dragTarget >= 0)
+                        toolbarSlotFor(index, dragStart, dragTarget) else index
+                    val slotOffset = Offset(
+                        (slot % cols - index % cols) * pitchPx,
+                        (slot / cols - index / cols) * pitchPx)
+                    // ids 一变（松手真重排/点按移除）动画归零吸附新槽位，不二次滑动；
+                    // 重排被规整回原位时 ids 不变，图标动画滑回原槽。
+                    val anim = remember(ids) { Animatable(Offset.Zero, Offset.VectorConverter) }
+                    LaunchedEffect(slotOffset, isDragged) {
+                        if (!isDragged) anim.animateTo(slotOffset, tween(180))
+                    }
                     Box(Modifier.size(cellDp)
-                        .zIndex(if (dragging == id) 1f else 0f)
-                        .offset { IntOffset(
-                            if (dragging == id) dragOffset.x.roundToInt() else 0,
-                            if (dragging == id) dragOffset.y.roundToInt() else 0) }
+                        .zIndex(if (isDragged) 1f else 0f)
                         .pointerInput(id) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -293,63 +328,63 @@ private fun CustomizeTopRow(
                                 var draggingNow = false
                                 var cancelled = false
                                 var up = false
+                                var total = Offset.Zero
+                                var stepsX = 0
+                                var stepsY = 0
                                 try {
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                         if (!change.pressed) { up = true; break }
-                                        val totalX = change.position.x - down.position.x
-                                        val totalY = change.position.y - down.position.y
+                                        // 增量累积：槽位固定不动，坐标系不跳，手指跟随 1:1。
+                                        total += change.positionChange()
                                         if (!draggingNow) {
                                             val slop = viewConfiguration.touchSlop
                                             val heldMs = change.uptimeMillis - down.uptimeMillis
                                             // 快竖划（60ms 内竖向为主）是拉面板：取消且不消费，
                                             // 外层 expand 手势照常工作。按住或慢拖超过 60ms 再移动算拖动，
                                             // 竖直拖一行跨行换位不受影响（Cloud 2026-12-23 二选一取此）。
-                                            if (kotlin.math.abs(totalY) > slop &&
-                                                kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.5f &&
+                                            if (kotlin.math.abs(total.y) > slop &&
+                                                kotlin.math.abs(total.y) > kotlin.math.abs(total.x) * 1.5f &&
                                                 heldMs < 60) {
                                                 cancelled = true; break
                                             }
-                                            if (kotlin.math.abs(totalX) > slop ||
-                                                kotlin.math.abs(totalY) > slop) {
+                                            if (kotlin.math.abs(total.x) > slop ||
+                                                kotlin.math.abs(total.y) > slop) {
                                                 draggingNow = true; dragging = id
-                                                preview = currentIds
+                                                dragStart = startIndex; dragTarget = startIndex
+                                                dragDelta = total
                                             }
                                         }
                                         if (draggingNow) {
                                             change.consume()
-                                            val order = preview ?: currentIds
-                                            val to = (startIndex +
-                                                (totalX / pitchNow).roundToInt() +
-                                                (totalY / pitchNow).roundToInt() * colsNow)
-                                                .coerceIn(0, order.lastIndex)
-                                            val from = order.indexOf(id)
-                                            if (from >= 0 && to != from) {
-                                                preview = order.toMutableList()
-                                                    .apply { add(to, removeAt(from)) }
-                                            }
-                                            val now = (preview ?: order).indexOf(id)
-                                            dragOffset = Offset(
-                                                totalX - (now % colsNow - startIndex % colsNow) * pitchNow,
-                                                totalY - (now / colsNow - startIndex / colsNow) * pitchNow,
-                                            )
+                                            dragDelta = total
+                                            stepsX = toolbarDragSteps(stepsX, total.x, pitchNow)
+                                            stepsY = toolbarDragSteps(stepsY, total.y, pitchNow)
+                                            val to = (startIndex + stepsX + stepsY * colsNow)
+                                                .coerceIn(0, currentIds.lastIndex)
+                                            if (to != dragTarget) dragTarget = to
                                         }
                                     }
                                     if (draggingNow) {
-                                        val order = preview
-                                        if (order != null && order != currentIds) currentOnReorder(order)
-                                        // 保存后一律清预览：被规整回原位时 ids 没变，
-                                        // 不清的话预览顺序会卡住跟保存的不一致。
-                                        preview = null
+                                        val to = dragTarget
+                                        if (to >= 0 && to != startIndex && startIndex in currentIds.indices) {
+                                            currentOnReorder(currentIds.toMutableList()
+                                                .apply { add(to, removeAt(startIndex)) })
+                                        }
                                     } else if (up && !cancelled) {
                                         currentOnRemove(id)
                                     }
                                 } finally {
-                                    dragging = null; dragOffset = Offset.Zero
-                                    preview = null
+                                    dragging = null; dragDelta = Offset.Zero
+                                    dragStart = -1; dragTarget = -1
                                 }
                             }
+                        }
+                        .graphicsLayer {
+                            val o = if (isDragged) dragDelta else anim.value
+                            translationX = o.x; translationY = o.y
+                            if (isDragged) { scaleX = 1.08f; scaleY = 1.08f }
                         }
                         .semantics {
                             contentDescription = "从工具栏移除${item.label}"
