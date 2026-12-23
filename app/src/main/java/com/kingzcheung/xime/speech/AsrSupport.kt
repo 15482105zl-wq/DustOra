@@ -1,6 +1,8 @@
 package com.kingzcheung.xime.speech
 
+import android.app.ActivityManager
 import android.content.Context
+import android.os.PowerManager
 import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.util.FileLogger
 
@@ -41,14 +43,89 @@ internal object AsrSupport {
         }
     }
 
+    /** 最近一次真正用语音的时间戳偏好键（只记时间，不记内容）。 */
+    internal const val LAST_VOICE_USED_KEY = "stt_last_voice_used_ms"
+    internal const val PRELOAD_RECENT_MS = 7L * 24 * 60 * 60 * 1000
+    internal const val PRELOAD_MIN_INTERVAL_MS = 5L * 60 * 1000
+    /** 语音模型常驻约 605MB，估算加载所需内存。 */
+    internal const val PRELOAD_REQUIRED_BYTES = 650L * 1024 * 1024
+
+    @Volatile private var lastPreloadAtMs: Long = 0
+    @Volatile private var preloadInFlight: Boolean = false
+
+    /** 开始录音时记一笔：以后键盘打开只给最近 7 天用过语音的人提前加载。 */
+    fun noteVoiceUsed(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
+            .edit().putLong(LAST_VOICE_USED_KEY, nowMs).apply()
+    }
+
     /**
-     * 键盘打开时提前加载（boss 2026-12-22）：语音输入开关开着才加载，没开一点内存不占。
-     * 后台线程调；模型已在内存里时后端自己跳过。
+     * 提前加载判定（纯函数好测）。返回 0=可以加载，非 0=跳过原因编号：
+     * 1 语音没开 2 七天内没用过 3 密码/验证码/无痕 4 低配(空闲1分钟)
+     * 5 低内存 6 可用内存不足两倍 7 省电 8 五分钟内已加载过 9 正在加载。
+     */
+    internal fun preloadSkipReason(
+        sttEnabled: Boolean, lastVoiceUsedMs: Long, nowMs: Long,
+        sensitiveOrIncognito: Boolean, engineIdleMinutes: Int,
+        lowMemory: Boolean, availMemBytes: Long, requiredBytes: Long,
+        powerSave: Boolean, lastPreloadAtMs: Long, inFlight: Boolean,
+    ): Int = when {
+        !sttEnabled -> 1
+        lastVoiceUsedMs <= 0L || nowMs - lastVoiceUsedMs !in 0..PRELOAD_RECENT_MS -> 2
+        sensitiveOrIncognito -> 3
+        engineIdleMinutes == 1 -> 4
+        lowMemory -> 5
+        availMemBytes < requiredBytes * 2 -> 6
+        powerSave -> 7
+        inFlight -> 9
+        lastPreloadAtMs > 0L && nowMs - lastPreloadAtMs in 0 until PRELOAD_MIN_INTERVAL_MS -> 8
+        else -> 0
+    }
+
+    /**
+     * 键盘打开时提前加载（boss 2026-12-22 开着才加载；2026-12-23 收紧）：
+     * 只给最近 7 天用过语音的人加载；密码/验证码/无痕、低配、低内存、省电不加载；
+     * 5 分钟最多一次。后台线程调。日志一行只记数字。
      */
     fun preloadOnKeyboardShown(context: Context, language: InputLanguage) {
-        if (!com.kingzcheung.xime.settings.SettingsPreferences.isSttEnabled(context)) return
-        create(context)
-        warmBackend?.preload(language)
+        val startedAt = System.currentTimeMillis()
+        val prefs = context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val mem = ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val reason = preloadSkipReason(
+            sttEnabled = com.kingzcheung.xime.settings.SettingsPreferences.isSttEnabled(context),
+            lastVoiceUsedMs = prefs.getLong(LAST_VOICE_USED_KEY, 0L),
+            nowMs = startedAt,
+            sensitiveOrIncognito = com.kingzcheung.xime.settings.IncognitoState.active,
+            engineIdleMinutes = com.kingzcheung.xime.settings.SettingsPreferences
+                .getSttEngineIdleMinutes(context),
+            lowMemory = mem.lowMemory,
+            availMemBytes = mem.availMem,
+            requiredBytes = PRELOAD_REQUIRED_BYTES,
+            powerSave = pm?.isPowerSaveMode == true,
+            lastPreloadAtMs = lastPreloadAtMs,
+            inFlight = preloadInFlight,
+        )
+        if (reason != 0) {
+            FileLogger.i(TAG, "preload=skipped reason=$reason ms=0")
+            return
+        }
+        if (dictationResident(language)) {
+            FileLogger.i(TAG, "preload=resident reason=0 ms=0")
+            return
+        }
+        preloadInFlight = true
+        lastPreloadAtMs = startedAt
+        try {
+            create(context)
+            warmBackend?.preload(language)
+            FileLogger.i(TAG, "preload=started reason=0 ms=${System.currentTimeMillis() - startedAt}")
+        } catch (e: Exception) {
+            FileLogger.w(TAG, "preload=skipped reason=10 ms=${System.currentTimeMillis() - startedAt}")
+        } finally {
+            preloadInFlight = false
+        }
     }
 
     fun updateRetention() { warmBackend?.syncKeepAlive() }

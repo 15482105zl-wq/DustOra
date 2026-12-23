@@ -211,4 +211,108 @@ class ToolbarCustomizeRemoveTest {
             assertTrue("$id out of screen at 1.5: $b", b.left >= 0f && b.right <= 390f)
         }
     }
+
+    @Test fun settingsRemovableAndGridListsEveryTool() {
+        var layout by mutableStateOf(QuickActionLayout(
+            listOf("settings", "emoji"), listOf("emoji")))
+        rule.setContent {
+            Box(Modifier.fillMaxSize()) {
+                ToolbarCustomizeView(
+                    toolbarButtons = layout.toolbar, menuButtons = layout.menu,
+                    keyTextColor = Color.White, backgroundColor = Color.Black,
+                    accentColor = Color.Cyan, keyBgColor = Color.DarkGray,
+                    onUpdateQuickActions = { layout = it }, onDismiss = {},
+                    isShown = { false },
+                    modifier = Modifier.width(390.dp).height(640.dp))
+            }
+        }
+        rule.waitForIdle()
+        // Grid lists every tool even when conditionally hidden (caption/transcribe/voice...).
+        listOf("caption", "transcribe", "voice", "smart_tidy", "one_handed", "floating")
+            .forEach { id ->
+                rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true).assertExists()
+            }
+        rule.onNodeWithTag("quick-action-top:settings", useUnmergedTree = true)
+            .performTouchInput { down(center); advanceEventTime(120); up() }
+        rule.runOnIdle {
+            assertEquals(listOf("emoji"), layout.toolbar)
+            assertTrue("settings" in layout.menu)
+        }
+    }
+
+    @Test fun quickVerticalSwipeWithSomeHorizontalCancelsButHeldVerticalDragReorders() {
+        val layout = setTwelve()
+        // Quick mainly-vertical swipe (panel pull): no remove, no reorder.
+        rule.onNodeWithTag("quick-action-top:emoji", useUnmergedTree = true)
+            .performTouchInput { swipe(center, center + Offset(30f, 160f), 200) }
+        rule.runOnIdle { assertEquals(twelve, layout().toolbar) }
+        // Hold first, then drag down one row: cross-row reorder still works.
+        val origin = rule.onNodeWithTag("quick-actions-top-row", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.topLeft
+        val first = rule.onNodeWithTag("quick-action-top:float", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.center - origin
+        rule.onNodeWithTag("quick-actions-top-row", useUnmergedTree = true)
+            .performTouchInput {
+                down(first); advanceEventTime(250)
+                moveBy(Offset(0f, 26f)); advanceEventTime(50)
+                moveBy(Offset(0f, 26f)); advanceEventTime(50)
+                up()
+            }
+        rule.runOnIdle {
+            assertTrue("held vertical drag should reorder: ${layout().toolbar}",
+                layout().toolbar != twelve && layout().toolbar.containsAll(twelve))
+        }
+    }
+
+    @Test fun previewClearedWhenReorderNormalizedBack() {
+        // Parent ignores the reorder (normalized back to original): display must
+        // return to saved order, preview must not stick.
+        val ids = listOf("settings", "translate", "emoji", "symbol")
+        rule.setContent {
+            Box(Modifier.fillMaxSize()) {
+                ToolbarCustomizeView(
+                    toolbarButtons = ids, menuButtons = listOf("settings"),
+                    keyTextColor = Color.White, backgroundColor = Color.Black,
+                    accentColor = Color.Cyan, keyBgColor = Color.DarkGray,
+                    onUpdateQuickActions = {}, onDismiss = {},
+                    modifier = Modifier.width(390.dp).height(600.dp))
+            }
+        }
+        rule.waitForIdle()
+        val before = rule.onNodeWithTag("quick-action-top:settings", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.left
+        rule.onNodeWithTag("quick-action-top:settings", useUnmergedTree = true)
+            .performTouchInput { swipeRight(startX = centerX, endX = centerX + 160f, durationMillis = 400) }
+        rule.waitForIdle()
+        val after = rule.onNodeWithTag("quick-action-top:settings", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.left
+        assertEquals(before, after, 1f)
+    }
+
+    @Test fun twelveIconsGridAndDotsVisibleAtDefaultHeightFontScale15() {
+        var layout by mutableStateOf(QuickActionLayout(twelve, listOf("settings")))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                Box(Modifier.fillMaxSize()) {
+                    ToolbarCustomizeView(
+                        toolbarButtons = layout.toolbar, menuButtons = layout.menu,
+                        keyTextColor = Color.White, backgroundColor = Color.Black,
+                        accentColor = Color.Cyan, keyBgColor = Color.DarkGray,
+                        onUpdateQuickActions = { layout = it }, onDismiss = {},
+                        modifier = Modifier.width(390.dp).height(360.dp))
+                }
+            }
+        }
+        rule.waitForIdle()
+        val grid = rule.onNodeWithTag("quick-actions-grid", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val dots = rule.onNodeWithTag("quick-actions-dots", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val cell = rule.onNodeWithTag("quick-action:float", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        println("customize heights: grid=$grid dots=$dots cell=$cell")
+        assertTrue("grid clipped: $grid", grid.bottom <= 360f)
+        assertTrue("dots clipped: $dots", dots.bottom <= 360f && dots.height > 0f)
+        assertTrue("grid cell clipped: $cell", cell.bottom <= dots.top + 1f)
+    }
 }

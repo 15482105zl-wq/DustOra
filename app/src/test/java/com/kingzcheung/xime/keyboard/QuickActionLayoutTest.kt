@@ -73,11 +73,15 @@ class QuickActionLayoutTest {
         assertEquals(emptyList<String>(), moved.bottom)
     }
 
-    /** 「设置」「定制工具栏」是仅有的入口时点选拿不下来；别处还有就可以拿。 */
-    @Test fun settingsAndArrangeCannotBeToggledOffWhenTheyAreTheOnlyEntry() {
+    /** 设置/定制工具栏能从工具栏拿下来（boss 2026-12-23）；别处没有时自动进菜单保入口。 */
+    @Test fun settingsAndArrangeCanBeToggledOffAndLandInMenu() {
         val only = QuickActionLayout(listOf("settings", "arrange"), listOf("emoji"))
-        assertEquals(only.toolbar, QuickActionLayout.toggleToolbar(only, "settings").toolbar)
-        assertEquals(only.toolbar, QuickActionLayout.toggleToolbar(only, "arrange").toolbar)
+        val noSettings = QuickActionLayout.toggleToolbar(only, "settings")
+        assertEquals(listOf("arrange"), noSettings.toolbar)
+        assertEquals(listOf("emoji", "settings"), noSettings.menu)
+        val noArrange = QuickActionLayout.toggleToolbar(only, "arrange")
+        assertEquals(listOf("settings"), noArrange.toolbar)
+        assertEquals(listOf("emoji", "arrange"), noArrange.menu)
         val alsoInMenu = QuickActionLayout(listOf("settings", "arrange"), listOf("settings", "arrange"))
         assertEquals(listOf("arrange"), QuickActionLayout.toggleToolbar(alsoInMenu, "settings").toolbar)
         assertEquals(listOf("settings"), QuickActionLayout.toggleToolbar(alsoInMenu, "arrange").toolbar)

@@ -78,7 +78,7 @@ import kotlin.math.roundToInt
  * 最左边蓝色圆形「✓」是完成。中间选按钮不满一行时靠左还是靠右吸附。下面圆角卡片里
  * 4 列 × 2 行翻页列全部功能，已经在工具栏上的图标是蓝色、没在的是灰色，点一下就上去、
  * 再点一下拿下来。菜单和底部按钮栏原样留着（同一个入口可以工具栏和菜单两处都放）；
- * 顶部长按拖动仍可排序。面板能像剪贴板一样拉高。
+ * 顶部直接拖动排序（不用长按），点图标或减号拿下来。面板能像剪贴板一样拉高。
  */
 @Composable
 fun ToolbarCustomizeView(
@@ -110,13 +110,14 @@ fun ToolbarCustomizeView(
         ToolbarButton.normalizeIds(toolbarButtons).filter { it in itemById },
         ToolbarButton.normalizeIds(menuButtons).filter { it in itemById },
         if (bottomRowEnabled) ToolbarButton.normalizeIds(bottomButtons).filter { it in itemById } else emptyList())
-    val hidden = allButtons.map { it.id }.filterNot { it == QuickActionLayout.PINNED || isShown(it) }.toSet()
-    val layout = QuickActionLayout(saved.toolbar - hidden, saved.menu - hidden, saved.bottom - hidden)
-    // 网格只列当前键盘真有的功能；空位只列一个（点一下加一个空位，再点拿掉最后一个）。
+    // 下方网格列全部工具（boss 2026-12-23：缺工具）：字幕/录音未装、语音关着、
+    // 布局手势不适用等条件隐藏的也列出来能加，加了等条件满足就出现。
+    val hidden = emptySet<String>()
+    val layout = saved
     // Mode entries (one-handed/floating) pinned to first page next to keyboard adjust:
     // boss could not find one-handed buried on later pages (2026-12-23).
     val modeFirst = listOf("float", "one_handed", "floating")
-    val gridItems = allButtons.filter { it.id !in hidden && it !is ToolbarButtonItem.Blank }
+    val gridItems = allButtons.filter { it !is ToolbarButtonItem.Blank }
         .sortedBy { modeFirst.indexOf(it.id).let { i -> if (i < 0) modeFirst.size else i } } +
         listOf(ToolbarButtonItem.Blank(ToolbarBlanks.ALL_IDS.first()))
     var alignRight by remember { mutableStateOf(SettingsPreferences.isToolbarAlignRight(context)) }
@@ -145,6 +146,11 @@ fun ToolbarCustomizeView(
         save(QuickActionLayout.toggleToolbar(layout, id))
     }
 
+    // 图标多时顶部占三行，默认高度下网格会被挤掉：自动把面板拉高（boss/Cloud 2026-12-23）。
+    val panelExpansion = com.kingzcheung.xime.ui.keyboard.LocalClipboardPanelExpansion.current
+    LaunchedEffect(layout.toolbar.size > 10, panelExpansion) {
+        if (layout.toolbar.size > 10) panelExpansion?.setExpanded(true)
+    }
     Column(modifier.fillMaxWidth().keyboardPanelBackground(backgroundColor).padding(bottom = bottomPaddingDp.dp)) {
         // 顶部：蓝色「✓」完成 + 现在的工具栏（带「−」，点一下拿下来；长按拖动排序）。
         Row(Modifier.fillMaxWidth().clipboardPanelExpandGesture().heightIn(min = 64.dp)
@@ -203,10 +209,11 @@ fun ToolbarCustomizeView(
                             repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
-                    if (items.size <= 4) Spacer(Modifier.height(if (layout.toolbar.size > 10) 68.dp else 84.dp))
+                    if (items.size <= 4) Spacer(Modifier.height(if (layout.toolbar.size > 10) 60.dp else 84.dp))
                 }
             }
-            if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(bottom = if (layout.toolbar.size > 10) 4.dp else 8.dp)
+                .testTag("quick-actions-dots"),
                 horizontalArrangement = Arrangement.Center) {
                 pages.indices.forEach { index ->
                     Box(Modifier.padding(horizontal = 3.dp).size(6.dp).clip(CircleShape)
@@ -295,12 +302,17 @@ private fun CustomizeTopRow(
                                         val totalY = change.position.y - down.position.y
                                         if (!draggingNow) {
                                             val slop = viewConfiguration.touchSlop
+                                            val heldMs = change.uptimeMillis - down.uptimeMillis
+                                            // 快竖划（150ms 内竖向为主）是拉面板：取消且不消费，
+                                            // 外层 expand 手势照常工作。按住超过 150ms 再移动算拖动，
+                                            // 竖直拖一行跨行换位不受影响（Cloud 2026-12-23 二选一取此）。
                                             if (kotlin.math.abs(totalY) > slop &&
-                                                kotlin.math.abs(totalX) < slop * 0.25f) {
+                                                kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.5f &&
+                                                heldMs < 150) {
                                                 cancelled = true; break
                                             }
                                             if (kotlin.math.abs(totalX) > slop ||
-                                                (kotlin.math.abs(totalY) > slop && kotlin.math.abs(totalX) >= slop * 0.25f)) {
+                                                kotlin.math.abs(totalY) > slop) {
                                                 draggingNow = true; dragging = id
                                                 preview = currentIds
                                             }
@@ -327,13 +339,15 @@ private fun CustomizeTopRow(
                                     if (draggingNow) {
                                         val order = preview
                                         if (order != null && order != currentIds) currentOnReorder(order)
-                                        else preview = null
+                                        // 保存后一律清预览：被规整回原位时 ids 没变，
+                                        // 不清的话预览顺序会卡住跟保存的不一致。
+                                        preview = null
                                     } else if (up && !cancelled) {
                                         currentOnRemove(id)
                                     }
                                 } finally {
                                     dragging = null; dragOffset = Offset.Zero
-                                    if (!draggingNow) preview = null
+                                    preview = null
                                 }
                             }
                         }
@@ -378,12 +392,12 @@ private fun GridCell(
     onClick: () -> Unit,
 ) {
     val tint = if (onToolbar) accentColor else keyTextColor.copy(alpha = .55f)
-    Column(modifier.height(if (compact) 68.dp else 84.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+    Column(modifier.height(if (compact) 60.dp else 84.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
         .testTag("quick-action:${item.id}")
         .semantics { contentDescription = "${item.label}${if (onToolbar) "，已在工具栏" else ""}" },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(if (compact) 44.dp else 52.dp).clip(CircleShape)
+        Box(Modifier.size(if (compact) 40.dp else 52.dp).clip(CircleShape)
             .background(if (onToolbar) lerp(accentColor, Color.Transparent, .82f) else circleBg),
             contentAlignment = Alignment.Center) {
             ToolbarButtonIcon(item, tint = tint, modifier = Modifier.size(26.dp), active = active)

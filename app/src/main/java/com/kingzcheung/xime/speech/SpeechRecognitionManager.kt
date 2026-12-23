@@ -211,6 +211,7 @@ class SpeechRecognitionManager(
 
     private fun startRecording() {
         if (released || loadingCancelled) return
+        AsrSupport.noteVoiceUsed(context)
         val currentBackend = synchronized(preloadLock) { backend } ?: return
         synchronized(preloadLock) { sessionId++ }
 

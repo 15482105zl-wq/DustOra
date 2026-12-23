@@ -892,9 +892,10 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                         .testTag("speaker-filter-status"),
                 )
                 SimpleToggleRow(
-                    "近场录音源（实验）",
-                    subtitle = "过滤开着时改用通话录音源加降噪回声消除，看旁人声音是否变小；默认关",
-                    checked = speakerVoiceCommExperiment, anchor = "近场录音源", enabled = sttEnabled,
+                    "近场降噪（实验）",
+                    subtitle = "用通话麦克风加降噪，旁边的声音可能会变小，部分手机效果不同",
+                    checked = speakerVoiceCommExperiment, anchor = "近场降噪",
+                    enabled = sttEnabled && speakerFilter && speakerModelReady == true,
                 ) { checked ->
                     speakerVoiceCommExperiment = checked
                     speakerPrefs.edit()

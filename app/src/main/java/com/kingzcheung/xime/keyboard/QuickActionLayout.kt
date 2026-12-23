@@ -103,14 +103,17 @@ data class QuickActionLayout(val toolbar: List<String>, val menu: List<String>, 
          * 定制工具栏点选（豆包式）：不在工具栏就加到末尾，在工具栏就拿下来。
          * 菜单原样留着（同一个入口可以两处都放）；底部按钮栏与工具栏互斥，
          * 加进工具栏的从底部拿掉（[normalize] 保证）。「设置」和「定制工具栏」
-         * 是仅有的入口时不许拿下来，免得再也进不去设置、打不开定制页。
+         * 拿下来时别处没有就自动进菜单，免得再也进不去设置、打不开定制页。
          */
         fun toggleToolbar(layout: QuickActionLayout, id: String): QuickActionLayout {
             if (id.isEmpty() || id.startsWith("#")) return layout
             if (id in layout.toolbar) {
+                // 设置/定制工具栏也能从工具栏拿下来（boss 2026-12-23：设置删不掉）；
+                // 别处没有时自动放进菜单，保证还进得去设置、打得开定制页。
                 val elsewhere = id in layout.menu || id in layout.bottom
-                if (!elsewhere && (id == PINNED || id == ToolbarButton.ARRANGE.id)) return layout
-                return normalize(layout.toolbar - id, layout.menu, layout.bottom)
+                val menu = if (!elsewhere && (id == PINNED || id == ToolbarButton.ARRANGE.id))
+                    layout.menu + id else layout.menu
+                return normalize(layout.toolbar - id, menu, layout.bottom)
             }
             return normalize(layout.toolbar + id, layout.menu, layout.bottom)
         }
