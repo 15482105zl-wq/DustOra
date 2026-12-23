@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * history never touches them, and they are not part of clipboard sync or export.
  */
 class CommonPhraseStore private constructor(context: Context) {
-    private val prefs = context.getSharedPreferences("common_phrases", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val _phrases = MutableStateFlow(
         CommonPhraseOps.sorted(CommonPhraseCodec.decode(prefs.getString(KEY_PHRASES, null))))
     val phrases: StateFlow<List<CommonPhrase>> = _phrases.asStateFlow()
@@ -73,7 +73,9 @@ class CommonPhraseStore private constructor(context: Context) {
     }
 
     companion object {
-        private const val KEY_PHRASES = "phrases"
+        /** 备份恢复认这个文件和这个键（BackupManager），名字只在这里定一份。 */
+        internal const val PREFS_NAME = "common_phrases"
+        internal const val KEY_PHRASES = "phrases"
         private const val KEY_MIGRATED = "migrated_from_clipboard_groups"
 
         @Volatile private var instance: CommonPhraseStore? = null

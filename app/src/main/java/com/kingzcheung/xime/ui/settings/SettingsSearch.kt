@@ -156,6 +156,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("高准确模式", speech, SettingsRoutes.SimpleVoice, "高准确 准确 识别 X-ASR 下载 136MB 推荐 边说边出字 说完再出字", anchor = "语音怎么出字"),
         SettingsSearchEntry("过滤旁人声音（实验）", voiceMore, SettingsRoutes.SimpleVoice, "过滤旁人声音 实验 声纹 旁边人 电影 串字 CAM++ 下载 27MB", anchor = "过滤旁人声音"),
         SettingsSearchEntry("近场降噪（实验）", voiceMore, SettingsRoutes.SimpleVoice, "近场 降噪 录音源 通话 回声消除 旁人 实验", anchor = "近场降噪"),
+        SettingsSearchEntry("测一测（实验）", voiceMore, SettingsRoutes.SimpleVoice, "测一测 测试 相似度 电平差 放行 拦下 直通 声纹 旁人 实验", anchor = "测一测"),
         SettingsSearchEntry("常说的词", speech, SettingsRoutes.SimpleVoice, "常说的词 热词 人名 地名 专有名词"),
         SettingsSearchEntry("标点", speech, SettingsRoutes.SimpleVoice, "标点 逗号 句号 语音标点"),
         SettingsSearchEntry("智能整理", speech, SettingsRoutes.SimpleVoice, "智能整理 整理 整理一下 口水词 撤回修改 语音整理 整理模型 Qwen Qwen3 语言模型 下载"),

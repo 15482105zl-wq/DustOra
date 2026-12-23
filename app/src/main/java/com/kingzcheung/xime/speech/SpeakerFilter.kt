@@ -194,6 +194,12 @@ internal class SpeakerFilterGate(
     private val onRecognized: () -> Unit = {},
     /** 每段判定与会话汇总各一行，只记数字。 */
     private val logLine: (String) -> Unit = {},
+    /** 「测一测」面板的段数据：判定报一次、下场变了按同一 index 再报一次，只含数字。 */
+    private val onSegment: (SpeakerFilterSegmentEvent) -> Unit = {},
+    /** 「测一测」面板的认人进度与直通原因，只含数字。 */
+    private val onStatus: (SpeakerFilterStatusEvent) -> Unit = {},
+    /** 「测一测」面板的会话汇总，与日志 speaker_filter_summary 同一份计数。 */
+    private val onFinished: (SpeakerFilterSummary) -> Unit = {},
     private val submitEmbed: (FloatArray) -> SpeakerEmbedJob = { samples -> defaultSubmit(embed, samples) },
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
     /** 模型加载动作（服务侧传 loadSpeakerModel）；null = 不用预热。只在提取线程跑。 */
@@ -215,6 +221,16 @@ internal class SpeakerFilterGate(
         var suspectCounted: Boolean = false,
         /** 直通自恢复时这段算不算「像本人被拦」：声纹判拦算，电平快速静音不算（电平差太远）。 */
         var suspectOnBypass: Boolean = true,
+        /** 「测一测」段序号；-1 = 不是判定段（停顿/轻声原样放行），不报面板。 */
+        val segmentIndex: Int = -1,
+        /** 判定时的相似度；电平快速通道与等判定直通为 null。 */
+        var similarity: Float? = null,
+        /** 判定时的电平差（本人 − 这段，dB）；没判过为 NaN，直通放行时现算。 */
+        var levelGapDb: Float = Float.NaN,
+        /** 日志里的 decision 原词；没判过直通时填 bypass。 */
+        var decisionCode: String = "",
+        /** 这段是直通时原样放行的（面板记「直通」，不记「放行」）。 */
+        var bypassReleased: Boolean = false,
     )
 
     private var state = State.ENROLLING
@@ -256,8 +272,26 @@ internal class SpeakerFilterGate(
     private var blockedSelfSuspect = 0
     private var failReason = "none"
     private var summaryLogged = false
+    // 「测一测」段序号与最近一次认人可信度数字（只报面板，不参与判定）。
+    private var nextSegmentIndex = 0
+    private var lastEnrollWaitedMs = 0L
+    private var lastEnrollGapDb: Float? = null
 
     val isDisabled: Boolean get() = state == State.DISABLED || state == State.BYPASSED
+
+    /** 把一段的当前下场报给「测一测」面板；不是判定段不报。只读判定结果，不改判定。 */
+    private fun emitSegment(block: Block, decision: SpeakerFilterDecision) {
+        if (block.segmentIndex < 0) return
+        if (block.levelGapDb.isNaN()) block.levelGapDb = selfLevelDb - block.levelDb
+        if (block.decisionCode.isEmpty()) block.decisionCode = "bypass"
+        onSegment(SpeakerFilterSegmentEvent(
+            block.segmentIndex, block.similarity, block.levelGapDb, decision, block.decisionCode))
+    }
+
+    /** 把认人进度/直通原因报给「测一测」面板。 */
+    private fun emitStatus(failReason: String? = null) {
+        onStatus(SpeakerFilterStatusEvent(recognized, lastEnrollWaitedMs, lastEnrollGapDb, failReason))
+    }
 
     /**
      * 预热：按住一开始就调，把模型加载排到提取线程上（与提取同一条线程，排在
@@ -344,6 +378,7 @@ internal class SpeakerFilterGate(
                 State.ENROLLING -> {
                     // 还没认成人就松手：音频已原样下送；太短不算失败不提示。
                     if (failReason == "none") failReason = "too_short"
+                    emitStatus()
                     clearEnrollCopies()
                 }
                 State.ENROLL_WAIT -> {
@@ -359,8 +394,11 @@ internal class SpeakerFilterGate(
                             if (block.state == BlockState.AWAITING) {
                                 if (failReason == "none") failReason = "embed_timeout"
                                 block.state = BlockState.PASS
+                                block.bypassReleased = true
                             } else if (block.state == BlockState.HELD_REJECT) {
+                                // 下一段没来证实是旁人：不确定原样放行，面板记直通。
                                 block.state = BlockState.PASS
+                                block.bypassReleased = true
                             }
                         }
                         releaseReady(out)
@@ -371,7 +409,10 @@ internal class SpeakerFilterGate(
             // 直通/失败路径下还没下送的也全部原样给出（认人拷贝不在此列，已下送）。
             if (state == State.BYPASSED) {
                 drainSegment(out)
-                for (block in pending) if (block.state != BlockState.SILENCE) block.state = BlockState.PASS
+                for (block in pending) if (block.state != BlockState.SILENCE) {
+                    block.state = BlockState.PASS
+                    block.bypassReleased = true
+                }
                 releaseReady(out)
                 if (frameTail.isNotEmpty()) { out.add(frameTail); frameTail = FloatArray(0) }
             }
@@ -395,7 +436,10 @@ internal class SpeakerFilterGate(
         clearEnrollCopies()
         if (wasActive) {
             drainSegment(out)
-            for (block in pending) block.state = BlockState.PASS
+            for (block in pending) {
+                block.state = BlockState.PASS
+                block.bypassReleased = true
+            }
             releaseReady(out)
             if (frameTail.isNotEmpty()) { out.add(frameTail); frameTail = FloatArray(0) }
         } else {
@@ -505,6 +549,9 @@ internal class SpeakerFilterGate(
             voicedRatio >= SPEAKER_FILTER_ENROLL_MIN_VOICED_RATIO
         logLine("speaker_filter_enroll_try window_db=%.1f median_db=%.1f gap_db=%.1f credible=%d waited_ms=%d voiced_ratio=%.2f"
             .format(windowLevelDb, medianDb, windowLevelDb - medianDb, if (credible) 1 else 0, waitedMs, voicedRatio))
+        lastEnrollWaitedMs = waitedMs
+        lastEnrollGapDb = windowLevelDb - medianDb
+        emitStatus()
         if (!credible) return false
         // 本人电平用窗口人声帧电平中位数，不用最响窗口的能量电平。
         enrollWindowLevelDb = medianLevelDb(window.filter { it.voiced })
@@ -536,6 +583,7 @@ internal class SpeakerFilterGate(
             .format(selfLevelDb, enrollWindowVoicedRatio))
         confirmedVoiced = SPEAKER_FILTER_ENROLL_VOICED_SAMPLES
         state = State.ACTIVE
+        emitStatus()
         onRecognized()
         // 认人期音频已原样下送，不回头改；只从现在起判新到的段。滑动窗历史只用
         // 最响窗口里的人声拷贝帧，免得窗口外的电影声掺进第一段判定。尾巴拷贝是
@@ -599,8 +647,11 @@ internal class SpeakerFilterGate(
                 logLine("speaker_filter_segment sim=na level_db=%.1f self_db=%.1f window_ms=0 decision=block_level_fast"
                     .format(levelDb, selfLevelDb))
                 val block = Block(samples, voiced, levelDb, voiced, BlockState.HELD_REJECT,
-                    suspectOnBypass = false)
+                    suspectOnBypass = false, segmentIndex = nextSegmentIndex++)
+                block.levelGapDb = levelGapDb
+                block.decisionCode = "block_level_fast"
                 pending.addLast(block)
+                emitSegment(block, SpeakerFilterDecision.BLOCK)
                 rejectSegment(block, out, suspect = false, includeTailInBypass = false)
             }
             levelGapDb >= -SPEAKER_FILTER_LEVEL_FAST_PASS_DB &&
@@ -609,13 +660,18 @@ internal class SpeakerFilterGate(
                 // 不更新声纹/本人电平，免得同电平旁人把本人电平带偏。
                 logLine("speaker_filter_segment sim=na level_db=%.1f self_db=%.1f window_ms=0 decision=pass_level_fast"
                     .format(levelDb, selfLevelDb))
-                val block = Block(samples, voiced, levelDb, voiced, BlockState.PASS)
+                val block = Block(samples, voiced, levelDb, voiced, BlockState.PASS,
+                    segmentIndex = nextSegmentIndex++)
+                block.levelGapDb = levelGapDb
+                block.decisionCode = "pass_level_fast"
                 pending.addLast(block)
+                emitSegment(block, SpeakerFilterDecision.PASS)
                 passSegment(block)
             }
             else -> {
                 val window = concat(voicedHistory.map { it.samples })
-                val block = Block(samples, voiced, levelDb, window.size, BlockState.AWAITING)
+                val block = Block(samples, voiced, levelDb, window.size, BlockState.AWAITING,
+                    segmentIndex = nextSegmentIndex++)
                 block.job = submitEmbed(window)
                 block.deadlineMs = nowMs() + SPEAKER_FILTER_EMBED_TIMEOUT_MS
                 pending.addLast(block)
@@ -695,6 +751,11 @@ internal class SpeakerFilterGate(
         }
         logLine("speaker_filter_segment sim=%.3f level_db=%.1f self_db=%.1f window_ms=%d decision=%s".format(
             similarity, block.levelDb, selfLevelDb, block.windowSamples * 1000 / 16000, decision))
+        block.similarity = similarity
+        block.levelGapDb = levelGapDb
+        block.decisionCode = decision
+        emitSegment(block, if (decision == "block") SpeakerFilterDecision.BLOCK
+            else SpeakerFilterDecision.PASS)
         if (decision != "block") {
             passSegment(block)
             if (similarity >= SPEAKER_FILTER_UPDATE_MIN_SIMILARITY) updateSelf(print, block)
@@ -768,6 +829,7 @@ internal class SpeakerFilterGate(
         state = State.BYPASSED
         centroid = null
         if (failReason == "none") failReason = reason
+        emitStatus(reason)
         onFailed(reason)
         onNotice()
     }
@@ -781,7 +843,10 @@ internal class SpeakerFilterGate(
         fail(reason)
         clearEnrollCopies()
         drainSegment(out)
-        for (block in pending) if (block.state != BlockState.SILENCE) block.state = BlockState.PASS
+        for (block in pending) if (block.state != BlockState.SILENCE) {
+            block.state = BlockState.PASS
+            block.bypassReleased = true
+        }
         releaseReady(out)
         if (includeTail && frameTail.isNotEmpty()) { out.add(frameTail); frameTail = FloatArray(0) }
     }
@@ -797,11 +862,14 @@ internal class SpeakerFilterGate(
                 BlockState.PASS -> {
                     pending.removeFirst()
                     if (head.windowSamples > 0) passed++
+                    // 直通放行的段下场变了，按同一序号覆盖面板那一行。
+                    if (head.bypassReleased) emitSegment(head, SpeakerFilterDecision.BYPASS)
                     out.add(head.samples)
                 }
                 BlockState.SILENCE -> {
                     pending.removeFirst()
                     blocked++
+                    emitSegment(head, SpeakerFilterDecision.BLOCK)
                     out.add(FloatArray(head.samples.size))
                 }
                 else -> return // 等判定/扣住的被拒段：后面的不许越过它，顺序不乱
@@ -821,6 +889,7 @@ internal class SpeakerFilterGate(
         summaryLogged = true
         logLine("speaker_filter_summary recognized=%d passed=%d blocked=%d blocked_self_suspect=%d fail_reason=%s"
             .format(if (recognized) 1 else 0, passed, blocked, blockedSelfSuspect, failReason))
+        onFinished(SpeakerFilterSummary(recognized, passed, blocked, blockedSelfSuspect, failReason))
     }
 
     private fun levelDbOf(frames: List<Frame>): Float =

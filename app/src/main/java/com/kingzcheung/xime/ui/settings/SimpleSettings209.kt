@@ -549,6 +549,9 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         speakerPrefs.getBoolean(SPEAKER_FILTER_LAST_FAILED_KEY, false)
     }
     var editingWords by remember { mutableStateOf(false) }
+    // 过滤旁人声音「测一测（实验）」面板与没开过滤/没下模型时的提示。
+    var speakerProbeOpen by remember { mutableStateOf(false) }
+    var speakerProbeHint by remember { mutableStateOf(false) }
     var punctuationOpen by remember { mutableStateOf(false) }
     val voiceFocus = SettingsSearchFocus.request
     LaunchedEffect(voiceFocus) {
@@ -901,6 +904,15 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                     speakerPrefs.edit()
                         .putBoolean("stt_speaker_filter_voice_comm_experiment", checked).apply()
                 }
+                SimpleRow(
+                    "测一测（实验）",
+                    subtitle = "按住说话，看每段相似度、电平差和放行还是拦下，只显示数字不保存",
+                    anchor = "测一测",
+                ) {
+                    // 开关没开或声纹模型没下好：先提示，不进面板（面板里测的必须是正式那套判定）。
+                    if (speakerFilter && speakerModelReady == true) speakerProbeOpen = true
+                    else speakerProbeHint = true
+                }
             }
             SimpleDivider()
             SimpleRow("本地模型", subtitle = "下载和管理语音、手写等模型", anchor = "本地模型") {
@@ -910,6 +922,15 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
     }
 
     if (editingWords) ManualVoiceWordsDialog(onDismiss = { editingWords = false })
+    if (speakerProbeOpen) SpeakerFilterProbeDialog(onDismiss = { speakerProbeOpen = false })
+    if (speakerProbeHint) AlertDialog(
+        onDismissRequest = { speakerProbeHint = false },
+        title = { Text("测一测（实验）") },
+        text = { Text("请先打开过滤旁人声音并下载声纹模型，再来测。") },
+        confirmButton = {
+            TextButton(onClick = { speakerProbeHint = false }) { Text("知道了") }
+        },
+    )
 }
 
 /** 常说的词：上方输入框加保存，下面已保存列表每行编辑/删除（boss 模板）。

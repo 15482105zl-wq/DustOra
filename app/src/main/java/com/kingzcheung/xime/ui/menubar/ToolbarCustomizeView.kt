@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -40,8 +42,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,6 +117,12 @@ fun ToolbarCustomizeView(
     // 已保存的这类入口界面上不占位，保存时按原区原位保留（restoreHidden）：
     // 装上插件或切回适用键盘时回到原位置，不因这次编辑被删掉。
     val hidden = allButtons.map { it.id }.filterNot { it == QuickActionLayout.PINNED || isShown(it) }.toSet()
+    // 网格下面灰字的 N：就是 isShown 过滤掉的工具数。hidden 已按 id 去重，
+    // 同一工具已在工具栏／菜单（甚至两处都在）也只计一次；插件按钮在
+    // pluginButtons 里且 isShown 为 false 的计入，没传进来的未装插件按钮
+    // 无从计数（字幕/录音转文字这类内置入口会替它们被过滤掉、计在这里）；
+    // 空位不是工具、网格里照样列一个，不计；PINNED（设置）上面已排除、不计。
+    val hiddenCount = hiddenToolCount(hidden)
     val layout = QuickActionLayout(saved.toolbar - hidden, saved.menu - hidden, saved.bottom - hidden)
     // Mode entries (one-handed/floating) pinned to first page next to keyboard adjust:
     // boss could not find one-handed buried on later pages (2026-12-23).
@@ -222,6 +232,14 @@ fun ToolbarCustomizeView(
                 }
             }
         }
+        // 网格下面灰字：有工具因当前键盘／未装插件没列出时才显示，N=0 不占位。
+        if (hiddenCount > 0) Text(
+            "有 $hiddenCount 个工具因当前键盘或未安装插件没有列出，切到对应键盘或装上插件后可见",
+            color = keyTextColor.copy(alpha = .55f), fontSize = 12.sp, lineHeight = 16.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .testTag("quick-actions-hidden-note"))
     }
 }
 
@@ -258,6 +276,30 @@ internal fun toolbarSlotFor(index: Int, start: Int, target: Int): Int = when {
     else -> index
 }
 
+/** 从 [fromIndex] 槽位到 [toIndex] 槽位的像素偏移（跨行按列数折算）。纯函数可测。 */
+internal fun toolbarSlotOffset(fromIndex: Int, toIndex: Int, cols: Int, pitchPx: Float): Offset =
+    if (cols <= 0) Offset.Zero else Offset(
+        (toIndex % cols - fromIndex % cols) * pitchPx,
+        (toIndex / cols - fromIndex / cols) * pitchPx)
+
+/**
+ * 松手后被拖图标滑向的终点（相对原槽位的偏移）：没重排（目标就是原位）或
+ * 重排被规整回原位（[finalIndex] 还是原位）都滑回原槽（零偏移）；真重排了
+ * 滑进新槽。起点是松手时手指拖到的位置，动画 tween 180ms，不瞬跳。纯函数可测。
+ */
+internal fun toolbarDragEndTarget(startIndex: Int, targetIndex: Int, finalIndex: Int,
+                                  cols: Int, pitchPx: Float): Offset =
+    if (targetIndex == startIndex) Offset.Zero
+    else toolbarSlotOffset(startIndex, finalIndex, cols, pitchPx)
+
+/**
+ * 没列出的工具数：[hidden] 是 isShown 过滤掉的 id 集合（已按 id 去重、
+ * 已排除 PINNED 设置），这里再去掉空位（不是工具，网格照样列一个）。
+ * 已在工具栏／菜单的隐藏工具仍在集合里、只计一次；插件按钮同理按 id 计。
+ */
+internal fun hiddenToolCount(hidden: Set<String>): Int =
+    hidden.count { !ToolbarBlanks.isBlank(it) }
+
 /** Top area: all toolbar icons wrap (FlowRow) so every icon is visible and tappable,
  * no horizontal scrolling (boss 2026-12-23: rightmost icons were cut off).
  * Tap (both axes under touchSlop) removes; exceeding slop drags to reorder by
@@ -285,6 +327,10 @@ private fun CustomizeTopRow(
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
     var dragStart by remember { mutableStateOf(-1) }
     var dragTarget by remember { mutableStateOf(-1) }
+    // 松手收尾的状态在每个图标自己身上（见下面 returnAnim）：被拖图标从手指
+    // 松开的位置动画滑回原槽（没重排／规整回原位）或滑进新槽（真重排），
+    // tween 180ms，不瞬跳。
+    val scope = rememberCoroutineScope()
     val currentIds by rememberUpdatedState(ids)
     val currentOnRemove by rememberUpdatedState(onRemove)
     val currentOnReorder by rememberUpdatedState(onReorder)
@@ -305,19 +351,25 @@ private fun CustomizeTopRow(
                 val item = itemById[id] ?: return@forEachIndexed
                 androidx.compose.runtime.key(id) {
                     val isDragged = dragging == id
+                    // 松手收尾（每图标一份，互不打断）：returnAnim 是相对原槽位
+                    // 的偏移，渲染时再减掉当前槽位相对原槽位的偏移，ids 真变了
+                    // 布局挪到新槽时视觉仍连续。returnToken 防旧收尾清掉新一轮。
+                    var returnStartIndex by remember { mutableStateOf(-1) }
+                    var returnToken by remember { mutableStateOf(0) }
+                    var returnJob by remember { mutableStateOf<Job?>(null) }
+                    val returnAnim = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+                    val isReturning = returnStartIndex >= 0
                     val slot = if (dragging != null && dragStart >= 0 && dragTarget >= 0)
                         toolbarSlotFor(index, dragStart, dragTarget) else index
-                    val slotOffset = Offset(
-                        (slot % cols - index % cols) * pitchPx,
-                        (slot / cols - index / cols) * pitchPx)
-                    // ids 一变（松手真重排/点按移除）动画归零吸附新槽位，不二次滑动；
-                    // 重排被规整回原位时 ids 不变，图标动画滑回原槽。
+                    val slotOffset = toolbarSlotOffset(index, slot, cols, pitchPx)
+                    // ids 一变（松手真重排/点按移除）让位动画归零吸附新槽位，不二次滑动；
+                    // 被拖图标自己的收尾走 returnAnim（见上），不走这个 anim。
                     val anim = remember(ids) { Animatable(Offset.Zero, Offset.VectorConverter) }
                     LaunchedEffect(slotOffset, isDragged) {
                         if (!isDragged) anim.animateTo(slotOffset, tween(180))
                     }
                     Box(Modifier.size(cellDp)
-                        .zIndex(if (isDragged) 1f else 0f)
+                        .zIndex(if (isDragged || isReturning) 1f else 0f)
                         .pointerInput(id) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -354,6 +406,11 @@ private fun CustomizeTopRow(
                                                 draggingNow = true; dragging = id
                                                 dragStart = startIndex; dragTarget = startIndex
                                                 dragDelta = total
+                                                // 还在滑回途中又被拖起：取消收尾，手指接管。
+                                                if (returnStartIndex >= 0) {
+                                                    returnToken++; returnJob?.cancel()
+                                                    returnStartIndex = -1
+                                                }
                                             }
                                         }
                                         if (draggingNow) {
@@ -367,10 +424,34 @@ private fun CustomizeTopRow(
                                         }
                                     }
                                     if (draggingNow) {
-                                        val to = dragTarget
-                                        if (to >= 0 && to != startIndex && startIndex in currentIds.indices) {
+                                        val to = dragTarget.coerceIn(0, maxOf(0, currentIds.lastIndex))
+                                        // 先把收尾动画起点钉在松手位置、标好 returning，
+                                        // 再报重排、最后 finally 清 dragging：三者在同一次
+                                        // 重组里一起生效，图标不瞬跳。没重排（to==原位）
+                                        // 直接滑回原槽；报了重排的等两帧看 ids 真变没变，
+                                        // 规整回原位（ids 不变）滑回原槽，真重排滑进新槽。
+                                        returnAnim.snapTo(total)
+                                        returnToken += 1
+                                        val token = returnToken
+                                        returnStartIndex = startIndex
+                                        if (to != startIndex && startIndex in currentIds.indices) {
                                             currentOnReorder(currentIds.toMutableList()
                                                 .apply { add(to, removeAt(startIndex)) })
+                                        }
+                                        returnJob = scope.launch {
+                                            try {
+                                                // 等两帧让重排结果落到 ids 上再定终点，
+                                                // 免得帧回调顺序抢在重组前面误判规整回原位。
+                                                if (to != startIndex) repeat(2) { withFrameNanos { } }
+                                                val finalIndex = currentIds.indexOf(id)
+                                                    .takeIf { it >= 0 } ?: startIndex
+                                                returnAnim.animateTo(
+                                                    toolbarDragEndTarget(
+                                                        startIndex, to, finalIndex, colsNow, pitchNow),
+                                                    tween(180))
+                                            } finally {
+                                                if (token == returnToken) returnStartIndex = -1
+                                            }
                                         }
                                     } else if (up && !cancelled) {
                                         currentOnRemove(id)
@@ -382,7 +463,14 @@ private fun CustomizeTopRow(
                             }
                         }
                         .graphicsLayer {
-                            val o = if (isDragged) dragDelta else anim.value
+                            // 收尾中：returnAnim 相对原槽位，减掉当前槽位相对原槽位
+                            // 的偏移；真重排后布局已在新槽，视觉仍从松手处连续滑。
+                            val o = when {
+                                isDragged -> dragDelta
+                                isReturning -> returnAnim.value -
+                                    toolbarSlotOffset(returnStartIndex, index, cols, pitchPx)
+                                else -> anim.value
+                            }
                             translationX = o.x; translationY = o.y
                             if (isDragged) { scaleX = 1.08f; scaleY = 1.08f }
                         }

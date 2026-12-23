@@ -88,8 +88,11 @@ internal object AsrSupport {
      * 键盘打开时提前加载（boss 2026-12-22 开着才加载；2026-12-23 收紧）：
      * 只给最近 7 天用过语音的人加载；密码/验证码/无痕、低配、低内存、省电不加载；
      * 5 分钟最多一次。后台线程调。日志一行只记数字。
+     * [sensitiveEditor] 是调用处按键盘弹出那一刻的输入框判的（密码/可见密码/验证码，
+     * 见 IncognitoState.isSensitiveEditor / isVerificationCodeEditor）；这里再叠上
+     * IncognitoState.active（手动无痕、剪贴板搜索、beginEditor 记下的敏感框），两边任一命中都不加载。
      */
-    fun preloadOnKeyboardShown(context: Context, language: InputLanguage) {
+    fun preloadOnKeyboardShown(context: Context, language: InputLanguage, sensitiveEditor: Boolean = false) {
         val startedAt = System.currentTimeMillis()
         val prefs = context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -99,7 +102,8 @@ internal object AsrSupport {
             sttEnabled = com.kingzcheung.xime.settings.SettingsPreferences.isSttEnabled(context),
             lastVoiceUsedMs = prefs.getLong(LAST_VOICE_USED_KEY, 0L),
             nowMs = startedAt,
-            sensitiveOrIncognito = com.kingzcheung.xime.settings.IncognitoState.active,
+            sensitiveOrIncognito = sensitiveEditor ||
+                com.kingzcheung.xime.settings.IncognitoState.active,
             engineIdleMinutes = com.kingzcheung.xime.settings.SettingsPreferences
                 .getSttEngineIdleMinutes(context),
             lowMemory = mem.lowMemory,

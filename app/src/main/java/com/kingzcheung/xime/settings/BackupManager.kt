@@ -48,7 +48,8 @@ object BackupManager {
     internal const val PREFS_NAME_SETTINGS = "kime_settings"
 
     /** 除 kime_settings 外随备份保存的设置文件（字幕显示、手写公式模式、模型下载源）。 */
-    internal val SETTINGS_PREFS = listOf("caption_mode", "handwriting", "model_download_source", "common_phrases")
+    internal val SETTINGS_PREFS = listOf("caption_mode", "handwriting", "model_download_source",
+        com.kingzcheung.xime.clipboard.CommonPhraseStore.PREFS_NAME)
 
     /**
      * 只带其中几个键的设置文件：clipboard_board 里还存着固定条目（pins），备份只带卡片文字大小、平铺/列表和图片占用上限。
@@ -470,6 +471,24 @@ object BackupManager {
         }.onFailure { Log.w(TAG, "restore typing stats failed", it) }
     }
 
+    /**
+     * 常用语恢复的空保护：备份里的常用语是空的（没有 phrases 键、空串，或解不出一句）而本机已有，
+     * 就把 phrases 键从要写的数据里摘掉、保留本机的，其余键（如迁移标记）照旧恢复；备份里有
+     * 常用语、或本机本来就没有，都原样照旧。旧备份没有 common_phrases 条目时事务根本不调到这里。
+     * 只在恢复备份内容时用：回滚快照（replace）不走这里，快照什么样就原样写回什么样。
+     * 恢复后的 reload（[reloadAfterRestore]）从 prefs 重读，保留下来的本机常用语照常显示。
+     */
+    internal fun commonPhrasesRestoreData(incoming: ByteArray, localPhrases: String?): ByteArray {
+        if (com.kingzcheung.xime.clipboard.CommonPhraseCodec.decode(localPhrases).isEmpty()) return incoming
+        val key = com.kingzcheung.xime.clipboard.CommonPhraseStore.KEY_PHRASES
+        val incomingPhrases = parsePrefs(incoming)[key] as? String
+        if (incomingPhrases != null &&
+            com.kingzcheung.xime.clipboard.CommonPhraseCodec.decode(incomingPhrases).isNotEmpty()) return incoming
+        val root = org.json.JSONObject(incoming.toString(Charsets.UTF_8))
+        root.remove(key)
+        return root.toString().toByteArray(Charsets.UTF_8)
+    }
+
     internal fun preferenceStore(context: Context): BackupPreferenceStore = object : BackupPreferenceStore {
         override fun validate(json: ByteArray) { parsePrefs(json) }
         override fun snapshot(name: String) = prefsToJson(context.getSharedPreferences(name, Context.MODE_PRIVATE)).toByteArray()
@@ -481,6 +500,11 @@ object BackupManager {
                 name == PREFS_NAME_SETTINGS -> stripDeviceState(json.toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
                 // 只认允许的键，备份包写不进固定条目
                 name in PARTIAL_PREFS -> keepKeys(json.toString(Charsets.UTF_8), PARTIAL_PREFS.getValue(name)).toByteArray(Charsets.UTF_8)
+                // 备份里常用语为空而本机已有：不覆盖，保留本机（见 commonPhrasesRestoreData）
+                name == com.kingzcheung.xime.clipboard.CommonPhraseStore.PREFS_NAME ->
+                    commonPhrasesRestoreData(json, runCatching {
+                        prefs.getString(com.kingzcheung.xime.clipboard.CommonPhraseStore.KEY_PHRASES, null)
+                    }.getOrNull())
                 else -> json
             }
             val removeKeys = if (name == PREFS_NAME_SETTINGS && !replace) {

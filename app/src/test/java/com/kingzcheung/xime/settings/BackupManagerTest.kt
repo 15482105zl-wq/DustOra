@@ -633,6 +633,51 @@ class BackupManagerTest {
         assertTrue(restoredPrefs.isEmpty())
     }
 
+    // ---- 常用语恢复的空保护（备份空、本机已有时不覆盖） ----
+
+    private fun phrasesPrefJson(phrases: String?, migrated: Boolean = true): ByteArray {
+        val root = org.json.JSONObject()
+        if (phrases != null) root.put("phrases", org.json.JSONObject().put("t", "s").put("v", phrases))
+        root.put("migrated_from_clipboard_groups", org.json.JSONObject().put("t", "b").put("v", migrated))
+        return root.toString().toByteArray(Charsets.UTF_8)
+    }
+
+    private fun encodedPhrase(id: String, text: String) =
+        com.kingzcheung.xime.clipboard.CommonPhraseCodec.encode(
+            listOf(com.kingzcheung.xime.clipboard.CommonPhrase(id, text)))
+
+    @Test
+    fun `empty common phrases in backup keep the local ones, other keys still restore`() {
+        val local = encodedPhrase("p1", "马上接人")
+        for (empty in listOf("", "broken line", null)) {
+            val data = BackupManager.commonPhrasesRestoreData(phrasesPrefJson(empty), local)
+            val values = BackupManager.parsePrefs(data)
+            // phrases 键被摘掉：合并写不会碰本机那份；迁移标记照旧恢复。
+            assertTrue("empty=$empty", "phrases" !in values)
+            assertEquals(true, values["migrated_from_clipboard_groups"])
+        }
+    }
+
+    @Test
+    fun `non-empty common phrases in backup restore as before`() {
+        val local = encodedPhrase("p1", "马上接人")
+        val incoming = phrasesPrefJson(encodedPhrase("p2", "接人了"))
+        assertTrue(BackupManager.commonPhrasesRestoreData(incoming, local) === incoming)
+        // 本机本来就没有：备份是空的也照旧写，不做保护。
+        val emptyIncoming = phrasesPrefJson("")
+        assertTrue(BackupManager.commonPhrasesRestoreData(emptyIncoming, null) === emptyIncoming)
+        assertTrue(BackupManager.commonPhrasesRestoreData(emptyIncoming, "") === emptyIncoming)
+    }
+
+    @Test
+    fun `old backup without a common phrases entry never touches local phrases`() {
+        val filesDir = tempDir.newFolder("files-no-common-phrases")
+        val bytes = zipOfText(mapOf("${BackupManager.META_PREFIX}settings.json" to "{}"))
+        assertTrue(restore(filesDir, bytes).isSuccess)
+        // 事务没有 common_phrases 条目就不调它的恢复，本机常用语原样不动。
+        assertTrue("common_phrases" !in restoredPrefs)
+    }
+
     @Test
     fun `json key backup and portable backup selected in zip restore report clear guidance`() {
         val keyJson = """{"format":"cyime-key-settings","version":1,"layouts":{},"settings":{}}""".toByteArray(Charsets.UTF_8)

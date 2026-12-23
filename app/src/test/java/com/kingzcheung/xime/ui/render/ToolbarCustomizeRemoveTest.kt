@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -26,6 +27,7 @@ import java.io.File
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.keyboard.QuickActionLayout
+import com.kingzcheung.xime.keyboard.ToolbarButtonItem
 import com.kingzcheung.xime.ui.menubar.ToolbarCustomizeView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -317,5 +319,116 @@ class ToolbarCustomizeRemoveTest {
         assertTrue("grid clipped: $grid", grid.bottom <= 360f)
         assertTrue("dots clipped: $dots", dots.bottom <= 360f && dots.height > 0f)
         assertTrue("grid cell clipped: $cell", cell.bottom <= dots.top + 1f)
+    }
+
+    private fun setFour(onUpdate: (QuickActionLayout) -> Unit) {
+        rule.setContent {
+            Box(Modifier.fillMaxSize()) {
+                ToolbarCustomizeView(
+                    toolbarButtons = listOf("settings", "translate", "emoji", "symbol"),
+                    menuButtons = listOf("settings"),
+                    keyTextColor = Color.White, backgroundColor = Color.Black,
+                    accentColor = Color.Cyan, keyBgColor = Color.DarkGray,
+                    onUpdateQuickActions = onUpdate, onDismiss = {},
+                    modifier = Modifier.width(390.dp).height(600.dp))
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun topLeft(id: String): Float =
+        rule.onNodeWithTag("quick-action-top:$id", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.left
+
+    @Test fun shortDragSlidesBackToSlotInsteadOfSnapping() {
+        var layout by mutableStateOf(QuickActionLayout(
+            listOf("settings", "translate", "emoji", "symbol"), listOf("settings")))
+        rule.setContent {
+            Box(Modifier.fillMaxSize()) {
+                ToolbarCustomizeView(
+                    toolbarButtons = layout.toolbar, menuButtons = layout.menu,
+                    keyTextColor = Color.White, backgroundColor = Color.Black,
+                    accentColor = Color.Cyan, keyBgColor = Color.DarkGray,
+                    onUpdateQuickActions = { layout = it }, onDismiss = {},
+                    modifier = Modifier.width(390.dp).height(600.dp))
+            }
+        }
+        rule.waitForIdle()
+        val origin = topLeft("translate")
+        rule.mainClock.autoAdvance = false
+        // 拖 30px：过拖动门槛、没过换位线（52px 格 + 迟滞），松手无重排。
+        rule.onNodeWithTag("quick-action-top:translate", useUnmergedTree = true)
+            .performTouchInput {
+                down(center); advanceEventTime(50)
+                moveBy(Offset(30f, 0f)); advanceEventTime(50); up()
+            }
+        // tween 180ms 中途：应在原位与松手位之间，瞬跳会直接等于原位。
+        rule.mainClock.advanceTimeBy(90)
+        val mid = topLeft("translate")
+        assertTrue("mid slide-back should be between origin and release: origin=$origin mid=$mid",
+            mid > origin + 1.5f && mid < origin + 28f)
+        rule.mainClock.advanceTimeBy(300)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(origin, topLeft("translate"), 1f)
+        assertEquals(listOf("settings", "translate", "emoji", "symbol"), layout.toolbar)
+    }
+
+    @Test fun dragNormalizedBackSlidesBackToSlotInsteadOfSnapping() {
+        // 父级忽略重排（规整回原位）：拖过三格松手，图标从松手处滑回原槽。
+        setFour(onUpdate = {})
+        val origin = topLeft("settings")
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("quick-action-top:settings", useUnmergedTree = true)
+            .performTouchInput {
+                down(center); advanceEventTime(50)
+                moveBy(Offset(160f, 0f)); advanceEventTime(50); up()
+            }
+        rule.mainClock.advanceTimeBy(90)
+        val mid = topLeft("settings")
+        assertTrue("mid slide-back should be between origin and release: origin=$origin mid=$mid",
+            mid > origin + 10f && mid < origin + 150f)
+        rule.mainClock.advanceTimeBy(400)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(origin, topLeft("settings"), 1f)
+    }
+
+    @Test fun hiddenToolsNoteShowsCountWithoutDoubleCounting() {
+        var layout by mutableStateOf(QuickActionLayout(
+            listOf("settings", "caption", "emoji"), listOf("caption", "transcribe")))
+        rule.setContent {
+            Box(Modifier.fillMaxSize()) {
+                ToolbarCustomizeView(
+                    toolbarButtons = layout.toolbar, menuButtons = layout.menu,
+                    pluginButtons = listOf(ToolbarButtonItem.Plugin(
+                        id = "plugin:demo", label = "演示插件", icon = null,
+                        pluginId = "demo", action = "open")),
+                    keyTextColor = Color.White, backgroundColor = Color.Black,
+                    accentColor = Color.Cyan, keyBgColor = Color.DarkGray,
+                    onUpdateQuickActions = { layout = it }, onDismiss = {},
+                    // caption 在工具栏和菜单都有、transcribe 在菜单、插件按钮
+                    // 没列出：各计一次共 3；settings 固定项和空位不计。
+                    isShown = {
+                        it !in setOf("caption", "transcribe", "settings", "plugin:demo") &&
+                            !it.startsWith("blank")
+                    },
+                    modifier = Modifier.width(390.dp).height(640.dp))
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("quick-actions-hidden-note", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText(
+            "有 3 个工具因当前键盘或未安装插件没有列出，切到对应键盘或装上插件后可见",
+            useUnmergedTree = true).assertExists()
+        listOf("caption", "transcribe", "plugin:demo").forEach { id ->
+            rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test fun hiddenToolsNoteAbsentWhenNothingHidden() {
+        setFour(onUpdate = {})
+        rule.onNodeWithTag("quick-actions-hidden-note", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 }
