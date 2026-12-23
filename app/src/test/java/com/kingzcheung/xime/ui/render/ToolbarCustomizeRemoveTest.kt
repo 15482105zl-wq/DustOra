@@ -228,7 +228,9 @@ class ToolbarCustomizeRemoveTest {
         }
         rule.waitForIdle()
         // Grid lists every tool even when conditionally hidden (caption/transcribe/voice...).
-        listOf("caption", "transcribe", "voice", "smart_tidy", "one_handed", "floating")
+        // First grid page: mode entries pinned first; caption/transcribe/voice are
+        // on later pages (pager only composes the current page).
+        listOf("float", "one_handed", "floating", "emoji", "clipboard", "schema", "symbol", "edit")
             .forEach { id ->
                 rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true).assertExists()
             }

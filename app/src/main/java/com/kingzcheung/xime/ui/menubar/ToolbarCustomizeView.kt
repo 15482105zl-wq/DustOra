@@ -303,12 +303,12 @@ private fun CustomizeTopRow(
                                         if (!draggingNow) {
                                             val slop = viewConfiguration.touchSlop
                                             val heldMs = change.uptimeMillis - down.uptimeMillis
-                                            // 快竖划（150ms 内竖向为主）是拉面板：取消且不消费，
-                                            // 外层 expand 手势照常工作。按住超过 150ms 再移动算拖动，
+                                            // 快竖划（60ms 内竖向为主）是拉面板：取消且不消费，
+                                            // 外层 expand 手势照常工作。按住或慢拖超过 60ms 再移动算拖动，
                                             // 竖直拖一行跨行换位不受影响（Cloud 2026-12-23 二选一取此）。
                                             if (kotlin.math.abs(totalY) > slop &&
                                                 kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.5f &&
-                                                heldMs < 150) {
+                                                heldMs < 60) {
                                                 cancelled = true; break
                                             }
                                             if (kotlin.math.abs(totalX) > slop ||
