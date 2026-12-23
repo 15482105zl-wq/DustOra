@@ -222,10 +222,10 @@ fun ToolbarCustomizeView(
 private fun AlignOption(label: String, selected: Boolean, accentColor: Color, textColor: Color, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(50))
         .background(if (selected) lerp(accentColor, Color.Transparent, .82f) else Color.Transparent)
-        .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp)
+        .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 4.dp)
         .testTag("toolbar-align:$label")
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Text(label, color = if (selected) accentColor else textColor.copy(alpha = .65f), fontSize = 13.sp)
+        Text(label, color = if (selected) accentColor else textColor.copy(alpha = .65f), fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1)
     }
 }
 
