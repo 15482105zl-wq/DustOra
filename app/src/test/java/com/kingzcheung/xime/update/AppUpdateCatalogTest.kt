@@ -211,27 +211,66 @@ class AppUpdateCatalogTest {
         assertEquals("https://github.com/15482105zl-wq/DustOra/releases/tag/2.0.1", noAbi.pageUrl)
     }
 
-    /** A81：先查的那条线路给的是旧版（同步晚了）时要再查另一条，取版本大的。 */
+    /** 多地址并行取版本最大的；同版本合并，资产优先带分块清单的那份。 */
     @Test
-    fun staleFirstSourceFallsThroughToTheOther() {
-        val stale = AppUpdateCatalog.latest("[" + release("2.0.8", asset("DustOra-2.0.8-arm64-v8a.apk")) + "]",
-            full = false, abis = listOf("arm64-v8a"))!!
-        val fresh = AppUpdateCatalog.latest("[" + release("2.0.11", asset("DustOra-2.0.11-arm64-v8a.apk")) + "]",
-            full = false, abis = listOf("arm64-v8a"))!!
-        assertTrue(AppUpdateCatalog.needsOtherSource(stale, "2.0.9"))
-        assertTrue(AppUpdateCatalog.needsOtherSource(null, "2.0.9"))
-        assertFalse(AppUpdateCatalog.needsOtherSource(fresh, "2.0.9"))
-        assertEquals("2.0.11", AppUpdateCatalog.newerOf(stale to true, fresh to false)!!.first.version)
-        assertEquals(false, AppUpdateCatalog.newerOf(stale to true, fresh to false)!!.second)
-        // 同版本留先查的那边
-        assertEquals(true, AppUpdateCatalog.newerOf(fresh to true, fresh to false)!!.second)
-        assertEquals("2.0.8", AppUpdateCatalog.newerOf(stale to true, null)!!.first.version)
+    fun mergeReleasesPicksNewerAndMergesMirror() {
+        val stale = appRelease("2.0.8")
+        val fresh = appRelease("2.0.11")
+        assertEquals("2.0.11", AppUpdateCatalog.mergeReleases(stale, fresh)!!.version)
+        assertEquals("2.0.11", AppUpdateCatalog.mergeReleases(fresh, stale)!!.version)
+        assertEquals("2.0.8", AppUpdateCatalog.mergeReleases(stale, null)!!.version)
+        assertNull(AppUpdateCatalog.mergeReleases(null, null))
+        val mirror = MirrorManifest("a".repeat(40), 8, listOf(
+            MirrorChunk("2.0.11/part-000.bin", 8, "b".repeat(64)),
+            MirrorChunk("2.0.11/part-001.bin", 2, "c".repeat(64))))
+        val fromGithub = fresh.copy(asset = AppReleaseAsset(
+            "DustOra-2.0.11-arm64-v8a.apk", "https://github.com/x", 10, "d".repeat(64)))
+        val fromStatic = fresh.copy(asset = fromGithub.asset!!.copy(mirror = mirror))
+        val merged = AppUpdateCatalog.mergeReleases(fromGithub, fromStatic)!!
+        assertEquals(mirror, merged.asset!!.mirror)
+        assertEquals(mirror, AppUpdateCatalog.mergeReleases(fromStatic, fromGithub)!!.asset!!.mirror)
+    }
+
+    /** latest.json 的 mirror 分块清单：解析、逐块地址带时间戳；对不上整份作废回退直链。 */
+    @Test
+    fun staticManifestMirrorChunks() {
+        val ref = "0123456789abcdef0123456789abcdef01234567"
+        val sha = "a".repeat(64)
+        fun manifest(chunks: String, size: Long = 10) =
+            """{"version":"2.0.39","tag":"2.0.39","notes":"x","assets":[{"name":"DustOra-2.0.39-arm64-v8a.apk","size":$size,"sha256":"$sha","mirror":{"ref":"$ref","chunkSize":8,"chunks":[$chunks]}}]}"""
+        val good = manifest(
+            """{"name":"2.0.39/part-000.bin","size":8,"sha256":"${"b".repeat(64)}"},""" +
+            """{"name":"2.0.39/part-001.bin","size":2,"sha256":"${"c".repeat(64)}"}""")
+        val parsed = AppUpdateCatalog.latestFromStatic(good, false, listOf("arm64-v8a"))!!
+        val mirror = parsed.asset!!.mirror!!
+        assertEquals(ref, mirror.ref)
+        assertEquals(2, mirror.chunks.size)
+        assertEquals(
+            "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustOra@$ref/2.0.39/part-001.bin?t=123",
+            mirror.chunkUrls(1, 123).last())
+        assertEquals(4, mirror.chunkUrls(0, 123).size)
+        // 块大小合计不等于整包：作废
+        assertNull(AppUpdateCatalog.latestFromStatic(
+            manifest("""{"name":"2.0.39/part-000.bin","size":8,"sha256":"${"b".repeat(64)}"}"""),
+            false, listOf("arm64-v8a"))!!.asset!!.mirror)
+        // 单块超 jsDelivr 20MB 上限：作废
+        assertNull(AppUpdateCatalog.latestFromStatic(
+            manifest("""{"name":"2.0.39/part-000.bin","size":20000001,"sha256":"${"b".repeat(64)}"}""",
+                size = 20000001),
+            false, listOf("arm64-v8a"))!!.asset!!.mirror)
+        // 路径不安全：作废
+        assertNull(AppUpdateCatalog.latestFromStatic(
+            manifest("""{"name":"../part-000.bin","size":10,"sha256":"${"b".repeat(64)}"}"""),
+            false, listOf("arm64-v8a"))!!.asset!!.mirror)
+        // 没有 mirror 字段（旧清单）：照常解析，直链下载
+        assertNull(AppUpdateCatalog.latestFromStatic(staticLatest, false,
+            listOf("arm64-v8a"))!!.asset!!.mirror)
     }
 
     private fun appRelease(version: String) =
         AppRelease(version, version, AppUpdateCatalog.RELEASES_PAGE, null)
 
-    /** 方案 A：API 旧、静态新时取静态；API 新时不查静态；API 失败回退静态；两边失败抛 API 的错。 */
+    /** 多地址并行：API 与静态同时查取版本大的；一边失败用另一边；两边失败抛 API 的错。 */
     @Test
     fun resolveLatestSchemeA() = runBlocking {
         fun rel(v: String) = AppUpdateCatalog.latest(
@@ -240,11 +279,11 @@ class AppUpdateCatalogTest {
         // API 旧（不比已装新）、静态新 -> 取静态
         assertEquals("2.0.17", AppUpdateCatalog.resolveLatest("2.0.16",
             first = { rel("2.0.16") }, second = { rel("2.0.17") })!!.version)
-        // API 新 -> 直接用 API，不查静态（静态就算旧也不影响）
+        // API 新、静态旧 -> 并行都查，取版本大的 API
         var secondCalled = false
         assertEquals("2.0.17", AppUpdateCatalog.resolveLatest("2.0.16",
             first = { rel("2.0.17") }, second = { secondCalled = true; rel("2.0.15") })!!.version)
-        assertFalse(secondCalled)
+        assertTrue(secondCalled)
         // API 查到空、静态有新版 -> 取静态
         assertEquals("2.0.17", AppUpdateCatalog.resolveLatest("2.0.16",
             first = { null }, second = { rel("2.0.17") })!!.version)
@@ -291,7 +330,7 @@ class AppUpdateCatalogTest {
 
     /**
      * 旧缓存加新线路（2.0.25 实测）：fastly 还缓存着已装的 2.0.24、gcore 已是 2.0.25。
-     * 四条必须全查取最大，单条旧缓存不能判「已是最新」；已查到新版就不必再等 raw。
+     * 四条与 raw 必须全查取最大，单条旧缓存不能判「已是最新」。
      */
     @Test
     fun staleCacheLineDoesNotHideNewerLine() = runBlocking {
@@ -303,13 +342,14 @@ class AppUpdateCatalogTest {
                 "gcore" in url -> appRelease("2.0.25")
                 "testingcf" in url -> throw java.io.IOException("HTTP 403")
                 "cdn.jsdelivr" in url -> appRelease("2.0.24")
-                else -> appRelease("2.0.99")
+                else -> appRelease("2.0.24")
             }
         }
         assertEquals("2.0.25", got.version)
         assertTrue(AppUpdateCatalog.isNewer(got.version, "2.0.24"))
-        assertEquals(AppUpdateCatalog.STATIC_LATEST_URLS.toSet(), tried.toSet())
-        assertFalse(AppUpdateCatalog.RAW_LATEST_URL in tried)
+        // raw 也并行查（不串行等四条结果），旧缓存盖不住 gcore 的新版
+        assertEquals((AppUpdateCatalog.STATIC_LATEST_URLS + AppUpdateCatalog.RAW_LATEST_URL).toSet(),
+            tried.toSet())
     }
 
     /** GitHub 失败时静态新版照样触发更新：fastly 旧缓存加 gcore 新版，经 resolveLatest 取到新版。 */

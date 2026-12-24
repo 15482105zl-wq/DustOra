@@ -42,11 +42,11 @@ sealed interface AppUpdateState {
 }
 
 /**
- * 应用内检查更新（方案 A）：先查 GitHub Releases；查成功但版本不比已装的新时，再读仓库里的静态版本清单
- * （四条 jsDelivr 线路全查取版本最大的、raw 直连兜底）两边取版本大的；
- * GitHub 查不到（限流或连不上）也回退静态清单，静态查到新版照样触发更新，两边都失败才报错、不报「已是最新」。
+ * 应用内检查更新：GitHub Releases 与仓库里的静态版本清单（四条 jsDelivr 加 raw）
+ * 多地址并行查、带时间戳绕缓存，取版本最大的；两边都失败才报错、不报「已是最新」。
  * 两条线路都只指向 DustOra 仓库，不走魔搭副本（那是上游的）。
- * 下载同版本类型（轻量版 / 完整版）的安装包，核对哈希和签名后交给系统安装程序。
+ * 下载先走 jsDelivr 分块备用包（逐块验、拼回验整包哈希），下不动再换 GitHub 直链；
+ * 核对哈希和签名后交给系统安装程序。
  * Android 不允许普通应用静默安装，每次都由用户在系统界面里点「安装」。自动检查默认打开（只查不下载），手动关过的保持关。
  */
 object AppUpdater {
@@ -107,16 +107,22 @@ object AppUpdater {
         } else {
             val json = org.json.JSONObject()
                 .put("version", release.version).put("tag", release.tag).put("pageUrl", release.pageUrl)
-            release.asset?.let { asset ->
-                json.put("asset", org.json.JSONObject().put("name", asset.name).put("url", asset.url)
-                    .put("size", asset.sizeBytes).put("sha256", asset.sha256 ?: org.json.JSONObject.NULL)
-                    .put("mirrors", org.json.JSONArray(asset.mirrors)))
-            }
-            release.otherEdition?.let { asset ->
-                json.put("other", org.json.JSONObject().put("name", asset.name).put("url", asset.url)
-                    .put("size", asset.sizeBytes).put("sha256", asset.sha256 ?: org.json.JSONObject.NULL)
-                    .put("mirrors", org.json.JSONArray(asset.mirrors)))
-            }
+            fun assetJson(asset: AppReleaseAsset) = org.json.JSONObject()
+                .put("name", asset.name).put("url", asset.url)
+                .put("size", asset.sizeBytes).put("sha256", asset.sha256 ?: org.json.JSONObject.NULL)
+                .put("mirrors", org.json.JSONArray(asset.mirrors))
+                .also { obj ->
+                    asset.mirror?.let { mirror ->
+                        obj.put("mirror", org.json.JSONObject()
+                            .put("ref", mirror.ref).put("chunkSize", mirror.chunkSize)
+                            .put("chunks", org.json.JSONArray(mirror.chunks.map { chunk ->
+                                org.json.JSONObject().put("name", chunk.name)
+                                    .put("size", chunk.sizeBytes).put("sha256", chunk.sha256)
+                            })))
+                    }
+                }
+            release.asset?.let { json.put("asset", assetJson(it)) }
+            release.otherEdition?.let { json.put("other", assetJson(it)) }
             json.put("notes", org.json.JSONArray(release.notes.map {
                 org.json.JSONObject().put("version", it.version).put("markdown", it.markdown)
             }))
@@ -137,6 +143,29 @@ object AppUpdater {
                     mirrors = a.optJSONArray("mirrors")?.let { arr ->
                         (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
                     }.orEmpty(),
+                    // 落盘的分块清单按同一套校验重新解析，对不上就当没有、回退直链。
+                    mirror = a.optJSONObject("mirror")?.let { m ->
+                        val chunks = m.optJSONArray("chunks")?.let { arr ->
+                            (0 until arr.length()).mapNotNull { i ->
+                                arr.optJSONObject(i)?.let { c ->
+                                    MirrorChunk(c.optString("name"), c.optLong("size", 0L),
+                                        c.optString("sha256").lowercase())
+                                }
+                            }
+                        }.orEmpty()
+                        val size = a.optLong("size", 0L)
+                        MirrorManifest(m.optString("ref"), m.optLong("chunkSize", 0L), chunks)
+                            .takeIf { manifest ->
+                                manifest.ref.matches(Regex("[0-9a-f]{40}")) &&
+                                    manifest.chunkSize in 1..20_000_000L &&
+                                    chunks.isNotEmpty() &&
+                                    chunks.all { it.sizeBytes in 1..20_000_000L &&
+                                        it.sha256.matches(Regex("[0-9a-f]{64}")) &&
+                                        it.name.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+/part-[0-9]{3}\\.bin")) } &&
+                                    chunks.sumOf { it.sizeBytes } == size &&
+                                    chunks.dropLast(1).all { it.sizeBytes == manifest.chunkSize }
+                            }
+                    },
                 )
             }
             val notes = json.optJSONArray("notes")?.let { arr ->
@@ -370,10 +399,9 @@ object AppUpdater {
     }
 
     /**
-     * 只查咱们 fork，方案 A（boss 2026-12-18 定）：先 GitHub Releases API；查成功但版本不比已装的新时
-     * 再读仓库里的静态版本清单（四条 jsDelivr 全查取最大、raw 兜底），两边取版本大的；
-     * GitHub 失败时回退静态清单，静态新版照样触发更新；两边都失败才把 GitHub 那次的错误抛出去，
-     * 绝不拿失败当「已是最新」。不走魔搭副本（那是上游的）。
+     * 只查咱们 fork，多地址并行（boss 2026-12-24 定）：GitHub Releases API 与静态版本清单
+     * （四条 jsDelivr 加 raw）同时查、都带时间戳绕缓存，取版本最大的、同版本合并分块清单；
+     * 两边都失败才把 GitHub 那次的错误抛出去，绝不拿失败当「已是最新」。不走魔搭副本（那是上游的）。
      */
     private suspend fun fetchLatest(): AppRelease? = AppUpdateCatalog.resolveLatest(
         current = BuildConfig.VERSION_NAME,
@@ -391,11 +419,17 @@ object AppUpdater {
     )
 
     private fun fetchFrom(): AppRelease? {
+        // 并行检查里 GitHub 这条也不能久等：整条 15 秒封顶，静态清单那条 5 秒就回来。
+        val shortClient = client.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build()
         val builder = Request.Builder().header("User-Agent", "DustOra/${BuildConfig.VERSION_NAME}")
-        builder.url(AppUpdateCatalog.RELEASES_API)
+        builder.url("${AppUpdateCatalog.RELEASES_API}&t=${System.currentTimeMillis()}")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
-        client.newCall(builder.build()).execute().use { response ->
+        shortClient.newCall(builder.build()).execute().use { response ->
             if (response.code == 403 || response.code == 429) throw IOException("rate-limited")
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             return AppUpdateCatalog.latest(response.body.string(), BuildConfig.BUNDLED_MODELS, Build.SUPPORTED_ABIS.toList(),
@@ -404,8 +438,8 @@ object AppUpdater {
     }
 
     private suspend fun fetchFromStatic(): AppRelease {
-        // 四个 jsDelivr 域名并行全查取版本最大的（单条旧缓存不能判「已是最新」），
-        // 没查到新版或全挂再查 raw 直连兜底；每条 5 秒短超时。
+        // 四个 jsDelivr 域名与 raw 全部并行全查取版本最大的（单条旧缓存不能判「已是最新」），
+        // 每条带时间戳绕缓存、5 秒短超时。
         // 日志只记域名和结果，不记用户信息。
         val shortClient = client.newBuilder()
             .connectTimeout(5, TimeUnit.SECONDS)
@@ -415,7 +449,7 @@ object AppUpdater {
         return AppUpdateCatalog.newestFromStatic(BuildConfig.VERSION_NAME) { url ->
             val host = android.net.Uri.parse(url).host ?: url
             try {
-                val request = Request.Builder().url(url)
+                val request = Request.Builder().url("$url?t=${System.currentTimeMillis()}")
                     .header("User-Agent", "DustOra/${BuildConfig.VERSION_NAME}").build()
                 shortClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
@@ -489,12 +523,32 @@ object AppUpdater {
     }
 
     /**
-     * 先用 [AppReleaseAsset.url]，下不动或校验不过再换备用线路。两边是同一个文件，换线路时接着已下的部分续传；
-     * 没有 sha256 时不换线路，免得拼进别处的内容。
+     * 下载顺序（boss 2026-12-24 定）：有分块备用包先走 jsDelivr 分块（逐块下、逐块验
+     * 大小和 SHA-256、拼回整包），下不动或整包校验不过再换 GitHub 直链 [AppReleaseAsset.url]，
+     * 最后才是其他备用线路。几条路下的是同一个文件，换路时接着已下的部分续传；
+     * 没有 sha256 时不走分块也不换线路，免得拼进别处的内容。
      */
     private suspend fun fetchVerified(release: AppRelease, asset: AppReleaseAsset, partial: File) {
-        val urls = listOf(asset.url) + if (asset.sha256.isNullOrBlank()) emptyList() else asset.mirrors
         var firstError: Exception? = null
+        val mirror = asset.mirror?.takeIf { !asset.sha256.isNullOrBlank() }
+        if (mirror != null && (asset.sizeBytes <= 0 || partial.length() < asset.sizeBytes)) {
+            try {
+                fetchMirrorChunks(release, asset, mirror, partial)
+                if (asset.sizeBytes > 0 && partial.length() != asset.sizeBytes) throw IOException("不完整")
+                if (!digestMatches(partial, asset.sha256)) {
+                    partial.delete()
+                    throw IOException("校验失败")
+                }
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                FileLogger.w(TAG, "分块备用包下载失败，换 GitHub 直链：${e.message}")
+                firstError = e
+                if (partial.length() > asset.sizeBytes && asset.sizeBytes > 0) partial.delete()
+            }
+        }
+        val urls = listOf(asset.url) + if (asset.sha256.isNullOrBlank()) emptyList() else asset.mirrors
         for (url in urls) {
             try {
                 // 上次已下完但没校验完时不再请求（越界续传会得到 416）。
@@ -514,6 +568,89 @@ object AppUpdater {
             }
         }
         throw firstError ?: IOException("没有下载地址")
+    }
+
+    /**
+     * 逐块下备用包拼进 [partial]：已拼好的整块不重下（[partial] 先截到整块边界，
+     * 半块丢掉重下这一块）；每块在四个 jsDelivr 域名间轮换重试，下到临时文件验完
+     * 大小和 SHA-256 才拼进去，坏块不进整包。整包哈希在 [fetchVerified] 里再验一次。
+     */
+    private suspend fun fetchMirrorChunks(
+        release: AppRelease, asset: AppReleaseAsset, mirror: MirrorManifest, partial: File,
+    ) {
+        val chunkTemp = File(partial.parentFile, partial.name + ".chunk")
+        var doneBytes = 0L
+        var startIndex = 0
+        // 已有进度只认整块：找到 partial 长度覆盖到的整块数，多出的半块截掉。
+        while (startIndex < mirror.chunks.size &&
+            doneBytes + mirror.chunks[startIndex].sizeBytes <= partial.length()) {
+            doneBytes += mirror.chunks[startIndex].sizeBytes
+            startIndex++
+        }
+        if (partial.isFile && partial.length() != doneBytes) {
+            java.io.RandomAccessFile(partial, "rw").use { it.setLength(doneBytes) }
+        }
+        val timestamp = System.currentTimeMillis()
+        for (index in startIndex until mirror.chunks.size) {
+            val chunk = mirror.chunks[index]
+            val hosts = mirror.chunkUrls(index, timestamp)
+            var chunkError: IOException? = null
+            var fetched = false
+            // 每块从不同域名起步轮换，单个域名缓存旧/挂了不拖住整包。
+            for (attempt in hosts.indices) {
+                val url = hosts[(index + attempt) % hosts.size]
+                try {
+                    chunkTemp.delete()
+                    downloadToFile(release, asset, url, chunkTemp, doneBytes)
+                    if (chunkTemp.length() != chunk.sizeBytes) throw IOException("分块不完整")
+                    if (!digestMatches(chunkTemp, chunk.sha256)) throw IOException("分块校验失败")
+                    FileOutputStream(partial, true).use { out ->
+                        chunkTemp.inputStream().use { it.copyTo(out) }
+                    }
+                    fetched = true
+                    break
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    FileLogger.w(TAG, "分块 ${chunk.name} 从 $url 下载失败：${e.message}")
+                    chunkError = e
+                }
+            }
+            chunkTemp.delete()
+            if (!fetched) throw chunkError ?: IOException("分块下载失败")
+            doneBytes += chunk.sizeBytes
+            _state.value = AppUpdateState.Downloading(release, doneBytes, asset.sizeBytes)
+        }
+    }
+
+    /** 把 [url] 整份下到 [target]（不续传），进度按 [baseBytes] 加已下字节报。 */
+    private suspend fun downloadToFile(
+        release: AppRelease, asset: AppReleaseAsset, url: String, target: File, baseBytes: Long,
+    ) {
+        val builder = Request.Builder().url(url).header("User-Agent", "DustOra/${BuildConfig.VERSION_NAME}")
+        client.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            var downloaded = 0L
+            var lastReport = 0L
+            response.body.byteStream().use { input ->
+                FileOutputStream(target, false).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastReport >= 200) {
+                            lastReport = now
+                            _state.value = AppUpdateState.Downloading(
+                                release, baseBytes + downloaded, asset.sizeBytes)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun fetchApk(release: AppRelease, asset: AppReleaseAsset, url: String, partial: File) {

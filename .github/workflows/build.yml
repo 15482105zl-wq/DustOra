@@ -81,7 +81,7 @@ jobs:
       - name: Render toolbar customize screenshots
         env:
           CYIME_RENDER_OUT: ${{ github.workspace }}/render-out
-        run: ./gradlew :app:testDebugUnitTest --tests "com.kingzcheung.xime.ui.render.ToolbarCustomizeRemoveTest" --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --tests "com.kingzcheung.xime.ui.render.ToolbarCustomizeRemoveTest" --tests "com.kingzcheung.xime.ui.render.SpeakerFilterProbePanelTest" --no-daemon
 
       - name: Upload toolbar customize screenshots
         if: always()

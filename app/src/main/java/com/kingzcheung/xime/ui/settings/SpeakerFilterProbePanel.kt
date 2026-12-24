@@ -11,13 +11,12 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -116,28 +117,86 @@ internal fun SpeakerFilterProbeDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("测一测（实验）") },
         text = {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-                Text(
-                    "只显示数字，不保存音频和文字，不上传。先安静一下再说话，" +
-                        "前 0.75 秒认离手机最近的人，之后每 0.5 秒判一段。" +
-                        "电平差正数表示这段比本人低（更远）；相似度 — 表示只按电平判的。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (voiceComm) Text(
-                    "近场降噪开着，这次按通话麦克风加降噪测。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
+            SpeakerFilterProbePanelContent(
+                state = state,
+                running = running,
+                heldMs = heldMs,
+                voiceComm = voiceComm,
+                permissionGranted = permissionGranted,
+                permissionDenied = permissionDenied,
+                error = error,
+                onHoldStart = { heldMs = 0L; recorder.start() },
+                onHoldEnd = { recorder.stop() },
+                onRequestPermission = {
+                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                },
+            )
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+/**
+ * 面板内容（从弹窗里拆出来给渲染测试直接量坐标）。
+ *
+ * 高度定死（boss 2026-12-24 真机问题）：以前内容多高面板多高，按下后状态行变短、
+ * 汇总行还没出现，面板变矮、按钮上移，手指就脱离按钮。现行排布每一块都预留
+ * 固定高度：说明行、近场行（关着也占一行）、状态区两行、判定段区吃掉剩余高度
+ * （段多在区内滚动）、汇总区固定高（没汇总时空着，权限/错误提示也放这里），
+ * 按钮钉在底部。认人中、判定段逐段出现、松手汇总，三种状态面板同高、
+ * 按钮坐标一毫米不动，单测按 bounds 断言。
+ */
+@Composable
+internal fun SpeakerFilterProbePanelContent(
+    state: SpeakerFilterProbeState,
+    running: Boolean,
+    heldMs: Long,
+    voiceComm: Boolean,
+    permissionGranted: Boolean,
+    permissionDenied: Boolean,
+    error: String?,
+    onHoldStart: () -> Unit,
+    onHoldEnd: () -> Unit,
+    onRequestPermission: () -> Unit,
+) {
+    BoxWithConstraints {
+        // 面板总高固定：大屏 600dp，小屏/横屏按弹窗给的高度封顶，段区随之变矮，
+        // 但同一台手机上按下前后高度不变，按钮不跳。
+        val panelHeight = minOf(maxHeight, 640.dp)
+        // 预留高度跟着系统字号走（大字号两行状态更高），但一次打开里定死不随状态变。
+        val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+        val statusHeight = (64 * fontScale).dp
+        val summaryHeight = (88 * fontScale).dp
+        Column(Modifier.height(panelHeight).testTag("speaker-filter-probe-panel")) {
+            Text(
+                "只显示数字，不保存音频和文字，不上传。先安静一下再说话，" +
+                    "前 0.75 秒认离手机最近的人，之后每 0.5 秒判一段。" +
+                    "电平差正数表示这段比本人低（更远）；相似度 — 表示只按电平判的。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // 近场行固定占一行：开着写明，关着留空，两种情况下面都不挪窝。
+            Text(
+                if (voiceComm) "近场降噪开着，这次按通话麦克风加降噪测。" else " ",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(8.dp))
+            // 状态区预留两行高：认人中一行、没认到人两行，都不撑高不缩矮。
+            Box(Modifier.fillMaxWidth().height(statusHeight)) {
                 Text(
                     speakerFilterProbeStatusText(state, heldMs, running),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
                     modifier = Modifier.testTag("speaker-filter-probe-status"),
                 )
-                Spacer(Modifier.height(8.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            // 判定段区吃掉剩余高度：没段、一段、十段都是这个高，段多在区内滚。
+            Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (state.segments.isEmpty()) {
                     Text(
                         "还没有判定段",
@@ -146,91 +205,128 @@ internal fun SpeakerFilterProbeDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.testTag("speaker-filter-probe-empty"),
                     )
                 } else {
-                    // 只显示最近 10 段，旧段汇总里仍计数。
-                    state.segments.takeLast(10).forEach { segment ->
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        // 只显示最近 10 段，旧段汇总里仍计数。
+                        state.segments.takeLast(10).forEach { segment ->
+                            Text(
+                                speakerFilterSegmentLine(segment),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontFamily = FontFamily.Monospace,
+                                color = when (segment.decision) {
+                                    SpeakerFilterDecision.PASS -> MaterialTheme.colorScheme.primary
+                                    SpeakerFilterDecision.BLOCK -> MaterialTheme.colorScheme.error
+                                    SpeakerFilterDecision.BYPASS -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(vertical = 2.dp)
+                                    .testTag("speaker-filter-probe-segment-${segment.index}"),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            // 汇总区固定高：松手前空着，松手后汇总加认人两行正好填满；
+            // 权限/错误提示也放这里，不另撑高。
+            Box(Modifier.fillMaxWidth().height(summaryHeight)) {
+                Column {
+                    if (state.finished) {
                         Text(
-                            speakerFilterSegmentLine(segment),
+                            speakerFilterSummaryLine(state),
                             style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
                             fontFamily = FontFamily.Monospace,
-                            color = when (segment.decision) {
-                                SpeakerFilterDecision.PASS -> MaterialTheme.colorScheme.primary
-                                SpeakerFilterDecision.BLOCK -> MaterialTheme.colorScheme.error
-                                SpeakerFilterDecision.BYPASS -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(vertical = 2.dp)
-                                .testTag("speaker-filter-probe-segment-${segment.index}"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            modifier = Modifier.testTag("speaker-filter-probe-summary"),
+                        )
+                        Text(
+                            "认人：" + if (state.recognized) "成功" else "没成功" +
+                                if (state.failReason != null)
+                                    "，原因：" + speakerFilterFailReasonText(state.failReason) else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                        )
+                    } else if (permissionDenied) {
+                        Text(
+                            "没有麦克风权限，测不了。请允许 DustOra 使用麦克风，再按住说话。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 3,
+                        )
+                    } else if (error != null) {
+                        Text(
+                            error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 3,
+                            modifier = Modifier.testTag("speaker-filter-probe-error"),
                         )
                     }
                 }
-                if (state.finished) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        speakerFilterSummaryLine(state),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.testTag("speaker-filter-probe-summary"),
-                    )
-                    Text(
-                        "认人：" + if (state.recognized) "成功" else "没成功" +
-                            if (state.failReason != null)
-                                "，原因：" + speakerFilterFailReasonText(state.failReason) else "",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (permissionDenied) Text(
-                    "没有麦克风权限，测不了。请允许 DustOra 使用麦克风，再按住说话。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                if (error != null) Text(
-                    error!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 8.dp).testTag("speaker-filter-probe-error"),
-                )
-                Spacer(Modifier.height(16.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(64.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            if (running) MaterialTheme.colorScheme.errorContainer
-                            else MaterialTheme.colorScheme.primaryContainer,
-                        )
-                        .pointerInput(permissionGranted) {
-                            detectTapGestures(onPress = {
-                                if (!permissionGranted) {
-                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                } else {
-                                    heldMs = 0L
-                                    recorder.start()
-                                    tryAwaitRelease()
-                                    recorder.stop()
-                                }
-                            })
-                        }
-                        .testTag("speaker-filter-probe-hold"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        when {
-                            !permissionGranted -> "点这里允许麦克风"
-                            running -> "正在听，松手看汇总"
-                            else -> "按住说话"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = if (running) MaterialTheme.colorScheme.onErrorContainer
-                            else MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-    )
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.fillMaxWidth().height(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (running) MaterialTheme.colorScheme.errorContainer
+                        else MaterialTheme.colorScheme.primaryContainer,
+                    )
+                    .pointerInput(permissionGranted) {
+                        // 按住手势自己接（boss 2026-12-24 真机问题）：detectTapGestures 的
+                        // tryAwaitRelease 手指一滑出/被滚动抢走就取消，稍微动一下就不好使。
+                        // 这里按下就开始，之后所有移动都吃掉不取消，手指滑到按钮外也算
+                        // 按着，只有真正松手（或系统取消）才结束。
+                        awaitPointerEventScope {
+                            while (true) {
+                                val down = awaitPointerEvent(PointerEventPass.Initial)
+                                    .changes.firstOrNull { it.pressed && !it.previousPressed }
+                                    ?: continue
+                                down.consume()
+                                if (!permissionGranted) {
+                                    onRequestPermission()
+                                    // 等这次按下松开再接下一次，免得连弹权限框。
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        event.changes.forEach { it.consume() }
+                                        if (event.changes.none { it.pressed }) break
+                                    }
+                                } else {
+                                    onHoldStart()
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            event.changes.forEach { it.consume() }
+                                            // 按下的那根手指松开（或被系统取消）才结束，
+                                            // 移动、滑出按钮都不算松手。
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                            if (change == null || !change.pressed) break
+                                        }
+                                    } finally {
+                                        onHoldEnd()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .testTag("speaker-filter-probe-hold"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    when {
+                        !permissionGranted -> "点这里允许麦克风"
+                        running -> "正在听，松手看汇总"
+                        else -> "按住说话"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (running) MaterialTheme.colorScheme.onErrorContainer
+                        else MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+        }
+    }
 }
 
 /**
