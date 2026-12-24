@@ -146,25 +146,30 @@ object AppUpdater {
                     }.orEmpty(),
                     // 落盘的分块清单按同一套校验重新解析，对不上就当没有、回退直链。
                     mirror = a.optJSONObject("mirror")?.let { m ->
+                        // 旧落盘（2.0.39）ref 在顶层、新落盘每块自带 ref，两种都认。
+                        val legacyRef = m.optString("ref")
                         val chunks = m.optJSONArray("chunks")?.let { arr ->
                             (0 until arr.length()).mapNotNull { i ->
                                 arr.optJSONObject(i)?.let { c ->
                                     MirrorChunk(c.optString("name"), c.optLong("size", 0L),
-                                        c.optString("sha256").lowercase())
+                                        c.optString("sha256").lowercase(),
+                                        c.optString("ref").ifBlank { legacyRef })
                                 }
                             }
                         }.orEmpty()
                         val size = a.optLong("size", 0L)
-                        MirrorManifest(m.optString("ref"), m.optLong("chunkSize", 0L), chunks)
+                        MirrorManifest(m.optLong("chunkSize", 0L), chunks)
                             .takeIf { manifest ->
-                                manifest.ref.matches(Regex("[0-9a-f]{40}")) &&
-                                    manifest.chunkSize in 1..20_000_000L &&
+                                manifest.chunkSize in 1..20_000_000L &&
                                     chunks.isNotEmpty() &&
                                     chunks.all { it.sizeBytes in 1..20_000_000L &&
                                         it.sha256.matches(Regex("[0-9a-f]{64}")) &&
+                                        it.ref.matches(Regex("[0-9a-f]{40}")) &&
                                         it.name.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+/part-[0-9]{3}\\.bin")) } &&
                                     chunks.sumOf { it.sizeBytes } == size &&
-                                    chunks.dropLast(1).all { it.sizeBytes == manifest.chunkSize }
+                                    chunks.dropLast(1).all { it.sizeBytes == manifest.chunkSize } &&
+                                    chunks.groupBy { it.ref }.values.all { shard ->
+                                        shard.sumOf { it.sizeBytes } <= 50_000_000L }
                             }
                     },
                 )
