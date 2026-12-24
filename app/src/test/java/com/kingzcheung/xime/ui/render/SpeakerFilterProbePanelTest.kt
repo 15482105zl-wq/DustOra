@@ -150,7 +150,6 @@ class SpeakerFilterProbePanelTest {
         val node = rule.onNodeWithTag("speaker-filter-probe-hold")
         node.performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(300)
-        rule.waitForIdle()
         assertEquals("starts=$starts ends=$ends", 1, starts)
         assertEquals("starts=$starts ends=$ends", 0, ends)
         // 手指滑动、滑出按钮范围都不取消，只有松手结束。
@@ -160,10 +159,11 @@ class SpeakerFilterProbePanelTest {
         rule.mainClock.advanceTimeBy(300)
         node.performTouchInput { moveBy(Offset(200f, -200f)) }
         rule.mainClock.advanceTimeBy(300)
-        rule.waitForIdle()
         assertEquals("starts=$starts ends=$ends", 1, starts)
         assertEquals("starts=$starts ends=$ends", 0, ends)
         node.performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(300)
+        rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertEquals("starts=$starts ends=$ends", 1, starts)
         assertEquals("starts=$starts ends=$ends", 1, ends)
