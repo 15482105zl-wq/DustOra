@@ -113,7 +113,9 @@ internal object AsrSupport {
             lastPreloadAtMs = lastPreloadAtMs,
             inFlight = preloadInFlight,
         )
-        if (reason != 0) {
+        // 5 分钟节流只挡重复加载：模型已被系统回收/空闲释放时不在内存，
+        // 节流不能把这次预加载也挡掉（boss 按住说话还在「正在准备」）。
+        if (reason != 0 && !(reason == 8 && !dictationResident(language))) {
             FileLogger.i(TAG, "preload=skipped reason=$reason ms=0")
             return
         }
