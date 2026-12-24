@@ -147,26 +147,25 @@ class SpeakerFilterProbePanelTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("speaker-filter-probe-hold").performTouchInput {
-            down(center)
-            advanceEventTime(300)
-            // 手指滑动、滑出按钮范围都不取消，只有松手结束。
-            moveBy(Offset(60f, -40f))
-            advanceEventTime(300)
-            moveBy(Offset(-120f, 90f))
-            advanceEventTime(300)
-            moveBy(Offset(200f, -200f))
-            advanceEventTime(300)
-            rule.runOnIdle {
-                assertEquals(1, starts)
-                assertEquals(0, ends)
-            }
-            up()
-        }
+        val node = rule.onNodeWithTag("speaker-filter-probe-hold")
+        node.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(300)
         rule.waitForIdle()
-        rule.runOnIdle {
-            assertEquals(1, starts)
-            assertEquals(1, ends)
-        }
+        assertEquals("starts=$starts ends=$ends", 1, starts)
+        assertEquals("starts=$starts ends=$ends", 0, ends)
+        // 手指滑动、滑出按钮范围都不取消，只有松手结束。
+        node.performTouchInput { moveBy(Offset(60f, -40f)) }
+        rule.mainClock.advanceTimeBy(300)
+        node.performTouchInput { moveBy(Offset(-120f, 90f)) }
+        rule.mainClock.advanceTimeBy(300)
+        node.performTouchInput { moveBy(Offset(200f, -200f)) }
+        rule.mainClock.advanceTimeBy(300)
+        rule.waitForIdle()
+        assertEquals("starts=$starts ends=$ends", 1, starts)
+        assertEquals("starts=$starts ends=$ends", 0, ends)
+        node.performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals("starts=$starts ends=$ends", 1, starts)
+        assertEquals("starts=$starts ends=$ends", 1, ends)
     }
 }
