@@ -236,10 +236,10 @@ fun ToolbarCustomizeView(
         // 网格下面灰字：有工具因当前键盘／未装插件没列出时才显示，N=0 不占位。
         if (hiddenCount > 0) Text(
             "有 $hiddenCount 个工具因当前键盘或未安装插件没有列出，切到对应键盘或装上插件后可见",
-            color = keyTextColor.copy(alpha = .55f), fontSize = 12.sp, lineHeight = 16.sp,
+            color = keyTextColor.copy(alpha = .55f), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 2.dp)
                 .testTag("quick-actions-hidden-note"))
     }
 }
