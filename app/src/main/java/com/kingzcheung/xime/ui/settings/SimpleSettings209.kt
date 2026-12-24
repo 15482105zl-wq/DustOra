@@ -896,7 +896,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 )
                 SimpleToggleRow(
                     "近场降噪（实验）",
-                    subtitle = "用通话麦克风加降噪，旁边的声音可能会变小，部分手机效果不同",
+                    subtitle = "用通话麦克风加降噪，旁边的声音可能会变小，部分手机效果不同。开着时小声说话可能收不到",
                     checked = speakerVoiceCommExperiment, anchor = "近场降噪",
                     enabled = sttEnabled && speakerFilter && speakerModelReady == true,
                 ) { checked ->
@@ -904,6 +904,12 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                     speakerPrefs.edit()
                         .putBoolean("stt_speaker_filter_voice_comm_experiment", checked).apply()
                 }
+            }
+            SimpleDivider()
+            SimpleRow("本地模型", subtitle = "下载和管理语音、手写等模型", anchor = "本地模型") {
+                onNavigateToRoute(SettingsRoutes.ModelLocal)
+            }
+            SimpleDivider()
                 SimpleRow(
                     "测一测（实验）",
                     subtitle = "按住说话，看每段相似度、电平差和放行还是拦下，只显示数字不保存",
@@ -913,11 +919,6 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                     if (speakerFilter && speakerModelReady == true) speakerProbeOpen = true
                     else speakerProbeHint = true
                 }
-            }
-            SimpleDivider()
-            SimpleRow("本地模型", subtitle = "下载和管理语音、手写等模型", anchor = "本地模型") {
-                onNavigateToRoute(SettingsRoutes.ModelLocal)
-            }
         }
     }
 

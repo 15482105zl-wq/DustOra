@@ -13,13 +13,15 @@ internal object DeviceCapabilityProbe {
     fun read(context: Context): DeviceCapabilities {
         fun <T> safe(action: () -> T?): T? = try { action() } catch (_: RuntimeException) { null }
         val manager = safe { context.getSystemService(ActivityManager::class.java) }
-        val memory = safe { manager?.let { ActivityManager.MemoryInfo().also(it::getMemoryInfo).totalMem.takeIf { bytes -> bytes > 0 } } }
+        val memoryInfo = safe { manager?.let { ActivityManager.MemoryInfo().also(it::getMemoryInfo) } }
+        val memory = memoryInfo?.totalMem?.takeIf { bytes -> bytes > 0 }
         return DeviceCapabilities(
             SystemClock.elapsedRealtime(), AndroidPlatform.sdk, Build.SUPPORTED_ABIS.toList(),
             safe { manager?.isLowRamDevice }, memory,
             safe { Runtime.getRuntime().availableProcessors().takeIf { it > 0 } },
             readMaxCpuKHz(File("/sys/devices/system/cpu")),
             safe { CpuBenchmarkRunner.cached(context) },
+            memoryInfo?.availMem?.takeIf { bytes -> bytes > 0 },
         )
     }
 

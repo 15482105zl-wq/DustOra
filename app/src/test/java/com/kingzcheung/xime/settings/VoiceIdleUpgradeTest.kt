@@ -54,6 +54,22 @@ class VoiceIdleUpgradeTest {
         assertFalse(prefs.contains(refinerKey))
     }
 
+    @Test fun firstRunEngineIdleDefaultByMemory() {
+        val gib = 1024L * 1024 * 1024
+        // 16GB 新装、可用够：永不；8GB：30 分钟；低配：10 分钟。
+        assertEquals(0, PerformanceProfile.defaultEngineIdleMinutes(PerformanceTier.HIGH, 16 * gib, 8 * gib))
+        assertEquals(0, PerformanceProfile.defaultEngineIdleMinutes(PerformanceTier.MEDIUM, 12 * gib, 4 * gib))
+        assertEquals(30, PerformanceProfile.defaultEngineIdleMinutes(PerformanceTier.MEDIUM, 8 * gib, 4 * gib))
+        assertEquals(30, PerformanceProfile.defaultEngineIdleMinutes(PerformanceTier.MEDIUM, 16 * gib, 2 * gib))
+        assertEquals(10, PerformanceProfile.defaultEngineIdleMinutes(PerformanceTier.LOW, 4 * gib, 1 * gib))
+    }
+
+    @Test fun storedTenMinutesIsNeverOverwritten() {
+        stored(5, 10)
+        PerformanceProfile.fitVoiceIdleOnUpgrade(prefs)
+        assertEquals(10, prefs.getInt(engineKey, -1))
+    }
+
     @Test fun theNewMediumDefaultsToThirtyMinutes() {
         // boss 2026-12-22：默认空闲 30 分钟全部释放，少撞冷启动；老用户存过的值不覆盖（见 otherValuesAreKept）。
         assertEquals(30, medium.speechEngineIdleMinutes)

@@ -201,8 +201,22 @@ object PerformanceProfile {
      * 新装默认就是“自动”：按键效果本来就按同一档位初始化（[com.kingzcheung.xime.runtime.adaptation.DeviceKeyEffectDefaults]），
      * 语音释放也写同一档，否则新装就显示“自定义”，好像用户改过。
      */
-    internal fun writeFirstRunAuto(editor: android.content.SharedPreferences.Editor, tier: PerformanceTier) {
-        val settings = checkNotNull(presets[tier])
+    /** 新装「语音模型空闲后全部释放」默认（boss 2026-12-25）：总内存 ≥12GB 且当前可用 ≥4GB 永不；
+     *  低配 10 分钟；其他 30 分钟。只用于新装，老用户已存值不覆盖。 */
+    internal fun defaultEngineIdleMinutes(tier: PerformanceTier, totalMemoryBytes: Long?, availableMemoryBytes: Long?): Int {
+        val gib = 1024L * 1024 * 1024
+        return when {
+            (totalMemoryBytes ?: 0) >= 12 * gib && (availableMemoryBytes ?: 0) >= 4 * gib -> 0
+            tier == PerformanceTier.LOW -> 10
+            else -> 30
+        }
+    }
+
+    internal fun writeFirstRunAuto(editor: android.content.SharedPreferences.Editor, tier: PerformanceTier,
+        totalMemoryBytes: Long? = null, availableMemoryBytes: Long? = null) {
+        val preset = checkNotNull(presets[tier])
+        val settings = preset.copy(speechEngineIdleMinutes =
+            defaultEngineIdleMinutes(tier, totalMemoryBytes, availableMemoryBytes))
         // 动效、炫光由 DeviceDefaults 按 DeviceKeyEffectDefaults 写，与这一档相同（PerformanceProfileTest 检查）。
         editor.putInt(SettingsPreferences.KEY_STT_REFINER_IDLE_MINUTES, settings.speechRefinerIdleMinutes)
             .putInt(SettingsPreferences.KEY_STT_ENGINE_IDLE_MINUTES, settings.speechEngineIdleMinutes)

@@ -200,4 +200,15 @@ class SpeakerFilterProbeTest {
         assertEquals("model_load_failed", state.failReason)
         assertEquals(0, state.total)
     }
+
+    @Test fun `plain lines say result in everyday words`() {
+        var state = SpeakerFilterProbeState(recognized = true, finished = true)
+        repeat(4) { state = state.applySegment(SpeakerFilterSegmentEvent(it, 0.8f, 0f, SpeakerFilterDecision.PASS, "pass")) }
+        state = state.applySegment(SpeakerFilterSegmentEvent(4, 0.1f, 20f, SpeakerFilterDecision.BLOCK, "block"))
+        assertEquals(listOf("你的声音：通过 4 段，被拦 0 段", "旁边的声音：拦下 1 段"),
+            speakerFilterProbePlainLines(state))
+        val notHeard = SpeakerFilterProbeState(finished = true, recognized = false)
+        assertEquals(listOf("没听到你的声音，声音太小或太远，试着离手机近一点，或关掉近场降噪"),
+            speakerFilterProbePlainLines(notHeard))
+    }
 }

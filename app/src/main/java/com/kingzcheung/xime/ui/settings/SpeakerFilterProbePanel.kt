@@ -51,6 +51,7 @@ import com.kingzcheung.xime.speech.SpeakerFilterDecision
 import com.kingzcheung.xime.speech.SpeakerFilterGate
 import com.kingzcheung.xime.speech.SpeakerFilterProbeState
 import com.kingzcheung.xime.speech.speakerFilterFailReasonText
+import com.kingzcheung.xime.speech.speakerFilterProbePlainLines
 import com.kingzcheung.xime.speech.speakerFilterProbeStatusText
 import com.kingzcheung.xime.speech.speakerFilterSegmentLine
 import com.kingzcheung.xime.speech.speakerFilterSummaryLine
@@ -164,14 +165,13 @@ internal fun SpeakerFilterProbePanelContent(
         // 但同一台手机上按下前后高度不变，按钮不跳。
         val panelHeight = minOf(maxHeight, 640.dp)
         // 预留高度跟着系统字号走（大字号两行状态更高），但一次打开里定死不随状态变。
-        val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val statusHeight = (64 * fontScale).dp
         val summaryHeight = (88 * fontScale).dp
         Column(Modifier.height(panelHeight).testTag("speaker-filter-probe-panel")) {
             Text(
-                "只显示数字，不保存音频和文字，不上传。先安静一下再说话，" +
-                    "前 0.75 秒认离手机最近的人，之后每 0.5 秒判一段。" +
-                    "电平差正数表示这段比本人低（更远）；相似度 — 表示只按电平判的。",
+                "按住说话，看你的声音能不能通过、旁边的声音能不能拦下。" +
+                    "不保存音频和文字，不上传。先安静一下再说话。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -186,18 +186,30 @@ internal fun SpeakerFilterProbePanelContent(
             // 状态区预留两行高：认人中一行、没认到人两行，都不撑高不缩矮。
             Box(Modifier.fillMaxWidth().height(statusHeight)) {
                 Text(
-                    speakerFilterProbeStatusText(state, heldMs, running),
+                    if (state.finished || state.segments.isNotEmpty())
+                        speakerFilterProbePlainLines(state).joinToString("\n")
+                    else speakerFilterProbeStatusText(state, heldMs, running),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
                     modifier = Modifier.testTag("speaker-filter-probe-status"),
                 )
             }
             Spacer(Modifier.height(8.dp))
+            var detailOpen by remember { mutableStateOf(false) }
+            TextButton(onClick = { detailOpen = !detailOpen },
+                modifier = Modifier.testTag("speaker-filter-probe-detail-toggle")) {
+                Text(if (detailOpen) "详细数据（点这里收起）" else "详细数据（点这里展开）")
+            }
             // 判定段区吃掉剩余高度：没段、一段、十段都是这个高，段多在区内滚。
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (state.segments.isEmpty()) {
+                if (!detailOpen) {
+                    Text(
+                        "逐段数字在详细数据里，平时不用看。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (state.segments.isEmpty()) {
                     Text(
                         "还没有判定段",
                         style = MaterialTheme.typography.bodyMedium,

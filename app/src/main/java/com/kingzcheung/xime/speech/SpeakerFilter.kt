@@ -23,7 +23,8 @@ import kotlin.math.sqrt
  * - 预热：[SpeakerFilterGate.warmUp] 在提取线程上先把模型加载好（与提取同一条
  *   线程、排在提取前面）；加载没完成时判定超时顺延，加载耗时不计入 0.7 秒。
  * - 人声帧用底噪相对门限：底噪电平自适应跟踪，人声 = 高出底噪
- *   [VOICED_ABOVE_NOISE_DB] dB（门限钳在 -48..-32 dBFS）。
+ *   [VOICED_ABOVE_NOISE_DB] dB（门限钳在 -55..-38 dBFS，2.0.41 降低，
+ *   小声说话也算人声）。
  * - 认人可信度：最响 0.75 秒窗口电平要比整段中位电平高 ≥8 dB、且窗口里至少
  *   一半是人声帧才认。0.75 秒人声攒够时可信度不够不马上直通：认人期音频已
  *   原样下送不丢字，每多 0.25 秒音频用当前最响窗口重试一次，最多等 3 秒；
@@ -31,15 +32,15 @@ import kotlin.math.sqrt
  * - 判定滑动窗：每新增 0.5 秒人声判一次，提取用最近 1.5 秒人声，只作用于
  *   新增的 0.5 秒；阈值 0.45，电平辅助：相似度 <0.30 拦，0.30–0.45 且电平
  *   比本人低 >6 dB 拦，其余放行；声纹/本人电平只用相似度 ≥0.55 的段更新。
- * - 电平快速通道（不等声纹）：判定段电平比本人低 >15 dB 直接判拦
- *   （decision=block_level_fast），本人 ±4 dB 内直接放行
- *   （decision=pass_level_fast），中间才提交声纹判定。快速放行不更新声纹/
- *   本人电平（没验身份，不能让旁人把本人电平带偏）。
+ * - 电平快速放行（不等声纹）：本人 ±4 dB 内直接放行
+ *   （decision=pass_level_fast），其余一律提交声纹判定。2.0.41 去掉
+ *   「比本人低 >15 dB 只按电平判拦」：boss 小声说话电平差大被整段拦下，
+ *   电平差大也要提取声纹，相似度 <0.30（不像）才拦。快速放行不更新
+ *   声纹/本人电平（没验身份，不能让旁人把本人电平带偏）。
+ * - 本人电平跟随：确认本人（相似度 ≥0.55）的段用电平指数滑动平均更新
+ *   本人电平，上下都更新，说话变小参考电平随之降低。
  * - 自恢复：连续两段被拒，说明可能认错了人——这两段原样放行（第一段被拒时
- *   先扣住等下一段判定，不先送静音），本次直通并提示面板。电平快速静音同样
- *   计入连续拒绝：认错人时本人可能一直比认到的声音低 >15 dB，只靠电平静音
- *   会把本人整段吞掉，按不丢字原则两段快速静音同样触发直通放行；代价是本人
- *   停顿时连续两段远处声音也会让本次直通，与声纹判定被拒的口径一致。
+ *   先扣住等下一段判定，不先送静音），本次直通并提示面板。
  * - 失败不静默：模型缺失/加载失败/提取失败/超时/认人不可信/连续拒绝都走
  *   [onFailed]（服务侧写日志 + SharedPreferences `speaker_filter_last_failed`）
  *   并经 [onNotice] 复用已有面板提示回调；认人成功走 [onRecognized] 清失败标记。
@@ -87,9 +88,6 @@ internal const val SPEAKER_FILTER_THRESHOLD = 0.45f
 internal const val SPEAKER_FILTER_HARD_REJECT = 0.30f
 internal const val SPEAKER_FILTER_LEVEL_MARGIN_DB = 6f
 
-/** 电平快速通道：判定段比本人低超过这么多 dB 直接判拦，不等声纹（2.0.27 由 12 放宽到 15）。 */
-internal const val SPEAKER_FILTER_LEVEL_FAST_BLOCK_DB = 15f
-
 /** 电平快速通道：判定段在本人 ±这么多 dB 内直接放行，不等声纹。 */
 internal const val SPEAKER_FILTER_LEVEL_FAST_PASS_DB = 4f
 
@@ -113,15 +111,18 @@ internal const val SPEAKER_FILTER_VOICE_COMM_EXPERIMENT_KEY = "stt_speaker_filte
 
 /** 人声帧：20 ms 一帧。底噪相对门限，见类注释。 */
 private const val FRAME_SAMPLES = 320
-private const val VOICED_ABOVE_NOISE_DB = 10f
-private const val VOICED_THRESHOLD_MIN_DB = -48f
-private const val VOICED_THRESHOLD_MAX_DB = -32f
+private const val VOICED_ABOVE_NOISE_DB = 8f
+private const val VOICED_THRESHOLD_MIN_DB = -55f
+private const val VOICED_THRESHOLD_MAX_DB = -38f
 private const val NOISE_FLOOR_INIT_DB = -55f
 private const val LEVEL_FLOOR_DB = -90f
 
 /** 认人阶段拷贝帧上限（4 秒）：一直没人声时只留最近 2 秒拷贝，旧拷贝丢弃（音频已下送）。 */
 private const val ENROLL_MAX_FRAMES = 200
 private const val ENROLL_KEEP_FRAMES = 100
+
+/** 本人电平跟随的指数滑动平均系数：确认本人的每段把参考电平往该段拉一半。 */
+private const val SELF_LEVEL_EMA_ALPHA = 0.5f
 
 /** 本人声纹滑动平均时已确认人声的权重上限（采样数）：攒够约 10 秒后新段仍有话语权。 */
 private const val CENTROID_WEIGHT_CAP_SAMPLES = 160_000
@@ -274,6 +275,9 @@ internal class SpeakerFilterGate(
     private var summaryLogged = false
     // 「测一测」段序号与最近一次认人可信度数字（只报面板，不参与判定）。
     private var nextSegmentIndex = 0
+    private var lastThresholdDb = LEVEL_FLOOR_DB
+    private var lastEnrollWindowDb = LEVEL_FLOOR_DB
+    private val blockedDetails = ArrayList<String>()
     private var lastEnrollWaitedMs = 0L
     private var lastEnrollGapDb: Float? = null
 
@@ -475,6 +479,7 @@ internal class SpeakerFilterGate(
         val levelDb = if (rms > 0) (20 * log10(rms)).toFloat().coerceAtLeast(LEVEL_FLOOR_DB) else LEVEL_FLOOR_DB
         val threshold = (noiseFloorDb + VOICED_ABOVE_NOISE_DB)
             .coerceIn(VOICED_THRESHOLD_MIN_DB, VOICED_THRESHOLD_MAX_DB)
+        lastThresholdDb = threshold
         val voiced = levelDb >= threshold
         // 底噪跟踪：安静帧把底噪快拉下去，响帧只让它极慢上爬，电影声不会把门限顶到本人头上。
         noiseFloorDb += if (levelDb < noiseFloorDb) 0.3f * (levelDb - noiseFloorDb)
@@ -555,6 +560,7 @@ internal class SpeakerFilterGate(
         if (!credible) return false
         // 本人电平用窗口人声帧电平中位数，不用最响窗口的能量电平。
         enrollWindowLevelDb = medianLevelDb(window.filter { it.voiced })
+        lastEnrollWindowDb = enrollWindowLevelDb
         enrollWindowVoiced = window.filter { it.voiced }
         enrollWindowVoicedRatio = voicedRatio
         enrollJob = submitEmbed(concat(window.map { it.samples }))
@@ -638,22 +644,9 @@ internal class SpeakerFilterGate(
             pending.addLast(Block(samples, voiced, levelDb, 0, BlockState.PASS))
             return
         }
-        // 电平快速通道：两端不等声纹当场判定，中间才提交提取。
+        // 电平快速放行：本人 ±4 dB 内当场放行，其余（电平差再大）都提交声纹。
         val levelGapDb = selfLevelDb - levelDb
         when {
-            levelGapDb > SPEAKER_FILTER_LEVEL_FAST_BLOCK_DB -> {
-                // 比本人低 >15 dB：远处声音，直接判拦。仍走连续拒绝自恢复
-                //（第一段先扣住，连续两段快速静音疑认错人、一起放行直通）。
-                logLine("speaker_filter_segment sim=na level_db=%.1f self_db=%.1f window_ms=0 decision=block_level_fast"
-                    .format(levelDb, selfLevelDb))
-                val block = Block(samples, voiced, levelDb, voiced, BlockState.HELD_REJECT,
-                    suspectOnBypass = false, segmentIndex = nextSegmentIndex++)
-                block.levelGapDb = levelGapDb
-                block.decisionCode = "block_level_fast"
-                pending.addLast(block)
-                emitSegment(block, SpeakerFilterDecision.BLOCK)
-                rejectSegment(block, out, suspect = false, includeTailInBypass = false)
-            }
             levelGapDb >= -SPEAKER_FILTER_LEVEL_FAST_PASS_DB &&
                 levelGapDb <= SPEAKER_FILTER_LEVEL_FAST_PASS_DB -> {
                 // 本人 ±4 dB 内：离手机的距离对得上，直接放行；没验身份，
@@ -761,6 +754,7 @@ internal class SpeakerFilterGate(
             if (similarity >= SPEAKER_FILTER_UPDATE_MIN_SIMILARITY) updateSelf(print, block)
             return
         }
+        blockedDetails.add("gap%.1f_sim%.3f".format(levelGapDb, similarity))
         // 被判拦但电平接近本人：像本人被拦，计入嫌疑段。
         rejectSegment(block, out, suspect = levelGapDb <= SPEAKER_FILTER_LEVEL_MARGIN_DB,
             includeTailInBypass = true)
@@ -818,7 +812,9 @@ internal class SpeakerFilterGate(
             (current[it] * oldWeight + print[it] * newWeight) / (oldWeight + newWeight)
         }
         centroid = normalized(merged) ?: current
-        selfLevelDb = (selfLevelDb * oldWeight + block.levelDb * newWeight) / (oldWeight + newWeight)
+        // 本人电平指数滑动平均跟随（上下都更新）：说话变小后参考电平随之
+        // 降低，下一段电平差收窄，不会一直按大声时的电平判小声。
+        selfLevelDb += SELF_LEVEL_EMA_ALPHA * (block.levelDb - selfLevelDb)
         confirmedVoiced += block.voicedSamples
     }
 
@@ -887,8 +883,10 @@ internal class SpeakerFilterGate(
     private fun logSummary() {
         if (summaryLogged) return
         summaryLogged = true
-        logLine("speaker_filter_summary recognized=%d passed=%d blocked=%d blocked_self_suspect=%d fail_reason=%s"
-            .format(if (recognized) 1 else 0, passed, blocked, blockedSelfSuspect, failReason))
+        logLine("speaker_filter_summary recognized=%d passed=%d blocked=%d blocked_self_suspect=%d fail_reason=%s self_db=%.1f threshold_db=%.1f enroll_window_db=%.1f blocked_details=%s"
+            .format(if (recognized) 1 else 0, passed, blocked, blockedSelfSuspect, failReason,
+                selfLevelDb, lastThresholdDb, lastEnrollWindowDb,
+                if (blockedDetails.isEmpty()) "none" else blockedDetails.joinToString(",")))
         onFinished(SpeakerFilterSummary(recognized, passed, blocked, blockedSelfSuspect, failReason))
     }
 

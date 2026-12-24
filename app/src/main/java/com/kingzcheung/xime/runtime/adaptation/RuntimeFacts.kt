@@ -12,6 +12,8 @@ data class DeviceCapabilities(
     val maxCpuKHz: Long? = null,
     /** 本机 CPU 实测（[CpuBenchmarkRunner]）；没测过为 null。档位靠它，不靠主频（[PerformanceTiers]）。 */
     val cpu: CpuMeasurement? = null,
+    /** 开机后当前可用内存（新装默认语音释放时间用）；读不到为 null。 */
+    val availableMemoryBytes: Long? = null,
 ) {
     val memoryEstimate: MemoryEstimate get() = when {
         lowRam == true || totalMemoryBytes?.let { it in 1 until 4 * GIB } == true -> MemoryEstimate.CONSERVATIVE

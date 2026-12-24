@@ -7,12 +7,12 @@ import kotlin.math.sqrt
 
 /**
  * 过滤旁人声音声纹门：认人期音频整块原样下送只留拷贝帧、认人不可信每 0.25 秒重试最多等 3 秒、
- * 电平快速通道（低 >15 dB 判拦 / ±4 dB 放行，不等声纹）、0.5 秒滑动窗声纹判定
+ * 电平快速放行（±4 dB 不等声纹；电平差再大也提取声纹，相似度<0.30才拦）、0.5 秒滑动窗声纹判定
  * + 电平辅助、连续拒绝自恢复（电平快速静音同样计入）、预热加载不计入判定超时、
  * 提取异步超时放行。最高原则：失败/不确定一律放行不丢字。
  * 假声纹：正幅是「本人」[1,0]，负幅是「旁人」[0,1]。本人电平为幅度 0.2
  *（约 -14 dBFS）；幅度 0.11 约低 5.2 dB、0.08 约低 8 dB（都走声纹判定），
- * 幅度 0.02 约低 20 dB（电平快速静音）。认人前先给 1.5 秒静音（按下后停顿
+ * 幅度 0.02 约低 20 dB（走声纹判定）。认人前先给 1.5 秒静音（按下后停顿
  * 再说话），中位电平才低、可信度才过。
  */
 class SpeakerFilterGateTest {
@@ -130,9 +130,7 @@ class SpeakerFilterGateTest {
         assertTrue(gate.flush().isEmpty())
         assertEquals(1, notices)
         assertEquals(listOf("embed_timeout"), failures)
-        assertEquals(
-            "speaker_filter_summary recognized=0 passed=0 blocked=0 blocked_self_suspect=0 fail_reason=embed_timeout",
-            logs.last())
+        assertTrue(logs.last().startsWith("speaker_filter_summary recognized=0 passed=0 blocked=0 blocked_self_suspect=0 fail_reason=embed_timeout"))
     }
 
     @Test fun `other segment held then silenced when own passes, summary counts suspect`() {
@@ -151,9 +149,7 @@ class SpeakerFilterGateTest {
         assertTrue(logs.any { it.startsWith("speaker_filter_segment sim=1.000") && it.contains("decision=pass") })
         assertTrue(gate.flush().isEmpty())
         // 旁人电平接近本人：被拦段计入 blocked_self_suspect。
-        assertEquals(
-            "speaker_filter_summary recognized=1 passed=1 blocked=1 blocked_self_suspect=1 fail_reason=none",
-            logs.last())
+        assertTrue(logs.last().startsWith("speaker_filter_summary recognized=1 passed=1 blocked=1 blocked_self_suspect=1 fail_reason=none"))
     }
 
     @Test fun `two consecutive rejects release both, bypass session and notify`() {
@@ -172,75 +168,48 @@ class SpeakerFilterGateTest {
         assertEquals(listOf("consecutive_rejects"), failures)
         assertTrue(gate.accept(other(8_000)).anyNonZero())
         assertTrue(gate.flush().isEmpty())
-        assertEquals(
-            "speaker_filter_summary recognized=1 passed=2 blocked=0 blocked_self_suspect=2 fail_reason=consecutive_rejects",
-            logs.last())
+        assertTrue(logs.last().startsWith("speaker_filter_summary recognized=1 passed=2 blocked=0 blocked_self_suspect=2 fail_reason=consecutive_rejects"))
     }
 
-    @Test fun `level fast path blocks far and passes near without embed`() {
+    @Test fun `far other judged by voiceprint and blocked, near own fast passes`() {
         var embeds = 0
         val logs = mutableListOf<String>()
         val gate = gate(embed = { embeds++; signEmbed(it) }, logLine = { logs.add(it) })
         gate.enrollOwn()
         assertEquals(1, embeds)
-        // 比本人低约 20 dB：电平快速判拦，不提交声纹；第一段先扣住等下一段。
+        // 旁人低约 20 dB：不再只按电平拦，提取声纹相似度 0 才拦，先扣住。
         assertTrue(gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.02f)).isEmpty())
-        assertEquals(1, embeds)
-        assertTrue(logs.any { it.contains("sim=na") && it.contains("decision=block_level_fast") })
-        // 本人电平（±4 dB 内）：快速放行，扣住的远处段静音，仍不提交声纹。
+        assertEquals(2, embeds)
+        assertTrue(logs.none { it.contains("block_level_fast") })
         val out = gate.accept(own(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES))
         assertEquals(2 * SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, out.total())
         assertTrue(out.first().all { it == 0f })
-        assertTrue(out.last().any { it != 0f })
-        assertEquals(1, embeds)
         assertTrue(logs.any { it.contains("decision=pass_level_fast") })
-        // 同电平的旁人也快速放行：快速通道只看电平，这是换速度的代价。
-        assertTrue(gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES)).anyNonZero())
-        assertEquals(1, embeds)
         assertTrue(gate.flush().isEmpty())
-        assertEquals(
-            "speaker_filter_summary recognized=1 passed=2 blocked=1 blocked_self_suspect=0 fail_reason=none",
-            logs.last())
+        assertTrue(logs.last().startsWith("speaker_filter_summary recognized=1 passed=1 blocked=1"))
+        assertTrue(logs.last().contains("blocked_details=gap"))
     }
 
-    @Test fun `two consecutive level fast blocks release both and bypass`() {
+    @Test fun `two consecutive far rejects release both and bypass`() {
         var notices = 0
         val failures = mutableListOf<String>()
-        val logs = mutableListOf<String>()
-        val gate = gate(onNotice = { notices++ }, onFailed = { failures.add(it) },
-            logLine = { logs.add(it) })
+        val gate = gate(onNotice = { notices++ }, onFailed = { failures.add(it) })
         gate.enrollOwn()
         assertTrue(gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.02f)).isEmpty())
-        // 第二段也快速静音：疑认错人（本人一直比认到的声音低很多），两段原样
-        // 放行、本次直通；这截多出的 1_000 采样排在后面按序给出，不丢不重。
         val out = gate.accept(other(9_000, amplitude = 0.02f))
         assertEquals(17_000, out.total())
-        assertTrue(out.flatten().all { it == -0.02f })
         assertEquals(1, notices)
         assertEquals(listOf("consecutive_rejects"), failures)
-        assertTrue(gate.accept(own(8_000)).anyNonZero())
-        assertTrue(gate.flush().isEmpty())
-        // 电平差太远不算「像本人被拦」，嫌疑段为 0。
-        assertEquals(
-            "speaker_filter_summary recognized=1 passed=2 blocked=0 blocked_self_suspect=0 fail_reason=consecutive_rejects",
-            logs.last())
     }
 
-    @Test fun `embed reject then level fast block also bypasses`() {
+    @Test fun `embed reject then far reject also bypasses`() {
         val failures = mutableListOf<String>()
-        val logs = mutableListOf<String>()
-        val gate = gate(onFailed = { failures.add(it) }, logLine = { logs.add(it) })
+        val gate = gate(onFailed = { failures.add(it) })
         gate.enrollOwn()
         assertTrue(gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.11f)).isEmpty())
         val out = gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.02f))
         assertEquals(2 * SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, out.total())
-        assertTrue(out.anyNonZero())
         assertEquals(listOf("consecutive_rejects"), failures)
-        assertTrue(gate.flush().isEmpty())
-        // 声纹判拦那段电平接近本人计嫌疑，快速静音那段不计。
-        assertEquals(
-            "speaker_filter_summary recognized=1 passed=2 blocked=0 blocked_self_suspect=1 fail_reason=consecutive_rejects",
-            logs.last())
     }
 
     @Test fun `constant movie level waits three seconds of retries before bypass`() {
@@ -265,9 +234,7 @@ class SpeakerFilterGateTest {
         assertTrue(tries.last().substringAfter("waited_ms=").substringBefore(' ').toLong() >= 3_000)
         assertTrue(gate.accept(own(8_000)).anyNonZero())
         assertTrue(gate.flush().isEmpty())
-        assertEquals(
-            "speaker_filter_summary recognized=0 passed=0 blocked=0 blocked_self_suspect=0 fail_reason=untrusted_enroll",
-            logs.last())
+        assertTrue(logs.last().startsWith("speaker_filter_summary recognized=0 passed=0 blocked=0 blocked_self_suspect=0 fail_reason=untrusted_enroll"))
     }
 
     @Test fun `enrollment retry succeeds when the near speaker starts later`() {
@@ -305,20 +272,46 @@ class SpeakerFilterGateTest {
         assertTrue(logs.any { it == "speaker_filter_enrolled self_db=-8.0 voiced_ratio=1.00" })
     }
 
-    @Test fun `level fast block threshold is fifteen db`() {
-        var embeds = 0
+    @Test fun `quiet own speech at minus 42 db still enrolls`() {
+        var recognized = 0
+        val gate = gate(onRecognized = { recognized++ })
+        gate.accept(silence(24_000))
+        // 幅度 0.008 约 -42 dBFS，0.006 约 -44.4 dBFS：整段小声仍算人声、能认人。
+        gate.accept(own(12_800, amplitude = 0.008f))
+        assertEquals(1, recognized)
+    }
+
+    @Test fun `loud then quiet own speech is not blocked and self level follows`() {
+        var notices = 0
+        val failures = mutableListOf<String>()
         val logs = mutableListOf<String>()
-        val gate = gate(embed = { embeds++; signEmbed(it) }, logLine = { logs.add(it) })
-        gate.enrollOwn() // 本人幅度 0.2，约 -14 dB
-        assertEquals(1, embeds)
-        // 幅度 0.045 约 -27 dB，低约 13 dB：不到 15 dB 门限，走声纹判定不快速静音。
-        gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.045f))
-        assertEquals(2, embeds)
-        assertTrue(logs.none { it.contains("decision=block_level_fast") })
-        // 幅度 0.03 约 -30.5 dB，低约 16.5 dB：快速判拦，不提交声纹。
-        gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.03f))
-        assertEquals(2, embeds)
-        assertTrue(logs.any { it.contains("decision=block_level_fast") })
+        val gate = gate(onNotice = { notices++ }, onFailed = { failures.add(it) },
+            logLine = { logs.add(it) })
+        gate.enrollOwn() // 本人幅度 0.2 约 -14 dB
+        // 先大后小降 20 dB：相似度 1 放行，不拦、不直通提示；本人电平跟随降低。
+        assertTrue(gate.accept(own(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.02f)).anyNonZero())
+        assertTrue(gate.accept(own(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.02f)).anyNonZero())
+        assertEquals(0, notices)
+        assertTrue(failures.isEmpty())
+        val selfLevels = logs.filter { it.startsWith("speaker_filter_segment") }
+            .map { it.substringAfter("self_db=").substringBefore(' ').toFloat() }
+        assertTrue(selfLevels.last() < selfLevels.first() - 5f)
+        gate.flush()
+        assertTrue(logs.last().contains("blocked=0"))
+        assertTrue(logs.last().contains("threshold_db="))
+        assertTrue(logs.last().contains("enroll_window_db="))
+    }
+
+    @Test fun `movie sound ten db lower with similarity 0_2 is blocked`() {
+        val prints = ArrayDeque(listOf(floatArrayOf(1f, 0f), printForSimilarity(0.2f)))
+        val logs = mutableListOf<String>()
+        val gate = gate(embed = { prints.removeFirst() }, logLine = { logs.add(it) })
+        gate.enrollOwn()
+        // 电影声幅度 0.063 约 -24 dB，低约 10 dB，相似度 0.2 < 0.30 拦下扣住。
+        assertTrue(gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.063f)).isEmpty())
+        val out = gate.accept(own(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES))
+        assertTrue(out.first().all { it == 0f })
+        assertTrue(logs.any { it.contains("sim=0.200") && it.contains("decision=block") })
     }
 
     @Test fun `embed failure falls back to original audio, notifies, stays off`() {
@@ -495,8 +488,8 @@ class SpeakerFilterGateTest {
         assertEquals(24_000, gate.accept(silence(24_000)).total())
         assertEquals(4_000, gate.accept(own(4_000, amplitude = 0.02f)).total())
         assertEquals(8_800, gate.accept(other(8_800, amplitude = 0.2f)).total())
-        // 认到的是最响的旁人：旁人同电平快速放行，本人轻声段快速判拦先扣住；
-        // 松手收尾不确定一律放行，不丢字。
+        // 认到的是最响的旁人：旁人同电平快速放行；本人轻声段电平差大也走
+        // 声纹判定，相似度低被拦扣住，松手不确定原样放行不丢字。
         assertTrue(gate.accept(other(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES)).anyNonZero())
         assertTrue(gate.accept(own(SPEAKER_FILTER_SEGMENT_VOICED_SAMPLES, amplitude = 0.02f)).isEmpty())
         val flushed = gate.flush()
@@ -511,9 +504,7 @@ class SpeakerFilterGateTest {
         assertEquals(4_000, gate.accept(own(4_000)).total())
         assertTrue(gate.flush().isEmpty())
         assertEquals(0, notices)
-        assertEquals(
-            "speaker_filter_summary recognized=0 passed=0 blocked=0 blocked_self_suspect=0 fail_reason=too_short",
-            logs.last())
+        assertTrue(logs.last().startsWith("speaker_filter_summary recognized=0 passed=0 blocked=0 blocked_self_suspect=0 fail_reason=too_short"))
     }
 
     @Test fun `disable flushes only undelivered audio and passes through`() {

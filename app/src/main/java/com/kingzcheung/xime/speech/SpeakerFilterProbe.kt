@@ -64,6 +64,7 @@ internal data class SpeakerFilterProbeState(
     /** 本次已直通（之后不再判定）；说话太短结束不算直通。 */
     val bypassed: Boolean = false,
     val finished: Boolean = false,
+    val blockedSelfSuspect: Int = 0,
 ) {
     val total: Int get() = segments.size
     val passed: Int get() = segments.count { it.decision == SpeakerFilterDecision.PASS }
@@ -87,6 +88,7 @@ internal data class SpeakerFilterProbeState(
         recognized = summary.recognized,
         failReason = summary.failReason.takeIf { it != "none" } ?: failReason,
         finished = true,
+        blockedSelfSuspect = summary.blockedSelfSuspect,
     )
 }
 
@@ -141,4 +143,14 @@ internal fun speakerFilterProbeStatusText(
         }
         else -> "还没开始，按住下面按钮说话"
     }
+}
+
+/** 面板默认白话结果（普通用户不用看数字）：认不到人明确写原因和怎么办，不留空白。 */
+internal fun speakerFilterProbePlainLines(state: SpeakerFilterProbeState): List<String> {
+    if (state.finished && !state.recognized) {
+        return listOf("没听到你的声音，声音太小或太远，试着离手机近一点，或关掉近场降噪")
+    }
+    val lines = mutableListOf("你的声音：通过 ${state.passed} 段，被拦 ${state.blockedSelfSuspect} 段")
+    if (state.blocked > 0) lines.add("旁边的声音：拦下 ${state.blocked} 段")
+    return lines
 }
