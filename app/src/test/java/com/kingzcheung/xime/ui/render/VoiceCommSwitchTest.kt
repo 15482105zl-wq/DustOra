@@ -45,7 +45,7 @@ class VoiceCommSwitchTest {
         }
         rule.waitForIdle()
         rule.onNodeWithText("近场降噪（实验）").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("用通话麦克风加降噪，旁边的声音可能会变小，部分手机效果不同")
+        rule.onNodeWithText("用通话麦克风加降噪，旁边的声音可能会变小，部分手机效果不同。开着时小声说话可能收不到")
             .assertIsDisplayed()
         // Filter is off by default: tapping must not flip the preference.
         rule.onNodeWithText("近场降噪（实验）").performClick()
