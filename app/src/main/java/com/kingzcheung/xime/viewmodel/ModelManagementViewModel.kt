@@ -26,6 +26,8 @@ import kotlinx.coroutines.withContext
 data class ModelItemState(
     val model: ModelInfo,
     val isDownloaded: Boolean = false,
+    /** 模型目录里有文件（装好的或下载失败残留的）：有就给卸载入口，认不出版本也删得掉。 */
+    val hasLocalFiles: Boolean = false,
     val diskSize: Long = 0,
     val downloadState: ModelDownloadState = ModelDownloadState.Idle,
     /** 本地已下载的模型版本（无则未下载或版本未知） */
@@ -146,6 +148,9 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             ModelItemState(
                 model = model,
                 isDownloaded = downloaded,
+                hasLocalFiles = downloaded || withContext(Dispatchers.IO) {
+                    ModelManager.hasLocalModelFiles(context, model)
+                },
                 diskSize = size,
                 unknownFiles = if (downloaded) emptyList() else withContext(Dispatchers.IO) {
                     ModelManager.unknownRuntimeFiles(context, model)
@@ -300,6 +305,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 updateModelState(index) {
                     it.copy(
                         isDownloaded = downloaded,
+                        hasLocalFiles = downloaded,
                         diskSize = size,
                         installedVersion = actualVersion,
                         downloadState = ModelDownloadState.Idle,
@@ -340,7 +346,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
                 if (index >= 0) {
                     updateModelState(index) {
-                        it.copy(isDownloaded = false, diskSize = 0, installedVersion = null)
+                        it.copy(isDownloaded = false, hasLocalFiles = false, diskSize = 0,
+                            installedVersion = null, downloadState = ModelDownloadState.Idle)
                     }
                 }
                 _uiState.update { s -> s.copy(toastMessage = "模型已删除") }

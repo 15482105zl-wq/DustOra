@@ -330,6 +330,25 @@ class BackupManagerTest {
     }
 
     @Test
+    fun `old backup without learning entry keeps local learning, new one restores it`() {
+        val filesDir = tempDir.newFolder("files")
+        write(filesDir, "user_ngram_cache.json", "local-learning")
+        val oldBackup = zipOfText(mapOf(
+            "${BackupManager.META_PREFIX}settings.json" to """{"dark_mode":{"t":"b","v":true}}"""))
+        assertFalse(BackupManager.hasLearningEntry(oldBackup))
+        assertTrue(restore(filesDir, oldBackup).isSuccess)
+        assertEquals("local-learning", File(filesDir, "user_ngram_cache.json").readText())
+
+        val newBackup = zipOfText(mapOf(
+            "${BackupManager.META_PREFIX}settings.json" to """{"dark_mode":{"t":"b","v":true}}""",
+            "${BackupManager.META_PREFIX}files/user_ngram_cache.json" to "restored-learning",
+            "${BackupManager.META_PREFIX}files/learning-profiles/abc.json" to "{}"))
+        assertTrue(BackupManager.hasLearningEntry(newBackup))
+        assertTrue(restore(filesDir, newBackup).isSuccess)
+        assertEquals("restored-learning", File(filesDir, "user_ngram_cache.json").readText())
+    }
+
+    @Test
     fun `clipboard card lines travel alone, the fixed records never do`() {
         val json = """{"card_max_lines":{"t":"i","v":8},"pins":{"t":"ss","v":["secret"]}}"""
         val kept = org.json.JSONObject(BackupManager.keepKeys(json, BackupManager.PARTIAL_PREFS.getValue("clipboard_board")))

@@ -88,6 +88,31 @@ class ModelDetailDeleteTest {
         rule.onNodeWithTag("model-detail-delete").assertDoesNotExist()
     }
 
+    /**
+     * boss 2026-12-24 声纹模型截图：下载失败、盘上留着残留文件，详情页只有「重试」、
+     * 没有卸载。残留文件也给卸载；卸载后文件清掉，过滤旁人开关关掉（不假开）。
+     */
+    @Test fun leftoverSpeakerModelFileCanBeUninstalledAndFilterTurnsOff() {
+        val speakerId = com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL
+        val dir = ModelStorage.getModelDir(app, speakerId)
+        val leftover = File(dir, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL_FILE)
+        leftover.parentFile!!.mkdirs()
+        leftover.writeBytes(ByteArray(1024)) // 下载失败的残留：大小对不上，认不出版本
+        SettingsPreferences.setSttSpeakerFilter(app, true)
+        try {
+            rule.setContent { XimeTheme { SettingsScreen(initialRoute = "model_market_detail/$speakerId") } }
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("model-detail-delete").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("model-detail-delete").performScrollTo().performClick()
+            rule.onNodeWithTag("model-delete-confirm").performClick()
+            rule.waitUntil(10_000) { !leftover.exists() }
+            assertFalse(dir.exists())
+            assertFalse(SettingsPreferences.isSttSpeakerFilter(app))
+        } finally {
+            dir.deleteRecursively()
+            SettingsPreferences.setSttSpeakerFilter(app, false)
+        }
+    }
+
     @Test fun reDownloadNoteOnlyWhenTheLanguageIsOn() {
         assertEquals("俄语还开着，打俄语时会重新下载。", modelDeleteNote(app, modelId))
         SettingsPreferences.getPrefsPublic(app).edit()

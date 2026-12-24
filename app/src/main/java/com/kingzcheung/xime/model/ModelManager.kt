@@ -200,6 +200,16 @@ object ModelManager {
         return getModelStorageDir(context, model)
     }
 
+    /**
+     * 模型目录里有没有文件（装好的、下载失败残留的、认不出版本的都算）。
+     * 详情页据此给卸载入口：下载失败后文件残留在盘上、[isModelDownloaded] 认不出版本时，
+     * 以前只有「重试」、删不掉（boss 2026-12-24 声纹模型截图）。
+     */
+    fun hasLocalModelFiles(context: Context, model: ModelInfo): Boolean {
+        val dir = getModelStorageDir(context, model) ?: return false
+        return dir.isDirectory && dir.walkTopDown().any { it.isFile }
+    }
+
     fun getModelSizeOnDisk(context: Context, id: String): Long {
         val model = getModel(id) ?: return 0
         val dir = getModelStorageDir(context, model) ?: return 0
@@ -381,15 +391,19 @@ object ModelManager {
             if (model.category == ModelCategory.CANDIDATE && !CandidateModelAssets.removeRuntimeCopy(context, model)) return@delete false
             val dir = if (model.category == ModelCategory.CANDIDATE) ModelStorage.getModelDir(context, model.id)
                 else getModelStorageDir(context, model) ?: return@delete false
-            val version = installedModelVersion(dir, model, MarketVersionStore.getModelVersion(context, model.id))
-                ?: model.resolvedVersion()
-            var success = true
-            for (fileInfo in version?.files.orEmpty()) {
-                val file = findModelFile(dir, version!!, fileInfo.name)
-                if (file.exists() && !file.delete()) success = false
-            }
+            // 整目录删：只删认得的版本文件会留下下载失败的残留和认不出版本的文件，
+            // 删完还占着盘、详情页还显示重试（boss 2026-12-24 声纹模型）。
+            val success = !dir.exists() || dir.deleteRecursively()
             if (success) {
                 if (model.category == ModelCategory.ASR) com.kingzcheung.xime.speech.OptimizedEncoder.forget(context, model.id)
+                if (model.id == BuiltinModelCatalog.SPEAKER_MODEL) {
+                    // 声纹模型没了，过滤旁人开关关掉、待打开标记清掉：不假开，
+                    // 以后重新下载好也不会自己突然打开，要用户再点开开关。
+                    com.kingzcheung.xime.settings.SettingsPreferences.setSttSpeakerFilter(context, false)
+                    context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE).edit()
+                        .putBoolean("speaker_filter_pending_enable", false)
+                        .remove("speaker_filter_pending_enable_at").apply()
+                }
                 MarketVersionStore.removeModelVersion(context, model.id)
                 DefaultModelInstaller.markHandled(context, model.id)
                 notifyInstalledModelsChanged()

@@ -101,6 +101,18 @@ object AssociationManager {
         checkNotNull(learningCache) { "学习数据尚未加载" }.save()
     }
 
+    /** 导出备份前把还没落盘的联想学习写下去（打字最多 30 秒才存一次，不写会漏最近学的）；没加载过就没什么可写。 */
+    suspend fun flushLearningForBackup(ctx: Context) {
+        val cache = synchronized(this) { learningCache }?.takeIf { it.belongsTo(ctx.applicationContext) } ?: return
+        runCatching { cache.initialize(); cache.save() }
+            .onFailure { FileLogger.w(TAG, "flush learning for backup failed: ${it.message}") }
+    }
+
+    /** 备份恢复盖了学习文件后重读内存，恢复的学习立刻生效、不会被旧内存盖回去。 */
+    suspend fun reloadLearning(ctx: Context) {
+        learningCache(ctx).reloadFromDisk()
+    }
+
     suspend fun learningData(ctx: Context): PersonalLearningData {
         val cache = learningCache(ctx)
         cache.initialize()

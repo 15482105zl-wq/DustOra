@@ -1357,7 +1357,7 @@ private fun ModelDetailBody(
     val selectedVersion = uiState.selectedVersions[model.id] ?: shownModelVersion(item)
     val selectedVersionObj = model.downloadableVersions.firstOrNull { it.version == selectedVersion }
     var confirmDelete by remember { mutableStateOf(false) }
-    if (confirmDelete && item.isDownloaded) ModelDeleteDialog(
+    if (confirmDelete && (item.isDownloaded || item.hasLocalFiles)) ModelDeleteDialog(
         item = item,
         onConfirm = {
             confirmDelete = false
@@ -1466,7 +1466,8 @@ private fun ModelDetailBody(
         }
 
         // 详情页以前只能下载，删除只在右上「已安装」里（11-03 截图）：装好的模型这里也能删，同插件详情的「卸载」。
-        if (item.isDownloaded && item.downloadState !is ModelDownloadState.Downloading) {
+        // 下载失败残留文件、认不出版本时也给卸载（boss 2026-12-24 声纹模型：只有重试、删不掉）。
+        if ((item.isDownloaded || item.hasLocalFiles) && item.downloadState !is ModelDownloadState.Downloading) {
             // 轻量版的整句模型不给删（12-14 他）：说清楚只能换档，不放删除键。
             if (com.kingzcheung.xime.model.SentenceModelGuarantee.keepsTier(model.id)) item {
                 Text("整句模型必须留一档：可以下载别的档，下好自动替换这一档，不能删除。",
@@ -1476,7 +1477,7 @@ private fun ModelDetailBody(
                 OutlinedButton(
                     modifier = Modifier.testTag("model-detail-delete"),
                     onClick = { confirmDelete = true },
-                ) { Text("删除") }
+                ) { Text("卸载") }
             }
         }
 

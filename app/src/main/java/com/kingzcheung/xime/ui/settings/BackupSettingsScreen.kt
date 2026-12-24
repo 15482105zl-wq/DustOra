@@ -261,7 +261,7 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                     SettingsToggleItem(
                         icon = Icons.TwoTone.Person,
                         title = "包含词库和学习记录",
-                        subtitle = "自造词、词频和个人词库",
+                        subtitle = "联想学习、自造词、词频、个人词库、手写学习（默认包含）",
                         checked = includePersonal,
                         onCheckedChange = { includePersonal = it; BackupChoices.setIncludePersonal(context, it) }
                     )
@@ -273,7 +273,7 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                         onCheckedChange = { includeClipboardHistory = it; BackupChoices.setIncludeClipboardHistory(context, it) }
                     )
                     Text(
-                        text = "一个备份总会包含设置、按键、主题、布局、常用语、打字统计和固定的剪贴板记录。不含插件、模型、图片和密码。常说的词、语音纠错规则属于设置，关闭“包含词库和学习记录”也会一起导出。旧的按键单独备份仍可在「从备份恢复」里选入。",
+                        text = "一个备份包含整个输入法的数据：设置、按键、主题、布局、常用语、常说的词、语音纠错规则、打字统计和固定的剪贴板记录；“包含词库和学习记录”开着（默认）再带联想学习、自造词、词频、个人词库和手写学习。不含插件、模型、图片和密码。旧的按键单独备份仍可在「从备份恢复」里选入。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
@@ -410,8 +410,10 @@ private fun BusyIcon(busy: Boolean, icon: @Composable () -> Unit) {
 /** 备份页记住的选项。 */
 internal object BackupChoices {
     const val KEY_INCLUDE_PERSONAL = "backup_include_personal"
+    // 默认包含：备份就是备份整个输入法，学习资料不靠用户去别处单独导出（boss 2026-12-24）。
+    // 用户自己关过就记住他的选择。
     fun includePersonal(context: android.content.Context): Boolean =
-        com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).getBoolean(KEY_INCLUDE_PERSONAL, false)
+        com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).getBoolean(KEY_INCLUDE_PERSONAL, true)
     fun setIncludePersonal(context: android.content.Context, include: Boolean) {
         com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).edit()
             .putBoolean(KEY_INCLUDE_PERSONAL, include).apply()

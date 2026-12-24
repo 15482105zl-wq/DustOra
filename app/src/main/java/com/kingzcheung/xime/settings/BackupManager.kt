@@ -306,6 +306,7 @@ object BackupManager {
 
     /** 导出到用户选择的文档 Uri。 */
     fun exportTo(context: Context, uri: Uri, includePersonal: Boolean, includeClipboardHistory: Boolean = false): Result<Int> = runCatching {
+        if (includePersonal) flushLearningForBackup(context)
         val clipboard = clipboardBackupJson(context, includeClipboardHistory)
         val typingStats = typingStatsBackupText(context)
         val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入所选位置")
@@ -314,6 +315,7 @@ object BackupManager {
 
     /** 备份包字节，内容和「导出备份」一样（WebDAV 上传用）。 */
     fun archiveBytes(context: Context, includePersonal: Boolean, includeClipboardHistory: Boolean): ByteArray {
+        if (includePersonal) flushLearningForBackup(context)
         val clipboard = clipboardBackupJson(context, includeClipboardHistory)
         val typingStats = typingStatsBackupText(context)
         return java.io.ByteArrayOutputStream().also { writeLocalBackup(context, it, includePersonal, clipboard, typingStats) }.toByteArray()
@@ -324,6 +326,15 @@ object BackupManager {
         require(bytes.size <= MAX_ARCHIVE_BYTES) { "备份文件过大" }
         require(isCyimeBackup(bytes)) { unrecognizedBackupMessage(bytes, downloaded = true) }
         return bytes
+    }
+
+    /** 联想学习在内存里最多 30 秒才落盘：导出前先写下去，备份才带得全最近学的。 */
+    private fun flushLearningForBackup(context: Context) {
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                com.kingzcheung.xime.association.AssociationManager.flushLearningForBackup(context)
+            }
+        }.onFailure { Log.w(TAG, "flush learning before backup failed", it) }
     }
 
     /** 读取用户选择的备份包；不是 CyIME 备份时拒绝，避免把任意 zip 解进 rime 目录。 */
@@ -421,7 +432,7 @@ object BackupManager {
      */
     suspend fun importBackup(context: Context, bytes: ByteArray): Result<Unit> {
         val receipt = restoreArchiveKeepingUndo(context, bytes).getOrElse { return Result.failure(it) }
-        val reloadFailure = runCatching { reloadAfterRestore(context) }.exceptionOrNull()
+        val reloadFailure = runCatching { reloadAfterRestore(context, bytes) }.exceptionOrNull()
         val deployed = reloadFailure == null &&
             runCatching { com.kingzcheung.xime.rime.RimeConfigHelper.redeploy(context) }.getOrDefault(false)
         if (reloadFailure == null && deployed) {
@@ -432,7 +443,7 @@ object BackupManager {
         val why = reloadFailure?.let { "布局或按键配置加载失败：${it.message ?: it.javaClass.simpleName}" } ?: "输入方案重新部署失败"
         Log.w(TAG, "restore rolled back: $why", reloadFailure)
         val undone = com.kingzcheung.xime.rime.RimeEngine.getInstance().restoreUserData { receipt.rollback() }
-        val rollbackReloadOk = runCatching { reloadAfterRestore(context) }
+        val rollbackReloadOk = runCatching { reloadAfterRestore(context, bytes) }
             .onFailure { Log.w(TAG, "reload after rollback failed", it) }
             .isSuccess
         val rollbackDeployed = rollbackReloadOk &&
@@ -448,14 +459,30 @@ object BackupManager {
         else -> "恢复失败（$why），已退回恢复前的设置，但输入方案重新部署未完成，请重启输入法或手动重新部署"
     }
 
-    private fun reloadAfterRestore(context: Context) {
+    private suspend fun reloadAfterRestore(context: Context, bytes: ByteArray) {
         com.kingzcheung.xime.association.DirectWordLearning.clearCache()
         CustomKeyboardLayouts.load(context)
         // 自定义双拼只备份键位表，方案文件按它重新生成。
         DoublePinyinSchemes.install(context, SchemaManager.getRimeDir(context))
         KeysConfigHelper.loadConfig(context)
         com.kingzcheung.xime.clipboard.CommonPhraseStore.getInstance(context).reload()
+        // 备份里带了联想学习文件才重读内存（旧备份没这条目就不动本机学习）：
+        // 不重读的话内存旧数据下一次保存会把恢复进来的盖回去。重读后立刻生效，不用重启。
+        if (hasLearningEntry(bytes)) {
+            com.kingzcheung.xime.association.AssociationManager.reloadLearning(context)
+        }
+        // 常说的词、短语、个人词库恢复后，语音参考词表跟着重写，下一次说话就用新的。
+        com.kingzcheung.xime.service.VoiceUserWords.refreshNow(context)
     }
+
+    /** 备份包里有没有联想学习条目（user_ngram_cache.json）。 */
+    internal fun hasLearningEntry(bytes: ByteArray): Boolean = runCatching {
+        ZipInputStream(bytes.inputStream()).use { input ->
+            generateSequence { input.nextEntry }.any {
+                incomingEntry(it.name) == META_PREFIX + "files/user_ngram_cache.json"
+            }
+        }
+    }.getOrDefault(false)
 
     /** 剪贴板记录、打字统计合并进来，已有的不重复；这一步失败不算恢复失败。只在恢复成功后做（合并的记录退不回去）。 */
     private suspend fun mergeClipboardAfterRestore(context: Context, bytes: ByteArray) {

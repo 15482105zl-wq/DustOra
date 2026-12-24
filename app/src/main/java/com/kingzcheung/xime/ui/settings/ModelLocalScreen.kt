@@ -132,7 +132,7 @@ fun ModelLocalContent(
             )
         },
     ) { padding ->
-        val localModels = uiState.models.filter { it.isDownloaded }
+        val localModels = uiState.models.filter { it.isDownloaded || it.hasLocalFiles }
         // 目录里认不出版本的同名文件也列出来，能删（11-28：以前不显示，删也删不掉）。两档词组模型同名，只列一次。
         val unknownItems = uiState.models.filter { it.unknownFiles.isNotEmpty() }.distinctBy { it.unknownFiles }
         // 带模型的安装包内置拍照识别模型（没有删除按钮）；轻量版下载后和其他模型一样列在下面。

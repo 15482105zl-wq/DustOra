@@ -35,27 +35,48 @@ class UserNgramCache(context: Context) {
     suspend fun initialize(): Boolean = withContext(Dispatchers.IO) {
         fileMutex.withLock {
             if (!loaded) {
-                if (cacheFile.exists()) {
-                    val root = org.json.JSONObject(AtomicFile(cacheFile).readFully().toString(Charsets.UTF_8))
-                    val reference = if (root.has("profileReference")) root.getString("profileReference") else null
-                    if (reference != null) {
-                        require(reference.matches(Regex("[a-f0-9]{64}"))) { "无效的个人方案引用" }
-                        val profile = File(cacheFile.parentFile, "learning-profiles/$reference.json")
-                        root.put("profile", org.json.JSONObject(profile.readText()))
-                    }
-                    // 本机文件按存储上限读入：长期使用超过条目或次数上限时裁剪后继续学习，不再读取失败而冻结。
-                    val data = PersonalLearningData.decode(root.toString(), storedLocally = true)
-                    replaceInMemory(data)
-                    // 个人语料已在不可变文件里：记下它，之后的保存只写小的观察文件，
-                    // 不再把几万条语料整份重新编码、算哈希（旧版内嵌格式仍在首次保存时迁移）。
-                    if (reference != null) synchronized(stateLock) {
-                        storedProfileRows = continuations
-                        storedProfileReference = reference
-                    }
-                }
+                loadFromDiskLocked()
                 loaded = true
             }
             true
+        }
+    }
+
+    /**
+     * 备份恢复把学习文件盖到盘上后重读内存：不重读的话内存里还是恢复前的数据，
+     * 下一次保存又把恢复进来的盖回去，等于没恢复（boss 2026-12-24 备份核对）。
+     * 文件不在（备份里学习是空的/被清掉）就清空内存，和盘上一致。
+     */
+    suspend fun reloadFromDisk(): Unit = withContext(Dispatchers.IO) {
+        fileMutex.withLock {
+            synchronized(stateLock) { pendingSave?.cancel(); pendingSave = null; dirty = false }
+            if (cacheFile.exists()) loadFromDiskLocked() else synchronized(stateLock) {
+                replaceInMemory(PersonalLearningData())
+                storedProfileRows = null
+                storedProfileReference = null
+            }
+            loaded = true
+        }
+    }
+
+    /** 调用方持 [fileMutex] 且 [cacheFile] 存在时从盘上读入内存。 */
+    private fun loadFromDiskLocked() {
+        if (!cacheFile.exists()) return
+        val root = org.json.JSONObject(AtomicFile(cacheFile).readFully().toString(Charsets.UTF_8))
+        val reference = if (root.has("profileReference")) root.getString("profileReference") else null
+        if (reference != null) {
+            require(reference.matches(Regex("[a-f0-9]{64}"))) { "无效的个人方案引用" }
+            val profile = File(cacheFile.parentFile, "learning-profiles/$reference.json")
+            root.put("profile", org.json.JSONObject(profile.readText()))
+        }
+        // 本机文件按存储上限读入：长期使用超过条目或次数上限时裁剪后继续学习，不再读取失败而冻结。
+        val data = PersonalLearningData.decode(root.toString(), storedLocally = true)
+        replaceInMemory(data)
+        // 个人语料已在不可变文件里：记下它，之后的保存只写小的观察文件，
+        // 不再把几万条语料整份重新编码、算哈希（旧版内嵌格式仍在首次保存时迁移）。
+        synchronized(stateLock) {
+            storedProfileRows = if (reference != null) continuations else null
+            storedProfileReference = reference
         }
     }
 

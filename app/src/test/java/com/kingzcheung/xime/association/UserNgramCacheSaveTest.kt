@@ -83,6 +83,27 @@ class UserNgramCacheSaveTest {
         assertEquals(listOf("开会"), reloaded.phraseCandidates("明天").words.map { it.first })
     }
 
+    /** 备份恢复盖了学习文件后重读内存：恢复的学习立刻在内存里，旧内存不会再盖回去。 */
+    @Test fun reloadFromDiskPicksUpRestoredLearning() = runBlocking {
+        val cache = UserNgramCache(app)
+        cache.initialize()
+        cache.recordInput("你好")
+        cache.save()
+        // 模拟恢复：盘上文件被备份里的学习盖掉（学的是「明天开会」）。
+        val restored = PersonalLearningData(
+            bigrams = listOf(LearnedSequence(listOf("明", "天"), 3),
+                LearnedSequence(listOf("天", "开"), 3), LearnedSequence(listOf("开", "会"), 3)))
+        file.writeText(restored.encode())
+        cache.reloadFromDisk()
+        assertEquals(3, cache.snapshot().bigrams.single { it.tokens == listOf("明", "天") }.count)
+        assertTrue(cache.snapshot().bigrams.none { it.tokens == listOf("你", "好") })
+        // 再保存写回的也是恢复后的，不会把恢复前的盖回去。
+        cache.save()
+        val saved = PersonalLearningData.decode(file.readText(), storedLocally = true)
+        assertTrue(saved.bigrams.any { it.tokens == listOf("开", "会") })
+        assertTrue(saved.bigrams.none { it.tokens == listOf("你", "好") })
+    }
+
     @Test fun nothingLearnedMeansNothingWrittenOnHide() {
         val cache = UserNgramCache(app)
         runBlocking { cache.initialize() }
