@@ -114,10 +114,11 @@ object AppUpdater {
                 .also { obj ->
                     asset.mirror?.let { mirror ->
                         obj.put("mirror", org.json.JSONObject()
-                            .put("ref", mirror.ref).put("chunkSize", mirror.chunkSize)
+                            .put("chunkSize", mirror.chunkSize)
                             .put("chunks", org.json.JSONArray(mirror.chunks.map { chunk ->
                                 org.json.JSONObject().put("name", chunk.name)
                                     .put("size", chunk.sizeBytes).put("sha256", chunk.sha256)
+                                    .put("ref", chunk.ref)
                             })))
                     }
                 }

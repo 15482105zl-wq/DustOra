@@ -45,26 +45,29 @@ data class AppReleaseAsset(
     val mirror: MirrorManifest? = null,
 )
 
-/** 备用包的一块：[name] 是分块分支里的路径，[sizeBytes] 与 [sha256] 逐块校验。 */
-data class MirrorChunk(val name: String, val sizeBytes: Long, val sha256: String)
+/** 备用包的一块：[ref] 是这一块所在分片提交的完整 SHA，[name] 是分片里的路径，[sizeBytes] 与 [sha256] 逐块校验。 */
+data class MirrorChunk(val name: String, val sizeBytes: Long, val sha256: String, val ref: String)
 
 /**
  * 备用包分块清单（latest.json 的 assets[].mirror，旧版应用不认这个字段、解析时忽略）。
  * 安装包 86MB 超过 jsDelivr 对 GitHub 单文件 20MB 的上限，发版时切成每块
- * [chunkSize]（8MiB）放到独立孤儿分支 update-mirror（每版强推覆盖只留当前版，
- * main 历史不膨胀），[ref] 记那次分块提交的完整 SHA：jsDelivr 按 SHA 取文件
- * 不吃分支缓存，路径里再带版本号，双保险不拿旧块。应用逐块下、逐块验大小和
- * SHA-256、拼回整包再验整包 SHA-256，对不上就换 GitHub 直链。
+ * [chunkSize]（8MiB）；jsDelivr 对 GitHub 按提交 SHA 取的「包」还有 50MB 上限
+ * （2.0.39 实测：整包放一个提交，部分域名回 403 Package size exceeded），
+ * 所以分块再按每片至多 5 块（40MiB）分到几个独立孤儿分支 update-mirror-N
+ * （每版强推覆盖只留当前版，main 历史不膨胀），每块记自己分片提交的完整 SHA：
+ * jsDelivr 按 SHA 取文件不吃分支缓存，路径里再带版本号，双保险不拿旧块。
+ * 应用逐块下、逐块验大小和 SHA-256、拼回整包再验整包 SHA-256，对不上就换
+ * GitHub 直链。2.0.39 的旧清单把 ref 放在 mirror 顶层，解析时兼容（见 parseMirror）；
+ * 新清单不写顶层 ref，2.0.39 及更旧的应用解析不出分块、直接走 GitHub 直链，不会下坏包。
  */
 data class MirrorManifest(
-    val ref: String,
     val chunkSize: Long,
     val chunks: List<MirrorChunk>,
 ) {
     /** 第 [index] 块在四个 jsDelivr 域名上的地址（轮换起点由调用方定）；[timestamp] 绕缓存。 */
     fun chunkUrls(index: Int, timestamp: Long): List<String> =
         AppUpdateCatalog.JSDELIVR_HOSTS.map {
-            "https://$it/gh/15482105zl-wq/DustOra@$ref/${chunks[index].name}?t=$timestamp"
+            "https://$it/gh/15482105zl-wq/DustOra@${chunks[index].ref}/${chunks[index].name}?t=$timestamp"
         }
 }
 
@@ -286,7 +289,8 @@ object AppUpdateCatalog {
      */
     internal fun parseMirror(mirror: JsonObject?, assetSize: Long): MirrorManifest? {
         if (mirror == null || assetSize <= 0) return null
-        val ref = mirror.text("ref")?.takeIf { it.matches(Regex("[0-9a-f]{40}")) } ?: return null
+        // 旧清单（2.0.39）ref 在顶层、新清单每块自带 ref；两种都认，缺了整份作废。
+        val legacyRef = mirror.text("ref")?.takeIf { it.matches(Regex("[0-9a-f]{40}")) }
         val chunkSize = mirror.number("chunkSize")?.takeIf { it in 1..20_000_000L } ?: return null
         val chunks = runCatching { mirror["chunks"]?.jsonArray }.getOrNull().orEmpty()
             .map { it as? JsonObject ?: return null }
@@ -297,11 +301,15 @@ object AppUpdateCatalog {
                 val size = chunk.number("size")?.takeIf { it in 1..20_000_000L } ?: return null
                 val sha = chunk.text("sha256")?.lowercase()
                     ?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } ?: return null
-                MirrorChunk(name, size, sha)
+                val ref = chunk.text("ref")?.takeIf { it.matches(Regex("[0-9a-f]{40}")) }
+                    ?: legacyRef ?: return null
+                MirrorChunk(name, size, sha, ref)
             }
         if (chunks.isEmpty() || chunks.sumOf { it.sizeBytes } != assetSize) return null
         if (chunks.dropLast(1).any { it.sizeBytes != chunkSize }) return null
-        return MirrorManifest(ref, chunkSize, chunks)
+        // 同一分片（同一 ref）的块合计超 jsDelivr GitHub 包 50MB 上限会被部分域名 403，整份作废走直链。
+        if (chunks.groupBy { it.ref }.values.any { shard -> shard.sumOf { it.sizeBytes } > 50_000_000L }) return null
+        return MirrorManifest(chunkSize, chunks)
     }
 
     private fun parseRelease(release: JsonObject, full: Boolean, abis: List<String>): AppRelease? {

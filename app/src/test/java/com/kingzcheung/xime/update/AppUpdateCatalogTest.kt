@@ -220,9 +220,9 @@ class AppUpdateCatalogTest {
         assertEquals("2.0.11", AppUpdateCatalog.mergeReleases(fresh, stale)!!.version)
         assertEquals("2.0.8", AppUpdateCatalog.mergeReleases(stale, null)!!.version)
         assertNull(AppUpdateCatalog.mergeReleases(null, null))
-        val mirror = MirrorManifest("a".repeat(40), 8, listOf(
-            MirrorChunk("2.0.11/part-000.bin", 8, "b".repeat(64)),
-            MirrorChunk("2.0.11/part-001.bin", 2, "c".repeat(64))))
+        val mirror = MirrorManifest(8, listOf(
+            MirrorChunk("2.0.11/part-000.bin", 8, "b".repeat(64), "a".repeat(40)),
+            MirrorChunk("2.0.11/part-001.bin", 2, "c".repeat(64), "a".repeat(40))))
         val fromGithub = fresh.copy(asset = AppReleaseAsset(
             "DustOra-2.0.11-arm64-v8a.apk", "https://github.com/x", 10, "d".repeat(64)))
         val fromStatic = fresh.copy(asset = fromGithub.asset!!.copy(mirror = mirror))
@@ -243,12 +243,21 @@ class AppUpdateCatalogTest {
             """{"name":"2.0.39/part-001.bin","size":2,"sha256":"${"c".repeat(64)}"}""")
         val parsed = AppUpdateCatalog.latestFromStatic(good, false, listOf("arm64-v8a"))!!
         val mirror = parsed.asset!!.mirror!!
-        assertEquals(ref, mirror.ref)
+        assertEquals(ref, mirror.chunks[0].ref)
         assertEquals(2, mirror.chunks.size)
         assertEquals(
             "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustOra@$ref/2.0.39/part-001.bin?t=123",
             mirror.chunkUrls(1, 123).last())
         assertEquals(4, mirror.chunkUrls(0, 123).size)
+        // 新清单每块自带分片 ref（分片合计压在 jsDelivr GitHub 包 50MB 上限内）
+        val ref2 = "fedcba9876543210fedcba9876543210fedcba98"
+        val sharded = """{"version":"2.0.40","tag":"2.0.40","notes":"x","assets":[{"name":"DustOra-2.0.40-arm64-v8a.apk","size":10,"sha256":"$sha","mirror":{"chunkSize":8,"chunks":[{"name":"2.0.40/part-000.bin","size":8,"sha256":"${"b".repeat(64)}","ref":"$ref"},{"name":"2.0.40/part-001.bin","size":2,"sha256":"${"c".repeat(64)}","ref":"$ref2"}]}}]}"""
+        val shardedMirror = AppUpdateCatalog.latestFromStatic(sharded, false,
+            listOf("arm64-v8a"))!!.asset!!.mirror!!
+        assertEquals(ref2, shardedMirror.chunks[1].ref)
+        assertEquals(
+            "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustOra@$ref2/2.0.40/part-001.bin?t=123",
+            shardedMirror.chunkUrls(1, 123).last())
         // 块大小合计不等于整包：作废
         assertNull(AppUpdateCatalog.latestFromStatic(
             manifest("""{"name":"2.0.39/part-000.bin","size":8,"sha256":"${"b".repeat(64)}"}"""),

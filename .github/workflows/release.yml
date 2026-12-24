@@ -206,12 +206,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # 备用包分块同步（boss 2026-12-24 定）：安装包 86MB 超 jsDelivr 对 GitHub
-      # 单文件 20MB 上限，切成每块 8MiB 放独立孤儿分支 update-mirror，经 jsDelivr
-      # 分发，应用内更新先下分块拼回、失败再换 GitHub 直链。分支每版强推覆盖、
-      # 只留当前版一块包（约 86MB，低于 jsDelivr 150MB 包上限），main 历史不膨胀；
-      # latest.json 里记分块提交的完整 SHA，jsDelivr 按 SHA 取文件不吃分支缓存。
-      # 同步后本地拼回校验哈希与 Release 包一致才继续写清单。
-      - name: Sync jsDelivr mirror chunks (update-mirror branch)
+      # 单文件 20MB 上限，切成每块 8MiB；jsDelivr 对 GitHub 按提交 SHA 取的「包」
+      # 还有 50MB 上限（2.0.39 实测整包一个提交、部分域名 403 Package size
+      # exceeded），所以分块再按每片至多 5 块（40MiB）分到独立孤儿分支
+      # update-mirror-1/2/…，经 jsDelivr 分发，应用内更新先下分块拼回、失败再换
+      # GitHub 直链。分支每版强推覆盖、只留当前版，main 历史不膨胀；latest.json
+      # 每块记自己分片提交的完整 SHA，jsDelivr 按 SHA 取文件不吃分支缓存，路径带
+      # 版本号。同步后本地拼回校验哈希与 Release 包一致才继续写清单。
+      - name: Sync jsDelivr mirror chunks (update-mirror-N shard branches)
         if: ${{ !inputs.draft }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -219,26 +221,41 @@ jobs:
           set -euo pipefail
           APK="$GITHUB_WORKSPACE/app/build/outputs/apk/distribution/DustOra-${{ env.VERSION }}-arm64-v8a.apk"
           MIRROR_DIR="$(mktemp -d)"
-          mkdir -p "$MIRROR_DIR/${{ env.VERSION }}"
-          split -b 8388608 -d -a 3 --additional-suffix=.bin "$APK" "$MIRROR_DIR/${{ env.VERSION }}/part-"
-          ls -l "$MIRROR_DIR/${{ env.VERSION }}"
+          mkdir -p "$MIRROR_DIR/all/${{ env.VERSION }}"
+          split -b 8388608 -d -a 3 --additional-suffix=.bin "$APK" "$MIRROR_DIR/all/${{ env.VERSION }}/part-"
+          ls -l "$MIRROR_DIR/all/${{ env.VERSION }}"
           # 拼回校验：分块按序拼回的哈希必须与 Release 包一致。
           APK_SHA=$(sha256sum "$APK" | cut -d' ' -f1)
-          JOINED_SHA=$(cat "$MIRROR_DIR/${{ env.VERSION }}"/part-*.bin | sha256sum | cut -d' ' -f1)
+          JOINED_SHA=$(cat "$MIRROR_DIR/all/${{ env.VERSION }}"/part-*.bin | sha256sum | cut -d' ' -f1)
           echo "apk sha256:    $APK_SHA"
           echo "joined sha256: $JOINED_SHA"
           test "$APK_SHA" = "$JOINED_SHA"
-          cd "$MIRROR_DIR"
-          git init -q -b update-mirror
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -qm "mirror: DustOra ${{ env.VERSION }} 分块备用包"
-          MIRROR_REF=$(git rev-parse HEAD)
-          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:update-mirror
-          echo "MIRROR_REF=$MIRROR_REF" >> "$GITHUB_ENV"
+          # 分片：每片至多 5 块（40MiB），压在 jsDelivr GitHub 包 50MB 上限内。
+          : > "$MIRROR_DIR/refs.txt"
+          shard=0
+          count=0
+          for part in "$MIRROR_DIR/all/${{ env.VERSION }}"/part-*.bin; do
+            if [ $((count % 5)) -eq 0 ]; then
+              shard=$((shard + 1))
+              mkdir -p "$MIRROR_DIR/shard-$shard/${{ env.VERSION }}"
+            fi
+            cp "$part" "$MIRROR_DIR/shard-$shard/${{ env.VERSION }}/"
+            count=$((count + 1))
+          done
+          echo "chunks=$count shards=$shard"
+          for i in $(seq 1 "$shard"); do
+            cd "$MIRROR_DIR/shard-$i"
+            git init -q -b "update-mirror-$i"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -qm "mirror: DustOra ${{ env.VERSION }} 分块备用包分片 $i/$shard"
+            REF=$(git rev-parse HEAD)
+            git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:update-mirror-$i"
+            echo "$i $REF" >> "$MIRROR_DIR/refs.txt"
+            echo "shard $i ref: $REF"
+          done
           echo "MIRROR_DIR=$MIRROR_DIR" >> "$GITHUB_ENV"
-          echo "mirror ref: $MIRROR_REF"
 
       # 应用内更新的备用线路读仓库里的静态版本清单（经 jsDelivr 分发）：
       # 每次发版把最新版信息写回 update/latest.json，免得清单过期。
@@ -260,11 +277,15 @@ jobs:
           notes_path = f"docs/{version}.md"
           if os.path.exists(notes_path):
               notes = open(notes_path, encoding="utf-8").read().strip()
-          # 分块清单：与 update-mirror 分支上实际文件逐块对大小和哈希；
-          # 旧版应用不认 mirror 字段，解析时忽略，照常走 GitHub 直链。
+          # 分块清单：与各分片分支上实际文件逐块对大小和哈希，每块记分片提交 SHA；
+          # 不写顶层 ref：2.0.39 及更旧应用解析不出分块、直接走 GitHub 直链，不下坏包。
+          refs = {}
+          for line in open(os.path.join(os.environ["MIRROR_DIR"], "refs.txt")):
+              idx, ref = line.split()
+              refs[int(idx)] = ref
           chunks = []
-          for path in sorted(glob.glob(os.path.join(
-                  os.environ["MIRROR_DIR"], version, "part-*.bin"))):
+          for n, path in enumerate(sorted(glob.glob(os.path.join(
+                  os.environ["MIRROR_DIR"], "all", version, "part-*.bin")))):
               chunk_digest = hashlib.sha256()
               with open(path, "rb") as f:
                   for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -273,9 +294,15 @@ jobs:
                   "name": f"{version}/{os.path.basename(path)}",
                   "size": os.path.getsize(path),
                   "sha256": chunk_digest.hexdigest(),
+                  "ref": refs[n // 5 + 1],
               })
           assert sum(c["size"] for c in chunks) == os.path.getsize(apk), "分块合计与整包不一致"
           assert all(c["size"] <= 20_000_000 for c in chunks), "单块超 jsDelivr 20MB 上限"
+          from collections import defaultdict
+          shard_totals = defaultdict(int)
+          for c in chunks:
+              shard_totals[c["ref"]] += c["size"]
+          assert all(v <= 50_000_000 for v in shard_totals.values()), "分片超 jsDelivr GitHub 包 50MB 上限"
           data = {
               "version": version,
               "tag": version,
@@ -285,7 +312,6 @@ jobs:
                   "size": os.path.getsize(apk),
                   "sha256": digest.hexdigest(),
                   "mirror": {
-                      "ref": os.environ["MIRROR_REF"],
                       "chunkSize": 8388608,
                       "chunks": chunks,
                   },
@@ -312,7 +338,9 @@ jobs:
         if: ${{ !inputs.draft }}
         run: |
           curl -fsS https://purge.jsdelivr.net/gh/15482105zl-wq/DustOra@main/update/latest.json || true
-          # 分块按提交 SHA 取、路径带版本号，本来就没有旧缓存；顺手刷一遍分支路径兜底。
-          for part in "$MIRROR_DIR/${{ env.VERSION }}"/part-*.bin; do
-            curl -fsS "https://purge.jsdelivr.net/gh/15482105zl-wq/DustOra@update-mirror/${{ env.VERSION }}/$(basename "$part")" || true
-          done
+          # 分块按分片提交 SHA 取、路径带版本号，本来就没有旧缓存；顺手刷一遍并预热。
+          while read -r idx ref; do
+            for part in "$MIRROR_DIR/shard-$idx/${{ env.VERSION }}"/part-*.bin; do
+              curl -fsS "https://purge.jsdelivr.net/gh/15482105zl-wq/DustOra@$ref/${{ env.VERSION }}/$(basename "$part")" || true
+            done
+          done < "$MIRROR_DIR/refs.txt"
