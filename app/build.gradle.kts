@@ -134,7 +134,9 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "2g"
-            it.forkEvery = 80L
+            // 80 个类一叉时 Robolectric 脚手架偶发整组 NoClassDefFound（ShadowWrangler），
+            // 新增测试类改变分组后连续三轮同 28 条；缩小到 40 隔离。
+            it.forkEvery = 40L
             // 单测默认已解锁；锁屏用例在 @Before 设 DirectBoot.unlockedOverrideForTest=false 压过。
             it.systemProperty("dustora.test.unlocked", "true")
         }
