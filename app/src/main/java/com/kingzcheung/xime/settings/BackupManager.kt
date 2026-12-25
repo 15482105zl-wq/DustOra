@@ -57,10 +57,35 @@ object BackupManager {
      */
     internal val PARTIAL_PREFS = mapOf("clipboard_board" to setOf("card_max_lines", "card_text_percent", "list_layout", "image_cache_mb"))
 
+    /** 语音出字方式/手动组合所在的设置文件（AsrModelManager 的 asr_model）。 */
+    internal const val VOICE_PREFS_NAME = "asr_model"
+
+    /**
+     * asr_model 里随备份走的键：手动组合 choice_*（听写各语言、千问开关）和旧的模型选择
+     * selected_model / selected_model_<语言>。「推荐」就是没有 choice 键，所以导出总写这一条目
+     * （哪怕是空的），恢复时先清本机这几个键再写备份里的——备份是推荐、恢复后也回到推荐，
+     * 不留本机旧的手动组合。旧备份没有这一条目，恢复时不动本机语音选择。
+     */
+    internal fun isVoiceChoiceKey(key: String): Boolean =
+        key == "selected_model" || key.startsWith("selected_model_") || key.startsWith("choice_")
+
+    /** 只带一部分键的设置文件（固定键集或按前缀认的语音选择）。 */
+    internal fun isPartialPrefs(name: String): Boolean = name in PARTIAL_PREFS || name == VOICE_PREFS_NAME
+
+    /** 部分备份的设置文件只留允许的键，其余键导出不写、导入不认。 */
+    internal fun partialPrefsData(name: String, json: String): String = when {
+        name == VOICE_PREFS_NAME -> keepKeys(json) { isVoiceChoiceKey(it) }
+        name in PARTIAL_PREFS -> keepKeys(json, PARTIAL_PREFS.getValue(name))
+        else -> json
+    }
+
     /** 只留 [keys] 里的键（[prefsToJson] 格式）。 */
-    internal fun keepKeys(json: String, keys: Set<String>): String {
+    internal fun keepKeys(json: String, keys: Set<String>): String = keepKeys(json) { it in keys }
+
+    /** 只留 [keep] 认的键（[prefsToJson] 格式）。 */
+    internal fun keepKeys(json: String, keep: (String) -> Boolean): String {
         val root = org.json.JSONObject(json)
-        root.keys().asSequence().toList().filter { it !in keys }.forEach { root.remove(it) }
+        root.keys().asSequence().toList().filter { !keep(it) }.forEach { root.remove(it) }
         return root.toString()
     }
 
@@ -292,6 +317,11 @@ object BackupManager {
                 if (prefs.all.keys.any { it in keys })
                     put(META_PREFIX + "prefs/$name.json", keepKeys(prefsToJson(prefs), keys).toByteArray(Charsets.UTF_8))
             }
+            // 语音出字方式/手动组合总带（哪怕空的=推荐）：恢复时据此清掉本机旧手动组合，见 isVoiceChoiceKey。
+            put(META_PREFIX + "prefs/$VOICE_PREFS_NAME.json",
+                partialPrefsData(VOICE_PREFS_NAME,
+                    prefsToJson(context.getSharedPreferences(VOICE_PREFS_NAME, Context.MODE_PRIVATE)))
+                    .toByteArray(Charsets.UTF_8))
             clipboard?.let { put(CLIPBOARD_ENTRY, it.toByteArray(Charsets.UTF_8)) }
             typingStats?.let { put(TYPING_STATS_ENTRY, it.toByteArray(Charsets.UTF_8)) }
             files.forEach { (name, file) ->
@@ -525,8 +555,8 @@ object BackupManager {
             val data = when {
                 replace -> json
                 name == PREFS_NAME_SETTINGS -> stripDeviceState(json.toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
-                // 只认允许的键，备份包写不进固定条目
-                name in PARTIAL_PREFS -> keepKeys(json.toString(Charsets.UTF_8), PARTIAL_PREFS.getValue(name)).toByteArray(Charsets.UTF_8)
+                // 只认允许的键，备份包写不进固定条目；语音选择也只认 choice_*/selected_model*
+                isPartialPrefs(name) -> partialPrefsData(name, json.toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
                 // 备份里常用语为空而本机已有：不覆盖，保留本机（见 commonPhrasesRestoreData）
                 name == com.kingzcheung.xime.clipboard.CommonPhraseStore.PREFS_NAME ->
                     commonPhrasesRestoreData(json, runCatching {
@@ -534,12 +564,15 @@ object BackupManager {
                     }.getOrNull())
                 else -> json
             }
-            val removeKeys = if (name == PREFS_NAME_SETTINGS && !replace) {
-                // 旧备份恢复后羽毛图标要重新插一次菜单。
-                (if (replaceKeyPrefs) prefs.all.keys.filter(KeySettingsBackup::owns).toSet()
-                 else emptySet()) + "quick_actions_smart_tidy_inserted"
-            } else {
-                emptySet()
+            val removeKeys = when {
+                name == PREFS_NAME_SETTINGS && !replace ->
+                    // 旧备份恢复后羽毛图标要重新插一次菜单。
+                    (if (replaceKeyPrefs) prefs.all.keys.filter(KeySettingsBackup::owns).toSet()
+                     else emptySet()) + "quick_actions_smart_tidy_inserted"
+                // 备份带了语音选择条目：先清本机旧的出字方式/手动组合再写备份里的，
+                // 备份是「推荐」（没有 choice 键）恢复后也回到推荐，不留旧手动组合。
+                name == VOICE_PREFS_NAME && !replace -> prefs.all.keys.filter(::isVoiceChoiceKey).toSet()
+                else -> emptySet()
             }
             restorePrefsJson(prefs, data, replace, removeKeys)
             if (name == PREFS_NAME_SETTINGS) {

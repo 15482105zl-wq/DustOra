@@ -144,11 +144,13 @@ object KeyboardThemes {
     private var configOverrides: Map<String, ColorSchemeEntry> = emptyMap()
 
     /** 硬编码的默认主题列表（兜底，其余主题由 xime.yaml color_schemes 提供）。 */
-    // Dustan 精简版：只留 3 个内置皮肤（默认黑白、iOS、夜光机械），其余 8 套的定义保留在
-    // TonalThemes/KeyboardPalette 里、只是不进列表，以后想加回来一行就恢复。
+    // Dustan 精简版：只留 6 个内置皮肤（默认黑白、iOS、夜光机械、液态玻璃、极光渐变、
+    // 水墨国风），其余旧套的定义保留在 TonalThemes/KeyboardPalette 里、只是不进列表。
     private val defaultThemes = listOf(
         PureBlackTheme.create(),
-    ) + TonalThemes.create().filter { it.id == "ios" || it.id == "dustan_glow" }
+    ) + TonalThemes.create().filter {
+        it.id in setOf("ios", "dustan_glow", "dustan_liquid_glass", "dustan_aurora", "dustan_ink")
+    }
 
     /**
      * 预计算后的主题缓存（避免每次访问都重新计算颜色）。
@@ -172,16 +174,19 @@ object KeyboardThemes {
         }
         // 1) 对硬编码主题应用配置覆盖
         val overridden = defaultThemes.map { applyConfigOverrides(context, it) }
-        // Dustan 精简版：不再把配置里的自定义主题（color_schemes）加入列表，
-        // 也不再加「我的图片」主题；皮肤只留 3 个内置。
-        themesCache = overridden
+        // Dustan 精简版：不再把配置里的自定义主题（color_schemes）加入列表，皮肤只留
+        // 6 个内置；但「我的图片」必须加回缓存——设置页的背景图片开关、遮罩、轮播都
+        // 还在，键盘按 custom_image 取主题时缓存里没有就会回退默认黑白，选了图也不显示
+        // （2.0.42 恢复完整链）。没选图时 build 返回 null，列表里就没有它；设置页配色
+        // 卡按 OFFERED_THEMES 过滤，不会多出一张「我的图片」卡。
+        themesCache = overridden + listOfNotNull(CustomImageTheme.build(context, overridden))
         themesMapCache = themesCache.associateBy { it.id }
     }
 
     /**
      * 莫奈取色（Android 12+）排在黑白后面、纯色前面（用户 11-03：iOS、黑白、莫奈取色、几个纯色）。
      * Android 12 以下不加，列表里就没有；xime.custom.yaml 已自定义 dynamic 条目时不重复加。
-     * Dustan 精简版：皮肤只留 3 个，不再插入莫奈取色主题。
+     * Dustan 精简版：皮肤只留 6 个内置，不再插入莫奈取色主题。
      */
     internal fun withDynamicTheme(context: Context, themes: List<KeyboardColorScheme>): List<KeyboardColorScheme> {
         return themes

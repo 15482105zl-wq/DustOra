@@ -30,13 +30,15 @@ internal fun ToolbarButton.appliesTo(kind: LayoutKind): Boolean = when (this) {
  */
 /** 当前能不能用要看条件的工具；其余工具任何键盘都能用，不走判定。 */
 internal val CONDITIONAL_TOOL_BUTTONS = setOf(
-    ToolbarButton.CAPTION, ToolbarButton.TRANSCRIBE, ToolbarButton.VOICE,
+    ToolbarButton.CAPTION, ToolbarButton.TRANSCRIBE, ToolbarButton.TRANSLATE, ToolbarButton.VOICE,
     ToolbarButton.FULL_SHAPE, ToolbarButton.TRADITIONAL) + ToolbarButton.LAYOUT_GESTURES
 
 internal data class ToolbarToolContext(
     val kind: LayoutKind,
     val captionPluginActive: Boolean,
     val transcribePluginActive: Boolean,
+    /** 翻译插件装着并且开着；没装或停用时翻译入口不显示（点了也开不了面板）。 */
+    val translatePluginActive: Boolean = false,
     val sttEnabled: Boolean,
     val asciiMode: Boolean,
     val chineseGlideMenu: Boolean,
@@ -48,6 +50,7 @@ internal data class ToolbarToolContext(
 internal fun ToolbarButton.usableIn(ctx: ToolbarToolContext): Boolean = when (this) {
     ToolbarButton.CAPTION -> ctx.captionPluginActive
     ToolbarButton.TRANSCRIBE -> ctx.transcribePluginActive
+    ToolbarButton.TRANSLATE -> ctx.translatePluginActive
     ToolbarButton.VOICE -> ctx.sttEnabled
     ToolbarButton.FULL_SHAPE -> ctx.fullShapeAvailable
     ToolbarButton.TRADITIONAL -> ctx.traditionalApplies

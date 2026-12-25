@@ -91,6 +91,32 @@ internal fun withCaptionPluginState(results: List<SettingsSearchEntry>, captionA
     return rest
 }
 
+/** 搜索里直达插件页的插件（AI 改写、翻译）：没装时点进去是死页，换成去插件市场装。 */
+internal val SEARCH_PLUGIN_PAGES = listOf(
+    "com.kingzcheung.xime.plugin.ai_rewrite" to "AI 改写",
+    TRANSLATE_PLUGIN_ID to "翻译",
+)
+
+/**
+ * AI 改写、翻译没装时，搜索结果不直达不存在的插件页，换成同名一条去插件市场安装；
+ * 装了（哪怕停用）照常进插件页，那里能启用。位置保持原来那条的位置。
+ */
+internal fun withPluginInstallState(results: List<SettingsSearchEntry>, installedIds: Set<String>): List<SettingsSearchEntry> {
+    var out = results
+    for ((pluginId, title) in SEARCH_PLUGIN_PAGES) {
+        if (pluginId in installedIds) continue
+        val target = pluginPageRoute(pluginId)
+        val at = out.indexOfFirst { it.target == target }
+        if (at < 0) continue
+        val original = out[at]
+        out = out.toMutableList().also {
+            it[at] = SettingsSearchEntry(title, "设置 › 扩展管理 › 插件市场", SettingsRoutes.MarketPlugins,
+                "${original.keywords} 安装 插件市场", anchor = null)
+        }
+    }
+    return out
+}
+
 /** 布局编辑器是独立的 Activity，不在设置的导航图里。 */
 internal const val SEARCH_TARGET_CUSTOM_LAYOUT = "activity:custom_layout"
 /** 「自定义按键」页（原「按键符号」，在布局编辑那个 Activity 里）；12-04 角标的输入方式和显示也搬进这一页。 */
@@ -144,7 +170,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         page("键盘", main, SettingsRoutes.SimpleKeyboard, "键盘 九键 全键 手写 简繁 模糊音"),
         SettingsSearchEntry("九键、全键、手写", "$main › 键盘", SettingsRoutes.SimpleKeyboard, "九键 全键 26键 手写 键盘类型", anchor = "键盘"),
         SettingsSearchEntry("简繁", "$main › 键盘", SettingsRoutes.SimpleKeyboard, "简体 繁体 简繁 繁體"),
-        page("皮肤", main, SettingsRoutes.SimpleSkin, "皮肤 主题颜色 深浅色 按键字号 候选字号"),
+        page("皮肤", main, SettingsRoutes.SimpleSkin, "皮肤 主题颜色 深浅色 按键字号 候选字号 液态玻璃 极光渐变 水墨国风 iOS 夜光机械"),
         SettingsSearchEntry("主题颜色", "$main › 皮肤", SettingsRoutes.Theme, "主题 颜色 配色 配色方案 皮肤 预览"),
         SettingsSearchEntry("深浅色", "$main › 皮肤", SettingsRoutes.Theme, "深色 浅色 夜间 跟随系统 显示模式 暗色 黑色 白色 明暗 日间 深色模式 浅色模式 暗黑模式 夜间模式 dark mode light mode"),
         SettingsSearchEntry("候选字号", "$main › 皮肤", SettingsRoutes.SimpleSkin, "候选 字号 大小 候选字大小"),
@@ -759,8 +785,17 @@ internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit,
 internal fun SettingsSearchResults(query: String, onOpen: (SettingsSearchEntry) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val english = com.kingzcheung.xime.ui.i18n.LocalUiTranslations.current
-    val results = withCaptionPluginState(searchSettings(query, english = english),
-        com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(context))
+    // AI 改写、翻译没装时去插件市场装，不进死页；装完回来刷新一次。
+    var installedIds by remember {
+        mutableStateOf(com.kingzcheung.xime.settings.SettingsPreferences.installedPluginIds())
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        installedIds = com.kingzcheung.xime.settings.SettingsPreferences.installedPluginIds()
+    }
+    val results = withPluginInstallState(
+        withCaptionPluginState(searchSettings(query, english = english),
+            com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(context)),
+        installedIds)
     if (results.isEmpty()) {
         Text("没有找到「$query」相关的设置", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))

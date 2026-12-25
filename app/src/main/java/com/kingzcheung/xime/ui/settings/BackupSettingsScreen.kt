@@ -273,7 +273,7 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                         onCheckedChange = { includeClipboardHistory = it; BackupChoices.setIncludeClipboardHistory(context, it) }
                     )
                     Text(
-                        text = "一个备份包含整个输入法的数据：设置、按键、主题、布局、常用语、常说的词、语音纠错规则、打字统计和固定的剪贴板记录；“包含词库和学习记录”开着（默认）再带联想学习、自造词、词频、个人词库和手写学习。不含插件、模型、图片和密码。旧的按键单独备份仍可在「从备份恢复」里选入。",
+                        text = "一个备份包含整个输入法的数据：设置、按键、主题、布局、常用语、常说的词、语音纠错规则、语音出字方式和手动组合、打字统计和固定的剪贴板记录；“包含词库和学习记录”开着（默认）再带联想学习、自造词、词频、个人词库和手写学习。不含插件、模型、图片和密码。旧的按键单独备份仍可在「从备份恢复」里选入。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)

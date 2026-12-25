@@ -365,6 +365,28 @@ class BackupManagerTest {
     }
 
     @Test
+    fun `voice output way and manual combination travel, other asr keys do not`() {
+        // 出字方式/手动组合在 asr_model：choice_* 与 selected_model* 带走，其余键不带。
+        assertTrue(BackupManager.isVoiceChoiceKey("choice_dictation_zh"))
+        assertTrue(BackupManager.isVoiceChoiceKey("choice_caption"))
+        assertTrue(BackupManager.isVoiceChoiceKey("selected_model"))
+        assertTrue(BackupManager.isVoiceChoiceKey("selected_model_ja"))
+        assertFalse(BackupManager.isVoiceChoiceKey("device_tier"))
+        assertTrue(BackupManager.isPartialPrefs(BackupManager.VOICE_PREFS_NAME))
+        val json = """{"choice_dictation_zh":{"t":"s","v":"paraformer:xasr"},"selected_model_zh":{"t":"s","v":"two_pass"},"device_tier":{"t":"s","v":"high"}}"""
+        val kept = org.json.JSONObject(BackupManager.partialPrefsData(BackupManager.VOICE_PREFS_NAME, json))
+        assertEquals(setOf("choice_dictation_zh", "selected_model_zh"), kept.keys().asSequence().toSet())
+        assertEquals("paraformer:xasr", kept.getJSONObject("choice_dictation_zh").getString("v"))
+        // 「推荐」是空条目：照样认、照样恢复（恢复侧据此清本机旧手动组合）。
+        assertEquals("{}", BackupManager.partialPrefsData(BackupManager.VOICE_PREFS_NAME, "{}"))
+        val filesDir = tempDir.newFolder("voice-files")
+        val bytes = zipOfText(mapOf(
+            "${BackupManager.META_PREFIX}prefs/${BackupManager.VOICE_PREFS_NAME}.json" to json))
+        assertTrue(restore(filesDir, bytes).isSuccess)
+        assertEquals(setOf(BackupManager.VOICE_PREFS_NAME), restoredPrefs.keys)
+    }
+
+    @Test
     fun `restore ignores unknown prefs and rejects unknown files entries`() {
         val filesDir = tempDir.newFolder("files")
         val unknownPrefs = zipOfText(

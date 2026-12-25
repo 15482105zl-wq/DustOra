@@ -1318,6 +1318,9 @@ fun KeyboardView(
                         com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(quickContext),
                     transcribePluginActive = item.button == ToolbarButton.TRANSCRIBE &&
                         com.kingzcheung.xime.transcribe.TranscribePlugin.isActive(quickContext),
+                    translatePluginActive = item.button == ToolbarButton.TRANSLATE &&
+                        SettingsPreferences.isPluginInstalledAndEnabled(quickContext,
+                            com.kingzcheung.xime.ui.settings.TRANSLATE_PLUGIN_ID),
                     sttEnabled = state.isSttEnabled,
                     asciiMode = state.isAsciiMode,
                     chineseGlideMenu = chineseGlideMenu,

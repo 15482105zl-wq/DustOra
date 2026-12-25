@@ -16,12 +16,13 @@ class ToolbarToolAvailabilityTest {
         kind: LayoutKind,
         caption: Boolean = false,
         transcribe: Boolean = false,
+        translate: Boolean = false,
         stt: Boolean = true,
         ascii: Boolean = false,
         chineseGlide: Boolean = false,
         fullShape: Boolean = true,
         traditional: Boolean = true,
-    ) = ToolbarToolContext(kind, caption, transcribe, stt, ascii, chineseGlide,
+    ) = ToolbarToolContext(kind, caption, transcribe, translate, stt, ascii, chineseGlide,
         kind == LayoutKind.T9, fullShape, traditional)
 
     @Test fun uninstalledPluginToolsHiddenInstalledShownEveryLayout() {
@@ -30,6 +31,10 @@ class ToolbarToolAvailabilityTest {
             assertFalse("$kind transcribe uninstalled", ToolbarButton.TRANSCRIBE.usableIn(ctx(kind)))
             assertTrue("$kind caption installed", ToolbarButton.CAPTION.usableIn(ctx(kind, caption = true)))
             assertTrue("$kind transcribe installed", ToolbarButton.TRANSCRIBE.usableIn(ctx(kind, transcribe = true)))
+            // 翻译没装/停用不显示，装着开着才显示（所有布局一样）。
+            assertFalse("$kind translate uninstalled", ToolbarButton.TRANSLATE.usableIn(ctx(kind)))
+            assertTrue("$kind translate installed", ToolbarButton.TRANSLATE.usableIn(ctx(kind, translate = true)))
+            assertTrue(ToolbarButton.TRANSLATE in CONDITIONAL_TOOL_BUTTONS)
         }
     }
 
@@ -61,7 +66,7 @@ class ToolbarToolAvailabilityTest {
     }
 
     @Test fun ordinaryToolsUsableOnEveryLayout() {
-        val conditional = setOf(ToolbarButton.CAPTION, ToolbarButton.TRANSCRIBE, ToolbarButton.VOICE,
+        val conditional = setOf(ToolbarButton.CAPTION, ToolbarButton.TRANSCRIBE, ToolbarButton.TRANSLATE, ToolbarButton.VOICE,
             ToolbarButton.FULL_SHAPE, ToolbarButton.TRADITIONAL) + ToolbarButton.LAYOUT_GESTURES
         for (button in ToolbarButton.CUSTOMIZABLE - conditional) for (kind in LayoutKind.entries) {
             assertTrue("$button on $kind", button.usableIn(ctx(kind)))

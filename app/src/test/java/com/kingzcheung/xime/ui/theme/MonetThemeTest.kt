@@ -35,9 +35,13 @@ class MonetThemeTest {
         KeyboardThemes.reload(context)
     }
 
-    @Test fun slimListKeepsOnlyThreeSkins() {
+    @Test fun slimListKeepsOnlySixSkins() {
         KeyboardThemes.reload(context)
-        assertEquals(listOf(PureBlackTheme.ID, "ios", "dustan_glow"), KeyboardThemes.themes.map { it.id })
+        // 没选背景图时列表就是六套内置皮肤，没有「我的图片」。
+        assertEquals(listOf(PureBlackTheme.ID, "ios", "dustan_glow",
+            "dustan_liquid_glass", "dustan_aurora", "dustan_ink"),
+            KeyboardThemes.themes.map { it.id })
+        assertEquals(KeyboardThemes.themes.map { it.id }.toSet(), OFFERED_THEMES)
         assertFalse(KeyboardThemes.themes.any { it.id == DynamicThemes.THEME_ID })
     }
 

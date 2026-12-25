@@ -5,8 +5,10 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import com.kingzcheung.xime.util.FileLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -45,6 +47,7 @@ object ModelAutoUpdater {
     private const val FREE_SPACE_RESERVE = 500L * 1024 * 1024
 
     private val running = AtomicBoolean(false)
+    @Volatile private var scanJob: Job? = null
     @Volatile private var lastScan = 0L
     @Volatile private var firstScanDone = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -56,7 +59,19 @@ object ModelAutoUpdater {
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
         if (enabled) start(context, force = true)
+        // 关掉开关：正在自动下载的立刻停，旧版不覆盖（监控循环也会查，这里先叫停整轮）。
+        else scanJob?.cancel()
     }
+
+    /**
+     * 这次自动下载还要不要继续：开关开着、连着不计流量的网络、装着的旧版没被锁定。
+     * 下载中切到移动网络、关掉开关、或用户特意装回旧版锁定它，都停下，旧版不覆盖。
+     */
+    internal fun stillWanted(enabled: Boolean, unmetered: Boolean, pinned: String?, installedVersion: String?): Boolean =
+        enabled && unmetered && pinned == null
+
+    private fun stillWanted(app: Context, model: ModelInfo, installedVersion: String?): Boolean =
+        stillWanted(isEnabled(app), onUnmeteredNetwork(app), pinnedVersion(app, model.id), installedVersion)
 
     /** 模型目录里可下载的最新版本（目录里第一个没退役的）。 */
     internal fun latestVersion(model: ModelInfo): ModelVersion? = model.downloadableVersions.firstOrNull()
@@ -107,16 +122,19 @@ object ModelAutoUpdater {
         prefs(context).edit().remove(PIN_PREFIX + id).remove(ATTEMPT_PREFIX + id).apply()
     }
 
+    /** 旧版本说明文案，和开关副标题、实际行为对齐：锁定不覆盖、关了手动更新、开着连 Wi-Fi 自动更新。 */
+    internal fun updateNoteText(latestVersion: String, pinnedMatches: Boolean, enabled: Boolean): String = when {
+        pinnedMatches -> "有新版 $latestVersion，已锁定当前版本，不自动更新"
+        !enabled -> "有新版 $latestVersion，自动更新已关，点「更新」手动更新"
+        else -> "有新版 $latestVersion，连上 Wi-Fi 后自动更新"
+    }
+
     /** 模型管理里旧版本后面的一句说明。 */
     fun updateNote(context: Context, model: ModelInfo, installedVersion: String?): String? {
         val latest = latestVersion(model) ?: return null
         val installed = model.versions.firstOrNull { it.version == installedVersion } ?: return null
         if (!isNewer(model, latest, installed)) return null
-        return when {
-            pinnedVersion(context, model.id) == installed.version -> "已锁定当前版本，不再自动更新"
-            !isEnabled(context) -> "有新版 ${latest.version}，可在扩展里更新"
-            else -> "有新版 ${latest.version}，连上 Wi-Fi 后自动更新"
-        }
+        return updateNoteText(latest.version, pinnedVersion(context, model.id) == installed.version, isEnabled(context))
     }
 
     /** 连着不计流量的网络（Wi-Fi、有线）。没联网或按流量计费都不算。 */
@@ -145,10 +163,13 @@ object ModelAutoUpdater {
         if (!running.compareAndSet(false, true)) return
         lastScan = now
         prefs(app).edit().putLong(KEY_LAST_SCAN, wallNow).apply()
-        scope.launch {
+        scanJob = scope.launch {
             try {
                 if (!firstScanDone) { delay(STARTUP_DELAY_MS); firstScanDone = true }
                 scan(app)
+            } catch (cancelled: CancellationException) {
+                // 关掉自动更新开关叫停这一轮，不是失败。
+                throw cancelled
             } catch (error: Exception) {
                 FileLogger.w(TAG, "自动更新模型失败，下次联网重试：${error.message}")
             } finally { running.set(false) }
@@ -174,12 +195,47 @@ object ModelAutoUpdater {
             if (!attemptAllowed(record, target.version, wallNow)) continue
             prefs.edit().putString(ATTEMPT_PREFIX + model.id, nextAttempt(record, target.version, wallNow)).commit()
             FileLogger.i(TAG, "${model.id}: ${installed?.version} → ${target.version}")
-            ModelManager.downloadModel(app, model, {}, target)
+            if (!downloadAuto(app, model, installed?.version, target)) {
+                // 下载中停的（切移动/关开关/锁定）不算一次失败尝试：退回计数，下次连 Wi-Fi 再试。
+                val editor = prefs.edit()
+                if (record == null) editor.remove(ATTEMPT_PREFIX + model.id)
+                else editor.putString(ATTEMPT_PREFIX + model.id, record)
+                editor.commit()
+                return
+            }
             if (ModelManager.installedVersionOf(app, model)?.version == target.version) {
                 prefs.edit().remove(ATTEMPT_PREFIX + model.id).commit()
                 onReplaced(app, model)
                 FileLogger.i(TAG, "${model.id} 已更新到 ${target.version}")
             }
+        }
+    }
+
+    /**
+     * 自动下载一个模型，下载中盯着 [stillWanted]：切到移动网络、关掉开关、旧版被锁定，
+     * 立刻取消下载（已下的留作断点续传），暂存不装、旧版不覆盖，返回 false。
+     * 正常下完（成功或失败）返回 true。整轮被叫停时也把下载一并取消，不留后台下载。
+     */
+    private suspend fun downloadAuto(app: Context, model: ModelInfo, installedVersion: String?,
+        target: ModelVersion): Boolean {
+        val deferred = ModelManager.downloadModelInBackground(app, model, {}, target,
+            stillWanted = { stillWanted(app, model, installedVersion) })
+        try {
+            while (!deferred.isCompleted) {
+                if (!stillWanted(app, model, installedVersion)) {
+                    deferred.cancel()
+                    runCatching { deferred.await() }
+                    FileLogger.i(TAG, "${model.id} 自动更新已停（切移动/关开关/锁定），旧版保留")
+                    return false
+                }
+                delay(500L)
+            }
+            deferred.await()
+            return true
+        } catch (cancelled: CancellationException) {
+            deferred.cancel()
+            if (!stillWanted(app, model, installedVersion)) return false
+            throw cancelled
         }
     }
 

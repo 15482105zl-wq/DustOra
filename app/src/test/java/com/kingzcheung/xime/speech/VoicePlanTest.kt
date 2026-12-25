@@ -5,6 +5,7 @@ import com.kingzcheung.xime.model.SetupFacts
 import com.kingzcheung.xime.model.SetupGuidePlanner
 import com.kingzcheung.xime.model.VoiceUse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -86,6 +87,46 @@ class VoicePlanTest {
         // 日语参数：与引导页同一口径，缺 SenseVoice
         assertEquals(listOf(s), VoicePlan.plan(VoiceSimpleChoice.RECOMMENDED, setOf(x), null, japanese = true).missing)
         assertTrue(VoicePlan.recommendedSubtitle(setOf(x), japanese = true).startsWith("先下 SenseVoice"))
+    }
+
+    @Test fun stageCombosEitherWorkOrSayWhyNot() {
+        // 以前 :sensevoice,xasr 等组合不在清单里，高级两阶段点下去静默没反应。
+        for (language in listOf("zh", "en"))
+            assertTrue(language, ":sensevoice,xasr" in SpeechModelSelection.dictationChoices(language))
+        assertTrue("zipformer:xasr" in SpeechModelSelection.dictationChoices("zh"))
+        assertTrue("zipformer:sensevoice,xasr" in SpeechModelSelection.dictationChoices("zh"))
+        assertEquals(VoiceSimpleChoice.WHOLE, VoicePlan.choiceOf(":sensevoice,xasr"))
+        assertEquals(VoiceSimpleChoice.STREAMING, VoicePlan.choiceOf("zipformer:xasr"))
+        // 能用的组合不提示
+        assertNull(VoicePlan.comboProblem("zh", null, "sensevoice+xasr"))
+        assertNull(VoicePlan.comboProblem("en", null, "sensevoice+xasr"))
+        assertNull(VoicePlan.comboProblem("zh", SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.XASR))
+        assertNull(VoicePlan.comboProblem("ja", null, SpeechModelCatalog.SENSEVOICE))
+        assertNull(VoicePlan.comboProblem("ja", SpeechModelCatalog.ZIPFORMER_JA_INT8, null))
+        // 用不了的明说为什么，不静默
+        assertTrue(VoicePlan.comboProblem("zh", null, null)!!.contains("不能都不选"))
+        assertTrue(VoicePlan.comboProblem("ja", SpeechModelCatalog.ZIPFORMER_JA_INT8,
+            SpeechModelCatalog.SENSEVOICE)!!.contains("接不了"))
+        assertTrue(VoicePlan.comboProblem("en", SpeechModelCatalog.ZIPFORMER,
+            SpeechModelCatalog.SENSEVOICE)!!.contains("只认中文"))
+        assertTrue(VoicePlan.comboProblem("ja", null, SpeechModelCatalog.XASR)!!.contains("只能用 SenseVoice"))
+    }
+
+    @Test fun actualPlanListsOnlyModelsThatRun() {
+        val z = SpeechModelCatalog.ZIPFORMER
+        // 定稿换 X-ASR 时 SenseVoice 不跑，状态卡不列它
+        val twoPassX = VoicePlan.actual(SpeechModelCatalog.TWO_PASS, x, setOf(p, s, x), true)
+        assertEquals(x, twoPassX.finalizer); assertEquals(listOf(p, x), twoPassX.models)
+        val senseX = VoicePlan.actual(s, x, setOf(s, x), true)
+        assertEquals(x, senseX.finalizer); assertEquals(listOf(x), senseX.models)
+        // X-ASR 没下载：两阶段照旧 SenseVoice 定稿，列 SenseVoice
+        val fallback = VoicePlan.actual(SpeechModelCatalog.TWO_PASS, x, setOf(p, s), true)
+        assertEquals(s, fallback.finalizer); assertEquals(listOf(p, s), fallback.models)
+        val zipX = VoicePlan.actual(SpeechModelCatalog.ZIPFORMER_TWO_PASS, x, setOf(z, s, x), true)
+        assertEquals(listOf(z, x), zipX.models)
+        // 整句定稿关：X-ASR 不跑，不列
+        val wholeOff = VoicePlan.actual(s, x, setOf(s, x), false)
+        assertEquals(s, wholeOff.finalizer); assertEquals(listOf(s), wholeOff.models)
     }
 
     @Test fun oldManualRoundTrip() {

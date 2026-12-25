@@ -189,6 +189,44 @@ class CustomImageThemeTest {
         assertEquals("ios", CustomImageTheme.baseFor(context, CustomImageTheme.ID))
     }
 
+    /**
+     * 2.0.42 背景图片完整链：选了图 reload 后「我的图片」要在主题缓存里，
+     * 键盘按 custom_image 取到的就是图片主题（以前不在缓存、回退默认黑白，
+     * 选了图也不显示）；删图 reload 后它消失、取图回退默认黑白。
+     * 换底、遮罩、顶图、删图在设置页都走 reload，这一条盖住整链的取色端。
+     */
+    @Test fun chosenImageIsInTheThemeCacheUntilDeleted() {
+        try {
+            KeyboardThemes.reload(context)
+            assertFalse(KeyboardThemes.themes.any { it.id == CustomImageTheme.ID })
+            choose("dustan_ink")
+            KeyboardThemes.reload(context)
+            val custom = KeyboardThemes.getThemeById(CustomImageTheme.ID)
+            assertEquals(CustomImageTheme.ID, custom.id)
+            assertEquals("image", custom.keyboardBackground?.type)
+            assertEquals("themes/custom-keyboard-bg-1.jpg", custom.keyboardBackground?.src)
+            // 底是水墨国风：键色跟着它走，不是默认黑白。
+            assertEquals(themes.first { it.id == "dustan_ink" }.keyBgLight, custom.keyBgLight)
+            // 换底只换图片下面的配色，图片留着。
+            CustomImageTheme.setBase(context, "dustan_aurora")
+            KeyboardThemes.reload(context)
+            val rebased = KeyboardThemes.getThemeById(CustomImageTheme.ID)
+            assertEquals(themes.first { it.id == "dustan_aurora" }.keyBgDark, rebased.keyBgDark)
+            assertEquals("themes/custom-keyboard-bg-1.jpg", rebased.keyboardBackground?.src)
+            // 遮罩调完 reload 立刻生效。
+            CustomImageTheme.setVeil(context, dark = false, value = 0.3f)
+            KeyboardThemes.reload(context)
+            assertEquals(0.3f,
+                KeyboardThemes.getThemeById(CustomImageTheme.ID).keyboardBackground!!.overlayAlpha!!, 1e-6f)
+            CustomImageTheme.delete(context)
+            KeyboardThemes.reload(context)
+            assertFalse(KeyboardThemes.themes.any { it.id == CustomImageTheme.ID })
+            assertEquals(PureBlackTheme.ID, KeyboardThemes.getThemeById(CustomImageTheme.ID).id)
+        } finally {
+            KeyboardThemes.reload(context)
+        }
+    }
+
     @Test fun iosGradientCannotSitUnderTheImage() {
         // 精简改版：透明玻璃与柔和蓝已不在皮肤列表里，不再从列表里取，直接按定义构造再测。
         assertFalse(CustomImageTheme.canUnderlay(TransparentGlassTheme.create()))

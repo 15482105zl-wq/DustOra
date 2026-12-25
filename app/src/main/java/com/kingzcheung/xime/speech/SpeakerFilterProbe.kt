@@ -92,10 +92,11 @@ internal data class SpeakerFilterProbeState(
     )
 }
 
+/** 一段的下场说白话：「直通」是行话，普通用户看不懂，写明是没判断出来直接放过去。 */
 internal fun speakerFilterDecisionText(decision: SpeakerFilterDecision): String = when (decision) {
-    SpeakerFilterDecision.PASS -> "放行"
-    SpeakerFilterDecision.BLOCK -> "拦下"
-    SpeakerFilterDecision.BYPASS -> "直通"
+    SpeakerFilterDecision.PASS -> "通过了"
+    SpeakerFilterDecision.BLOCK -> "拦下了"
+    SpeakerFilterDecision.BYPASS -> "没判断出来，直接放过去了"
 }
 
 /** 失败原因说人话；认不出的原词原样给，方便对日志。 */
@@ -112,16 +113,25 @@ internal fun speakerFilterFailReasonText(reason: String?): String = when (reason
     else -> reason
 }
 
-/** 一段一行，数字定宽、截图可读：#3 相似度 0.62 电平差 +8.0 dB 拦下。 */
+/**
+ * 详细数据里一段一行，也说白话（2.0.42）：相似度写成「像你的声音百分之几」，
+ * 电平差写成音量比你高还是低多少。没比声音的是只看音量就判了的段。
+ */
 internal fun speakerFilterSegmentLine(event: SpeakerFilterSegmentEvent): String {
-    val similarity = event.similarity?.let { String.format(Locale.US, "%.2f", it) } ?: "—"
-    val gap = String.format(Locale.US, "%+.1f", event.levelGapDb)
-    return "#${event.index + 1} 相似度 $similarity 电平差 $gap dB ${speakerFilterDecisionText(event.decision)}"
+    val voice = event.similarity?.let { "像你的声音 ${Math.round(it * 100)}%" } ?: "没比声音，只看了音量"
+    val gap = event.levelGapDb
+    val volume = when {
+        gap >= 0.05f -> "音量比你低 ${String.format(Locale.US, "%.1f", gap)} 分贝"
+        gap <= -0.05f -> "音量比你高 ${String.format(Locale.US, "%.1f", -gap)} 分贝"
+        else -> "音量和你差不多"
+    }
+    return "第 ${event.index + 1} 段：$voice，$volume，${speakerFilterDecisionText(event.decision)}"
 }
 
-/** 松手汇总一行：总段 / 放行 / 拦下 / 直通。 */
+/** 松手汇总一句话：总段、通过、拦下、没判断出来直接放过去，四样都写全、说白话。 */
 internal fun speakerFilterSummaryLine(state: SpeakerFilterProbeState): String =
-    "总段 ${state.total} · 放行 ${state.passed} · 拦下 ${state.blocked} · 直通 ${state.bypassedSegments}"
+    "一共测了 ${state.total} 段：通过 ${state.passed} 段，拦下 ${state.blocked} 段，" +
+        "没判断出来直接放过去 ${state.bypassedSegments} 段"
 
 /**
  * 面板顶部状态行：认人是否成功、已等多久。[heldMs] 是按住时长（面板计时），
@@ -134,7 +144,7 @@ internal fun speakerFilterProbeStatusText(
 ): String {
     val held = String.format(Locale.US, "%.1f", heldMs / 1000.0)
     return when {
-        state.bypassed -> "已直通：${speakerFilterFailReasonText(state.failReason)}（按住 $held 秒）"
+        state.bypassed -> "没判断出来，后面的声音直接放过去了：${speakerFilterFailReasonText(state.failReason)}（按住 $held 秒）"
         state.recognized -> "已认到本人（按住 $held 秒）"
         state.finished -> "没认到人：${speakerFilterFailReasonText(state.failReason)}（按住 $held 秒）"
         recording -> {
@@ -145,12 +155,21 @@ internal fun speakerFilterProbeStatusText(
     }
 }
 
-/** 面板默认白话结果（普通用户不用看数字）：认不到人明确写原因和怎么办，不留空白。 */
+/**
+ * 面板默认白话结果（普通用户不用看详细数字）：总段、通过、拦下、没判断出来
+ * 直接放过去都写全（2.0.42，原来直通段没提、被拦还写的是拿不准的段数，
+ * 对不上账）。拿不准是不是你自己的段单独一句，不混进拦下数里。
+ * 认不到人明确写原因和怎么办，不留空白。最多两行，面板状态区高度不变。
+ */
 internal fun speakerFilterProbePlainLines(state: SpeakerFilterProbeState): List<String> {
     if (state.finished && !state.recognized) {
         return listOf("没听到你的声音，声音太小或太远，试着离手机近一点，或关掉近场降噪")
     }
-    val lines = mutableListOf("你的声音：通过 ${state.passed} 段，被拦 ${state.blockedSelfSuspect} 段")
-    if (state.blocked > 0) lines.add("旁边的声音：拦下 ${state.blocked} 段")
+    val lines = mutableListOf(
+        "一共测了 ${state.total} 段：通过 ${state.passed} 段，拦下 ${state.blocked} 段")
+    val notes = mutableListOf<String>()
+    if (state.bypassedSegments > 0) notes.add("没判断出来、直接放过去 ${state.bypassedSegments} 段")
+    if (state.blockedSelfSuspect > 0) notes.add("有 ${state.blockedSelfSuspect} 段拿不准是不是你自己")
+    if (notes.isNotEmpty()) lines.add(notes.joinToString("；"))
     return lines
 }

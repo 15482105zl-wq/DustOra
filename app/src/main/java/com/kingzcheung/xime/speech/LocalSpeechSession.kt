@@ -414,7 +414,7 @@ internal class LocalSpeechSession(
             unconfirmed.forEach { transcript.update(it, "", ended[it]) }
             unconfirmed.clear()
             stopPacing()
-            val safe = transcript.text()
+            val safe = transcript.finalText()
             if (safe != previous) { previous = safe; onText(safe) }
             onError(message)
         }
@@ -437,6 +437,12 @@ internal class LocalSpeechSession(
         val loudWithoutVad = !heardSpeech && lift.liftDb() >= SPEECH_LIFT_DB
         if (abandoned.get() || sessionOverflow || sessionSamples == 0 || !heardSpeech && !loudWithoutVad)
             return skip(if (sessionOverflow) "overflow" else if (!heardSpeech) "no-speech" else "nothing")
+        // 中文非流式（SenseVoice / X-ASR 单独）只有一段时，这段停顿/结束时已经整段认过一遍，
+        // 结束时再把整次音频认一遍是同一句重复解码，只添延迟。单段跳过，交逐段定稿的文字
+        // （段尾标点由 finalText 还回来）；多段才整段重认，定段与段之间的标点、补 VAD 漏的轻声。
+        // 流式不跳：最后一句还没定稿，整段重认是它的第一次定稿。
+        if (!engine.isStreaming && engine.lockedChinese &&
+            synchronized(outputLock) { ended.size } == 1) return skip("single-segment")
         val pcm = FloatArray(sessionSamples)
         var offset = 0
         sessionAudio.forEach { it.copyInto(pcm, offset); offset += it.size }
@@ -458,7 +464,7 @@ internal class LocalSpeechSession(
         }
         if (abandoned.get() || System.nanoTime() > budgetEnd) return skip("over-budget(${sessionSamples / 16000}s audio)")
         // 每块已和首遍逐处融合过（[LocalSpeechEngine.refineAgainst]）；交给 X-ASR 的块按调度表直接用它的结果。
-        val shown = synchronized(outputLock) { transcript.text() }
+        val shown = synchronized(outputLock) { transcript.finalText() }
         val merged = whole.text()
         // 整段重识别比上一遍短一半以上（噪音里常见）：保留按停顿定稿和预览的较长文字，不覆盖。
         // 既有 65% 护栏（secondPassLostText）一并保留，只会更保守，不放宽。
@@ -503,9 +509,9 @@ internal class LocalSpeechSession(
         // 逐字打出在这里停：下面的最终文字（和 stopAsr 的返回值）之后不能再来一个迟到的半截预览。
         stopPacing()
         // 说话中压着没改的停顿校正，现在写进去（整句定稿还会在它之上再整段重识别一次）。
-        val heldApplied = synchronized(outputLock) {
+        synchronized(outputLock) {
             held.forEach { (id, v) -> transcript.update(id, v.first, v.second) }
-            held.isNotEmpty().also { held.clear() }
+            held.clear()
         }
         val whole = try {
             if (wholeSentenceActive && drained && refined && !failed.get() && !abandoned.get()) wholeSessionText(deadline)
@@ -522,8 +528,10 @@ internal class LocalSpeechSession(
             }
             abandoned.set(true)
             if (whole != null && whole != previous) onText(whole)
-            val result = whole ?: transcript.text()
-            if (whole == null && (heldApplied || pacer != null) && result != previous) onText(result)
+            // 整段重识别没用上时交定稿文字：最后一段的段尾标点还回来（finalText），
+            // 和说话中显示的不一样就要发出去，压着的校正、逐字打出同理。
+            val result = whole ?: transcript.finalText()
+            if (whole == null && result != previous) onText(result)
             return result
         }
     }

@@ -253,9 +253,9 @@ private fun ThemeSettingsPage(
             }
             
             item {
-                // 动态背景只对图片背景起作用：当前主题有背景图（我的图片、大漠流金等）时才放出来。
-                // 「我的图片」不在主题缓存里（精简版只留 3 个内置皮肤），缓存里查不到、getThemeById 又回退纯黑，
-                // 所以当前主题是「我的图片」时直接按存的图片拼出来再看背景类型，否则动态背景一节永远出不来。
+                // 动态背景只对图片背景起作用：当前主题有背景图（我的图片等）时才放出来。
+                // 「我的图片」已在 reload 时加回主题缓存（2.0.42），这里仍按存的图片拼一次
+                // 看背景类型，图片刚选好、缓存还没刷新时这一节也能出来。
                 val imageTheme = if (uiState.colorTheme == com.kingzcheung.xime.ui.theme.CustomImageTheme.ID) {
                     com.kingzcheung.xime.ui.theme.CustomImageTheme.build(context, com.kingzcheung.xime.ui.theme.KeyboardThemes.themes)
                         ?.keyboardBackground?.type == "image"

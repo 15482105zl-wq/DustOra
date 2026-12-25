@@ -2,6 +2,7 @@ package com.kingzcheung.xime.speech
 
 import com.kingzcheung.xime.service.VoiceMarks
 import com.kingzcheung.xime.service.normalizeVoiceText
+import com.kingzcheung.xime.service.voiceKeepMarks
 import com.kingzcheung.xime.service.withoutCjkSpaces
 import com.kingzcheung.xime.service.formatVoiceScript
 import com.kingzcheung.xime.settings.InputLanguage
@@ -181,6 +182,43 @@ class SpeechPunctuationTest {
         assertEquals("你好，世界，你好，世界。", s.finish())
         assertTrue(shown.toString(), shown.any { it.startsWith("你好，世界 预览") })
         assertTrue(shown.toString(), shown.none { it.startsWith("你好，世界。") || it.startsWith("你好，世界，预览") })
+    }
+
+    @Test fun `auto punctuation is kept for English and Japanese too`() {
+        // 以前本地整句定稿的标点只留中文，英文、日语认出的标点到出口又被换成空格。
+        for (language in listOf(InputLanguage.CHINESE, InputLanguage.ENGLISH,
+            InputLanguage.JAPANESE, InputLanguage.UNSPECIFIED))
+            assertTrue(language.id, voiceKeepMarks(true, false, true, language))
+        assertFalse(voiceKeepMarks(false, false, true, InputLanguage.ENGLISH)) // 自动加标点关：不留
+        assertFalse(voiceKeepMarks(true, false, false, InputLanguage.JAPANESE)) // 没整句定稿：没标点可留
+        assertTrue(voiceKeepMarks(true, true, false, InputLanguage.KOREAN)) // 在线自带标点照留
+        assertEquals("Hello, world. How are you?",
+            normalizeVoiceText("Hello, world. How are you?", InputLanguage.ENGLISH, keepMarks = true))
+        assertEquals("今日は、いい天気です。明日も晴れるかな？",
+            normalizeVoiceText("今日は、いい天気です。明日も晴れるかな？", InputLanguage.JAPANESE, keepMarks = true))
+        assertEquals("Hello world", normalizeVoiceText("Hello, world.", InputLanguage.ENGLISH))
+    }
+
+    @Test fun `final text restores the last segment end mark only`() {
+        // 停顿后松手：最后一段是 PAUSE 不是 STOP。说话中藏段尾标点，定稿要还回来；
+        // 中间段的停顿标点照旧藏着。
+        val t = SpeechTranscript(keepMarks = true, pauseMarks = false)
+        t.update(1, "你好。", SpeechBoundary.PAUSE)
+        assertEquals("你好", t.text())
+        assertEquals("你好。", t.finalText())
+        t.update(2, "世界。", SpeechBoundary.PAUSE)
+        assertEquals("你好 世界", t.text())
+        assertEquals("你好 世界。", t.finalText())
+        val english = SpeechTranscript(keepMarks = true, pauseMarks = false)
+        english.update(1, "hello world.", SpeechBoundary.PAUSE)
+        english.update(2, "next one.", SpeechBoundary.PAUSE)
+        assertEquals("hello world next one", english.text())
+        assertEquals("hello world next one.", english.finalText())
+        // 最后一段还没出字（空预览）时，还的是上一段的段尾标点。
+        val emptyTail = SpeechTranscript(keepMarks = true, pauseMarks = false)
+        emptyTail.update(1, "你好。", SpeechBoundary.PAUSE)
+        emptyTail.update(2, "")
+        assertEquals("你好。", emptyTail.finalText())
     }
 
     @Test fun `no pause space keeps English word spaces`() {

@@ -185,7 +185,7 @@ fun ModelLocalContent(
                     SettingsToggleItem(
                         icon = Icons.TwoTone.Update,
                         title = "自动更新模型",
-                        subtitle = "有新版本时连着 Wi-Fi 自动更新",
+                        subtitle = "有新版本时连着 Wi-Fi 自动更新；下载中切到移动网络或关掉开关会停下，自己装的旧版本不会被覆盖",
                         checked = autoUpdate,
                         onCheckedChange = { enabled ->
                             autoUpdate = enabled

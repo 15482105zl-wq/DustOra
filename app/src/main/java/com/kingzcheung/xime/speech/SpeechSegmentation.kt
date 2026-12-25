@@ -398,13 +398,23 @@ internal class SpeechTranscript(private val keepMarks: Boolean = false, private 
         if (boundary != null) region.boundary = boundary
         return text()
     }
-    private fun shown(region: Region): String =
-        if (keepMarks && !pauseMarks && region.boundary != SpeechBoundary.STOP) region.text.trimEnd(*pauseOnlyMarks)
+    private fun shown(region: Region, lastShown: Boolean = false): String =
+        if (keepMarks && !pauseMarks && !lastShown && region.boundary != SpeechBoundary.STOP)
+            region.text.trimEnd(*pauseOnlyMarks)
         else region.text
-    fun text(): String = buildString {
+    /** 说话中显示的文字：停顿段尾的标点先藏着，免得断句太碎全是逗号句号。 */
+    fun text(): String = render(final = false)
+    /**
+     * 定稿文字：最后一段的段尾标点还回来。用户在停顿后松手时最后一段是 PAUSE 不是 STOP，
+     * 整段重识别又没用上（单段跳过、超预算、溢出）时，照 [text] 交出去句末标点就丢了。
+     * 中间段的停顿标点照旧藏着，只还最后一段的。
+     */
+    fun finalText(): String = render(final = true)
+    private fun render(final: Boolean): String = buildString {
         var previous = SpeechBoundary.STOP
-        for (region in regions.values) {
-            val regionText = shown(region)
+        val lastShownId = if (final) regions.entries.lastOrNull { it.value.text.isNotEmpty() }?.key else null
+        for ((id, region) in regions) {
+            val regionText = shown(region, lastShown = id == lastShownId)
             if (regionText.isNotEmpty()) {
                 // The second pass ends every pause segment with a full stop, but most pauses fall inside a
                 // sentence (on the user's recordings the whole re-read keeps a stop at 108 of 397). Once more

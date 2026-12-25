@@ -11,13 +11,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Dustan 精简版：皮肤只留 3 个（默认黑白、iOS、夜光机械）。
+ * Dustan 精简版：皮肤只留 6 个（默认黑白、iOS、夜光机械、液态玻璃、极光渐变、水墨国风）。
  * 旧的莫奈取色、透明玻璃、淡紫、柔和蓝与 6 套单色相主题不再进列表（定义保留在代码里）。
  */
 internal val OFFERED_THEMES = setOf(
     com.kingzcheung.xime.ui.theme.PureBlackTheme.ID,
     "ios",
     "dustan_glow",
+    "dustan_liquid_glass",
+    "dustan_aurora",
+    "dustan_ink",
 )
 
 data class ThemeUiState(

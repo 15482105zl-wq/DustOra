@@ -75,6 +75,29 @@ class ModelAutoUpdaterTest {
         assertFalse(ModelAutoUpdater.isNewer(m, ModelVersion(version = "x"), v1))
     }
 
+    @Test fun downloadStopsOnMeteredSwitchOffOrPin() {
+        // 下载中：开关开、Wi-Fi、没锁定才继续。
+        assertTrue(ModelAutoUpdater.stillWanted(enabled = true, unmetered = true, pinned = null, installedVersion = "v1"))
+        // 切到移动网络、关掉开关、旧版被锁定，任一都停，旧版不覆盖。
+        assertFalse(ModelAutoUpdater.stillWanted(enabled = true, unmetered = false, pinned = null, installedVersion = "v1"))
+        assertFalse(ModelAutoUpdater.stillWanted(enabled = false, unmetered = true, pinned = null, installedVersion = "v1"))
+        assertFalse(ModelAutoUpdater.stillWanted(enabled = true, unmetered = true, pinned = "v1", installedVersion = "v1"))
+        // 锁定的是另一版（之后手动装了别的）：不挡这次。
+        assertFalse(ModelAutoUpdater.stillWanted(enabled = true, unmetered = true, pinned = "v2", installedVersion = "v1"))
+    }
+
+    @Test fun updateNoteMatchesBehaviour() {
+        assertEquals("有新版 v3，已锁定当前版本，不自动更新",
+            ModelAutoUpdater.updateNoteText("v3", pinnedMatches = true, enabled = true))
+        // 锁定优先于开关：关着也先说锁定，不误导去开开关。
+        assertEquals("有新版 v3，已锁定当前版本，不自动更新",
+            ModelAutoUpdater.updateNoteText("v3", pinnedMatches = true, enabled = false))
+        assertEquals("有新版 v3，自动更新已关，点「更新」手动更新",
+            ModelAutoUpdater.updateNoteText("v3", pinnedMatches = false, enabled = false))
+        assertEquals("有新版 v3，连上 Wi-Fi 后自动更新",
+            ModelAutoUpdater.updateNoteText("v3", pinnedMatches = false, enabled = true))
+    }
+
     @Test fun scansAtMostEverySixHoursAcrossRestarts() {
         val hour = 60 * 60 * 1000L
         val last = 1_000_000_000_000L

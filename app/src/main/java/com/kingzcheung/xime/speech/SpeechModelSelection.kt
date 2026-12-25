@@ -38,7 +38,8 @@ internal object SpeechModelSelection {
     }
 
     /**
-     * 整句定稿 really changes one language's dictation: Chinese and English (X-ASR is zh-en); 粤语/日语/韩语不走。 没 SenseVoice 也能整句定稿
+     * 整句定稿 really changes one language's dictation: Chinese, English and Japanese
+     * (X-ASR is zh-en only, 日语只走 SenseVoice 单独那条；粤语/韩语不走)。没 SenseVoice 也能整句定稿
      * （2.0.27 打通 X-ASR）：流式预览（Paraformer/Zipformer）后接 X-ASR、X-ASR 单独整句、
      * SenseVoice 单独、流式+SenseVoice 都算；真正用哪个定稿由 finalizer 决定，没下载定稿
      * 模型时引擎照旧只出预览/初稿，显示与实际一致。其他语言不走这条。
@@ -92,11 +93,18 @@ internal object SpeechModelSelection {
         return Pipeline(primary.takeIf { streaming }, finalizer, wholeSentenceOn && wholeSentenceApplies(mode, chinese))
     }
 
-    /** 听写手动能选的组合（调度表写法）；中文含 X-ASR 单独与 Paraformer→X-ASR（没 SenseVoice 也能整句定稿）。 */
+    /**
+     * 听写手动能选的组合（调度表写法）；中文含 X-ASR 单独与 Paraformer→X-ASR（没 SenseVoice 也能整句定稿）。
+     * 高级两阶段能拼出的组合只要运行时真接得上就都列进来（:sensevoice,xasr、zipformer:xasr、
+     * zipformer:sensevoice,xasr 以前没列，点下去静默没反应）；接不上的由 VoicePlan.comboProblem
+     * 给提示，不静默拒绝。
+     */
     fun dictationChoices(languageId: String): List<String> = when (languageId) {
         "zh" -> listOf("paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:xasr", ":xasr",
-            "paraformer:", "zipformer:sensevoice", "zipformer:", ":sensevoice")
-        "en" -> listOf("paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:xasr", ":xasr", "paraformer:", ":sensevoice")
+            "paraformer:", "zipformer:sensevoice", "zipformer:sensevoice,xasr", "zipformer:xasr",
+            "zipformer:", ":sensevoice", ":sensevoice,xasr")
+        "en" -> listOf("paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:xasr", ":xasr",
+            "paraformer:", ":sensevoice", ":sensevoice,xasr")
         "ja" -> listOf("zipformer-ja-fp32:", "zipformer-ja-int8:", ":sensevoice")
         else -> emptyList()
     }

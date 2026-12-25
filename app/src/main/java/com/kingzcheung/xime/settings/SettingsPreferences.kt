@@ -1325,6 +1325,21 @@ object SettingsPreferences {
         return com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.isEnabled(context, pluginId, installed?.enabled ?: true)
     }
 
+    /**
+     * 插件装着并且开着。[isPluginEnabled] 对没装的插件默认算开（装的时候才决定），
+     * 入口显隐不能用它：没装、停用的插件入口一律不显示（翻译工具栏、设置搜索）。
+     * 插件管理器还没起来时算没装，不抛错。
+     */
+    fun isPluginInstalledAndEnabled(context: Context, pluginId: String): Boolean = runCatching {
+        val installed = PluginManager.getAllInstallPlugins().find { it.id == pluginId } ?: return@runCatching false
+        com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.isEnabled(context, pluginId, installed.enabled)
+    }.getOrDefault(false)
+
+    /** 已安装的插件 id（不管开没开）；插件管理器还没起来时为空。设置搜索据此决定去插件页还是去市场装。 */
+    fun installedPluginIds(): Set<String> = runCatching {
+        PluginManager.getAllInstallPlugins().map { it.id }.toSet()
+    }.getOrDefault(emptySet())
+
     fun isTranscribeActive(context: Context): Boolean =
         getPrefs(context).getBoolean(KEY_TRANSCRIBE_ACTIVE, false)
 

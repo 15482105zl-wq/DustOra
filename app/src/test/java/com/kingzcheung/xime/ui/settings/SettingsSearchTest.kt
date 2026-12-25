@@ -272,6 +272,32 @@ class SettingsSearchTest {
         assertEquals(other, withCaptionPluginState(other, captionActive = false))
     }
 
+    /** AI 改写、翻译没装时搜索去插件市场装，不进死页；装了照常进插件页（停用也能在那里启用）。 */
+    @Test fun aiRewriteAndTranslateSearchFollowInstallState() {
+        val aiTarget = pluginPageRoute("com.kingzcheung.xime.plugin.ai_rewrite")
+        val translateTarget = pluginPageRoute(TRANSLATE_PLUGIN_ID)
+        // 搜「翻译」也会带出 AI 改写（关键词里有翻译），按 target 去重再数。
+        val found = (searchSettings("AI 改写") + searchSettings("翻译")).distinctBy { it.target }
+        assertTrue(found.any { it.target == aiTarget })
+        assertTrue(found.any { it.target == translateTarget })
+        // 都没装：两条都换成去插件市场，标题不变、位置不变。
+        val offered = withPluginInstallState(found, installedIds = emptySet())
+        assertTrue(offered.none { it.target == aiTarget || it.target == translateTarget })
+        assertEquals(1, offered.count { it.title == "AI 改写" && it.target == SettingsRoutes.MarketPlugins })
+        assertEquals(1, offered.count { it.title == "翻译" && it.target == SettingsRoutes.MarketPlugins })
+        assertEquals(found.map { it.title }, offered.map { it.title })
+        // 只装了翻译：翻译进插件页，AI 改写仍去市场。
+        val partial = withPluginInstallState(found, installedIds = setOf(TRANSLATE_PLUGIN_ID))
+        assertTrue(partial.any { it.target == translateTarget })
+        assertTrue(partial.none { it.target == aiTarget })
+        // 都装了：原样。
+        assertEquals(found, withPluginInstallState(found,
+            installedIds = setOf("com.kingzcheung.xime.plugin.ai_rewrite", TRANSLATE_PLUGIN_ID)))
+        // 搜别的不受影响。
+        val other = searchSettings("繁体输出")
+        assertEquals(other, withPluginInstallState(other, installedIds = emptySet()))
+    }
+
     /** 定位的锚点必须真在页面源码里，改了行标题而没改索引会在这里失败。 */
     @Test fun everyAnchorExistsOnItsPage() {
         val dir = java.io.File("src/main/java/com/kingzcheung/xime/ui/settings")

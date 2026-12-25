@@ -108,4 +108,20 @@ class VoiceSimpleAndExtensionTest {
         assertEquals(SpeechModelCatalog.XASR,
             SpeechModelSelection.runtimeFinalizer(SpeechModelCatalog.XASR, null))
     }
+
+    @Test fun planSummarySaysWhatActuallyRuns() {
+        fun plan(draft: String?, vararg steps: Pair<String, Boolean>) =
+            com.kingzcheung.xime.speech.SpeechPlan(draft,
+                steps.map { com.kingzcheung.xime.speech.SpeechPlan.Step(it.first, it.second) }, 8.0)
+        // 没有初稿：停顿后那一遍是第一次认字，不说「再认一遍、逐字对照」
+        assertEquals("停顿后出字", speechPlanSummary(InputLanguage.CHINESE,
+            plan(null, "sensevoice" to false), emptySet()))
+        assertEquals("停顿后出字", speechPlanSummary(InputLanguage.CHINESE,
+            plan(null, "sensevoice" to false, "xasr" to true), emptySet()))
+        // 有初稿 + 融合才说逐字对照；X-ASR 定稿说整句再认
+        assertEquals("边说边出字，每次停顿后再认一遍，逐字对照着改",
+            speechPlanSummary(InputLanguage.CHINESE, plan("paraformer", "sensevoice" to true), emptySet()))
+        assertEquals("边说边出字，停顿后整句再认一遍定稿",
+            speechPlanSummary(InputLanguage.CHINESE, plan("paraformer", "xasr" to false), emptySet()))
+    }
 }

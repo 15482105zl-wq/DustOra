@@ -630,11 +630,13 @@ internal fun dictationSelection(
     manager: AsrModelManager, modelId: String, language: InputLanguage?, wholeSentenceOn: Boolean, finalizer: String,
 ): Pair<AsrModelManager.Selection, Boolean> {
     val chosen = startSelection(manager, modelId, language)
-    // 整句定稿只用于中文（规则见 SpeechModelSelection.wholeSentenceApplies，设置页同一条）：
-    // 语音页选了 X-ASR 且已下载时用它定稿（代替 SenseVoice），否则用 SenseVoice。
-    val zhOrEn = chosen.recognitionLanguage == "zh" || language == InputLanguage.ENGLISH
+    // 整句定稿用于中文、英文、日语（规则见 SpeechModelSelection.wholeSentenceApplies，设置页同一条）：
+    // 日语只有 SenseVoice 单独用时走这条（日语 Zipformer 是滚动预览，不走），它自带的标点才留得住；
+    // X-ASR 只挂中英（wholeSentenceFinalizer 里另有守卫），日语不会挂上 X-ASR。
+    val wholeLanguage = chosen.recognitionLanguage == "zh" ||
+        language == InputLanguage.ENGLISH || language == InputLanguage.JAPANESE
     val wholeSentence = wholeSentenceOn &&
-        SpeechModelSelection.wholeSentenceApplies(chosen.mode, zhOrEn)
+        SpeechModelSelection.wholeSentenceApplies(chosen.mode, wholeLanguage)
     return (if (wholeSentence) manager.wholeSentenceFinalizer(chosen, finalizer, language) else chosen) to wholeSentence
 }
 

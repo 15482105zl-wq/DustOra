@@ -665,10 +665,12 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
             SettingsGlassCard {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                     .testTag("voice-status-card")) {
-                    Text(if (usable) "现在：" + actual!!.wayText else "还没有可用的语音模型",
+                    // 状态卡读的是中文的实际计划（actualVoicePlan 只查中文），标明中文，
+                    // 英文、日语自动选，不拿这张卡冒充它们的。
+                    Text(if (usable) "中文现在：" + actual!!.wayText else "中文还没有可用的语音模型",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                    if (usable) Text("用的模型：" + modelNames + "（已齐）",
+                    if (usable) Text("中文用的模型：" + modelNames + "（已齐）",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     // 声纹模型状态还没查完先不显示这一行，免得短暂闪一下「关着」。
@@ -677,7 +679,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!usable) missing.firstOrNull()?.let { miss ->
-                        Text("缺 " + (com.kingzcheung.xime.speech.SpeechModelSelection.displayName(miss) ?: miss) +
+                        Text("中文缺 " + (com.kingzcheung.xime.speech.SpeechModelSelection.displayName(miss) ?: miss) +
                             "，点这里下载",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary,

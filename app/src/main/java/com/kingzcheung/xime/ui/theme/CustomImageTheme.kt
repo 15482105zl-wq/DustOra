@@ -41,7 +41,7 @@ object CustomImageTheme {
     const val MAX_VEIL = 0.9f
 
     /** 当前沿用的主题；字幕图标配色按它走（[ThemeIconColors.forTheme]）。 */
-    @Volatile var baseThemeId: String = SoftBlueTheme.ID
+    @Volatile var baseThemeId: String = PureBlackTheme.ID
         private set
 
     private fun themesDir(context: Context) = File(SchemaManager.getRimeDir(context), "themes")
@@ -82,7 +82,7 @@ object CustomImageTheme {
 
     /** 选图时要沿用的主题：当前就是「我的图片」时沿用它原来的底。 */
     fun baseFor(context: Context, currentThemeId: String): String =
-        if (currentThemeId == ID) SettingsPreferences.getPrefsPublic(context).getString(KEY_BASE, null) ?: SoftBlueTheme.ID
+        if (currentThemeId == ID) SettingsPreferences.getPrefsPublic(context).getString(KEY_BASE, null) ?: PureBlackTheme.ID
         else currentThemeId
 
     /** 图片上压的遮罩（0 不压，越大图片越淡、按键文字越清楚）；浅色、深色各自一份。 */
@@ -244,7 +244,7 @@ object CustomImageTheme {
         val extension = if (next.endsWith(".gif", ignoreCase = true)) "gif" else "jpg"
         val name = "$FILE_PREFIX${System.currentTimeMillis()}-${(0..99999).random()}.$extension"
         check(File(dir, next.removePrefix("themes/")).renameTo(File(dir, name))) { "无法保存图片" }
-        val base = SettingsPreferences.getPrefsPublic(context).getString(KEY_BASE, null) ?: SoftBlueTheme.ID
+        val base = SettingsPreferences.getPrefsPublic(context).getString(KEY_BASE, null) ?: PureBlackTheme.ID
         // 这张调过摆放就照它调的，没调过铺满居中：顶上来以后和它轮播时看起来一样。
         val placement = ThemeImagePlacement.decode(motion.read(context).slidePlacements[next])
         commit(context, "themes/$name", base, placement)
@@ -296,7 +296,7 @@ object CustomImageTheme {
      */
     fun delete(context: Context): String {
         val prefs = SettingsPreferences.getPrefsPublic(context)
-        val base = prefs.getString(KEY_BASE, null) ?: SoftBlueTheme.ID
+        val base = prefs.getString(KEY_BASE, null) ?: PureBlackTheme.ID
         check(prefs.edit().remove(KEY_SRC).remove(KEY_BASE).remove(KEY_PLACEMENT)
             .remove(com.kingzcheung.xime.settings.BackgroundMotionPreferences.KEY_SLIDES)
             .remove(com.kingzcheung.xime.settings.BackgroundMotionPreferences.KEY_SLIDE_PLACEMENTS).commit()) { "无法保存设置" }

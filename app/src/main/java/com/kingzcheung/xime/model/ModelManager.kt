@@ -243,12 +243,17 @@ object ModelManager {
         onProgress: (ModelDownloadState) -> Unit = {}, version: ModelVersion? = null,
         onlyIfDefaultPending: Boolean = false,
         /** 用户在模型页确认替换认不出版本的同名文件（[unknownRuntimeFiles]）；只有模型页传 true。 */
-        replaceUnknown: Boolean = false): kotlinx.coroutines.Deferred<Unit> {
+        replaceUnknown: Boolean = false,
+        /**
+         * 自动更新传：下载中变成 false（切到移动网络、关掉自动更新、旧版被锁定）就停下，
+         * 已下的暂存不装、旧版不覆盖。手动下载不传，照常下完。
+         */
+        stillWanted: (() -> Boolean)? = null): kotlinx.coroutines.Deferred<Unit> {
         val app = context.applicationContext
-        val key = "${model.id}:${(version ?: model.resolvedVersion())?.version.orEmpty()}" + if (replaceUnknown) ":replace" else ""
+        val key = "${model.id}:${(version ?: model.resolvedVersion())?.version.orEmpty()}" + if (replaceUnknown) ":replace" else "" + if (stillWanted != null) ":auto" else ""
         return downloads.start(key) {
-            if (!installFromPackage(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown))
-                performDownload(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown)
+            if (!installFromPackage(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted))
+                performDownload(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted)
         }
     }
 
@@ -257,9 +262,15 @@ object ModelManager {
      * 包里没有、或取回失败时返回 false，照常下载。
      */
     private suspend fun installFromPackage(context: Context, model: ModelInfo, onProgress: (ModelDownloadState) -> Unit,
-        version: ModelVersion?, onlyIfDefaultPending: Boolean, replaceUnknown: Boolean): Boolean {
+        version: ModelVersion?, onlyIfDefaultPending: Boolean, replaceUnknown: Boolean,
+        stillWanted: (() -> Boolean)? = null): Boolean {
         val target = version ?: model.resolvedVersion() ?: return false
         val source = BundledModelInstaller.packagedSource(context, model, target, replaceUnknown) ?: return false
+        // 自动更新已停（切移动/关开关/锁定）：不从安装包换，也不落到联网下载。
+        if (stillWanted?.invoke() == false) {
+            onProgress(ModelDownloadState.Idle)
+            return true
+        }
         if (onlyIfDefaultPending && !DefaultModelInstaller.isPendingDefault(context, model.id)) {
             onProgress(ModelDownloadState.Idle)
             return true
@@ -279,8 +290,9 @@ object ModelManager {
 
     suspend fun downloadModel(context: Context, model: ModelInfo,
         onProgress: (ModelDownloadState) -> Unit, version: ModelVersion? = null,
-        onlyIfDefaultPending: Boolean = false, replaceUnknown: Boolean = false) {
-        downloadModelInBackground(context, model, onProgress, version, onlyIfDefaultPending, replaceUnknown).await()
+        onlyIfDefaultPending: Boolean = false, replaceUnknown: Boolean = false,
+        stillWanted: (() -> Boolean)? = null) {
+        downloadModelInBackground(context, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted).await()
     }
 
     private suspend fun performDownload(
@@ -290,6 +302,7 @@ object ModelManager {
         version: ModelVersion?,
         onlyIfDefaultPending: Boolean,
         replaceUnknown: Boolean = false,
+        stillWanted: (() -> Boolean)? = null,
     ) {
         val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
         val generation = guard.currentGeneration()
@@ -297,6 +310,12 @@ object ModelManager {
         // 自动准备与市场点击同一模型时串行；仅合并排队期间已完成的同版本下载。
         downloadLocks.getOrPut(model.id) { Mutex() }.withLock {
             if (onlyIfDefaultPending && !DefaultModelInstaller.isPendingDefault(context, model.id)) {
+                onProgress(ModelDownloadState.Idle)
+                return@withLock
+            }
+            // 排队等锁期间自动更新停了：不开始下，旧版原样留着。
+            if (stillWanted?.invoke() == false) {
+                _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
                 onProgress(ModelDownloadState.Idle)
                 return@withLock
             }
@@ -317,7 +336,8 @@ object ModelManager {
                     runCatching { validateDownloadedModel(ModelStorage.getModelDir(context, model.id), target) }.isSuccess) {
                     // A previous runtime conflict must not force another large network download.
                     val applied = guard.applyExisting(generation,
-                        isStillRequested = { !onlyIfDefaultPending || DefaultModelInstaller.isPendingDefault(context, model.id) }) {
+                        isStillRequested = { stillWanted?.invoke() != false &&
+                            (!onlyIfDefaultPending || DefaultModelInstaller.isPendingDefault(context, model.id)) }) {
                         CandidateModelAssets.installDownloaded(context, model, target, replaceUnknown)
                         MarketVersionStore.setModelVersion(context, model.id, target.version)
                     }
@@ -328,6 +348,9 @@ object ModelManager {
                     return@withLock
                 }
                 ModelDownloader.downloadModel(context, model, { state ->
+                    // 下载中自动更新停了（切移动/关开关/锁定）：立刻停，已下的留作断点续传，旧版不覆盖。
+                    if (state is ModelDownloadState.Downloading && stillWanted?.invoke() == false)
+                        throw CancellationException("自动更新已停")
                     _downloadStates.update { it + (model.id to state) }
                     if (state is ModelDownloadState.Complete) {
                         // 日语词库下好马上解开、引擎设为只读，不等下次 Rime 准备。
@@ -339,7 +362,8 @@ object ModelManager {
                     onProgress(state)
                 }, version, install = { staging, destination ->
                     guard.install(generation, staging, destination,
-                        isStillRequested = { !onlyIfDefaultPending || DefaultModelInstaller.isPendingDefault(context, model.id) }) {
+                        isStillRequested = { stillWanted?.invoke() != false &&
+                            (!onlyIfDefaultPending || DefaultModelInstaller.isPendingDefault(context, model.id)) }) {
                         if (model.category == ModelCategory.CANDIDATE && target != null) {
                             CandidateModelAssets.installDownloaded(context, model, target, replaceUnknown)
                         }

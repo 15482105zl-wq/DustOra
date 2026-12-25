@@ -57,6 +57,8 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
     var qwenNumbers by remember { mutableStateOf(emptyMap<SpeechScenario, kotlin.Pair<String, String>>()) }
     // 「高级：自己选模型组合」展开状态（按语言）；没手动指定过默认收起。
     var advancedOpen by remember { mutableStateOf(emptyMap<String, Boolean>()) }
+    // 组合用不了时的提示（按语言）：点下去没选上要明说为什么，不静默没反应。
+    var comboHint by remember { mutableStateOf(emptyMap<String, String>()) }
     var transcribeOpen by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ModelManager.loadFromRemote(context) } }
     LaunchedEffect(models, downloads) {
@@ -126,24 +128,39 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                     }
                     if (advanced) {
                         ChoiceRadio("自动（按实测）", "按已下载的模型自动挑最准的",
-                            picked == null, "speech-choice:${language.id}:auto") { manager.setManualDictation(language, null); choiceVersion++ }
+                            picked == null, "speech-choice:${language.id}:auto") {
+                            comboHint = comboHint - language.id
+                            manager.setManualDictation(language, null); choiceVersion++ }
                         if (picked != null && !com.kingzcheung.xime.speech.VoicePlan.representable(picked, language.id)) {
                             ChoiceRadio("自定义（旧）", "以前选的组合，保持原样不改", true,
-                                "speech-choice:${language.id}:legacy") {}
+                                "speech-choice:${language.id}:legacy") { comboHint = comboHint + (language.id to "这是以前选的组合，保持原样；想改就点下面的实时出字或说完整句纠错。") }
                         }
                         // 按阶段选：实时出字 / 说完整句纠错，写回现有手动组合字符串。
                         val preview = com.kingzcheung.xime.speech.VoicePlan.stagePreview(picked)
                         val final = com.kingzcheung.xime.speech.VoicePlan.stageFinal(picked)
                         fun applyStages(pre: String?, fin: String?) {
-                            val manual = com.kingzcheung.xime.speech.VoicePlan.manualOf(pre, fin)
-                            if (manual != null && manual in manager.dictationChoices(language)) {
-                                manager.setManualDictation(language, manual); choiceVersion++
+                            val problem = com.kingzcheung.xime.speech.VoicePlan
+                                .comboProblem(language.id, pre, fin)
+                            if (problem != null) {
+                                comboHint = comboHint + (language.id to problem)
+                                return
                             }
+                            val manual = com.kingzcheung.xime.speech.VoicePlan.manualOf(pre, fin)!!
+                            comboHint = comboHint - language.id
+                            manager.setManualDictation(language, manual); choiceVersion++
+                        }
+                        comboHint[language.id]?.let { hint ->
+                            Text(hint, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .testTag("speech-combo-hint:${language.id}"))
                         }
                         val previewOptions = buildList {
                             add(null to "不用")
                             if (language != InputLanguage.JAPANESE) add(SpeechModelCatalog.PARAFORMER to "Paraformer")
-                            if (SpeechModelCatalog.ZIPFORMER in ready) add(SpeechModelCatalog.ZIPFORMER to "Zipformer（旧版）")
+                            // Zipformer（旧版）只认中文，英文、日语不列，免得点了选不上。
+                            if (language == InputLanguage.CHINESE && SpeechModelCatalog.ZIPFORMER in ready)
+                                add(SpeechModelCatalog.ZIPFORMER to "Zipformer（旧版）")
                             if (language == InputLanguage.JAPANESE) {
                                 add(SpeechModelCatalog.ZIPFORMER_JA_INT8 to "Zipformer 日语轻量")
                                 add(SpeechModelCatalog.ZIPFORMER_JA to "Zipformer 日语原版")
@@ -164,7 +181,7 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                             add(null to "不用")
                             if (language != InputLanguage.JAPANESE) add(SpeechModelCatalog.XASR to "X-ASR（默认）")
                             add(SpeechModelCatalog.SENSEVOICE to "SenseVoice")
-                            if (language != InputLanguage.JAPANESE) add("sensevoice+xasr" to "SenseVoice 再 X-ASR")
+                            if (language != InputLanguage.JAPANESE) add("sensevoice+xasr" to "SenseVoice + X-ASR")
                         }
                         Text("说完整句纠错", style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -175,6 +192,9 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                             val detail = when {
                                 id == null -> "不纠错，没有标点"
                                 miss != null -> speechModelFacts(miss) + " · 未下载，点一下去下载"
+                                // 实话：两个不会先后都跑。整句定稿开着 X-ASR 定稿，关着 SenseVoice 纠错。
+                                id == "sensevoice+xasr" ->
+                                    "两个都要下载；整句定稿开着用 X-ASR 定稿，关着用 SenseVoice 纠错，不会先后都跑 · 已下载"
                                 else -> need.joinToString("、") { speechModelFacts(it) } + " · 已下载"
                             }
                             ChoiceRadio(name, detail, picked != null && final == id,
@@ -313,10 +333,13 @@ internal fun speechPlanSummary(language: InputLanguage, plan: com.kingzcheung.xi
     if (plan != null) {
         // 日语 Zipformer 是整句模型，说话时反复重认出预览，停顿后才定稿。
         val live = if (plan.draft == null) "停顿后出字" else if (language == InputLanguage.JAPANESE) "说话中先出预览，停顿后定稿" else "边说边出字"
+        // 实话：没有初稿时停顿后那一遍就是第一次认字，不是「再认一遍、逐字对照」；
+        // 有初稿才谈得上再认，融合的才说逐字对照。
         val after = when {
-            plan.steps.isEmpty() -> ""
-            plan.finalModel == "xasr" -> "，每次停顿和说完后整句再认一遍"
-            else -> "，每次停顿后再认一遍，逐字对照着改"
+            plan.draft == null || plan.steps.isEmpty() -> ""
+            plan.finalModel == "xasr" -> "，停顿后整句再认一遍定稿"
+            plan.steps.any { it.fuse } -> "，每次停顿后再认一遍，逐字对照着改"
+            else -> "，每次停顿后整句再认一遍"
         }
         return live + after
     }

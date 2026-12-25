@@ -745,10 +745,9 @@ class VoiceRecognitionHandler(
         if (isFinal) FileLogger.i(TAG, "voice punctuation: auto=$automatic local=$local whole=$localSentences " +
             "segments=${segments.joinToString { "${it.language.id}/server=${it.serverPunctuation}/marks=${it.text.any { c -> c in "，。？！、；,.?!;" }}" }}")
         return segments.mapIndexed { index, part ->
-            // 本地整句定稿只在中文上带模型标点。段语言是「未标注语言」时也按中文识别，标点一样留（#415）。
-            // 英文、日语照旧换成空格。
-            val keep = automatic && (part.serverPunctuation || (localSentences &&
-                (part.language == InputLanguage.CHINESE || part.language == InputLanguage.UNSPECIFIED)))
+            // 本地整句定稿在中文、英文、日语都带模型标点，「自动加标点」开着就留；
+            // 段语言是「未标注语言」时也按中文识别，标点一样留（#415）。
+            val keep = voiceKeepMarks(automatic, part.serverPunctuation, localSentences, part.language)
             normalizeVoiceText(part.text, language, keep, if (index == segments.lastIndex) marks else marks.copy(trailing = true),
                 arabicNumbers)
         }.let { it.filter(String::isNotEmpty).joinToString(" ") }

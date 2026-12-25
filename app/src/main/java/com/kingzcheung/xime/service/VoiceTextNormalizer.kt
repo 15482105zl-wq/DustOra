@@ -45,6 +45,16 @@ private fun dropKinds(text: String, marks: VoiceMarks): String {
 }
 
 /**
+ * 「自动加标点」开着时，模型自带的标点留不留：在线接口自带标点的照留；本地整句定稿在中文、
+ * 英文、日语（和未标注语言，按中文识别）都带模型标点，一样留。以前只留中文，英文、日语
+ * 明明认出了标点，到这里又被换成空格。
+ */
+internal fun voiceKeepMarks(automatic: Boolean, serverPunctuation: Boolean, localSentences: Boolean,
+    language: InputLanguage): Boolean = automatic && (serverPunctuation || (localSentences &&
+    language in setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH, InputLanguage.JAPANESE,
+        InputLanguage.UNSPECIFIED)))
+
+/**
  * Call once on incoming ASR text, never on already rendered partial text.
  * [keepMarks]: 整句定稿 keeps the model's sentence/clause marks instead of turning them into spaces;
  * [marks] picks which kinds stay (自动加标点 → 逐项); [arabicNumbers]: 数字转阿拉伯数字 (Chinese only).

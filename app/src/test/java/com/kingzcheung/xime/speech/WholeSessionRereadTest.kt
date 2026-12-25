@@ -59,6 +59,45 @@ class WholeSessionRereadTest {
         assertTrue("both sentences are decoded at their pause/stop first", engine.reread.size >= 3)
     }
 
+    @Test fun `Chinese non-streaming single segment is not decoded twice`() {
+        // 中文延迟去重：非流式只有一段时逐段已经整段认过，结束时不再整段重认同一句；
+        // 停顿后松手（PAUSE 不是 STOP）段尾标点也要还回来。
+        val engine = object : Engine() {
+            override val hasRefinement = false
+            override val isStreaming = false
+            override val lockedChinese = true
+            override fun accept(samples: FloatArray) = error("no streaming model")
+            override fun finishStream() = error("no streaming model")
+            override fun refinePunctuated(samples: FloatArray): String {
+                reread.add(samples.size); return "你好，世界。"
+            }
+        }
+        val output = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val s = LocalSpeechSession(engine, { output.add(it) }, {}, wholeSentence = true)
+        s.acceptPcm(pcm(16000, loud)); s.acceptPcm(pcm(32000, 0)) // 停顿后松手
+        assertEquals("你好，世界。", s.finish())
+        assertEquals("只认一遍", 1, engine.reread.size)
+        assertEquals("你好，世界。", output.last())
+    }
+
+    @Test fun `Chinese non-streaming multi segment still re-reads the whole input`() {
+        val engine = object : Engine() {
+            override val hasRefinement = false
+            override val isStreaming = false
+            override val lockedChinese = true
+            override fun accept(samples: FloatArray) = error("no streaming model")
+            override fun finishStream() = error("no streaming model")
+            override fun refinePunctuated(samples: FloatArray): String {
+                reread.add(samples.size)
+                return if (samples.size >= 4 * 16000) "整段识别的结果。" else "段。"
+            }
+        }
+        val s = LocalSpeechSession(engine, {}, {}, wholeSentence = true)
+        s.acceptPcm(pcm(16000, loud)); s.acceptPcm(pcm(32000, quiet)); s.acceptPcm(pcm(16000, loud))
+        assertEquals("整段识别的结果。", s.finish())
+        assertEquals(64000, engine.reread.last())
+    }
+
     @Test fun `SenseVoice alone with the switch off keeps the old segments without a re-read`() {
         val engine = object : Engine() {
             override val hasRefinement = false

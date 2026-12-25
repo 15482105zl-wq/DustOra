@@ -26,7 +26,7 @@ class SpeakerFilterProbeTest {
         assertEquals(0, state.passed)
         assertEquals(0, state.blocked)
         assertEquals(0, state.bypassedSegments)
-        assertEquals("总段 0 · 放行 0 · 拦下 0 · 直通 0", speakerFilterSummaryLine(state))
+        assertEquals("一共测了 0 段：通过 0 段，拦下 0 段，没判断出来直接放过去 0 段", speakerFilterSummaryLine(state))
         assertEquals("还没开始，按住下面按钮说话",
             speakerFilterProbeStatusText(state, heldMs = 0, recording = false))
         assertEquals("认人中，已等 1.5 秒",
@@ -50,7 +50,7 @@ class SpeakerFilterProbeTest {
         assertEquals(1, state.passed)
         assertEquals(0, state.blocked)
         assertEquals(2, state.bypassedSegments)
-        assertEquals("总段 3 · 放行 1 · 拦下 0 · 直通 2", speakerFilterSummaryLine(state))
+        assertEquals("一共测了 3 段：通过 1 段，拦下 0 段，没判断出来直接放过去 2 段", speakerFilterSummaryLine(state))
     }
 
     @Test fun `segments stay sorted by index whatever order events arrive`() {
@@ -62,14 +62,16 @@ class SpeakerFilterProbeTest {
         assertEquals(listOf(1, 2), state.segments.takeLast(2).map { it.index })
     }
 
-    @Test fun `segment line formats similarity and signed level gap for screenshots`() {
-        assertEquals("#3 相似度 0.62 电平差 +8.0 dB 拦下",
+    @Test fun `segment line says similarity and volume in everyday words`() {
+        assertEquals("第 3 段：像你的声音 62%，音量比你低 8.0 分贝，拦下了",
             speakerFilterSegmentLine(segment(2, SpeakerFilterDecision.BLOCK, 0.623f, 8.04f, "block")))
-        // 电平快速通道没相似度，显示 —；负数表示这段比本人高。
-        assertEquals("#1 相似度 — 电平差 -1.3 dB 放行",
+        // 只看音量判的段没比声音；音量比本人高写「高」，不写带符号的电平差。
+        assertEquals("第 1 段：没比声音，只看了音量，音量比你高 1.3 分贝，通过了",
             speakerFilterSegmentLine(segment(0, SpeakerFilterDecision.PASS, null, -1.26f, "pass_level_fast")))
-        assertEquals("#2 相似度 — 电平差 +20.0 dB 直通",
+        assertEquals("第 2 段：没比声音，只看了音量，音量比你低 20.0 分贝，没判断出来，直接放过去了",
             speakerFilterSegmentLine(segment(1, SpeakerFilterDecision.BYPASS, null, 20f, "bypass")))
+        assertEquals("第 1 段：像你的声音 90%，音量和你差不多，通过了",
+            speakerFilterSegmentLine(segment(0, SpeakerFilterDecision.PASS, 0.9f, 0f, "pass")))
     }
 
     @Test fun `status and fail reason texts cover recognized bypass and too short`() {
@@ -81,7 +83,7 @@ class SpeakerFilterProbeTest {
         assertTrue(bypassed.bypassed)
         assertTrue(bypassed.recognized)
         assertTrue(speakerFilterProbeStatusText(bypassed, 3_000, true)
-            .startsWith("已直通：连续两段没认出本人"))
+            .startsWith("没判断出来，后面的声音直接放过去了：连续两段没认出本人"))
         val tooShort = SpeakerFilterProbeState()
             .applyFinished(SpeakerFilterSummary(false, 0, 0, 0, "too_short"))
         assertFalse(tooShort.bypassed)
@@ -178,7 +180,7 @@ class SpeakerFilterProbeTest {
         assertFalse(state.recognized)
         assertEquals("too_short", state.failReason)
         assertEquals(0, state.total)
-        assertEquals("总段 0 · 放行 0 · 拦下 0 · 直通 0", speakerFilterSummaryLine(state))
+        assertEquals("一共测了 0 段：通过 0 段，拦下 0 段，没判断出来直接放过去 0 段", speakerFilterSummaryLine(state))
     }
 
     @Test fun `gate model load failure reports bypass reason before any segment`() {
@@ -205,8 +207,15 @@ class SpeakerFilterProbeTest {
         var state = SpeakerFilterProbeState(recognized = true, finished = true)
         repeat(4) { state = state.applySegment(SpeakerFilterSegmentEvent(it, 0.8f, 0f, SpeakerFilterDecision.PASS, "pass")) }
         state = state.applySegment(SpeakerFilterSegmentEvent(4, 0.1f, 20f, SpeakerFilterDecision.BLOCK, "block"))
-        assertEquals(listOf("你的声音：通过 4 段，被拦 0 段", "旁边的声音：拦下 1 段"),
+        assertEquals(listOf("一共测了 5 段：通过 4 段，拦下 1 段"),
             speakerFilterProbePlainLines(state))
+        // 没判断出来直接放过去的段和拿不准的段都要写出来，四样对得上账。
+        val bypassed = state.copy(blockedSelfSuspect = 1)
+            .applySegment(SpeakerFilterSegmentEvent(5, null, 0f, SpeakerFilterDecision.BYPASS, "bypass"))
+            .applySegment(SpeakerFilterSegmentEvent(6, null, 0f, SpeakerFilterDecision.BYPASS, "bypass"))
+        assertEquals(listOf("一共测了 7 段：通过 4 段，拦下 1 段",
+            "没判断出来、直接放过去 2 段；有 1 段拿不准是不是你自己"),
+            speakerFilterProbePlainLines(bypassed))
         val notHeard = SpeakerFilterProbeState(finished = true, recognized = false)
         assertEquals(listOf("没听到你的声音，声音太小或太远，试着离手机近一点，或关掉近场降噪"),
             speakerFilterProbePlainLines(notHeard))

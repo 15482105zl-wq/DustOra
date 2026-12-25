@@ -55,21 +55,27 @@ object VoicePlan {
         wholeSentence: Boolean): ActualVoicePlan {
         val p = SpeechModelCatalog.PARAFORMER; val s = SpeechModelCatalog.SENSEVOICE
         val x = SpeechModelCatalog.XASR; val z = SpeechModelCatalog.ZIPFORMER
-        val models = when (mode) {
-            SpeechModelCatalog.TWO_PASS -> listOf(p, s)
-            SpeechModelCatalog.ZIPFORMER_TWO_PASS -> listOf(z, s)
-            null -> emptyList()
-            else -> listOf(mode)
-        }
         val streaming = mode in setOf(p, SpeechModelCatalog.TWO_PASS, z, SpeechModelCatalog.ZIPFORMER_TWO_PASS)
+        // 定稿真用哪个：调度器排 X-ASR 且已下载、整句定稿开着才用 X-ASR（它代替 SenseVoice，
+        // 不是两个先后都跑）；X-ASR 没下载时两阶段组合照旧用 SenseVoice 定稿。
         val finalizer = when {
             mode == x -> x.takeIf { it in ready }
-            mode == s -> s.takeIf { it in ready }
+            mode == s -> if (plannedFinalizer == x && wholeSentence && x in ready) x
+                else s.takeIf { it in ready }
             mode == SpeechModelCatalog.TWO_PASS || mode == SpeechModelCatalog.ZIPFORMER_TWO_PASS ->
-                s.takeIf { it in ready }
+                if (plannedFinalizer == x && wholeSentence && x in ready) x else s.takeIf { it in ready }
             streaming && wholeSentence -> plannedFinalizer.takeIf { it in ready }
             else -> null
         }
+        // 状态卡列的模型照实际跑的列：定稿用 X-ASR 时 SenseVoice 不跑，不列它；
+        // SenseVoice 单独但定稿换成 X-ASR 时只列 X-ASR。
+        val models = when (mode) {
+            SpeechModelCatalog.TWO_PASS -> listOfNotNull(p, finalizer)
+            SpeechModelCatalog.ZIPFORMER_TWO_PASS -> listOfNotNull(z, finalizer)
+            null -> emptyList()
+            s -> listOf(finalizer ?: s)
+            else -> listOfNotNull(mode, finalizer.takeIf { streaming })
+        }.distinct()
         return ActualVoicePlan(mode, models, models.filter { it !in ready }, streaming, finalizer)
     }
 
@@ -141,9 +147,10 @@ object VoicePlan {
     /** 现在的手动组合对应哪个傻瓜选项；专业组合返回 null，三项都不选。 */
     fun choiceOf(manual: String?): VoiceSimpleChoice? = when (manual) {
         null -> VoiceSimpleChoice.RECOMMENDED
-        "paraformer:sensevoice", "paraformer:", "paraformer:xasr", "paraformer:sensevoice,xasr" ->
+        "paraformer:sensevoice", "paraformer:", "paraformer:xasr", "paraformer:sensevoice,xasr",
+        "zipformer:sensevoice", "zipformer:", "zipformer:xasr", "zipformer:sensevoice,xasr" ->
             VoiceSimpleChoice.STREAMING
-        ":xasr", ":sensevoice" -> VoiceSimpleChoice.WHOLE
+        ":xasr", ":sensevoice", ":sensevoice,xasr" -> VoiceSimpleChoice.WHOLE
         else -> null
     }
 
@@ -190,4 +197,30 @@ object VoicePlan {
     fun representable(manual: String?, languageId: String): Boolean =
         manual != null && manual in SpeechModelSelection.dictationChoices(languageId) &&
             manualOf(stagePreview(manual), stageFinal(manual)) == manual
+
+    /**
+     * 高级两阶段拼出的组合用不了时给人看的提示；能用返回 null。
+     * 以前拼出清单外的组合点下去静默没反应，人不知道为什么没选上；现在要么真接上
+     * （见 dictationChoices），要么明说为什么不行、原来的选择没动。
+     */
+    fun comboProblem(languageId: String, preview: String?, final: String?): String? {
+        val manual = manualOf(preview, final)
+        if (manual != null && manual in SpeechModelSelection.dictationChoices(languageId)) return null
+        return when {
+            preview == null && final == null ->
+                "实时出字和说完整句纠错不能都不选，这样没有模型认字。先选一边，另一边才能选「不用」。原来的选择没动。"
+            preview == SpeechModelCatalog.ZIPFORMER && languageId != "zh" ->
+                "Zipformer（旧版）只认中文，这种语言用不了。原来的选择没动。"
+            languageId == "ja" && final != null && final != SpeechModelCatalog.SENSEVOICE ->
+                "日语纠错只能用 SenseVoice，X-ASR 只认中英。原来的选择没动。"
+            languageId == "ja" &&
+                (preview == SpeechModelCatalog.ZIPFORMER_JA || preview == SpeechModelCatalog.ZIPFORMER_JA_INT8) &&
+                final != null ->
+                "日语 Zipformer 后面接不了 SenseVoice 纠错。要用 SenseVoice，请把实时出字选「不用」；" +
+                    "要说话中先出预览，就把纠错选「不用」。原来的选择没动。"
+            preview != null && languageId == "ja" ->
+                "这种语言的实时出字只能用日语 Zipformer。原来的选择没动。"
+            else -> "这个组合现在用不了，原来的选择没动。"
+        }
+    }
 }

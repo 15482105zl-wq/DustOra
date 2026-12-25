@@ -41,7 +41,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.model.BuiltinModelCatalog
@@ -166,8 +165,8 @@ internal fun SpeakerFilterProbePanelContent(
         val panelHeight = minOf(maxHeight, 640.dp)
         // 预留高度跟着系统字号走（大字号两行状态更高），但一次打开里定死不随状态变。
         val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val statusHeight = (64 * fontScale).dp
-        val summaryHeight = (88 * fontScale).dp
+        val statusHeight = (96 * fontScale).dp
+        val summaryHeight = (104 * fontScale).dp
         Column(Modifier.height(panelHeight).testTag("speaker-filter-probe-panel")) {
             Text(
                 "按住说话，看你的声音能不能通过、旁边的声音能不能拦下。" +
@@ -222,8 +221,7 @@ internal fun SpeakerFilterProbePanelContent(
                         state.segments.takeLast(10).forEach { segment ->
                             Text(
                                 speakerFilterSegmentLine(segment),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = when (segment.decision) {
                                     SpeakerFilterDecision.PASS -> MaterialTheme.colorScheme.primary
                                     SpeakerFilterDecision.BLOCK -> MaterialTheme.colorScheme.error
@@ -246,7 +244,6 @@ internal fun SpeakerFilterProbePanelContent(
                             speakerFilterSummaryLine(state),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium,
-                            fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             modifier = Modifier.testTag("speaker-filter-probe-summary"),
