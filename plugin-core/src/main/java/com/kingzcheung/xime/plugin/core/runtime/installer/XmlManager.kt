@@ -179,6 +179,9 @@ class XmlManager(private val context: Application) {
             if (cap.offlineTranslate) {
                 root["offlineTranslate"] = true
             }
+            if (cap.localLlm) {
+                root["localLlm"] = true
+            }
             if (cap.japanese) {
                 root["japanese"] = true
             }
@@ -241,6 +244,7 @@ class XmlManager(private val context: Application) {
                     contacts = (root["contacts"] as? Boolean) ?: false,
                     caption = (root["caption"] as? Boolean) ?: false,
                     offlineTranslate = (root["offlineTranslate"] as? Boolean) ?: false,
+                    localLlm = (root["localLlm"] as? Boolean) ?: false,
                     japanese = (root["japanese"] as? Boolean) ?: false,
                     transcribe = (root["transcribe"] as? Boolean) ?: false
                 )

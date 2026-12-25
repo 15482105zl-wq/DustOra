@@ -99,6 +99,8 @@ internal data class CapabilitiesConfig(
     /** 离线翻译（注入 host.translate）。 */
     @kotlinx.serialization.SerialName("offline_translate")
     val offlineTranslate: Boolean = false,
+    @kotlinx.serialization.SerialName("local_llm")
+    val localLlm: Boolean = false,
     /** 日语（方案和转换在宿主里，插件只管装没装）。 */
     val japanese: Boolean = false,
     /** 录音转文字（录音和转写页在宿主里，插件只管装没装）。 */
@@ -196,6 +198,7 @@ private fun CapabilitiesConfig.toModel(): com.kingzcheung.xime.plugin.core.model
         contacts = contacts,
         caption = caption,
         offlineTranslate = offlineTranslate,
+        localLlm = localLlm,
         japanese = japanese,
         transcribe = transcribe
     )

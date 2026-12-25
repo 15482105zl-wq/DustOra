@@ -79,6 +79,9 @@ object PluginManager {
     @Volatile
     var offlineTranslateHostApiFactory: ((pluginId: String) -> com.kingzcheung.xime.plugin.core.lua.OfflineTranslateHostApi)? = null
 
+    @Volatile
+    var localLlmHostApiFactory: ((pluginId: String) -> com.kingzcheung.xime.plugin.core.lua.LocalLlmHostApi)? = null
+
     private var frameworkContext: PluginFrameworkContext? = null
     private val _loadedPluginsFlow = MutableStateFlow<Map<String, LoadedPluginInfo>>(emptyMap())
     private val _pluginInstancesFlow = MutableStateFlow<Map<String, IPluginEntryClass>>(emptyMap())

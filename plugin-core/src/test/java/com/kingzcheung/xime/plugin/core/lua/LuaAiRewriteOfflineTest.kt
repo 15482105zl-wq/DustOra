@@ -43,6 +43,26 @@ class LuaAiRewriteOfflineTest {
         override fun cancel(id: Int) {}
     }
 
+    private class FakeLlm(var state: String = LocalLlmHostApi.STATE_READY) : LocalLlmHostApi {
+        val instructions = mutableListOf<String>()
+        var downloads = 0
+        override fun status() = LocalLlmStatus(state,
+            if (state == LocalLlmHostApi.STATE_DOWNLOADING) 40 else -1, 379)
+        override fun download(): String? { downloads++; state = LocalLlmHostApi.STATE_DOWNLOADING; return null }
+        override fun rewrite(instruction: String, text: String, timeoutMs: Long): Pair<String?, String?> {
+            instructions += instruction
+            val out = when {
+                instruction.contains("翻译成") -> "I will arrive at the office at eight tomorrow morning; please start the meeting first."
+                instruction.contains("缩短") -> "我明天八点到，你们先开会。"
+                instruction.contains("更正式") -> "我将于明日上午八点抵达公司，请各位先行开会。"
+                instruction.contains("更口语") -> "我明天早上八点到公司，你们先开着会吧。"
+                instruction.contains("错别字") -> "我明天早上八点到公司，你们先开会吧。"
+                else -> "我明天早上八点到公司，你们先开会吧。"
+            }
+            return out to null
+        }
+    }
+
     private class CountingHttp : HttpHostApi {
         var calls = 0
         override fun request(method: String, url: String, headers: Map<String, String>, body: ByteArray?, timeoutMillis: Int?): HttpResponse {
@@ -52,14 +72,14 @@ class LuaAiRewriteOfflineTest {
         override fun lastError(): String? = null
     }
 
-    private fun setup(key: String?, offline: FakeOffline?, config: Map<String, String> = emptyMap()): Triple<LuaToolPluginAdapter, CountingHttp, Store> {
+    private fun setup(key: String?, offline: FakeOffline?, config: Map<String, String> = emptyMap(), llm: FakeLlm? = null): Triple<LuaToolPluginAdapter, CountingHttp, Store> {
         val dir = File("../plugins/ai-rewrite")
         val store = Store()
         key?.let { store.set("apiKey", it) }
         config.forEach { (k, v) -> store.set(k, v) }
         val http = CountingHttp()
         val runtime = LuaScriptRuntime("com.kingzcheung.xime.plugin.ai_rewrite", dir, "main.lua", store,
-            httpHostApi = http, offlineTranslateHostApi = offline)
+            httpHostApi = http, offlineTranslateHostApi = offline, localLlmHostApi = llm)
         assertTrue("main.lua 应能加载", runtime.load())
         val adapter = LuaToolPluginAdapter(runtime, PluginContext(
             application = android.app.Application(),
@@ -178,6 +198,41 @@ class LuaAiRewriteOfflineTest {
         val state = clipboardTranslate(adapter, "你好，明天见")
         assertTrue(state.items.isEmpty())
         assertTrue(state.ui.orEmpty().any { it.type == UiNodeType.SECTION && it.label == "先填接口" })
+        assertEquals(0, http.calls)
+    }
+
+    @Test
+    fun `没填 API：六个动作都走本地语言模型，不发请求`() {
+        val llm = FakeLlm()
+        val (adapter, http, _) = setup(key = null, offline = FakeOffline(OfflineTranslateHostApi.STATE_MISSING), llm = llm)
+        val source = "我明天早上八点到公司，你们先开会吧"
+        for (mode in listOf("polish", "fix", "formal", "casual", "shorten", "translate")) {
+            adapter.getPanelState(source)
+            val before = adapter.getPanelState("").ui.orEmpty()
+                .filter { it.type == UiNodeType.BUTTON }.map { it.key }
+            assertTrue("$mode button missing: $before", "mode:$mode" in before)
+            adapter.onPanelAction("mode:$mode")
+            val state = adapter.getPanelState("")
+            assertTrue("$mode no local result: ${texts(state)}", state.items.isNotEmpty())
+        }
+        assertEquals(6, llm.instructions.size)
+        assertEquals(0, http.calls)
+    }
+
+    @Test
+    fun `本地语言模型没下载：面板给下载按钮，点了开始下载`() {
+        val llm = FakeLlm(LocalLlmHostApi.STATE_MISSING)
+        val (adapter, http, _) = setup(key = null, offline = FakeOffline(), llm = llm)
+        adapter.getPanelState("我明天早上八点到公司，你们先开会吧")
+        var state = adapter.getPanelState("")
+        assertTrue(state.ui.orEmpty().any { it.type == UiNodeType.BUTTON && it.key == "llm:download" })
+        assertTrue(texts(state).any { it.contains("379 MB") && it.contains("不用填 API") })
+        adapter.onPanelAction("mode:polish")
+        state = adapter.getPanelState("")
+        assertTrue(state.items.isEmpty())
+        assertTrue(texts(state).any { it.contains("下载本地模型") })
+        adapter.onPanelAction("llm:download")
+        assertEquals(1, llm.downloads)
         assertEquals(0, http.calls)
     }
 }

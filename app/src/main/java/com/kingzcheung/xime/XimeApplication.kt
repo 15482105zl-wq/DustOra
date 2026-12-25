@@ -175,6 +175,9 @@ class XimeApplication : Application(), ImageLoaderFactory {
         PluginManager.offlineTranslateHostApiFactory = { _ ->
             com.kingzcheung.xime.translate.OfflineTranslateHostApiImpl(this)
         }
+        PluginManager.localLlmHostApiFactory = { _ ->
+            com.kingzcheung.xime.plugin.LocalLlmHostApiImpl(this)
+        }
         com.kingzcheung.xime.clipboard.sync.WindowsDevices.initialize(this)
         PluginManager.initialize(this) {
             // Windows 剪贴板同步不再内置预装（2.0.27）：已装用户保留、不强删，

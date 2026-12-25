@@ -177,6 +177,9 @@ class PluginLifecycleManager(
                 } else null,
                 offlineTranslateHostApi = if (plugin.capabilities?.offlineTranslate == true) {
                     PluginManager.offlineTranslateHostApiFactory?.invoke(plugin.id)
+                } else null,
+                localLlmHostApi = if (plugin.capabilities?.localLlm == true) {
+                    PluginManager.localLlmHostApiFactory?.invoke(plugin.id)
                 } else null
             )
             // 按能力声明启用下行事件通道：未声明 events 的插件零开销、零行为变化。

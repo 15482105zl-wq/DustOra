@@ -433,6 +433,35 @@ local function canOffline()
   return host.translate ~= nil and host.translate.runWait ~= nil
 end
 
+-- 本地语言模型（智能整理同一个 Qwen3-0.6B）：六个动作都先用它，不填 API 也能用。
+local function canLlm()
+  return host.llm ~= nil and host.llm.runWait ~= nil
+end
+
+local function llmStatus()
+  if not canLlm() then return "unsupported", -1, 0 end
+  local ok, state, progress, size = pcall(host.llm.status)
+  if not ok then return "unsupported", -1, 0 end
+  return state, progress, size
+end
+
+-- 返回 结果 或 nil, 原因。模型没下好时原因里带下载说明，面板另给下载按钮。
+local function rewriteLocally(mode, instruction, text)
+  if not canLlm() then return nil, nil end
+  local state, progress, size = llmStatus()
+  if state == "missing" then
+    return nil, "本地模型还没下载（约 " .. tostring(size) .. " MB，和智能整理共用）。点下面「下载本地模型」，下完六个动作都能离线用，不用填 API。"
+  end
+  if state == "downloading" then
+    return nil, "本地模型下载中 " .. tostring(progress) .. "%，下完就能用。"
+  end
+  if state ~= "ready" then return nil, nil end
+  local ok, out, err = pcall(host.llm.runWait, SYSTEM_PROMPT .. "\n" .. instruction, text, 90000)
+  if not ok then return nil, "本地模型出错：" .. tostring(out) end
+  if out == nil or trim(out) == "" then return nil, tostring(err or "本地模型没有结果") end
+  return trim(out), nil
+end
+
 -- 原文语言和翻译栏同一个判法（ai.detectLang）；韩文、没有字母也没有汉字的（数字、表情）不走本地。
 local function offlinePair(mode, text)
   if not mode.translate or not canOffline() then return nil end
@@ -489,9 +518,9 @@ local function buildUi()
   local ui = {}
   if generating then return ui end
   -- 没填密钥、但能本地翻译：照常显示原文，只放「翻译」（12-01「本地翻译不行吗」）
-  local localOnly = providerKey() == "" and canOffline()
+  local localOnly = providerKey() == "" and not canLlm() and canOffline()
   -- 没填密钥：一打开就说，先去设置（用户 11-03「装了插件啥都没有，不知道干啥的」）
-  if providerKey() == "" and not localOnly then
+  if providerKey() == "" and not localOnly and not canLlm() then
     ui[#ui + 1] = { type = "section", label = "先填接口" }
     ui[#ui + 1] = { type = "text", value = "AI 改写用你自己的 AI 接口改写或翻译输入框里的字。点「设置」填 API 密钥、接口地址和模型。", style = "caption" }
     ui[#ui + 1] = { type = "button", key = "host:settings", label = "设置" }
@@ -522,6 +551,17 @@ local function buildUi()
   end
   if localOnly then
     ui[#ui + 1] = { type = "text", value = "没填 API：只能用本地翻译（中英、中日、英日互译，不联网）。润色、改错字这些要点「设置」填 API。", style = "caption" }
+  end
+  if canLlm() then
+    local state, progress, size = llmStatus()
+    if state == "missing" then
+      ui[#ui + 1] = { type = "text", value = "本地模型还没下载（约 " .. tostring(size) .. " MB，和智能整理共用），下完六个动作都能离线用，不用填 API。", style = "caption" }
+      ui[#ui + 1] = { type = "button", key = "llm:download", label = "下载本地模型" }
+    elseif state == "downloading" then
+      ui[#ui + 1] = { type = "text", value = "本地模型下载中 " .. tostring(progress) .. "%，下完就能离线用。", style = "caption" }
+    elseif state == "ready" and providerKey() == "" then
+      ui[#ui + 1] = { type = "text", value = "用手机上的本地模型改写，不联网，不用填 API。", style = "caption" }
+    end
   end
   ui[#ui + 1] = { type = "divider" }
   local modes = availableModes()
@@ -586,7 +626,30 @@ local function rewrite(mode)
     return
   end
   generating = true
-  -- 翻译：先本地，本地翻出来就用；本地不行、又没填 API，就说本地为什么不行
+  -- 六个动作都先用本地语言模型；翻译先走专用离线翻译模型，不行再用语言模型
+  local llmText, llmReason = nil, nil
+  if not mode.translate then
+    llmText, llmReason = rewriteLocally(mode, modePrompt(mode, source), source)
+    if llmText ~= nil then
+      generating = false
+      local cleaned = cleanOutput(llmText, source)
+      local reason = validate(mode, source, cleaned)
+      if reason ~= nil then
+        rejected = reason
+        rejectedRaw = trim(llmText)
+      elseif cleaned == trim(source) then
+        notice = mode.id == "fix" and "没发现要改的地方。" or "本地模型给的结果和原文一样。"
+      else
+        result = cleaned
+      end
+      return
+    end
+    if providerKey() == "" and llmReason ~= nil then
+      generating = false
+      notice = llmReason
+      return
+    end
+  end
   local localText, localReason = translateLocally(mode, source)
   if localText ~= nil then
     generating = false
@@ -597,7 +660,23 @@ local function rewrite(mode)
     end
     return
   end
-  if providerKey() == "" and localReason ~= nil then
+  if mode.translate then
+    local t, r = rewriteLocally(mode, modePrompt(mode, source), source)
+    if t ~= nil then
+      generating = false
+      local cleaned = cleanOutput(t, source)
+      local reason = validate(mode, source, cleaned)
+      if reason ~= nil then rejected = reason; rejectedRaw = trim(t)
+      elseif cleaned == trim(source) then notice = "译文和原文一样。"
+      else result = cleaned end
+      return
+    end
+    if providerKey() == "" then
+      generating = false
+      notice = r or localReason or "本地模型用不了，点「设置」填 API。"
+      return
+    end
+  elseif providerKey() == "" and localReason ~= nil then
     generating = false
     notice = localReason
     return
@@ -627,6 +706,12 @@ local function rewrite(mode)
 end
 
 function plugin.onPanelAction(actionId)
+  if actionId == "llm:download" and canLlm() then
+    local ok, err = pcall(host.llm.download)
+    notice = (ok and err == nil) and "本地模型开始下载，下完就能离线用。" or ("下载没开始：" .. tostring(err or "未知原因"))
+    awaitingRefresh = true
+    return
+  end
   local key = (actionId or ""):match("^mode:(.+)$")
   local mode = nil
   if key ~= nil then
@@ -649,7 +734,14 @@ end
 
 -- 设置页「测试接口」按钮：nil = 成功，字符串 = 失败原因
 function plugin.testConnection()
-  if providerKey() == "" then return "还没填 API 密钥" end
+  if canLlm() then
+    local state = llmStatus()
+    if state == "ready" then return nil end
+    if providerKey() == "" then
+      if state == "downloading" then return "本地模型下载中，下完就能用" end
+      return "本地模型还没下载，在改写面板点「下载本地模型」，或填 API"
+    end
+  elseif providerKey() == "" then return "还没填 API 密钥" end
   local mode = MODE_BY_ID["fix"]
   local sample = "我明天早上八点到公司，你门先开会把。"
   local content, err = callApi(mode.prompt, sample)

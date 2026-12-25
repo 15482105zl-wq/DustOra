@@ -177,6 +177,30 @@ class InferenceClient(context: Context) {
     /** 整理结果与是否超时放弃分开报：诊断日志要区分超时和服务自己回空。 */
     internal data class TidyOutcome(val text: String?, val timeout: Boolean)
 
+
+    /** AI 改写走同一本地模型；阻塞调用方线程（插件 Lua 线程），超时取消。 */
+    fun rewriteTextBlocking(modelPath: String, instruction: String, text: String, timeoutMs: Long): String? {
+        val boundOk = kotlinx.coroutines.runBlocking { ensureBound() }
+        if (!boundOk) return null
+        val requestId = tidyRequestSeq.incrementAndGet()
+        val previous = activeTidyRequestId.getAndSet(requestId)
+        val svc = try { requireService() } catch (e: Exception) { return null }
+        if (previous != 0L) runCatching { svc.tidyCancel(previous) }
+        val result = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val done = CountDownLatch(1)
+        Thread({
+            try { result.set(svc.rewriteText(modelPath, instruction, text, requestId)) }
+            catch (e: DeadObjectException) { invalidateBinding() }
+            catch (e: Exception) { FileLogger.w(TAG, "rewriteText failed", e) }
+            finally { done.countDown() }
+        }, "rewrite-binder-$requestId").apply { isDaemon = true }.start()
+        if (!done.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+            runCatching { svc.tidyCancel(requestId) }
+            return null
+        }
+        return result.get()
+    }
+
     suspend fun tidyText(modelPath: String, text: String, timeoutMs: Int): String? =
         tidyTextOutcome(modelPath, text, timeoutMs).text
 

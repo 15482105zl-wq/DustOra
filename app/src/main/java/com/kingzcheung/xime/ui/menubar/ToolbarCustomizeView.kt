@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -157,12 +158,24 @@ fun ToolbarCustomizeView(
         save(QuickActionLayout.toggleToolbar(layout, id))
     }
 
-    // 图标多时顶部占三行，默认高度下网格会被挤掉：自动把面板拉高（boss/Cloud 2026-12-23）。
     val panelExpansion = com.kingzcheung.xime.ui.keyboard.LocalClipboardPanelExpansion.current
-    LaunchedEffect(layout.toolbar.size > 10, panelExpansion) {
-        if (layout.toolbar.size > 10) panelExpansion?.setExpanded(true)
+    BoxWithConstraints(modifier.fillMaxWidth().keyboardPanelBackground(backgroundColor)
+        .padding(bottom = bottomPaddingDp.dp)) {
+    // 六个图标时顶部可能折成两行，九键默认高下 84dp 网格会被挤没（boss 2026-12-26
+    // 真机：删掉任意一个才显示）。紧凑与否按面板实际高度算，不按图标数；实在
+    // 放不下两行网格就自动拉高，用户手动收回后不反复弹。
+    val density = LocalDensity.current
+    val compact = layout.toolbar.size > 10 || maxHeight < 430.dp
+    val topCols = ((maxWidth.value - 80f) / 52f).toInt().coerceAtLeast(1)
+    val topRows = (layout.toolbar.size + topCols - 1) / topCols
+    val neededDp = topRows * 52f + 12f + 38f +
+        2f * (64f + (density.fontScale - 1f).coerceAtLeast(0f) * 24f) + 40f +
+        if (hiddenCount > 0) 34f else 0f
+    val needsExpansion = maxHeight.value < neededDp
+    LaunchedEffect(needsExpansion, panelExpansion) {
+        if (needsExpansion) panelExpansion?.setExpanded(true)
     }
-    Column(modifier.fillMaxWidth().keyboardPanelBackground(backgroundColor).padding(bottom = bottomPaddingDp.dp)) {
+    Column(Modifier.fillMaxSize()) {
         // 顶部：蓝色「✓」完成 + 现在的工具栏（带「−」，点一下拿下来；长按拖动排序）。
         Row(Modifier.fillMaxWidth().clipboardPanelExpandGesture().heightIn(min = 64.dp)
             .padding(horizontal = 12.dp, vertical = 6.dp).testTag("quick-actions-header"),
@@ -187,7 +200,7 @@ fun ToolbarCustomizeView(
             )
         }
         // 中间：靠左 / 靠右吸附。
-        Row(Modifier.fillMaxWidth().padding(vertical = if (layout.toolbar.size > 10) 2.dp else 6.dp), horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 2.dp else 6.dp), horizontalArrangement = Arrangement.Center) {
             Row(Modifier.clip(RoundedCornerShape(50)).background(cardBg).padding(3.dp)
                 .testTag("toolbar-align-segment")) {
                 AlignOption("靠左吸附", selected = !alignRight, accentColor, keyTextColor) {
@@ -201,29 +214,28 @@ fun ToolbarCustomizeView(
         // 下面：4 列 × 2 行翻页网格，蓝的已在工具栏、灰的没在，点一下切换。
         val pages = gridItems.chunked(8)
         val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
-        Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = if (layout.toolbar.size > 10) 2.dp else 6.dp)
+        Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 6.dp)
             .clip(RoundedCornerShape(20.dp)).background(cardBg)
             .clipboardPanelCollapseGesture(true) { true }
             .testTag("quick-actions-grid")) {
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
                 val items = pages.getOrElse(page) { emptyList() }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (layout.toolbar.size > 10) 2.dp else 10.dp),
-                    verticalArrangement = Arrangement.SpaceEvenly) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = if (compact) 2.dp else 10.dp)) {
                     items.chunked(4).forEach { rowItems ->
-                        Row(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().weight(1f)) {
                             rowItems.forEach { item ->
                                 val onToolbar = if (item is ToolbarButtonItem.Blank)
                                     layout.toolbar.any { ToolbarBlanks.isBlank(it) } else item.id in layout.toolbar
                                 GridCell(item, onToolbar, accentColor, circleBg, keyTextColor, isActive(item.id),
-                                    Modifier.weight(1f), compact = layout.toolbar.size > 10) { toggle(item.id) }
+                                    Modifier.weight(1f).fillMaxSize(), compact = compact) { toggle(item.id) }
                             }
-                            repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                            repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f).fillMaxSize()) }
                         }
                     }
-                    if (items.size <= 4) Spacer(Modifier.height(if (layout.toolbar.size > 10) 60.dp else 84.dp))
+                    if (items.size <= 4) Spacer(Modifier.weight(1f))
                 }
             }
-            if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(bottom = if (layout.toolbar.size > 10) 4.dp else 8.dp)
+            if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 8.dp)
                 .testTag("quick-actions-dots"),
                 horizontalArrangement = Arrangement.Center) {
                 pages.indices.forEach { index ->
@@ -242,6 +254,7 @@ fun ToolbarCustomizeView(
                     .padding(horizontal = 12.dp, vertical = 2.dp)
                     .testTag("quick-actions-hidden-note"))
         }
+    }
     }
 }
 
@@ -342,7 +355,10 @@ private fun CustomizeTopRow(
         // 52dp pitch normally; shrink pitch only if icons would exceed 3 rows.
         val basePitch = with(density) { 52.dp.toPx() }
         val colsAtBase = (widthPx / basePitch).toInt().coerceAtLeast(1)
-        val cols = if (ids.size <= colsAtBase * 3) colsAtBase
+        // 多挤一列只要格距不小于 44dp 圆圈：6 个图标在一行放下，不折第二行挤没网格。
+        val squeezed = colsAtBase + 1
+        val colsFit = if (widthPx / squeezed >= with(density) { 44.dp.toPx() }) squeezed else colsAtBase
+        val cols = if (ids.size <= colsFit * 3) colsFit
             else ((ids.size + 2) / 3).coerceAtLeast(1)
         val pitchPx = if (cols == colsAtBase) basePitch else widthPx / cols
         val cellDp = with(density) { pitchPx.toDp() }
@@ -517,18 +533,18 @@ private fun GridCell(
     onClick: () -> Unit,
 ) {
     val tint = if (onToolbar) accentColor else keyTextColor.copy(alpha = .55f)
-    Column(modifier.height(if (compact) 60.dp else 84.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+    Column(modifier.heightIn(min = if (compact) 56.dp else 72.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
         .testTag("quick-action:${item.id}")
         .semantics { contentDescription = "${item.label}${if (onToolbar) "，已在工具栏" else ""}" },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(if (compact) 40.dp else 52.dp).clip(CircleShape)
+        Box(Modifier.size(if (compact) 36.dp else 52.dp).clip(CircleShape)
             .background(if (onToolbar) lerp(accentColor, Color.Transparent, .82f) else circleBg),
             contentAlignment = Alignment.Center) {
             ToolbarButtonIcon(item, tint = tint, modifier = Modifier.size(26.dp), active = active)
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(if (compact) 3.dp else 5.dp))
         Text(item.stateLabel(active), color = if (onToolbar) keyTextColor else keyTextColor.copy(alpha = .65f),
-            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }

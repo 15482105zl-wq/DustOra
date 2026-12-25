@@ -95,6 +95,9 @@ class InferenceService : Service() {
         override fun tidyText(modelPath: String, text: String, requestId: Long): String? =
             TidyLlmEngine.tidy(modelPath, text, requestId)
 
+        override fun rewriteText(modelPath: String, instruction: String, text: String, requestId: Long): String? =
+            TidyLlmEngine.rewrite(modelPath, instruction, text, requestId)
+
         override fun tidyCancel(requestId: Long) = TidyLlmEngine.cancel(requestId)
 
         override fun processAudioBytes(input: ByteArray, sampleRate: Int): ByteArray {

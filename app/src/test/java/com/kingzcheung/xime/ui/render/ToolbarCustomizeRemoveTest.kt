@@ -431,4 +431,43 @@ class ToolbarCustomizeRemoveTest {
         rule.onNodeWithTag("quick-actions-hidden-note", useUnmergedTree = true)
             .assertDoesNotExist()
     }
+
+    @Test fun sixIconsGridVisibleAtNineKeyHeightFontScale15() {
+        // boss 2026-12-26 真机：上方 6 图标时下方网格不显示，删任意一个才显示。
+        val six = listOf("settings", "emoji", "clipboard", "symbol", "edit", "voice")
+        var layout by mutableStateOf(QuickActionLayout(six, listOf("settings")))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                Box(Modifier.fillMaxSize()) {
+                    ToolbarCustomizeView(
+                        toolbarButtons = layout.toolbar, menuButtons = layout.menu,
+                        keyTextColor = Color.White, backgroundColor = Color.Black,
+                        accentColor = Color.Cyan, keyBgColor = Color.DarkGray,
+                        onUpdateQuickActions = { layout = it }, onDismiss = {},
+                        modifier = Modifier.width(360.dp).height(320.dp))
+                }
+            }
+        }
+        rule.waitForIdle()
+        val tops = six.map { id ->
+            rule.onNodeWithTag("quick-action-top:$id", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot.top
+        }
+        assertTrue("six icons should fit one row: $tops", tops.max() - tops.min() < 1f)
+        val grid = rule.onNodeWithTag("quick-actions-grid", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val dots = rule.onNodeWithTag("quick-actions-dots", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("grid clipped: $grid", grid.height > 100f && grid.bottom <= 320f)
+        assertTrue("dots clipped: $dots", dots.height > 0f && dots.bottom <= 320f)
+        listOf("float", "one_handed", "floating", "emoji").forEach { id ->
+            val cell = rule.onNodeWithTag("quick-action:$id", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue("$id cell clipped: $cell grid=$grid",
+                cell.top >= grid.top && cell.bottom <= dots.top + 1f && cell.height > 40f)
+        }
+        rule.onNodeWithTag("quick-action:float", useUnmergedTree = true)
+            .performTouchInput { click() }
+        rule.runOnIdle { assertEquals(six + "float", layout.toolbar) }
+    }
 }

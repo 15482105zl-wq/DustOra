@@ -49,6 +49,31 @@ internal object TidyLlmEngine {
 
     fun tidy(modelPath: String, text: String, requestId: Long): String? {
         if (!TidyLlm.shouldUseModel(text)) return null
+        val raw = generate(modelPath, TidyLlm.SYSTEM_PROMPT, listOf(
+            Pair("user", TidyLlm.EXAMPLE_INPUT),
+            Pair("assistant", TidyLlm.EXAMPLE_OUTPUT),
+            Pair("user", text.trim())), text, requestId) ?: return null
+        return TidyLlm.validate(text, raw)
+    }
+
+    /** AI 改写六动作共用同一模型；输出只剥思考块，质量校验在插件 Lua 里。 */
+    fun rewrite(modelPath: String, instruction: String, text: String, requestId: Long): String? {
+        if (text.isBlank() || text.length > 2000) return null
+        val system = "你是文字改写助手。只输出改写后的文字，不要解释，不要思考，不要加引号。" +
+            "数字、专有名词和原意必须保留。"
+        val raw = generate(modelPath, system, listOf(
+            Pair("user", instruction.trim() + "\n\n" + text.trim())), text, requestId) ?: return null
+        var out = raw.trim()
+        if (out.startsWith("<think>")) {
+            val end = out.indexOf("</think>")
+            if (end < 0) return null
+            out = out.substring(end + 8).trim()
+        }
+        return out.takeIf { it.isNotEmpty() && "<think>" !in it && "<|" !in it }
+    }
+
+    private fun generate(modelPath: String, system: String, messages: List<Pair<String, String>>,
+                         text: String, requestId: Long): String? {
         val file = File(modelPath)
         if (!file.isFile || file.length() != MODEL_SIZE_BYTES) return null
         inFlight.incrementAndGet()
@@ -61,16 +86,11 @@ internal object TidyLlmEngine {
                 try {
                     val m = ensureLoaded(modelPath) ?: return null
                     lastProgressMs = System.currentTimeMillis()
-                    val messages = listOf(
-                        Pair("user", TidyLlm.EXAMPLE_INPUT),
-                        Pair("assistant", TidyLlm.EXAMPLE_OUTPUT),
-                        Pair("user", text.trim()),
-                    )
                     val params = InferenceParameters.empty()
-                        .withMessages(TidyLlm.SYSTEM_PROMPT, messages)
+                        .withMessages(system, messages)
                         .withChatTemplateKwargs(mapOf("enable_thinking" to "false"))
                         .withTemperature(0f)
-                        .withNPredict((text.length * 2 + 32).coerceIn(48, 512))
+                        .withNPredict((text.length * 3 + 64).coerceIn(64, 1024))
                         .withStopStrings("<|im_end|>", "<|endoftext|>")
                     // 流式逐 token 取：每个 token 都是心跳，取消后据此判断是真卡死还是只是慢。
                     val stream = m.generateChat(params)
@@ -86,7 +106,7 @@ internal object TidyLlmEngine {
                         currentIterator = null
                         runCatching { stream.close() }
                     }
-                    return TidyLlm.validate(text, raw.toString())
+                    return raw.toString()
                 } catch (e: Throwable) {
                     Log.w(TAG, "tidy failed, fallback to rules", e)
                     return null
@@ -108,7 +128,7 @@ internal object TidyLlmEngine {
         model = null; loadedPath = null
         val params = ModelParameters()
             .setModel(modelPath)
-            .setCtxSize(1024)
+            .setCtxSize(2048)
             .setThreads(4)
             .setGpuLayers(0)
             .enableJinja()

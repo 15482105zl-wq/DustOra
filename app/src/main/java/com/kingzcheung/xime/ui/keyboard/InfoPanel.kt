@@ -96,7 +96,7 @@ fun InfoPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -120,6 +120,7 @@ fun InfoPanel(
                 text = title,
                 color = textColor,
                 fontSize = 16.sp,
+                lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -141,7 +142,7 @@ fun InfoPanel(
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 4.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
         ) {
             if (nodes.isEmpty()) {
                 Text(
