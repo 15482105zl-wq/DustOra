@@ -93,7 +93,7 @@ class SettingsStylePreviewTest {
         val vm = spy(KeyboardViewModel(app))
         var bounds = android.graphics.Rect()
         var expanded by mutableStateOf(false)
-        var ids by mutableStateOf(listOf("settings", "translate", "emoji", "symbol", "clipboard"))
+        var ids by mutableStateOf(listOf("settings", "phrases", "emoji", "symbol", "clipboard"))
         var launches = 0
         val callbacks = KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
             onSettings = { launches++ }, onUpdateToolbarButtons = { ids = it }, onUpdateQuickActions = {})
@@ -128,10 +128,10 @@ class SettingsStylePreviewTest {
             up()
         }
         rule.runOnIdle {
-            // 初始 ["settings", "translate", "emoji", "symbol", "clipboard"]，把 settings 拖到
-            // symbol 的位置：先删 settings，再按 symbol 原下标 3 插回 → ["translate", "emoji",
+            // 初始 ["settings", "emoji", "emoji", "symbol", "clipboard"]，把 settings 拖到
+            // symbol 的位置：先删 settings，再按 symbol 原下标 3 插回 → ["emoji", "emoji",
             // "symbol", "settings", "clipboard"]（reorderAt 的删后插逻辑）。
-            assertEquals(listOf("translate", "emoji", "symbol", "settings", "clipboard"), ids)
+            assertEquals(listOf("phrases", "emoji", "symbol", "settings", "clipboard"), ids)
             assertEquals(0, launches)
             assertFalse(expanded)
         }
