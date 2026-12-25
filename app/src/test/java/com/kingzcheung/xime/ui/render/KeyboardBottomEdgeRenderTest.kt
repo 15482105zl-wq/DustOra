@@ -115,7 +115,7 @@ class KeyboardBottomEdgeRenderTest {
             fun bounds(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
             val grid = bounds(pages)
             val bar = bounds("expression-controls")
-            val buttons = listOf("delete", "emoji", "kaomoji", "enter").map { bounds("expression-$it") }
+            val buttons = listOf("delete", "clipboard", "kaomoji", "enter").map { bounds("expression-$it") }
             assertTrue(buttons.all { it.left >= grid.right && it.left >= bar.right && it.width > 0 })
             assertTrue(buttons.zipWithNext().all { (a, b) -> a.bottom <= b.top && a.left == b.left })
             // 表情从上面工具栏打开：分类栏在上面，和右列第一个键齐顶；内容在下面，和回车齐底（他 12-13）。
@@ -374,8 +374,8 @@ class KeyboardBottomEdgeRenderTest {
             val state = KeyboardUiState(currentSchemaId = schema.value, isDarkTheme = true, themeId = "lavender_purple",
                 keyboardHeightDp = height.intValue, keyboardBottomPaddingDp = padding.intValue, bottomRowDp = row,
                 bottomButtons = if (enabled.value) buttons.value else emptyList(), isSttEnabled = true,
-                toolbarButtons = if ("symbol" in buttons.value) listOf("emoji")
-                    else listOf("schema", "emoji", "symbol", "clipboard", "voice"))
+                toolbarButtons = if ("symbol" in buttons.value) listOf("clipboard")
+                    else listOf("schema", "clipboard", "symbol", "clipboard", "voice"))
             XimeTheme(darkTheme = state.isDarkTheme, themeId = state.themeId) {
                 KeyboardView(vm, state, callbacks, candidateState = candidates, inputSessionManagedByHost = true,
                     modifier = Modifier.size(360.dp, (height.intValue + maxOf(row, padding.intValue)).dp).testTag("shared-host"))
@@ -429,10 +429,10 @@ class KeyboardBottomEdgeRenderTest {
             checkShared(id)
         }
         rule.runOnIdle {
-            buttons.value = listOf("emoji", "blank1", "phrases")
+            buttons.value = listOf("clipboard", "blank1", "phrases")
             padding.intValue = 0
         }
-        checkShared("emoji-phrases", "emoji", "phrases")
+        checkShared("clipboard-phrases", "clipboard", "phrases")
         rule.runOnIdle {
             val words = listOf("你好", "你号", "你好呀", "你还", "拟好", "你好啊", "你好吗", "你还有", "你好吧")
             candidates.value = CandidateState(inputText = "nihao", candidates = words, isComposing = true,
@@ -440,21 +440,21 @@ class KeyboardBottomEdgeRenderTest {
             vm.setCandidatePageExpanded(true)
         }
         assertTrue(bounds("expanded-enter-key").bottom <= bounds("keyboard-bottom-row").top + 1)
-        checkShared("expanded", "emoji", "phrases")
+        checkShared("expanded", "clipboard", "phrases")
         rule.runOnIdle {
             vm.setCandidatePageExpanded(false)
             candidates.value = CandidateState()
-            buttons.value = listOf("symbol", "emoji", "phrases", "settings")
+            buttons.value = listOf("symbol", "clipboard", "phrases", "settings")
             vm.dispatch(KeyboardDispatchAction.ShowNumber)
         }
         checkShared("number")
         rule.runOnIdle { vm.dispatch(KeyboardDispatchAction.ShowCommonSymbol) }
         checkShared("common-symbol")
         rule.runOnIdle {
-            buttons.value = listOf("emoji", "blank1", "phrases", "blank2")
+            buttons.value = listOf("clipboard", "blank1", "phrases", "blank2")
             vm.showOverlay(OverlayRoute.Symbol)
         }
-        checkShared("symbol-compact", "emoji", "phrases")
+        checkShared("symbol-compact", "clipboard", "phrases")
         for (pair in listOf("（）", "《》", "【】")) {
             rule.onNodeWithTag("symbol-grid:common").performScrollToNode(hasText(pair))
             val layouts = mutableListOf<TextLayoutResult>()
@@ -463,14 +463,14 @@ class KeyboardBottomEdgeRenderTest {
             assertTrue("成对键须完整显示 $pair", !layouts.single().hasVisualOverflow)
         }
         rule.runOnIdle { height.intValue = 272 }
-        checkShared("symbol", "emoji", "phrases")
+        checkShared("symbol", "clipboard", "phrases")
         val footer = bounds("keyboard-bottom-row")
         val enter = bounds("symbol-enter")
         assertTrue(enter.bottom <= footer.top + 1f)
         for (key in listOf("symbol-delete", "symbol-lock", "symbol-space")) {
             assertEquals(enter.right, bounds(key).right, 2f)
         }
-        val positions = listOf("toolbar-visual:emoji", "toolbar-visual:phrases").map { bounds(it).center }
+        val positions = listOf("toolbar-visual:clipboard", "toolbar-visual:phrases").map { bounds(it).center }
         assertEquals(footer.width / 8f, positions[0].x - footer.left, 1f)
         assertEquals(footer.width * 5f / 8f, positions[1].x - footer.left, 1f)
         val rowWindow = node("keyboard-bottom-row").fetchSemanticsNode().boundsInWindow
@@ -493,7 +493,7 @@ class KeyboardBottomEdgeRenderTest {
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.BOTTOM_LIFT_CURSOR_KEY, false).apply()
         }
         node("bottom-lift-cursor").assertDoesNotExist()
-        assertEquals(positions, listOf("toolbar-visual:emoji", "toolbar-visual:phrases").map { bounds(it).center })
+        assertEquals(positions, listOf("toolbar-visual:clipboard", "toolbar-visual:phrases").map { bounds(it).center })
         save("shared-buttons-only", "shared-host")
     }
 
@@ -507,14 +507,14 @@ class KeyboardBottomEdgeRenderTest {
             com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.BOTTOM_LIFT_CURSOR_KEY, true).apply()
         val vm = spy(KeyboardViewModel(app))
         val width = mutableIntStateOf(800)
-        val buttons = mutableStateOf(listOf("symbol", "emoji", "phrases", "settings"))
+        val buttons = mutableStateOf(listOf("symbol", "clipboard", "phrases", "settings"))
         var saves = 0
         val callbacks = KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
             onCursorMove = {}, onUpdateQuickActions = { saves++; buttons.value = it.bottom })
         doReturn(mock<T9InputController>()).whenever(vm).bindT9Controller(callbacks)
         rule.setContent {
             val state = KeyboardUiState(keyboardHeightDp = 360, keyboardBottomPaddingDp = 60, bottomRowDp = 60,
-                bottomButtons = buttons.value, toolbarButtons = listOf("emoji"), isDarkTheme = false)
+                bottomButtons = buttons.value, toolbarButtons = listOf("clipboard"), isDarkTheme = false)
             XimeTheme(darkTheme = false, themeId = state.themeId) {
                 KeyboardView(vm, state, callbacks, inputSessionManagedByHost = true,
                     modifier = Modifier.size(width.intValue.dp, 420.dp).testTag("shared-tablet"))
@@ -534,12 +534,12 @@ class KeyboardBottomEdgeRenderTest {
         row.performTouchInput { moveTo(to - origin); up() }
         rule.runOnIdle {
             assertEquals(1, saves)
-            assertEquals(listOf("emoji", "phrases", "settings", "symbol"), buttons.value)
+            assertEquals(listOf("clipboard", "phrases", "settings", "symbol"), buttons.value)
         }
         assertEquals(slider, rect("bottom-lift-cursor"))
         rule.runOnIdle {
             width.intValue = 240
-            buttons.value = listOf("blank1", "emoji", "phrases", "settings", "blank2")
+            buttons.value = listOf("blank1", "clipboard", "phrases", "settings", "blank2")
         }
         assertEquals(120f, rect("toolbar-visual:phrases").center.x, 1f)
         val window = node("keyboard-bottom-row").fetchSemanticsNode().boundsInWindow
@@ -551,7 +551,7 @@ class KeyboardBottomEdgeRenderTest {
             assertEquals(image.getPixel(midX, midY - 8), image.getPixel(midX, midY))
         }
         save("shared-middle", "shared-tablet")
-        rule.runOnIdle { buttons.value = listOf("symbol", "emoji", "blank1", "blank2", "phrases", "blank3", "blank4", "settings") }
+        rule.runOnIdle { buttons.value = listOf("symbol", "clipboard", "blank1", "blank2", "phrases", "blank3", "blank4", "settings") }
         val narrow = rect("bottom-lift-cursor")
         assertEquals(120f, narrow.center.x, 1f)
         val initialX = rect("toolbar-visual:phrases").center.x
