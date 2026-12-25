@@ -102,7 +102,7 @@ class SettingsConsolidationTest {
         val rows = Regex("SimpleRow\\(" + '"' + "([^" + '"' + "]+)" + '"').findAll(main).map { it.groupValues[1] }.toList()
         assertEquals(
             listOf("快速设置", "语音", "键盘", "皮肤", "剪贴板", "备份与同步", "扩展管理",
-                "性能与省电", "版本更新", "官方网站"),
+                "性能与省电", "版本更新", "打字统计", "官方网站"),
             rows)
         // 语音转文本页、性能与省电页的重复推荐入口已删，只留首页快速设置。
         for (file in listOf("SpeechToTextSettingsScreen.kt", "PerformanceSettingsScreen.kt")) {
@@ -136,7 +136,7 @@ class SettingsConsolidationTest {
 
     @Test fun quickSettingsEntryUnchanged() {
         val entry = SettingsSearchIndex.single { it.title == "快速设置" }
-        assertEquals(SettingsRoutes.Main, entry.target)
+        assertEquals(SettingsRoutes.SetupGuide, entry.target)
         assertEquals("快速设置", entry.anchor)
     }
 }

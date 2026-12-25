@@ -50,7 +50,7 @@ class QuickSettingsHomeTest {
         for (q in listOf("快速设置", "推荐设置", "推荐配置", "更多配置", "按设备推荐配置")) {
             val entry = searchSettings(q).firstOrNull { it.title == "快速设置" }
             assertTrue(q, entry != null)
-            assertEquals(q, SettingsRoutes.Main, entry!!.target)
+            assertEquals(q, SettingsRoutes.SetupGuide, entry!!.target)
             assertEquals(q, "快速设置", entry.anchor)
         }
         assertEquals(1, SettingsSearchIndex.count { it.title == "快速设置" })
