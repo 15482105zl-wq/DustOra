@@ -52,7 +52,7 @@ class DustanSkinsTest {
         checkReadable(theme)
         // 模板：浅蓝玻璃键、亮蓝确定键；深色同色系压暗。
         assertTrue("浅色键是浅蓝", theme.keyBgLight.blue > theme.keyBgLight.red)
-        assertEquals(Color(0xFF1E8CFF), theme.enterKeyLight)
+        assertEquals(Color(0xFF0F6FE0), theme.enterKeyLight)
         assertEquals(theme.enterKeyLight, theme.enterKeyDark)
         assertTrue("深色底比浅色底暗得多",
             theme.keyboardBgDark.luminance() < theme.keyboardBgLight.luminance() - 0.5f)

@@ -195,7 +195,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("清空记录", clipboard, SettingsRoutes.SimpleClipboard, "清空 删除 剪贴板记录"),
         SettingsSearchEntry("版本更新", main, SettingsRoutes.About, "版本 更新 检查更新", anchor = null),
         SettingsSearchEntry("官方网站", main, SettingsRoutes.Main, "官网 网站 官方网站", anchor = null),
-        SettingsSearchEntry("本地模型", voiceMore, SettingsRoutes.ModelLocal, "本地模型 模型下载 语音模型 模型管理", anchor = null),
+        SettingsSearchEntry("本地模型", "$voiceMore › 本地模型", SettingsRoutes.ModelLocal, "本地模型 模型下载 语音模型 模型管理", anchor = null),
         SettingsSearchEntry("键盘大小", keyboardMore, SettingsRoutes.KeyboardResize, "键盘大小 尺寸 悬浮 位置", anchor = null),
         SettingsSearchEntry("工具栏", keyboardMore, SettingsRoutes.ToolbarArrange, "工具栏 菜单 排列", anchor = null),
         SettingsSearchEntry("手写设置", keyboardMore, SettingsRoutes.Handwriting, "手写 设置", anchor = null),

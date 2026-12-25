@@ -169,7 +169,7 @@ fun ToolbarCustomizeView(
     val topCols = ((maxWidth.value - 80f) / 52f).toInt().coerceAtLeast(1)
     val topRows = (layout.toolbar.size + topCols - 1) / topCols
     val neededDp = topRows * 52f + 12f + 38f +
-        2f * (64f + (density.fontScale - 1f).coerceAtLeast(0f) * 24f) + 40f +
+        2f * (56f + (density.fontScale - 1f).coerceAtLeast(0f) * 16f) + 24f +
         if (hiddenCount > 0) 34f else 0f
     val needsExpansion = maxHeight.value < neededDp
     LaunchedEffect(needsExpansion, panelExpansion) {

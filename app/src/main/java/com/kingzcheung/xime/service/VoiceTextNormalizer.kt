@@ -74,8 +74,9 @@ internal fun normalizeVoiceText(text: String, language: InputLanguage = InputLan
         }
     }
     // Dictated marks can double up (你好逗号逗号世界) or land at the start (逗号你好): tidy both.
-    val tidied = punctuated.replace(Regex("([，。？！、；：])\\1+"), "$1")
-        .replace(Regex("^[，。？！、；：]+"), "")
+    val deduped = punctuated.replace(Regex("([，。？！、；：])\\1+"), "$1")
+    val tidied = if (deduped.any { it !in "，。？！、；：" })
+        deduped.replace(Regex("^[，。？！、；：]+"), "") else deduped
     val withMath = spokenMathToSymbols(tidied)
     return if (arabicNumbers) spokenNumbersToDigits(withMath) else withMath
 }

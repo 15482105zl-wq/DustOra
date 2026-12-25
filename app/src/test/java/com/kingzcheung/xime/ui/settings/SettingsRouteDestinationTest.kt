@@ -77,9 +77,18 @@ class SettingsRouteDestinationTest {
     @Test fun everyDestinationReachableByTapping() {
         val whitelist = setOf("main", "advanced_settings", "more_settings", "other_settings")
         val tapped = mutableSetOf<String>()
-        dir.listFiles { f -> f.extension == "kt" }!!.forEach { file ->
-            if (file.name in setOf("SettingsScreen.kt", "SettingsSearch.kt", "SettingsRoutes.kt")) return@forEach
+        File("src/main/java").walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            if (file.name in setOf("SettingsSearch.kt", "SettingsRoutes.kt")) return@forEach
             val text = file.readText()
+            // SettingsScreen 里只算 navigate 跳转（行点击的落点），composable 注册不算入口。
+            if (file.name == "SettingsScreen.kt") {
+                Regex("""navigate\(\s*(?:SettingsRoutes\.(\w+)|"([^"]+)")""").findAll(text).forEach { m ->
+                    val value = if (m.groupValues[2].isNotEmpty()) m.groupValues[2]
+                        else routes[m.groupValues[1]].orEmpty()
+                    if (value.isNotEmpty()) tapped += value.substringBefore('?').substringBefore('/')
+                }
+                return@forEach
+            }
             Regex("""SettingsRoutes\.(\w+)""").findAll(text).forEach { m ->
                 routes[m.groupValues[1]]?.let { tapped += it.substringBefore('?').substringBefore('/') }
             }

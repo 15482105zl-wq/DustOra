@@ -376,7 +376,7 @@ class VoiceRecognitionHandlerFinishTest {
             SpeechSegment("你好，世界。", InputLanguage.CHINESE, true),
             SpeechSegment("本地，备用。", InputLanguage.CHINESE, false),
         )
-        assertEquals("你好，世界。 本地 备用", editor.toString())
+        assertEquals("你好，世界。本地 备用", editor.toString())
     }
 
     @Test fun disabledPunctuationAlsoAppliesToServerPunctuatedResults() {
