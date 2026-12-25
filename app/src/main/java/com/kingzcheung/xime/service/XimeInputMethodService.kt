@@ -1595,8 +1595,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         val catalog = com.kingzcheung.xime.model.BuiltinModelCatalog
         val modelReady = com.kingzcheung.xime.model.ModelManager.isModelDownloaded(this, catalog.TIDY_MODEL)
-        val downloading = com.kingzcheung.xime.model.ModelManager.downloadStates.value[catalog.TIDY_MODEL]
-            is com.kingzcheung.xime.model.ModelDownloadState.Downloading
+        val downloading = com.kingzcheung.xime.model.ModelManager.downloadStates.value[catalog.TIDY_MODEL] is
+            com.kingzcheung.xime.model.ModelDownloadState.Downloading
         val modelNote = when {
             !com.kingzcheung.xime.speech.TidyLlm.shouldUseModel(text) ->
                 if (text.trim().length > 400) "选中文字太长，本地模型只整理 400 字以内"
