@@ -535,6 +535,7 @@ object AppUpdater {
      * 没有 sha256 时不走分块也不换线路，免得拼进别处的内容。
      */
     private suspend fun fetchVerified(release: AppRelease, asset: AppReleaseAsset, partial: File) {
+        val startedMs = System.currentTimeMillis()
         var firstError: Exception? = null
         val mirror = asset.mirror?.takeIf { !asset.sha256.isNullOrBlank() }
         if (mirror != null && (asset.sizeBytes <= 0 || partial.length() < asset.sizeBytes)) {
@@ -545,6 +546,7 @@ object AppUpdater {
                     partial.delete()
                     throw IOException("校验失败")
                 }
+                FileLogger.i(TAG, "update_download_ok route=mirror chunks=${mirror.chunks.size} elapsed_ms=${System.currentTimeMillis() - startedMs} size=${partial.length()} fallback=0")
                 return
             } catch (e: CancellationException) {
                 throw e
@@ -564,6 +566,7 @@ object AppUpdater {
                     partial.delete()
                     throw IOException("校验失败")
                 }
+                FileLogger.i(TAG, "update_download_ok route=direct chunks=0 elapsed_ms=${System.currentTimeMillis() - startedMs} size=${partial.length()} fallback=${if (firstError != null) 1 else 0}")
                 return
             } catch (e: CancellationException) {
                 throw e

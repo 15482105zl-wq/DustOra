@@ -78,6 +78,7 @@ import com.kingzcheung.xime.viewmodel.phrasePlace
 fun DictionarySettingsContent(
     onBack: () -> Unit,
     initialTab: Int = 0,
+    onOpenTypoReport: () -> Unit = {},
 ) {
     // 搜索「查词」「删掉的候选」直达对应页签（2.0.10）；页签切换后以用户点的为准。
     var selectedDictTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
@@ -113,6 +114,9 @@ fun DictionarySettingsContent(
         }
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            androidx.compose.material3.TextButton(onClick = onOpenTypoReport) {
+                Text("错词反馈 ›")
+            }
             PrimaryTabRow(selectedTabIndex = selectedDictTab, containerColor = MaterialTheme.colorScheme.surface) {
                 listOf("我的短语", "导入词库", "删掉的候选", "查词").forEachIndexed { index, title ->
                     // 四个标签平分一行，窄屏一格不到 90dp：文字标签自带左右各 16dp 留白，「删掉的候选」放不下

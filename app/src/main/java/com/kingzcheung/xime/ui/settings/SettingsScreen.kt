@@ -289,6 +289,7 @@ fun SettingsScreen(
             DictionarySettingsContent(
                 onBack = { navController.popBackStack() },
                 initialTab = entry.arguments?.getInt("tab")?.coerceIn(0, 3) ?: 0,
+                onOpenTypoReport = { navController.navigate(SettingsRoutes.TypoReport) },
             )
         }
         composable(SettingsRoutes.TypoReport) {

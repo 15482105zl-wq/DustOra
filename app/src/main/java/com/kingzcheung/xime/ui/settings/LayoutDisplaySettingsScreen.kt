@@ -32,6 +32,8 @@ import androidx.compose.material.icons.twotone.ViewWeek
 import androidx.compose.material.icons.twotone.Reorder
 import androidx.compose.material.icons.twotone.VerticalAlignBottom
 import androidx.compose.material.icons.twotone.Keyboard
+import androidx.compose.material.icons.twotone.TouchApp
+import androidx.compose.material.icons.twotone.ViewList
 import androidx.compose.material.icons.twotone.Lightbulb
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -225,6 +227,15 @@ private fun LayoutDisplayPage(
                             "注音键上下对齐，ㄦ 和删除键放到最下面一排；关掉是大千的交错排法",
                             checked = input.zhuyinAligned, onCheckedChange = { input.copy(zhuyinAligned = it).save(context) })
                     }
+                })
+            }
+            if (page == null) item {
+                SettingsSection(title = "按键与候选", content = {
+                    SettingsItem(Icons.TwoTone.TouchApp, "按键与手势", "角标、删除键、空格、光标",
+                        onClick = { openPage("gestures") }, showArrow = true)
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SettingsItem(Icons.TwoTone.ViewList, "候选词", "字号、注释、按钮、编码显示",
+                        onClick = { openPage("candidates") }, showArrow = true)
                 })
             }
             if (page == null) item {

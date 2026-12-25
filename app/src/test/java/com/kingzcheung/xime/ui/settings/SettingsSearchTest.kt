@@ -387,4 +387,15 @@ class SettingsSearchTest {
         assertEquals(SettingsRoutes.SimpleVoice, high.target)
         assertEquals("语音怎么出字", high.anchor)
     }
+
+    /** 2.0.43：搜索路径与一步步点按入口一致（按键与手势/候选词在键盘布局页里）。 */
+    @Test fun searchPathsMatchTapEntries() {
+        fun pathOf(title: String) = SettingsSearchIndex.first { it.title == title }.path
+        assertEquals("设置 › 皮肤 › 更多设置 › 键盘布局", pathOf("按键与手势"))
+        assertEquals("设置 › 皮肤 › 更多设置 › 键盘布局 › 按键与手势", pathOf("长按空格"))
+        assertEquals("设置 › 皮肤 › 更多设置 › 键盘布局 › 候选词", pathOf("候选词"))
+        assertEquals("设置 › 皮肤 › 更多设置 › 键盘布局", pathOf("底部留白校准"))
+        assertEquals("设置 › 键盘 › 更多设置", pathOf("键盘尺寸与位置"))
+        assertEquals(SettingsRoutes.SetupGuide, SettingsSearchIndex.first { it.title == "快速设置" }.target)
+    }
 }

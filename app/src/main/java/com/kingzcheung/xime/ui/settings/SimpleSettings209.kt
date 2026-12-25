@@ -382,7 +382,7 @@ fun SimpleSkinContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
         }
         // 原高级设置「皮肤」组的「主题颜色、深浅色和玻璃」和上面第一行是同一页，不再重复放一行。
         MoreSettingsCard {
-            SimpleRow("键盘布局", subtitle = "各布局、布局与符号、分体与键宽、底部留白都在里面", anchor = "布局与显示") {
+            SimpleRow("键盘布局", subtitle = "各布局、按键与手势、候选词、分体与键宽、底部留白都在里面", anchor = "布局与显示") {
                 onNavigateToRoute(SettingsRoutes.LayoutDisplay)
             }
         }

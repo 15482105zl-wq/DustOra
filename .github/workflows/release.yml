@@ -256,6 +256,8 @@ jobs:
             echo "shard $i ref: $REF"
           done
           echo "MIRROR_DIR=$MIRROR_DIR" >> "$GITHUB_ENV"
+          # 旧单分支 update-mirror（2.0.39 分块）已废弃，删掉不留旧分块。
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" --delete update-mirror || true
 
       # 应用内更新的备用线路读仓库里的静态版本清单（经 jsDelivr 分发）：
       # 每次发版把最新版信息写回 update/latest.json，免得清单过期。

@@ -301,6 +301,10 @@ fun SettingsMainContent(
                         onNavigateToAbout()
                     }
                     SimpleDivider()
+                    SimpleRow("打字统计", subtitle = "今天打了多少字，开关也在里面", anchor = "打字统计") {
+                        onNavigateToRoute(SettingsRoutes.TypingStats)
+                    }
+                    SimpleDivider()
                     SimpleRow("官方网站", subtitle = "打开 Dustan 数字站", anchor = "官方网站") {
                         context.startActivity(
                             Intent(Intent.ACTION_VIEW, Uri.parse("https://dustan.lovable.app"))

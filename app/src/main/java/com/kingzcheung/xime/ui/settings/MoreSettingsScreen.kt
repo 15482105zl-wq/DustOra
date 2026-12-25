@@ -39,6 +39,7 @@ internal data class ExtensionRow(val pluginId: String, val title: String, val su
 internal val EXTENSION_ROWS = listOf(
     ExtensionRow("com.kingzcheung.xime.plugin.ai_rewrite", "AI 改写", "润色、改错字，点开直接设置"),
     ExtensionRow("com.kingzcheung.xime.plugin.translate", "翻译", "离线和在线翻译，点开直接设置"),
+    ExtensionRow("com.kingzcheung.xime.plugin.caption", "字幕", "实时字幕，点开直接设置"),
 )
 
 /** 未安装的插件不在扩展管理显示：只留已安装的那几行（AI 改写未装不显示、翻译装了显示）。 */
