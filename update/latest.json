@@ -1,80 +1,80 @@
 {
-  "version": "2.0.40",
-  "tag": "2.0.40",
-  "notes": "# 2.0.40\n\n- 过滤旁人声音「测一测（实验）」面板修好：面板高度固定，按下前后按钮位置不动，手指不会再脱离按钮；按住时手指滑动也不取消，松手才看汇总。\n- 应用内更新加备用下载路：检查更新时多个地址同时查、取最新版；下载先走备用分块包（逐块校验、拼回再验整包），下不动自动换 GitHub 直链。这一版装上后，下一版起更新优先走备用路，GitHub 下载中途断开的情况会少很多。\n- 声纹模型能卸载了：下载失败留下残留文件时，模型详情页也有「卸载」，删干净；卸载后过滤旁人声音开关关掉，测一测会提示先下载声纹模型。\n- 备份包含整个输入法的数据：默认带上联想学习、自造词、词频、个人词库、手写学习，不用再去智能联想页单独导出学习文件；恢复后学习立刻生效，不用重启。旧备份没有学习条目时，恢复不动本机学习。",
+  "version": "2.0.41",
+  "tag": "2.0.41",
+  "notes": "# 2.0.41\n\n- 过滤旁人声音自己适应，不用调：小声说话也能认人、不会被拦；先大声后小声，本人电平跟着降。电平差再大也先比声纹，不像才拦，旁人和电影声照样拦。\n- 「测一测」改成白话：直接显示你的声音通过几段、旁边的声音拦下几段；没听到会写明原因和怎么办。逐段数字收进「详细数据」，默认收起。\n- 近场降噪说明加一句：开着时小声说话可能收不到。\n- 新装用户语音模型空闲释放默认按内存：大内存手机默认永不释放，中配 30 分钟，低配 10 分钟；老用户自己设过的不动。\n- 语音预加载：模型被系统回收后键盘打开会重新提前加载，不再被五分钟节流挡住。",
   "assets": [
     {
-      "name": "DustOra-2.0.40-arm64-v8a.apk",
-      "size": 86724311,
-      "sha256": "957519e65676ec210537702d7b6ce8950d6942717fbfa9b8763c342a5edc93c6",
+      "name": "DustOra-2.0.41-arm64-v8a.apk",
+      "size": 86728068,
+      "sha256": "9b8277b076b380ab748af18ed4b57fe35026538caca25ed69b8d118872b57563",
       "mirror": {
         "chunkSize": 8388608,
         "chunks": [
           {
-            "name": "2.0.40/part-000.bin",
+            "name": "2.0.41/part-000.bin",
             "size": 8388608,
-            "sha256": "24667e658c1c6bdf33f18c261437cac5831195e4147fd9f4bbdf24a4affff1dc",
-            "ref": "8a9c3bb1e12dc9d3dcf6f97ecd6d359199963181"
+            "sha256": "7c858d2edad23b186eef5eb88260a684e0c4a73a21b7a61113c54cf5c45120ee",
+            "ref": "b85bbfc6391ef2fbbf66657560d5d78e73697eca"
           },
           {
-            "name": "2.0.40/part-001.bin",
+            "name": "2.0.41/part-001.bin",
             "size": 8388608,
-            "sha256": "bc4fe87e38e789a8bf7a87ce70d543bae6a320d8d06c91b39b24bdb0dec8e334",
-            "ref": "8a9c3bb1e12dc9d3dcf6f97ecd6d359199963181"
+            "sha256": "8946e6679f12f78ac8ddcd08d78feb74cfc7434f189c6a8421104cd9edbfe327",
+            "ref": "b85bbfc6391ef2fbbf66657560d5d78e73697eca"
           },
           {
-            "name": "2.0.40/part-002.bin",
+            "name": "2.0.41/part-002.bin",
             "size": 8388608,
-            "sha256": "fa1374d914e706b321abb6dc02e299673e98603f46b099a51383290d56397274",
-            "ref": "8a9c3bb1e12dc9d3dcf6f97ecd6d359199963181"
+            "sha256": "b9109479bc09389f0fa2efcdf43cb012ab53b49ee97f02b21538b98e0134ac17",
+            "ref": "b85bbfc6391ef2fbbf66657560d5d78e73697eca"
           },
           {
-            "name": "2.0.40/part-003.bin",
+            "name": "2.0.41/part-003.bin",
             "size": 8388608,
-            "sha256": "9f13ac55185d25b91b5f118ef15ce7330b43d2e96635da834ef140b8faeaf3e2",
-            "ref": "8a9c3bb1e12dc9d3dcf6f97ecd6d359199963181"
+            "sha256": "bfb7981e78286e29c760cb8d36411e8ba914116a6ff7997c181c5547f47638bd",
+            "ref": "b85bbfc6391ef2fbbf66657560d5d78e73697eca"
           },
           {
-            "name": "2.0.40/part-004.bin",
+            "name": "2.0.41/part-004.bin",
             "size": 8388608,
-            "sha256": "9ec8aa1fb763e0990c4c07d41d50eb0e10546793909f4b485a017d7cdb9574ce",
-            "ref": "8a9c3bb1e12dc9d3dcf6f97ecd6d359199963181"
+            "sha256": "73e5a1b16301125e9f755392821b948e3472ad1757b866befb2f98eaef6ee2bf",
+            "ref": "b85bbfc6391ef2fbbf66657560d5d78e73697eca"
           },
           {
-            "name": "2.0.40/part-005.bin",
+            "name": "2.0.41/part-005.bin",
             "size": 8388608,
-            "sha256": "3717ae981c0eb63ce767bd3df7b94e4200a57d10289320870b5da165b03af2bd",
-            "ref": "5413cae85bd481e32db45d038c8c5c9cc36c1cf3"
+            "sha256": "49d2f364cfeed8b3c1cf8271852179ed01624cc932e2f72687c574781f898612",
+            "ref": "d69af7b5dd8f5e610bae5a9b06d6167e82459781"
           },
           {
-            "name": "2.0.40/part-006.bin",
+            "name": "2.0.41/part-006.bin",
             "size": 8388608,
-            "sha256": "fdd99589c0393c7a5298206991735d3b4092a2bcfbebd4fa3ac94728ee928254",
-            "ref": "5413cae85bd481e32db45d038c8c5c9cc36c1cf3"
+            "sha256": "877d56cb3a6763afbd0582d9d15f0b44d55d6bc146bfea87f0b6560f45bcbe91",
+            "ref": "d69af7b5dd8f5e610bae5a9b06d6167e82459781"
           },
           {
-            "name": "2.0.40/part-007.bin",
+            "name": "2.0.41/part-007.bin",
             "size": 8388608,
-            "sha256": "184c3c120a62a4de704500b6e0f6b914b4311a1996e193784cb25f96da5322ab",
-            "ref": "5413cae85bd481e32db45d038c8c5c9cc36c1cf3"
+            "sha256": "a4302ac9b4365386dfa9e6e32af38ba6da079c5f1265286a6966c2589d2a7ce4",
+            "ref": "d69af7b5dd8f5e610bae5a9b06d6167e82459781"
           },
           {
-            "name": "2.0.40/part-008.bin",
+            "name": "2.0.41/part-008.bin",
             "size": 8388608,
-            "sha256": "51f6f9652b9aecf5eb77d1b0077c524e5c2271d82aaa4af5c0356ed4a477e303",
-            "ref": "5413cae85bd481e32db45d038c8c5c9cc36c1cf3"
+            "sha256": "14d013e2ede1077682d6a8e17aacab2275ee88408c7548854f23d39c0742cd6d",
+            "ref": "d69af7b5dd8f5e610bae5a9b06d6167e82459781"
           },
           {
-            "name": "2.0.40/part-009.bin",
+            "name": "2.0.41/part-009.bin",
             "size": 8388608,
-            "sha256": "9a612b2e30b3f5a30bf72af0fa1f18d612da74ef7cff5b4cbcf47120351e5de9",
-            "ref": "5413cae85bd481e32db45d038c8c5c9cc36c1cf3"
+            "sha256": "efff829d53fd75134cf884e1be7fbbae722351eb20c8d6e3fb123a8cdb3cea9b",
+            "ref": "d69af7b5dd8f5e610bae5a9b06d6167e82459781"
           },
           {
-            "name": "2.0.40/part-010.bin",
-            "size": 2838231,
-            "sha256": "24ad960e9a8a154459a86f021c7ff006ef0652c0cb0b30375b507656d7298dae",
-            "ref": "ebbf338fcfe6d5a531aafc32f1a962b0ff62158f"
+            "name": "2.0.41/part-010.bin",
+            "size": 2841988,
+            "sha256": "70ab8cef0d523ed6afa6af6e9c0f3d6dffb3fbe3a0ccd430a0cef171830f13fe",
+            "ref": "dd581f7d7577b46a2c2a21151bad3d3f1734ff0b"
           }
         ]
       }
