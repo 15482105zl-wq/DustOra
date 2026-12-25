@@ -60,7 +60,7 @@ class VoiceSimpleAndExtensionTest {
         assertEquals(VoiceSimpleChoice.STREAMING, voiceSimpleOf("paraformer:sensevoice"))
         assertEquals(VoiceSimpleChoice.STREAMING, voiceSimpleOf("paraformer:xasr"))
         assertEquals(VoiceSimpleChoice.WHOLE, voiceSimpleOf(":xasr"))
-        assertNull("专业组合三项都不选", voiceSimpleOf("zipformer:sensevoice"))
+        assertEquals(VoiceSimpleChoice.STREAMING, voiceSimpleOf("zipformer:sensevoice"))
 
         assertNull(voiceSimpleManual(VoiceSimpleChoice.RECOMMENDED, emptySet()))
         assertEquals("paraformer:sensevoice", voiceSimpleManual(

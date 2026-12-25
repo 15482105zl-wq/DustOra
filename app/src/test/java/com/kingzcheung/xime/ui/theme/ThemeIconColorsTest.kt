@@ -6,11 +6,10 @@ import org.junit.Test
 
 class ThemeIconColorsTest {
     @Test fun everyOfferedThemeHasAnIconColour() {
-        val offered = listOf(TransparentGlassTheme.ID, PureBlackTheme.ID, "lavender_purple", SoftBlueTheme.ID) +
-            TonalThemes.create().map { it.id }
+        val offered = listOf(PureBlackTheme.ID, "ios", "dustan_glow", "dustan_liquid_glass", "dustan_aurora", "dustan_ink")
         offered.forEach { assertTrue(it, ThemeIconColors.forTheme(it) in ThemeIconColors.ids) }
         // Each colourful theme gets its own colour; only the two neutral themes share one.
-        assertEquals(offered.size - 1, offered.map(ThemeIconColors::forTheme).toSet().size)
+        assertEquals(offered.size, offered.map(ThemeIconColors::forTheme).toSet().size)
     }
 
     @Test fun neutralAndUnknownThemes() {

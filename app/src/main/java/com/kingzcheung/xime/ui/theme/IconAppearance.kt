@@ -42,6 +42,9 @@ object ThemeIconColors {
         "olivcelso_desert" -> "desert"
         "dustan_glow" -> "glow"
         "ios" -> "ios"
+        "dustan_liquid_glass" -> "softblue"
+        "dustan_aurora" -> "aurora"
+        "dustan_ink" -> "cream"
         CustomImageTheme.ID -> forTheme(CustomImageTheme.baseThemeId)
         else -> "lavender"
     }

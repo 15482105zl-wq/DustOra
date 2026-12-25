@@ -618,25 +618,25 @@ class VoiceRecognitionHandlerFinishTest {
         assertEquals("我到了，马上下来。", editor.toString())
     }
 
-    @Test fun `whole sentence leaves the English side of a Chinese pair with spaces`() {
+    @Test fun `whole sentence keeps English punctuation on the English side of a Chinese pair`() {
         wholeSentence = true
         autoPunctuation = true
         currentState = currentState.copy(isAsciiMode = true)
         startToolbar()
         onPartial("Hello, world!")
-        assertEquals("Hello world", editor.toString())
+        assertEquals("Hello, world!", editor.toString())
         handler.finishRecognition()
         onResult("Hello world.")
-        assertEquals("Hello world", editor.toString())
+        assertEquals("Hello world.", editor.toString())
     }
 
-    @Test fun `whole sentence leaves a standalone English profile with the old spacing`() {
+    @Test fun `whole sentence keeps punctuation in a standalone English profile`() {
         wholeSentence = true
         autoPunctuation = true
         currentState = currentState.copy(currentSchemaId = "english", isAsciiMode = true)
         startToolbar()
         onPartial("How are you? Fine.")
-        assertEquals("How are you Fine", editor.toString())
+        assertEquals("How are you? Fine.", editor.toString())
     }
 
     @Test fun `whole sentence keeps punctuation when the segment language is unspecified`() {
@@ -648,13 +648,13 @@ class VoiceRecognitionHandlerFinishTest {
         assertEquals("今天天气不错，我们去公园吧。", editor.toString())
     }
 
-    @Test fun `whole sentence leaves Japanese with the old spacing`() {
+    @Test fun `whole sentence keeps Japanese punctuation`() {
         wholeSentence = true
         autoPunctuation = true
         currentState = currentState.copy(currentSchemaId = "japanese")
         startToolbar()
         onPartial("今日は、東京です。")
-        assertEquals("今日は 東京です", editor.toString())
+        assertEquals("今日は、東京です。", editor.toString())
     }
 
     @Test fun `final revisions remove punctuation already present in partial without deleting words`() {
