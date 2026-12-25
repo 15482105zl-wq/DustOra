@@ -360,7 +360,7 @@ private fun CustomizeTopRow(
         val colsFit = if (widthPx / squeezed >= with(density) { 44.dp.toPx() }) squeezed else colsAtBase
         val cols = if (ids.size <= colsFit * 3) colsFit
             else ((ids.size + 2) / 3).coerceAtLeast(1)
-        val pitchPx = if (cols == colsAtBase) basePitch else widthPx / cols
+        val pitchPx = if (cols == colsAtBase) basePitch else kotlin.math.floor(widthPx / cols)
         val cellDp = with(density) { pitchPx.toDp() }
         val currentCols by rememberUpdatedState(cols)
         val currentPitch by rememberUpdatedState(pitchPx)
