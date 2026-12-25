@@ -4670,7 +4670,7 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoicePostLayer(
                     Text("撤回修改", color = keyTextColor, fontSize = 13.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 }
-                else -> Text("表达很清楚，无需修改", color = keyTextColor,
+                else -> Text(cleanup.message ?: "表达很清楚，无需修改", color = keyTextColor,
                     fontSize = 13.sp, maxLines = 1,
                     modifier = Modifier.padding(horizontal = 10.dp).testTag("voice-cleanup-unchanged"))
             }

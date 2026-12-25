@@ -51,6 +51,11 @@ class TidyLlmTest {
         assertEquals(listOf(2026L), TidyLlm.numbersOf("两千零二十六"))
         assertEquals(listOf(3L), TidyLlm.numbersOf("三点"))
     }
+    @Test fun acceptsTypoFixAndPromptAsksForIt() {
+        assertTrue(TidyLlm.SYSTEM_PROMPT.contains("错别字"))
+        assertEquals("我明天早上八点到公司，你们先开会吧。",
+            TidyLlm.validate("我明天早上八点到公司，你门先开会把", "我明天早上八点到公司，你们先开会吧。"))
+    }
     @Test fun timeoutBudget() {
         assertTrue(TidyLlm.timeoutMs("短句测试一下") in 15_000..20_000)
         assertEquals(20_000, TidyLlm.timeoutMs("字".repeat(400)))

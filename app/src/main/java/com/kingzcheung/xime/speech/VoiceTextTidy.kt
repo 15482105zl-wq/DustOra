@@ -8,7 +8,8 @@ package com.kingzcheung.xime.speech
  * 整理条要显示的内容（2.0.10）：点之前就把改前、改后都给键盘，条上直接对比。
  * phase：1=可整理（显示改前→改后），2=已整理（对比+撤回），3=没变化（明说不用整理）。
  */
-data class VoiceCleanupUi(val phase: Int, val original: String, val tidied: String)
+data class VoiceCleanupUi(val phase: Int, val original: String, val tidied: String,
+    val message: String? = null)
 
 object VoiceTextTidy {
     private val fillers = listOf("嗯嗯", "嗯", "啊啊", "啊", "呃呃", "呃", "那个那个", "就是说", "然后然后")

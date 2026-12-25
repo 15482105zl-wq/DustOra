@@ -1439,9 +1439,25 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     // 这次整理是不是选区模式、属于哪个输入会话：选区模式规则版没变化时原文还被选中着，
     // 模型晚回要认选区替换（光标前核对认不到选中的字）；换了输入框旧选区不能覆盖新正文。
     private var voiceCleanupFromSelection = false
+    // 这次整理在正文里的范围：选了字是选区，没选是整个输入框（0..全文长）。
+    // 规则版/模型版/撤回都按这个范围核对替换，光标在哪都不影响。
+    private var voiceCleanupRange: Pair<Int, Int>? = null
     private var voiceCleanupSessionId: Long? = null
     private val tidyInferenceClient by lazy { InferenceClient(this) }
     private val clearVoiceCleanup = Runnable { voiceCleanupState.value = null }
+
+    /** 正文 [range] 处现在的字；读不到或范围对不上返回 null。 */
+    private fun cleanupRangeText(
+        ic: android.view.inputmethod.InputConnection, range: Pair<Int, Int>): String? {
+        val ext = runCatching {
+            ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+        }.getOrNull() ?: return null
+        val content = ext.text?.toString() ?: return null
+        val start = range.first - ext.startOffset
+        val end = range.second - ext.startOffset
+        if (start < 0 || end < start || end > content.length) return null
+        return content.substring(start, end)
+    }
 
     /** 本地语言模型异步整理：模型没下载直接跳过（规则版已上屏）。
      *  条先消失也不作废：只认 generation 和已上屏文字，用户中途改字/挪光标就静默放弃。 */
@@ -1475,6 +1491,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             }
             val tidied = outcome.text ?: run {
                 logTidyReplace(outChars = -1, timeout = outcome.timeout, cancelledByTyping = false)
+                if (generation == voiceCleanupGeneration && voiceCleanupOriginal == text) {
+                    Toast.makeText(this@XimeInputMethodService,
+                        if (outcome.timeout) "本地模型整理超时，已保留规则整理"
+                        else "本地模型没改出可用结果，已保留规则整理",
+                        Toast.LENGTH_SHORT).show()
+                }
                 return@launch
             }
             // generation/原文/会话对不上是撤回、关闭条、换框或新一次整理，不是中途打字。
@@ -1490,6 +1512,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             }
             if (tidied == applied) {
                 logTidyReplace(tidied.length, timeout = false, cancelledByTyping = false)
+                Toast.makeText(this@XimeInputMethodService,
+                    "本地模型看过了，没有需要再改的", Toast.LENGTH_SHORT).show()
                 return@launch
             }
             val ic = currentInputConnection ?: run {
@@ -1500,8 +1524,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             // 或用户又把整理版选上了）就直接提交替换选区；光标正停在它后面就删掉再提交。
             // 都对不上说明用户改过字/挪过光标，静默放弃，不动正文。
             val selectedNow = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+            val range = voiceCleanupRange
             ic.beginBatchEdit()
-            if (selectedNow == applied) {
+            if (range != null && cleanupRangeText(ic, range) == applied) {
+                ic.setSelection(range.first, range.second)
+                ic.commitText(tidied, 1)
+                voiceCleanupRange = range.first to range.first + tidied.length
+            } else if (selectedNow == applied) {
                 ic.commitText(tidied, 1)
             } else {
                 val beforeNow = runCatching {
@@ -1528,12 +1557,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /**
-     * 智能整理（boss 2026-12-16 照豆包）：打完字点羽毛图标，选中了字就整理选区，
-     * 没选中整理光标前这一段（到上一个换行为止，最多 500 字），整理完弹「撤回修改/关闭」；
+     * 智能整理（boss 2026-12-16 照豆包；2026-12-26 定不用全选）：打完字点羽毛图标，
+     * 选中了字只整理选区，没选中默认整理整个输入框，整理完弹「撤回修改/关闭」；
      * 没变化显示「表达很清楚，无需修改」2 秒。规则版先上，模型版回来就地换，
      * 选区模式规则版没变化时原文还选中着，模型晚回认选区替换、撤回恢复原文并重新选中。
      */
     internal fun smartTidyCurrentText() {
+        if (!SettingsPreferences.isSttTidyEnabled(this)) {
+            Toast.makeText(this, "智能整理没开，去设置 › 语音打开", Toast.LENGTH_SHORT).show(); return
+        }
         if (isSecretEditor() || com.kingzcheung.xime.settings.IncognitoState.active) {
             Toast.makeText(this, "这里不能整理", Toast.LENGTH_SHORT).show(); return
         }
@@ -1546,41 +1578,66 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         val selected = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
         val text: String
+        val range: Pair<Int, Int>
         if (!selected.isNullOrBlank()) {
             text = selected
+            range = readCurrentSelection() ?: run {
+                Toast.makeText(this, "读不到选中范围，先重新选中再整理", Toast.LENGTH_SHORT).show(); return }
         } else {
-            val before = runCatching { ic.getTextBeforeCursor(500, 0)?.toString() }.getOrNull()
-                ?: run { Toast.makeText(this, "这里不能整理", Toast.LENGTH_SHORT).show(); return }
-            var para = before.substringAfterLast('\n')
-            // 截取不能切断代理对（emoji 一半）。
-            if (para.isNotEmpty() && para.first().isLowSurrogate()) para = para.drop(1)
-            text = para
+            // 没选字默认整个输入框（和 AI 改写统一，boss 2026-12-26），不用先全选。
+            val whole = readWholeField() ?: run {
+                Toast.makeText(this, "读不到整个输入框，先选中要整理的字", Toast.LENGTH_SHORT).show(); return }
+            text = whole.first
+            range = whole.second
         }
         if (text.isBlank()) {
             Toast.makeText(this, "先打几个字再整理", Toast.LENGTH_SHORT).show(); return
+        }
+        val catalog = com.kingzcheung.xime.model.BuiltinModelCatalog
+        val modelReady = com.kingzcheung.xime.model.ModelManager.isModelDownloaded(this, catalog.TIDY_MODEL)
+        val downloading = com.kingzcheung.xime.model.ModelManager.downloadStates.value[catalog.TIDY_MODEL]
+            is com.kingzcheung.xime.model.ModelDownloadState.Downloading
+        val modelNote = when {
+            !com.kingzcheung.xime.speech.TidyLlm.shouldUseModel(text) ->
+                if (text.trim().length > 400) "选中文字太长，本地模型只整理 400 字以内"
+                else "字太少，本地模型没整理"
+            downloading -> "整理模型下载中，只做了规则整理"
+            !modelReady -> "整理模型还没下载，只做了规则整理，去设置 › 语音 › 整理模型下载"
+            else -> null
         }
         val tidied = com.kingzcheung.xime.speech.VoiceTextTidy.tidy(text)
         voiceCleanupOriginal = text
         voiceCleanupTidied = tidied
         voiceCleanupApplied = tidied
         voiceCleanupFromSelection = !selected.isNullOrBlank()
+        voiceCleanupRange = range
         voiceCleanupSessionId = uiState.value.inputSessionId
         val generation = ++voiceCleanupGeneration
-        if (tidied == text) {
+        if (tidied == text && modelNote != null) {
+            // 模型没跑就如实说，不拿规则结果冒充「表达很清楚」。
+            voiceCleanupState.value = com.kingzcheung.xime.speech.VoiceCleanupUi(3, text, tidied, modelNote)
+            mainHandler.removeCallbacks(clearVoiceCleanup)
+            mainHandler.postDelayed(clearVoiceCleanup, 3_500L)
+        } else if (tidied == text) {
             voiceCleanupState.value = com.kingzcheung.xime.speech.VoiceCleanupUi(3, text, tidied)
             mainHandler.removeCallbacks(clearVoiceCleanup)
             mainHandler.postDelayed(clearVoiceCleanup, 2_000L)
         } else {
             ic.beginBatchEdit()
-            if (selected.isNullOrBlank()) ic.deleteSurroundingText(text.length, 0)
+            ic.setSelection(range.first, range.second)
             ic.commitText(tidied, 1)
             ic.endBatchEdit()
+            voiceCleanupRange = range.first to range.first + tidied.length
             voiceCleanupState.value = com.kingzcheung.xime.speech.VoiceCleanupUi(2, text, tidied)
             mainHandler.removeCallbacks(clearVoiceCleanup)
             mainHandler.postDelayed(clearVoiceCleanup,
                 SettingsPreferences.getTidyUndoSeconds(this) * 1000L)
         }
-        if (com.kingzcheung.xime.speech.TidyLlm.shouldUseModel(text)) {
+        if (modelNote != null && tidied != text) {
+            Toast.makeText(this, modelNote, Toast.LENGTH_LONG).show()
+        }
+        if (modelReady && com.kingzcheung.xime.speech.TidyLlm.shouldUseModel(text)) {
+            Toast.makeText(this, "本地模型整理中…", Toast.LENGTH_SHORT).show()
             requestModelTidy(text, generation)
         }
     }
@@ -1617,8 +1674,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             }
         }
         val selectedNow = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+        val range = voiceCleanupRange
         ic.beginBatchEdit()
-        if (selectedNow == tidied) {
+        if (range != null && cleanupRangeText(ic, range) == tidied) {
+            ic.setSelection(range.first, range.second)
+            ic.commitText(original, 1)
+            if (fromSelection) ic.setSelection(range.first, range.first + original.length)
+        } else if (selectedNow == tidied) {
             ic.commitText(original, 1)
         } else {
             val before = runCatching { ic.getTextBeforeCursor(tidied.length, 0)?.toString() }.getOrNull()
@@ -1639,6 +1701,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         voiceCleanupTidied = null
         voiceCleanupApplied = null
         voiceCleanupFromSelection = false
+        voiceCleanupRange = null
         voiceCleanupSessionId = null
         voiceCleanupState.value = null
         mainHandler.removeCallbacks(clearVoiceCleanup)
