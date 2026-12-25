@@ -22,6 +22,11 @@
         <exclude domain="sharedpref" path="clipboard_images.xml" />
         <exclude domain="sharedpref" path="windows_device_pairing.xml" />
         <exclude domain="sharedpref" path="webdav_sync.xml" />
+        <exclude domain="file" path="transcriptions" />
+        <exclude domain="file" path="feedback" />
+        <exclude domain="file" path="logs" />
+        <exclude domain="sharedpref" path="plugin_cfg_shared_ai_connection.xml" />
+        <exclude domain="sharedpref" path="common_phrases.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="speaker" />
@@ -40,5 +45,10 @@
         <exclude domain="sharedpref" path="clipboard_images.xml" />
         <exclude domain="sharedpref" path="windows_device_pairing.xml" />
         <exclude domain="sharedpref" path="webdav_sync.xml" />
+        <exclude domain="file" path="transcriptions" />
+        <exclude domain="file" path="feedback" />
+        <exclude domain="file" path="logs" />
+        <exclude domain="sharedpref" path="plugin_cfg_shared_ai_connection.xml" />
+        <exclude domain="sharedpref" path="common_phrases.xml" />
     </device-transfer>
 </data-extraction-rules>

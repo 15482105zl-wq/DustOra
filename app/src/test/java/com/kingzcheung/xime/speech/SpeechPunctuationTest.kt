@@ -26,6 +26,24 @@ class SpeechPunctuationTest {
         assertEquals("我用 iPhone, 很好用。", norm("我用 iPhone，很好用。"))
     }
 
+    @Test fun `audit samples 2_0_44`() {
+        fun norm(text: String) = normalizeVoiceText(text, keepMarks = true)
+        assertEquals("Hello world.", cleanSpeechText("Hello world.", keepMarks = true))
+        assertEquals("Use e.g. this one.", cleanSpeechText("Use e.g. this one.", keepMarks = true))
+        assertEquals("打开 dustan.lovable.app 看看。", norm("打开 dustan.lovable.app 看看。"))
+        assertEquals("版本是1.14。", cleanSpeechText("版本是1.14.", keepMarks = true))
+        assertEquals("我用iPhone！真的很好用。", norm("我用iPhone！真的很好用。"))
+        assertEquals("你好，世界", norm("你好逗号逗号世界"))
+        assertEquals("你好", norm("逗号你好"))
+        assertEquals("真的吗？！", cleanSpeechText("真的吗？！", keepMarks = true))
+        assertEquals("等一下……", cleanSpeechText("等一下……", keepMarks = true))
+        assertEquals("今天天气不错", normalizeVoiceText("今天天气不错。",
+            keepMarks = true, marks = VoiceMarks(trailing = false)))
+        assertEquals("你好。Hello.", norm("你好。Hello."))
+        assertEquals("体温36.5度。", cleanSpeechText("体温36.5度。", keepMarks = true))
+        assertEquals("I'll go.", cleanSpeechText("I'll go.", keepMarks = true))
+    }
+
     @Test fun `kept marks become full width after Chinese and survive repeated cleanup`() {
         val once = cleanSenseVoiceText("<|zh|><|NEUTRAL|><|Speech|><|withitn|>今天天气不错, 我们出去走走吧.", keepMarks = true)
         assertEquals("今天天气不错，我们出去走走吧。", once)

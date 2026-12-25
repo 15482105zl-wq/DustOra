@@ -159,12 +159,14 @@ object TonalThemes {
             keyboardBackground = BackgroundConfig(type = "gradient", angle = 135,
                 colors = listOf(0xEAF4FB, 0xF3EDF8), colorsDark = listOf(0x0B1C33, 0x1A2A4A)),
             useThemeColors = true,
-            enterKeyLight = Color(0xFF1E8CFF),
-            enterKeyDark = Color(0xFF1E8CFF),
+            enterKeyLight = Color(0xFF0F6FE0),
+            enterKeyDark = Color(0xFF0F6FE0),
             specialKeyTextColorLight = Color(0xFF1F3348),
             specialKeyTextColorDark = Color(0xFFE6F2FF),
             enterKeyTextColorLight = Color(0xFFFFFFFF),
             enterKeyTextColorDark = Color(0xFFFFFFFF),
+            keyCapShadowLight = KeyCapShadow(elevationDp = 2f, tint = Color(0xFFB9CFE2), tintStrength = 1f),
+            keyCapShadowDark = KeyCapShadow(elevationDp = 2f, tint = Color(0xFF33506E), tintStrength = 1f),
         ),
         // 极光渐变（boss 模板 skin-aurora-v2.jpg，2.0.42）：深色深蓝黑底、蓝紫绿光感，
         // 按键深蓝带青边、白字，确定键和选中候选是薄荷绿；浅色换淡青紫底、白键、
@@ -203,6 +205,8 @@ object TonalThemes {
             specialKeyTextColorDark = Color(0xFFFFFFFF),
             enterKeyTextColorLight = Color(0xFF053B2C),
             enterKeyTextColorDark = Color(0xFF053B2C),
+            keyCapShadowLight = KeyCapShadow(elevationDp = 2f, tint = Color(0xFFA8D8CC), tintStrength = 1f),
+            keyCapShadowDark = KeyCapShadow(elevationDp = 2f, tint = Color(0xFF2E7D8C), tintStrength = 1f),
         ),
         // 水墨国风（boss 模板 skin-ink-v2.jpg，2.0.42）：浅色宣纸底、米白按键、墨色字，
         // 确定键和选中候选是朱红；深色换炭黑纸、深灰按键、米白字，朱红提亮一档。
@@ -238,6 +242,8 @@ object TonalThemes {
             specialKeyTextColorDark = Color(0xFFEDE6D6),
             enterKeyTextColorLight = Color(0xFFFFFFFF),
             enterKeyTextColorDark = Color(0xFFFFFFFF),
+            keyCapShadowLight = KeyCapShadow(elevationDp = 2f, tint = Color(0xFFCFC4AE), tintStrength = 1f),
+            keyCapShadowDark = KeyCapShadow(elevationDp = 2f, tint = Color(0xFF3D3E35), tintStrength = 1f),
         ),
     )
 }

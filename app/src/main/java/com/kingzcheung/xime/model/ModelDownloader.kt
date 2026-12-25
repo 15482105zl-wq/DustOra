@@ -410,8 +410,7 @@ object ModelDownloader {
         val url = target?.archiveUrl ?: target?.files?.firstOrNull()?.downloadUrl ?: return -1
         return try {
             val request = modelDownloadRequest(url).head().build()
-            val response = client.newCall(request).execute()
-            response.body?.contentLength() ?: -1
+            client.newCall(request).execute().use { it.body?.contentLength() ?: -1 }
         } catch (e: Exception) {
             -1
         }

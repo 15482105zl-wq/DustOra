@@ -21,6 +21,7 @@ internal object TranscribeMicRecorder {
     private val running = AtomicBoolean(false)
     @Volatile private var activeTaskId: String? = null
     @Volatile private var workerThread: Thread? = null
+    @Volatile private var activeRecord: AudioRecord? = null
 
     @SuppressLint("MissingPermission")
     @Synchronized
@@ -58,6 +59,7 @@ internal object TranscribeMicRecorder {
         }
 
         activeTaskId = taskId
+        activeRecord = record
         running.set(true)
         val thread = Thread({
             val buf = ShortArray(1600) // 100 ms @ 16 kHz
@@ -70,7 +72,7 @@ internal object TranscribeMicRecorder {
                             FileLogger.w(TAG, "AudioRecord read returned $n for task=$taskId")
                             break
                         }
-                        if (n == 0) continue
+                        if (n == 0) { Thread.sleep(10); continue }
                         w.writeShorts(buf, n)
                         sinceHeaderFlush += n
                         if (sinceHeaderFlush >= TranscribeStore.SAMPLE_RATE) {
@@ -102,6 +104,9 @@ internal object TranscribeMicRecorder {
 
     private fun stopInternal() {
         running.set(false)
+        // Force a blocked read() to return so the old thread cannot outlive a new start.
+        runCatching { activeRecord?.stop() }
+        activeRecord = null
         val t = workerThread
         workerThread = null
         activeTaskId = null

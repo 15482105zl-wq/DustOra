@@ -73,6 +73,34 @@ class SettingsRouteDestinationTest {
         assertTrue("入口跳过去没有页面（会崩）：$missing", missing.isEmpty())
     }
 
+    /** 搜索是捷径不是唯一入口：每个页面都要有正常点击入口（旧深链白名单除外）。 */
+    @Test fun everyDestinationReachableByTapping() {
+        val whitelist = setOf("main", "advanced_settings", "more_settings", "other_settings")
+        val tapped = mutableSetOf<String>()
+        dir.listFiles { f -> f.extension == "kt" }!!.forEach { file ->
+            if (file.name in setOf("SettingsScreen.kt", "SettingsSearch.kt", "SettingsRoutes.kt")) return@forEach
+            val text = file.readText()
+            Regex("""SettingsRoutes\.(\w+)""").findAll(text).forEach { m ->
+                routes[m.groupValues[1]]?.let { tapped += it.substringBefore('?').substringBefore('/') }
+            }
+            if ("pluginPageRoute(" in text) {
+                tapped += SettingsRoutes.PluginSettings.substringBefore('/')
+                tapped += SettingsRoutes.PluginDetail.substringBefore('/')
+            }
+            LayoutInputCategory.entries.forEach { tapped += it.route.substringBefore('?') }
+        }
+        val unreachable = destinations - tapped - whitelist
+        assertTrue("只能靠搜索/深链到达的页面：$unreachable", unreachable.isEmpty())
+    }
+
+    /** 搜索路径文字要和实际点击的行名一致，不许写旧名字。 */
+    @Test fun searchPathsUseCurrentRowNames() {
+        val stale = SettingsSearchIndex.filter {
+            "主题与外观" in it.path || it.path.endsWith("更多语音设置") && it.target == SettingsRoutes.ModelLocal
+        }.map { "${it.title} -> ${it.path}" }
+        assertTrue("搜索路径是旧名字：\n" + stale.joinToString("\n"), stale.isEmpty())
+    }
+
     @Test fun clipboardGroupsIsRegistered() {
         assertTrue(SettingsRoutes.ClipboardGroups in destinations)
     }

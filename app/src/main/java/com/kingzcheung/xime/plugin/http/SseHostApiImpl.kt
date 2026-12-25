@@ -90,6 +90,7 @@ class SseHostApiImpl(
             )
             return -1
         }
+        if (sessions.size >= 8) { lastErrorMsg = "SSE 会话太多"; return -1 }
         lastErrorMsg = null
 
         return try {
@@ -114,8 +115,8 @@ class SseHostApiImpl(
                 }).build()
             val effectiveClient = if (timeoutMillis != null && timeoutMillis > 0) {
                 authorizedClient.newBuilder()
-                    .connectTimeout(timeoutMillis.toLong(), TimeUnit.MILLISECONDS)
-                    .readTimeout(timeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+                    .connectTimeout(timeoutMillis.coerceAtMost(120_000).toLong(), TimeUnit.MILLISECONDS)
+                    .readTimeout(timeoutMillis.coerceAtMost(600_000).toLong(), TimeUnit.MILLISECONDS)
                     .build()
             } else {
                 authorizedClient
@@ -128,7 +129,7 @@ class SseHostApiImpl(
                 override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                     val s = current ?: return
                     if (s.closed) return
-                    s.totalText.append(data)
+                    if (s.totalText.length < 1_000_000) s.totalText.append(data.take(1_000_000 - s.totalText.length))
                     Log.d(TAG, "[$pluginId] SSE 会话 ${s.id} 收到事件: ${data.take(200)}")
                     listener.onData(data)
                 }

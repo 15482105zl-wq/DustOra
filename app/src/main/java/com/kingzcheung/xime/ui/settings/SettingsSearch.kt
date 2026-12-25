@@ -144,7 +144,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
     val ninePath = "$layouts › 九键与 14 键"
     val gestures = "$skinMore › 键盘布局 › 按键与手势"
     val keyEditor = "$layouts › $KEY_EDITOR_TITLE"
-    val theme = "$main › 皮肤 › 主题与外观"
+    val theme = "$main › 皮肤 › 键盘颜色、深浅和按键字号"
     val candidates = "$skinMore › 键盘布局 › 候选词"
     val effect = "$keyboardMore › 按键声音、振动和光效"
     val dictionary = "$keyboardMore › 词库"
@@ -293,9 +293,9 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         page("键盘尺寸与位置", keyboardMore, SettingsRoutes.KeyboardResize, "尺寸 大小 高度 宽度 调整尺寸 键盘调节 悬浮 浮动 分体 透明度 底部留白 单手 单手模式 位置 旋转"),
         SettingsSearchEntry("分体键盘", layouts, layoutIndex, "分体 分屏 左右两半 折叠屏 平板 横屏 26键 14键 九键"),
         SettingsSearchEntry("右半边也放 G 键", layouts, layoutIndex, "分体 G键 右半边", section = "分体与键宽"),
-        page("锁定悬浮键盘位置和大小", keyboardMore, SettingsRoutes.KeyboardResize, "固定悬浮键盘 防误拖 锁住 解锁 底部短横条 底部小锁 长按 宽高 四角"),
-        SettingsSearchEntry("底部诊断", layouts, layoutPage("bottom_gap"), "诊断 机型 导航方式 反馈 底部 被挡 有缝 复制"),
-        SettingsSearchEntry("底部位置", layouts, layoutPage("bottom_gap"), "手势导航时键盘贴底 贴到最底 留出导航按钮 切换输入法按钮 收起键盘按钮 键盘底部留白 下边距 底部空白 贴到底 手势导航栏 忽略窗口边衬区 忽略系统窗口边衬区 边衬区 insets 全面屏手势 底部高度"),
+        page("锁定悬浮键盘位置和大小", "$keyboardMore › 键盘尺寸与位置", SettingsRoutes.KeyboardResize, "固定悬浮键盘 防误拖 锁住 解锁 底部短横条 底部小锁 长按 宽高 四角"),
+        SettingsSearchEntry("底部诊断", "$layouts › 底部留白校准", layoutPage("bottom_gap"), "诊断 机型 导航方式 反馈 底部 被挡 有缝 复制"),
+        SettingsSearchEntry("底部位置", "$layouts › 底部留白校准", layoutPage("bottom_gap"), "手势导航时键盘贴底 贴到最底 留出导航按钮 切换输入法按钮 收起键盘按钮 键盘底部留白 下边距 底部空白 贴到底 手势导航栏 忽略窗口边衬区 忽略系统窗口边衬区 边衬区 insets 全面屏手势 底部高度"),
         page("底部留白校准", layouts, layoutPage("bottom_gap"), "底部空白 多一行 全面屏手势 导航栏 挡住 按键重叠 底边拖不动 调低 抬高 恢复系统建议"),
         SettingsSearchEntry("键盘底部按钮", layouts, SettingsRoutes.ToolbarArrange,
             "键盘下方加一排按钮 底部留白 下面 底栏 功能栏 快捷栏 快捷按钮 截图 剪贴板 常用语 编辑 导航栏上面 空着 横条"),
@@ -540,11 +540,11 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("常用语", "$clipboardMore › 剪贴板面板", SettingsRoutes.ClipboardPanel,
             "常用语 短语 收藏短语 快捷短语 存为常用语 新增常用语", anchor = null),
         SettingsSearchEntry("导入剪贴板", "$clipboardMore › 剪贴板面板", SettingsRoutes.ClipboardPanel, "导入 剪贴板 记录 固定内容 分组 恢复 换机"),
-        page("已安装的模型", voiceMore, SettingsRoutes.ModelLocal, "模型 识字 语音 手写 本地 下载 模型管理"),
-        page("离线语音", voiceMore, SettingsRoutes.ModelLocal, "离线语音 语音包 离线语音包 语音模型 SenseVoice 本地语音 下载 Wi-Fi 断网"),
-        SettingsSearchEntry("自动更新模型", voiceMore, SettingsRoutes.ModelLocal,
+        page("已安装的模型", "$voiceMore › 本地模型", SettingsRoutes.ModelLocal, "模型 识字 语音 手写 本地 下载 模型管理"),
+        page("离线语音", "$voiceMore › 本地模型", SettingsRoutes.ModelLocal, "离线语音 语音包 离线语音包 语音模型 SenseVoice 本地语音 下载 Wi-Fi 断网"),
+        SettingsSearchEntry("自动更新模型", "$voiceMore › 本地模型", SettingsRoutes.ModelLocal,
             "模型 自动更新 新版本 升级 更新 Wi-Fi 手写 九键 整句模型 词组模型 语音", section = "自动更新"),
-        SettingsSearchEntry("测试下载渠道", voiceMore, SettingsRoutes.ModelLocal,
+        SettingsSearchEntry("测试下载渠道", "$voiceMore › 本地模型", SettingsRoutes.ModelLocal,
             "测试下载渠道 测试环境 测试地址 测试服务器 模型测试 下载测试", section = "下载线路"),
         // 轻量版第一次用时下载，打开下载页；完整版内置在安装包里，打开已安装的模型。
         page("拍照识别模型", voiceMore,

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioManager
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
@@ -211,8 +212,20 @@ class SpeechRecognitionManager(
 
     private fun startRecording() {
         if (released || loadingCancelled) return
+        // In a call the mic gives silence: say so instead of recording nothing.
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (audioManager?.mode == AudioManager.MODE_IN_CALL ||
+            audioManager?.mode == AudioManager.MODE_IN_COMMUNICATION) {
+            errorCallback?.invoke("通话中不能语音输入，挂断后再试", true)
+            setState(RecognitionState.ERROR)
+            return
+        }
         AsrSupport.noteVoiceUsed(context)
-        val currentBackend = synchronized(preloadLock) { backend } ?: return
+        val currentBackend = synchronized(preloadLock) { backend } ?: run {
+            errorCallback?.invoke("语音模型还没准备好，再试一次", true)
+            setState(RecognitionState.ERROR)
+            return
+        }
         synchronized(preloadLock) { sessionId++ }
 
         // 新会话复用后端：取消上一次会话遗留的延迟释放
@@ -414,6 +427,7 @@ class SpeechRecognitionManager(
 
     fun release() {
         released = true
+        synchronized(preloadLock) { preloadLock.notifyAll() }
         Log.d(TAG, "Releasing speech recognition")
         releasePreStart()
         mainHandler.removeCallbacks(pendingBackendRelease)
@@ -883,10 +897,15 @@ class SpeechRecognitionManager(
                     } else if (nread < 0 || draining) {
                         // 读麦返回错误码（麦被别的 App 抢走/系统回收录音源时常见）：只记一行，
                         // 收尾照旧。stop_requested=1 多半是自己关麦的余波，=0 才是真被抢。
-                        if (nread < 0) Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
-                            DictationInterruptKind.AUDIO_SOURCE_STOLEN,
-                            "detail=audio_record_read code=$nread session=$session " +
-                                "stop_requested=${if (stopRequested) 1 else 0}"))
+                        if (nread < 0) {
+                            Log.i("CyIME-AsrTiming", DictationDiagnostics.dictationInterruptLine(
+                                DictationInterruptKind.AUDIO_SOURCE_STOLEN,
+                                "detail=audio_record_read code=$nread session=$session " +
+                                    "stop_requested=${if (stopRequested) 1 else 0}"))
+                            // Mic taken mid-dictation (call/other app): tell the user, do not just stop.
+                            if (!stopRequested) reportFailure(
+                                IllegalStateException("麦克风被占用或通话中，录音中断"))
+                        }
                         break
                     }
                 }

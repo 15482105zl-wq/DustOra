@@ -648,6 +648,8 @@ object AppUpdater {
                         currentCoroutineContext().ensureActive()
                         val read = input.read(buffer)
                         if (read < 0) break
+                        if (asset.sizeBytes > 0 && baseBytes + downloaded + read > asset.sizeBytes)
+                            throw IOException("Download larger than expected")
                         output.write(buffer, 0, read)
                         downloaded += read
                         val now = System.currentTimeMillis()
@@ -669,7 +671,10 @@ object AppUpdater {
         client.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             // 服务器不认续传时从头下。
-            val append = offset > 0 && response.code == 206
+            // A 206 from the wrong offset would splice a corrupt package: verify Content-Range.
+            val rangeStart = response.header("Content-Range")
+                ?.substringAfter("bytes ", "")?.substringBefore('-')?.toLongOrNull()
+            val append = offset > 0 && response.code == 206 && rangeStart == offset
             var downloaded = if (append) offset else 0L
             val total = asset.sizeBytes.takeIf { it > 0 } ?: (response.body.contentLength().takeIf { it > 0 }?.plus(downloaded) ?: -1L)
             _state.value = AppUpdateState.Downloading(release, downloaded, total)
@@ -681,6 +686,8 @@ object AppUpdater {
                         currentCoroutineContext().ensureActive()
                         val read = input.read(buffer)
                         if (read < 0) break
+                        if (total > 0 && downloaded + read > total)
+                            throw IOException("Download larger than expected")
                         output.write(buffer, 0, read)
                         downloaded += read
                         val now = System.currentTimeMillis()

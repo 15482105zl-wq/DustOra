@@ -546,7 +546,9 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         mutableStateOf(speakerPrefs.getBoolean("stt_speaker_filter_voice_comm_experiment", false))
     }
     val speakerFilterLastFailed = remember {
-        speakerPrefs.getBoolean(SPEAKER_FILTER_LAST_FAILED_KEY, false)
+        // :asr writes a marker file, not prefs (its cached prefs would overwrite settings).
+        java.io.File(context.filesDir, "speaker_filter_last_failed").exists() ||
+            speakerPrefs.getBoolean(SPEAKER_FILTER_LAST_FAILED_KEY, false)
     }
     var editingWords by remember { mutableStateOf(false) }
     // 过滤旁人声音「测一测（实验）」面板与没开过滤/没下模型时的提示。

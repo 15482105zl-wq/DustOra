@@ -167,7 +167,7 @@ private fun rememberThemeImage(src: String): ThemeImage? {
     val gif = LocalKeyboardGif.current?.takeIf { it.src == src }
     if (gif != null) return remember(gif) { ThemeImage(gif = gif) }
     val context = LocalContext.current
-    var imageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var imageBitmap by remember(src) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(src) {
         imageBitmap = try {
             withContext(Dispatchers.Default) {
@@ -176,12 +176,15 @@ private fun rememberThemeImage(src: String): ThemeImage? {
                 openThemeImageStream(context, src)?.use { BitmapFactory.decodeStream(it, null, bounds) }
                 val target = context.resources.displayMetrics.let { maxOf(it.widthPixels, it.heightPixels) }
                 var sample = 1
-                while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target / 2) sample *= 2
+                // Long edge and total pixels both capped: a restored panorama must not decode whole.
+                while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target ||
+                    (bounds.outWidth / sample).toLong() * (bounds.outHeight / sample) > 4_000_000L) sample *= 2
                 openThemeImageStream(context, src)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
                 }
             }
-        } catch (e: Exception) { null }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { null }
     }
     return remember(imageBitmap) { imageBitmap?.let { ThemeImage(still = it) } }
 }

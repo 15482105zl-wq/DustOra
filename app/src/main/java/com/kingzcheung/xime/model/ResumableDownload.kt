@@ -144,6 +144,9 @@ internal fun resumeInto(
                 checkCancelled()
                 val read = body.read(buffer)
                 if (read < 0) break
+                // Cap while writing: a wrong/mirrored server must not fill storage.
+                val cap = if (total > 0) total else 2_000_000_000L
+                if (downloaded + read > cap) { partial.delete(); throw IOException("Download larger than expected") }
                 output.write(buffer, 0, read)
                 downloaded += read
                 written += read

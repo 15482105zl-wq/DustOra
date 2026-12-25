@@ -238,7 +238,7 @@ private val speechWhitespace = Regex("[\\p{Z}\\s]+")
 
 /** Sentence and clause marks kept by 整句定稿 (full-width after Chinese text). */
 private val keptMarks = mapOf(',' to '，', '，' to '，', '。' to '。', '.' to '。', '？' to '？', '?' to '？',
-    '！' to '！', '!' to '！', '、' to '、', '；' to '；', ';' to '；', '：' to '：', ':' to '：')
+    '！' to '！', '!' to '！', '、' to '、', '；' to '；', ';' to '；', '：' to '：', ':' to '：', '…' to '…')
 
 /** Model-added sentence punctuation becomes spacing; numeric notation keeps its meaning.
  * Spoken punctuation names stay as words until the final UI boundary, so repeated local
@@ -260,7 +260,10 @@ private fun markPlaceholders(text: String): String = buildString {
     text.forEachIndexed { i, c ->
         val mark = keptMarks[c]
         val numeric = c in ".,:" && text.getOrNull(i - 1)?.isDigit() == true && text.getOrNull(i + 1)?.isDigit() == true
-        append(if (mark != null && !numeric) placeholder.getValue(mark) else c)
+        // e.g. / dustan.lovable.app: a dot between lowercase Latin letters is part of the word.
+        val wordDot = c == '.' && text.getOrNull(i - 1)?.let { it in 'a'..'z' } == true &&
+            text.getOrNull(i + 1)?.let { it in 'a'..'z' } == true
+        append(if (mark != null && !numeric && !wordDot) placeholder.getValue(mark) else c)
     }
 }
 private val strength = "、，；：。！？"
@@ -273,9 +276,16 @@ private fun keepSpeechMarks(text: String): String {
         if (mark == null) { out.append(c); i++; continue }
         // Collapse a run of marks (and the spaces between them) into the strongest one.
         var best: Char = mark; var j = i + 1
+        val run = mutableListOf(mark)
         while (j < text.length && (fromPlaceholder[text[j]] != null || text[j] == ' ')) {
-            fromPlaceholder[text[j]]?.let { if (strength.indexOf(it) > strength.indexOf(best)) best = it }
+            fromPlaceholder[text[j]]?.let { run.add(it); if (strength.indexOf(it) > strength.indexOf(best)) best = it }
             j++
+        }
+        // ？！ is one mark in Chinese writing, …… is an ellipsis: keep both, do not collapse.
+        val combo = when {
+            run.count { it == '…' } >= 2 && run.all { it == '…' || it == '。' } -> "……"
+            '？' in run && '！' in run -> "？！"
+            else -> null
         }
         while (out.isNotEmpty() && out.last() == ' ') out.setLength(out.length - 1)
         val left = out.lastOrNull()
@@ -284,8 +294,9 @@ private fun keepSpeechMarks(text: String): String {
         if (left != null) {
             // A Latin suffix does not turn a Chinese sentence into English (“流量还剩50个G。”).
             // Keep the existing comma rule and stop at the preceding sentence boundary.
-            val chinesePeriod = best == '。' && out.currentSentenceHasHan()
-            if (!chinesePeriod && word != null && word.code < 128 && word.isLetter()) {
+            val chinesePeriod = best in "。！？" && out.currentSentenceHasHan()
+            if (combo != null) out.append(combo)
+            else if (!chinesePeriod && word != null && word.code < 128 && word.isLetter()) {
                 out.append(when (best) { '，', '、' -> ','; '。' -> '.'; '？' -> '?'; '！' -> '!'; '；' -> ';'; else -> ':' })
                 if (j < text.length) out.append(' ')
             } else out.append(best)
@@ -337,7 +348,8 @@ private fun cleanSpeechTextOnly(text: String): String {
             val right = neighbor(i + 1, 1)
             val numeric = when (c) {
                 '.', '．' -> after?.isDigit() == true && (before?.isDigit() == true ||
-                    before == null || before.isWhitespace() || before in "+-−×÷/*=(（")
+                    before == null || before.isWhitespace() || before in "+-−×÷/*=(（") ||
+                    (before?.let { it in 'a'..'z' } == true && after?.let { it in 'a'..'z' } == true)
                 ',' -> before?.isDigit() == true && after?.isDigit() == true
                 '-', '－' -> startsNumber(i + 1)
                 '/', '／', '*', '＊' -> (left?.isDigit() == true || left == ')' || left == '）') &&

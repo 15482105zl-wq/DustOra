@@ -272,7 +272,7 @@ internal class SpeakerFilterGate(
     private var blocked = 0
     private var blockedSelfSuspect = 0
     private var failReason = "none"
-    private var summaryLogged = false
+    private val summaryLogged = java.util.concurrent.atomic.AtomicBoolean(false)
     // 「测一测」段序号与最近一次认人可信度数字（只报面板，不参与判定）。
     private var nextSegmentIndex = 0
     private var lastThresholdDb = LEVEL_FLOOR_DB
@@ -881,8 +881,8 @@ internal class SpeakerFilterGate(
     }
 
     private fun logSummary() {
-        if (summaryLogged) return
-        summaryLogged = true
+        // abandon() can arrive from another thread: only one summary, ever.
+        if (!summaryLogged.compareAndSet(false, true)) return
         logLine("speaker_filter_summary recognized=%d passed=%d blocked=%d blocked_self_suspect=%d fail_reason=%s self_db=%.1f threshold_db=%.1f enroll_window_db=%.1f blocked_details=%s"
             .format(if (recognized) 1 else 0, passed, blocked, blockedSelfSuspect, failReason,
                 selfLevelDb, lastThresholdDb, lastEnrollWindowDb,

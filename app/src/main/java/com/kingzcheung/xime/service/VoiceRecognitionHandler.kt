@@ -750,7 +750,16 @@ class VoiceRecognitionHandler(
             val keep = voiceKeepMarks(automatic, part.serverPunctuation, localSentences, part.language)
             normalizeVoiceText(part.text, language, keep, if (index == segments.lastIndex) marks else marks.copy(trailing = true),
                 arabicNumbers)
-        }.let { it.filter(String::isNotEmpty).joinToString(" ") }
+        } .let { parts ->
+            // No space after a full-width mark: 你好。 Hello. -> 你好。Hello.
+            parts.filter(String::isNotEmpty).fold("") { acc, part ->
+                when {
+                    acc.isEmpty() -> part
+                    acc.last() in "，。？！、；：" -> acc + part
+                    else -> "$acc $part"
+                }
+            }
+        }
             .let { formatVoiceScript(it, SettingsPreferences.isSttPauseSpace(context), traditional) }
             // 口水词去除只在定稿上屏前做，预览照旧出原样；只处理中文（VoiceFillerWords 里判）。
             .let { if (isFinal) applyFillerRemoval(it) else it }

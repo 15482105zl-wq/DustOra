@@ -108,13 +108,15 @@ class AsrInferenceService : Service() {
         idleHandler.removeCallbacks(refinerRelease)
     }
 
-    private fun embed(samples: FloatArray): FloatArray? {
-        val extractor = synchronized(lock) { speakerExtractor } ?: return null
+    private fun embed(samples: FloatArray): FloatArray? = synchronized(lock) {
+        // Hold the lock for the whole extraction: releasing/reloading the model mid-compute
+        // is a native use-after-release. Release waits for this short extraction instead.
+        val extractor = speakerExtractor ?: return@synchronized null
         val stream = extractor.createStream()
         try {
             stream.acceptWaveform(samples, 16000)
             stream.inputFinished()
-            return if (extractor.isReady(stream)) extractor.compute(stream) else null
+            if (extractor.isReady(stream)) extractor.compute(stream) else null
         } finally { stream.release() }
     }
 
@@ -155,8 +157,12 @@ class AsrInferenceService : Service() {
 
     /** 过滤旁人声音失败标记：失败写 true、认人成功清 false，设置页读它提示上次没生效。 */
     private fun setSpeakerFilterLastFailed(failed: Boolean) {
-        getSharedPreferences("kime_settings", MODE_PRIVATE).edit()
-            .putBoolean(com.kingzcheung.xime.speech.SPEAKER_FILTER_LAST_FAILED_KEY, failed).apply()
+        // :asr must not write kime_settings: its cached copy would overwrite settings the
+        // main process changed since. A one-byte file is the cross-process marker instead.
+        runCatching {
+            val f = java.io.File(filesDir, "speaker_filter_last_failed")
+            if (failed) f.writeText("1") else f.delete()
+        }
     }
 
     /**

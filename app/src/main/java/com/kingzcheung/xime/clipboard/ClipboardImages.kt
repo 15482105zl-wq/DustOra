@@ -110,6 +110,9 @@ class ClipboardImages internal constructor(
     private var observing = false
     private var expiry: Job? = null
     private val cachedSources = mutableMapOf<String, ClipboardImage>()
+    private fun trimCachedSources() {
+        while (cachedSources.size > 128) cachedSources.remove(cachedSources.keys.first())
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val settledRefresh = Runnable { if (keyboardShown) refreshRequests.trySend(Unit) }
     /** 相册监听只在键盘显示时注册；收着时截的图，弹出键盘那一次查询就能看到（提示看截图时间，1 分钟内照样出）。 */
@@ -330,6 +333,7 @@ class ClipboardImages internal constructor(
                         source = preferredImageSource(same.source, image.uri), sha256 = hash)
                     history = retainHistory(listOf(reused) + history.filterNot { it.uri == same.uri })
                     cachedSources[sourceKey] = reused
+                    trimCachedSources()
                     save()
                     publish()
                     return@withLock reused
@@ -338,6 +342,7 @@ class ClipboardImages internal constructor(
                     mimeType = mime, source = image.uri, sha256 = hash)
                 history = retainHistory(listOf(cached) + history)
                 cachedSources[sourceKey] = cached
+                trimCachedSources()
                 // Readers may still hold a granted URI. Reclaim only old, unreferenced files.
                 reclaimUnreferenced()
                 evictOverBudget(keep = setOf(file.name))

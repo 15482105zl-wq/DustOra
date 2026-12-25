@@ -242,7 +242,7 @@ object FileLogger {
         }
         try {
             val timestamp = dateFormat.format(LocalDateTime.now())
-            val logLine = "$timestamp [$level] $tag: $message\n"
+            val logLine = "$timestamp [$level] $tag: ${message.take(8192)}\n"
             logQueue.offer(logLine)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to queue log", e)

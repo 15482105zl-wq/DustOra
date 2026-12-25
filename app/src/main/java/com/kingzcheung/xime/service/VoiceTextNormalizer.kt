@@ -73,7 +73,10 @@ internal fun normalizeVoiceText(text: String, language: InputLanguage = InputLan
             else -> "！"
         }
     }
-    val withMath = spokenMathToSymbols(punctuated)
+    // Dictated marks can double up (你好逗号逗号世界) or land at the start (逗号你好): tidy both.
+    val tidied = punctuated.replace(Regex("([，。？！、；：])\\1+"), "$1")
+        .replace(Regex("^[，。？！、；：]+"), "")
+    val withMath = spokenMathToSymbols(tidied)
     return if (arabicNumbers) spokenNumbersToDigits(withMath) else withMath
 }
 

@@ -67,9 +67,10 @@ internal class CaptionRecorder(
                 val read = if (wide == null) audio.read(chunk, 0, chunk.size)
                     else audio.read(wide, 0, wide.size).let { n -> if (n > 0) downsample(wide, n, factor, chunk) else n }
                 if (read < 0) { if (running.get()) onFailure("${what}被系统收回"); break }
-                if (read == 0) continue
+                if (read == 0) { Thread.sleep(10); continue }
                 if (!deliver(chunk, read)) break
             }
+            if (running.getAndSet(false)) runCatching { audio.release() }
         }, "CyIME-CaptionMic").apply { isDaemon = true; start() }
         FileLogger.i(TAG, "recording started")
         return true

@@ -86,7 +86,9 @@ class CellDictionaryStore(val directory: File) {
             file.parentFile?.mkdirs()
             val temp = File.createTempFile(".cell-", ".tmp", file.parentFile)
             try {
-                temp.writeText(text, Charsets.UTF_8)
+                java.io.FileOutputStream(temp).use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8)); out.fd.sync()
+                }
                 Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE)
             } finally { temp.delete() }

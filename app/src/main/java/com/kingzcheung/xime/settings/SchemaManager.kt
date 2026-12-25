@@ -666,7 +666,7 @@ object SchemaManager {
             val text = defaultYaml.readText()
             val updated = replaceSchemaListBlock(text, schemaIds)
             if (updated != text) {
-                defaultYaml.writeText(updated)
+                CellDictionaryStore.writeAtomic(defaultYaml, updated)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to write default.yaml schema_list", e)
@@ -1173,7 +1173,7 @@ object SchemaManager {
             val text = customFile.readText()
             val updated = replaceSchemaListBlock(text, schemaIds)
             if (updated != text) {
-                customFile.writeText(updated)
+                CellDictionaryStore.writeAtomic(customFile, updated)
                 changed = true
             }
         } catch (e: Exception) {
@@ -1191,7 +1191,7 @@ object SchemaManager {
         for (id in schemaIds) {
             sb.appendLine("    - schema: $id")
         }
-        customFile.writeText(sb.toString())
+        CellDictionaryStore.writeAtomic(customFile, sb.toString())
     }
 
     /** 复制 app 固定的 assets/default.custom.yaml 模板（assets 根与 rime 目录同名，与 RimeConfigHelper 同步的是同一份）。 */

@@ -39,6 +39,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -108,6 +111,15 @@ internal fun SpeakerFilterProbeDialog(onDismiss: () -> Unit) {
     }
     // 面板关闭停录：DisposableEffect 在弹窗离开组合时关录音线程并释放模型，不等用户松手。
     DisposableEffect(recorder) { onDispose { recorder.close() } }
+    // Call/background while holding: the release event may never arrive, stop recording.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, recorder) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) recorder.stop()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val voiceComm = remember {
         context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
             .getBoolean(SPEAKER_FILTER_VOICE_COMM_EXPERIMENT_KEY, false)
@@ -450,7 +462,10 @@ internal class SpeakerFilterProbeRecorder(private val context: Context) {
                 if (read > 0) {
                     // 与 LocalSpeechSession 同一换算；门的输出直接丢弃，不识别不保存。
                     gate.accept(FloatArray(read) { buffer[it].toFloat() / 32768f })
-                } else if (read < 0) break
+                } else if (read < 0) {
+                    if (!stopRequested && !closed) error.value = "麦克风被占用或通话中，测试中断"
+                    break
+                } else Thread.sleep(10)
             }
             runCatching { record?.stop() }
             gate.flush() // 收尾判定与汇总，输出同样丢弃
