@@ -366,14 +366,16 @@ class InstallerManager(
         }
         val pluginDir = getPluginDirectory(pluginId)
 
-        // 校验插件声明的宿主版本范围（约束是上游版本体系，用代码基线版本比）
-        val hostVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION
-        if (!com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupported(
+        // 校验插件声明的宿主版本范围（双体系：>=2 约束比 DustOra 自身版本，1.x 约束比上游基线）
+        val hostVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(context)
+        if (!com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupportedDual(
                 hostVersion, pluginConfig.minHostVersion, pluginConfig.maxHostVersion
             )
         ) {
             val range = buildString {
-                append("当前主应用版本 v$hostVersion 不在插件支持范围内")
+                append("当前主应用版本 v${hostVersion ?: "未知"}")
+                append("（上游基线 v${com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION}）")
+                append("不在插件支持范围内")
                 if (!pluginConfig.minHostVersion.isNullOrBlank()) {
                     append("（最低 v${pluginConfig.minHostVersion}")
                     if (!pluginConfig.maxHostVersion.isNullOrBlank()) {

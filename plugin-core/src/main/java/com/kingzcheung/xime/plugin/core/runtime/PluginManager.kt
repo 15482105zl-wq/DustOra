@@ -216,10 +216,13 @@ object PluginManager {
         return delivered
     }
 
-    /** 判断插件是否兼容当前代码基线（约束是上游版本体系，见 VersionUtil.UPSTREAM_BASE_VERSION）。 */
+    /** 判断插件是否兼容当前宿主（双体系：>=2 约束比 DustOra 自身版本，1.x 约束比上游基线）。 */
     fun isPluginHostCompatible(plugin: PluginInfo): Boolean {
-        return com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupported(
-            com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION,
+        val dustoraVersion = frameworkContext?.application?.let {
+            com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(it)
+        }
+        return com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupportedDual(
+            dustoraVersion,
             plugin.minHostVersion, plugin.maxHostVersion
         )
     }

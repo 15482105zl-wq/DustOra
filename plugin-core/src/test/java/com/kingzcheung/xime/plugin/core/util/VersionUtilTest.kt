@@ -57,6 +57,41 @@ class VersionUtilTest {
     }
 
     @Test
+    fun `dual scheme picks baseline by constraint major`() {
+        // DustOra 2.0.44、上游基线 1.16.12：>=2 约束比 DustOra 自身，1.x 约束比基线。
+        assertTrue(VersionUtil.isHostSupportedDual("2.0.44", "2.0.44", null))
+        assertFalse(VersionUtil.isHostSupportedDual("2.0.44", "2.0.45", null))
+        assertTrue(VersionUtil.isHostSupportedDual("2.0.44", "1.16.12", null))
+        assertTrue(VersionUtil.isHostSupportedDual("2.0.44", "1.16.0", null))
+        // 要求上游 >=1.17.0 不能因为 DustOra 是 2.0.44 就误判兼容
+        assertFalse(VersionUtil.isHostSupportedDual("2.0.44", "1.17.0", null))
+        assertTrue(VersionUtil.isHostSupportedDual("2.0.44", null, null))
+        assertTrue(VersionUtil.isHostSupportedDual(null, "1.16.12", null))
+        // DustOra 版本读不到时 >=2 约束 fail-open，1.x 约束照常按基线判
+        assertTrue(VersionUtil.isHostSupportedDual(null, "2.0.44", null))
+        assertFalse(VersionUtil.isHostSupportedDual(null, "1.17.0", null))
+    }
+
+    @Test
+    fun `dual scheme max bound picks its own baseline`() {
+        assertFalse(VersionUtil.isHostSupportedDual("2.0.44", null, "2.0.43"))
+        assertTrue(VersionUtil.isHostSupportedDual("2.0.44", null, "2.0.44"))
+        assertTrue(VersionUtil.isHostSupportedDual("2.0.44", null, "1.16.12"))
+        assertFalse(VersionUtil.isHostSupportedDual("2.0.44", null, "1.16.11"))
+    }
+
+    @Test
+    fun `dual scheme mixed min max each pick own baseline`() {
+        // min 是上游体系、max 是 DustOra 体系（及反过来），各自选基准
+        assertTrue(VersionUtil.isHostSupportedDual("2.0.44", "1.16.12", "2.0.44"))
+        assertFalse(VersionUtil.isHostSupportedDual("2.0.44", "1.17.0", "2.0.44"))
+        assertFalse(VersionUtil.isHostSupportedDual("2.0.44", "1.16.12", "2.0.43"))
+        assertTrue(VersionUtil.isHostSupportedDual("2.0.44", "2.0.44", "1.16.12"))
+        assertFalse(VersionUtil.isHostSupportedDual("2.0.44", "2.0.45", "1.16.12"))
+        assertFalse(VersionUtil.isHostSupportedDual("2.0.44", "2.0.44", "1.16.11"))
+    }
+
+    @Test
     fun `both bounds should reject outside and accept inside`() {
         assertFalse(VersionUtil.isHostSupported("2.5.0", "2.6.0", "2.9.0"))
         assertTrue(VersionUtil.isHostSupported("2.7.0", "2.6.0", "2.9.0"))

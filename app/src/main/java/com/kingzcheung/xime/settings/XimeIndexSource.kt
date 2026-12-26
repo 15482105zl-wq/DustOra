@@ -78,18 +78,18 @@ object XimeIndexSource {
         base.substringAfter("://").substringBefore("/")
 
     /** 跟随索引跳转：根 → 子 → 逐方案（并行、部分失败容忍）。逐个镜像尝试直到获取到方案。 */
-    suspend fun fetchSchemes(context: Context, appVersion: String): Result<SchemesFetch> =
+    suspend fun fetchSchemes(context: Context, dustoraVersion: String): Result<SchemesFetch> =
         withContext(Dispatchers.IO) {
             ensureConfigured(context)
             try {
                 // 遍历所有镜像（本仓库的 jsDelivr 与 GitHub raw），第一个成功获取到方案的返回
                 for (base in StoreMirrors.orderedBases(context, mirrors)) {
-                    val result = tryFetchFromBase(base, appVersion)
+                    val result = tryFetchFromBase(base, dustoraVersion)
                     if (result != null) return@withContext Result.success(result)
                 }
                 // 全部镜像都失败
                 Result.success(SchemesFetch(
-                    CuratedRimeSchemes.merge(emptyList()).map { XimeIndexParser.toItem(it, appVersion) },
+                    CuratedRimeSchemes.merge(emptyList()).map { XimeIndexParser.toItem(it, dustoraVersion) },
                     "DustOra 内置目录(远程索引暂不可用)",
                 ))
             } catch (e: Exception) {
@@ -102,14 +102,14 @@ object XimeIndexSource {
      * 尝试从一个镜像基址获取方案列表。
      * 新索引格式：直接抓取 rimes/index.yaml，其中 schemas 已内联所有 MarketScheme。
      */
-    private fun tryFetchFromBase(base: String, appVersion: String): SchemesFetch? {
+    private fun tryFetchFromBase(base: String, dustoraVersion: String): SchemesFetch? {
         val repoPath = "rimes/index.yaml"
         val host = hostOf(base)
         try {
             val text = fetchTextSingle(base, repoPath) ?: return null
             val direct = XimeIndexParser.parseDirectIndex(text)
             val schemes = CuratedRimeSchemes.merge(direct.schemas)
-                .map { XimeIndexParser.toItem(it, appVersion) }
+                .map { XimeIndexParser.toItem(it, dustoraVersion) }
             Log.i(TAG, "tryFetchFromBase $host: 获取到 ${schemes.size} 个方案(扁平索引)")
 
             if (schemes.isEmpty()) {

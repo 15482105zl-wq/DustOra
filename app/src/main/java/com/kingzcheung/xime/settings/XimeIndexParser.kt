@@ -2,6 +2,7 @@ package com.kingzcheung.xime.settings
 
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration
+import com.kingzcheung.xime.plugin.core.util.VersionUtil
 
 /**
  * 纯函数层：YAML 文本 → 模型；repo 相对路径解析；版本选择；appVersion 兼容性判定。
@@ -61,13 +62,19 @@ object XimeIndexParser {
         return segs.joinToString("/")
     }
 
-    /** appVersion 兼容性：空→true；>=X.Y.Z 取数值核心比较；无法解析→fail-open true。 */
-    fun isCompatible(appVersion: String, constraint: String): Boolean {
+    /**
+     * appVersion 兼容性（双体系）：空→true；>=X.Y.Z 取数值核心比较；无法解析→fail-open true。
+     * [dustoraVersion] 是 DustOra 自身版本号：约束主版本 >=2 时拿它比，1.x 约束是上游
+     * 体系、拿上游基线 [VersionUtil.UPSTREAM_BASE_VERSION] 比，两边不能混比。
+     */
+    fun isCompatible(dustoraVersion: String, constraint: String): Boolean {
         val c = constraint.trim()
         if (c.isEmpty()) return true
         if (!c.startsWith(">=")) return true // 不支持的操作符 → fail-open
         val min = numericCore(c.removePrefix(">=").trim())
-        val app = numericCore(appVersion)
+        val app = numericCore(
+            if (min != null && min[0] >= 2) dustoraVersion else VersionUtil.UPSTREAM_BASE_VERSION
+        )
         // 任一无法解析（如 nightly-日期-commit、master 等非语义化版本号）→ fail-open
         if (min == null || app == null) return true
         for (i in 0..2) {
@@ -88,12 +95,12 @@ object XimeIndexParser {
 
     fun toItem(
         scheme: MarketScheme,
-        appVersion: String,
+        dustoraVersion: String,
         installedVersion: String? = null,
     ): MarketSchemeItem =
         MarketSchemeItem(
             scheme = scheme,
-            compatible = isCompatible(appVersion, scheme.appVersion),
+            compatible = isCompatible(dustoraVersion, scheme.appVersion),
             minAppVersion = minAppVersionLabel(scheme.appVersion),
             installedVersion = installedVersion,
         )
@@ -101,13 +108,13 @@ object XimeIndexParser {
     /** 插件条目：兼容性判定与方案一致（appVersion 约束）。[installedVersions] 为本地已安装版本表（id → versionName）。 */
     fun toPluginItem(
         plugin: MarketPlugin,
-        appVersion: String,
+        dustoraVersion: String,
         installedVersions: Map<String, String>,
     ): MarketPluginItem {
         val installedVersion = installedVersions[plugin.id]
         return MarketPluginItem(
             plugin = plugin,
-            compatible = isCompatible(appVersion, plugin.appVersion),
+            compatible = isCompatible(dustoraVersion, plugin.appVersion),
             minAppVersion = minAppVersionLabel(plugin.appVersion),
             installed = installedVersion != null,
             installedVersion = installedVersion,

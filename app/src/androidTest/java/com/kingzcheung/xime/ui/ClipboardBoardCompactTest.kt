@@ -88,7 +88,7 @@ class ClipboardBoardCompactTest {
             val records = bounds("clipboard-records-region")
             assertEquals(360f, board.width, 1f)
             assertEquals(boardHeight.toFloat(), board.height, 1f)
-            assertEquals("classification/actions use the expression menu height", 36f, controls.height, 1f)
+            assertEquals("classification/actions use the compact clipboard height", 30f, controls.height, 1f)
             assertTrue("content occupies >=80%: height=$boardHeight dark=$isDark",
                 records.width * records.height >= board.width * board.height * .8f)
             assertTrue("records cannot be covered by the controls", records.top >= controls.bottom - 1f)

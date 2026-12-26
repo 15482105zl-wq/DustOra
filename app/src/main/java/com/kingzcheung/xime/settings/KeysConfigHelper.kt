@@ -1093,10 +1093,14 @@ object KeysConfigHelper {
             val merged = try { loadMergedConfig(context) } catch (_: YamlException) { null }
             val meta = merged?.metadata
             if (meta != null && meta.appVersion.isNotBlank()) {
-                // 约束是上游版本体系，用代码基线版本比，不能用 DustOra 自己的版本号
-                val baseVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION
+                // 双体系：约束主版本 >=2 拿 DustOra 自身版本比，1.x 约束拿上游基线比
+                val dustoraVersion =
+                    com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(context)
+                val target = meta.appVersion.trim().trimStart('>', '<', '=', '^', '~', ' ', '"', '\'')
+                val baseVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil
+                    .baselineFor(dustoraVersion, target)
                 if (!checkVersionConstraint(baseVersion, meta.appVersion)) {
-                    Log.w(TAG, "Config requires app_version ${meta.appVersion}, upstream base is $baseVersion")
+                    Log.w(TAG, "Config requires app_version ${meta.appVersion}, compared against $baseVersion")
                 }
             }
             _configVersion.value++

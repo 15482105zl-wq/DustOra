@@ -198,12 +198,17 @@ class XimeIndexParserTest {
 
     @Test
     fun `compatibility uses upstream base version not DustOra version`() {
-        // 约束是上游版本体系：基线 1.16.10 对 >=1.17.0 必须判不兼容。
-        // 若误拿 DustOra 自己的 2.0.0 去比，会误判兼容——调用点必须传基线版本。
-        val base = com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION
-        assertFalse(XimeIndexParser.isCompatible(base, ">=1.17.0"))
-        assertTrue(XimeIndexParser.isCompatible("2.0.0", ">=1.17.0"))
-        assertTrue(XimeIndexParser.isCompatible(base, ">=1.16.0"))
+        // 双体系：1.x 约束是上游体系，拿上游基线比——DustOra 2.0.44 对 >=1.17.0
+        // 必须判不兼容，不能因为自身是 2.x 就误判兼容；调用点传 DustOra 自身版本号。
+        assertFalse(XimeIndexParser.isCompatible("2.0.44", ">=1.17.0"))
+        assertTrue(XimeIndexParser.isCompatible("2.0.44", ">=1.16.12"))
+        assertTrue(XimeIndexParser.isCompatible("2.0.44", ">=1.16.0"))
+        // >=2 约束是 DustOra 体系，拿 DustOra 自身版本号比
+        assertTrue(XimeIndexParser.isCompatible("2.0.44", ">=2.0.44"))
+        assertFalse(XimeIndexParser.isCompatible("2.0.44", ">=2.0.45"))
+        // DustOra 版本读不到（空串）时 >=2 约束 fail-open，1.x 约束照常按基线判
+        assertTrue(XimeIndexParser.isCompatible("", ">=2.0.44"))
+        assertFalse(XimeIndexParser.isCompatible("", ">=1.17.0"))
     }
 
     @Test

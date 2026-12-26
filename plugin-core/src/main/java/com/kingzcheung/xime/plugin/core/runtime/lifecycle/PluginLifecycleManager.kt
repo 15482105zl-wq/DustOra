@@ -68,10 +68,10 @@ class PluginLifecycleManager(
         val allPlugins = xmlManager.getAllPlugins()
         Log.d(TAG, "All plugins from XmlManager: ${allPlugins.map { "${it.id}(enabled=${it.enabled})" }}")
 
-        val hostVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION
+        val hostVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(application)
         val enabledPlugins = allPlugins.filter { plugin ->
             if (!com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.isEnabled(application, plugin.id, plugin.enabled) || loadedPlugins.containsKey(plugin.id)) return@filter false
-            val compatible = com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupported(
+            val compatible = com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupportedDual(
                 hostVersion, plugin.minHostVersion, plugin.maxHostVersion
             )
             if (!compatible) {
@@ -104,9 +104,9 @@ class PluginLifecycleManager(
             Log.w(TAG, "Plugin info not found: $pluginId")
             return false
         }
-        val hostVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION
+        val hostVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(application)
         if (!com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.isEnabled(application, pluginId, pluginInfo.enabled)) return false
-        if (!com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupported(
+        if (!com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupportedDual(
                 hostVersion, pluginInfo.minHostVersion, pluginInfo.maxHostVersion
             )
         ) {

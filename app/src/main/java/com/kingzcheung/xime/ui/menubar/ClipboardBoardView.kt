@@ -773,7 +773,7 @@ internal fun ClipboardBoardView(
 
         Column(Modifier.fillMaxSize()) {
             if (showControls) Row(Modifier.fillMaxWidth().clipboardPanelExpandGesture()
-                .testTag("clipboard-controls").padding(horizontal = 6.dp, vertical = 2.dp),
+                .testTag("clipboard-controls").padding(horizontal = 6.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) {
                     CompactClipboardAction(Icons.Default.Close, "退出多选", {
@@ -819,7 +819,7 @@ internal fun ClipboardBoardView(
                         }
                     }
                     if (content.pinsCollapsible) {
-                        Box(Modifier.heightIn(min = PanelCategoryHeight).clip(RoundedCornerShape(50))
+                        Box(Modifier.heightIn(min = ClipboardControlHeight).clip(RoundedCornerShape(50))
                             .semantics { stateDescription = if (pinsActuallyExpanded) "已展开" else "已收起" }
                             .clickable(role = Role.Button,
                                 onClickLabel = if (pinsActuallyExpanded) "收起" else "展开全部 ${content.pinnedCount} 条固定内容") {
@@ -921,8 +921,8 @@ internal fun ClipboardBoardView(
                 else key(tab.key, searchQuery, listLayout, photoAccess, galleryPhotosEnabled) {
                     LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(columns), Modifier.fillMaxSize().testTag("clipboard-records"),
                     state = gridState,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalItemSpacing = 6.dp) {
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalItemSpacing = 4.dp) {
                     if (incognito) item(key = "incognito", span = StaggeredGridItemSpan.FullLine) {
                         ClipboardIncognitoNotice(onIncognitoOff)
                     }
@@ -1001,7 +1001,7 @@ internal fun ClipboardBoardView(
                                     placementSpec = keyboardPanelMotion(pinsActuallyExpanded),
                                     fadeOutSpec = keyboardPanelMotion(false))
                                 .testTag("clipboard-image-strip"),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(strip.images.size, key = { strip.images[it].key }) { index ->
                                     RecordCard(strip.images[index], fixedRecords = false, previewHeight = stripHeight,
                                         modifier = Modifier.width(stripHeight))
@@ -1187,6 +1187,14 @@ internal fun ClipboardBoardView(
     }
 }
 
+/**
+ * Clipboard controls row only: 28dp chips/actions instead of the shared
+ * [PanelCategoryHeight] (32dp, expression panels keep it). Still a minimum:
+ * at large font scales the label grows the row instead of being clipped.
+ */
+private val ClipboardControlHeight = 28.dp
+private val ClipboardControlVerticalPadding = 2.dp
+
 @Composable
 private fun CompactClipboardFilter(label: String, isSelected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
@@ -1199,11 +1207,11 @@ private fun CompactClipboardFilter(label: String, isSelected: Boolean, onClick: 
             bringIntoView.bringIntoView()
         }
     }
-    Box(modifier.bringIntoViewRequester(bringIntoView).heightIn(min = PanelCategoryHeight).clip(RoundedCornerShape(6.dp))
+    Box(modifier.bringIntoViewRequester(bringIntoView).heightIn(min = ClipboardControlHeight).clip(RoundedCornerShape(6.dp))
         .background(if (isSelected) frostedKeyColor(colors.secondaryContainer, colors.onSurface, glass) else Color.Transparent)
         .semantics { selected = isSelected }
         .clickable(role = Role.Tab, onClick = onClick)
-        .padding(horizontal = 6.dp, vertical = PanelCategoryVerticalPadding), contentAlignment = Alignment.Center) {
+        .padding(horizontal = 6.dp, vertical = ClipboardControlVerticalPadding), contentAlignment = Alignment.Center) {
         Text(label, color = if (isSelected) colors.onSecondaryContainer else colors.onSurfaceVariant,
             fontSize = 13.sp, lineHeight = 18.sp, fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1)
@@ -1231,7 +1239,11 @@ private fun ClipboardRecordCard(
     val oneLine = previewHeight == ClipboardPinnedRowHeight
     val liquid = com.kingzcheung.xime.ui.theme.LiquidGlass.surfacesOn()
     BoxWithConstraints(modifier.fillMaxWidth()
-        .then(if (previewHeight != null) Modifier.height(previewHeight) else Modifier)
+        .then(when {
+            previewHeight == null -> Modifier
+            card is ClipboardCard.Text -> Modifier.heightIn(min = previewHeight)
+            else -> Modifier.height(previewHeight)
+        })
         .clip(shape)
         .background(frostedKeyColor(if (highlighted) colors.secondaryContainer else clipboardCardColor(),
             colors.onSurface, glass))
@@ -1270,14 +1282,14 @@ private fun ClipboardRecordCard(
                             .padding(start = if (selecting || pinned) 28.dp else 8.dp,
                                 // 右下角「⋯」只让出 16dp（三个点画在最右边一窄条），一行记录照旧一行高（让 36dp 时 400dp 宽两列十个字就折成两行）。
                                 end = if (!selecting) 16.dp else if (pinned) 26.dp else 8.dp,
-                                top = if (oneLine) 0.dp else 8.dp,
-                                bottom = if (oneLine) 0.dp else if (snippets.isNotEmpty()) 4.dp else 8.dp),
+                                top = if (oneLine) 0.dp else 6.dp,
+                                bottom = if (oneLine) 0.dp else if (snippets.isNotEmpty()) 4.dp else 6.dp),
                         color = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
                         fontSize = 16.sp, lineHeight = 23.sp,
                         maxLines = if (oneLine) 1 else if (previewHeight != null) 3 else maxLines,
                         overflow = TextOverflow.Ellipsis)
                     if (snippets.isNotEmpty() && onSnippet != null) ClipboardSnippetRow(snippets, card.key, onSnippet,
-                        Modifier.padding(start = if (pinned) 28.dp else 8.dp, end = 24.dp, bottom = 8.dp))
+                        Modifier.padding(start = if (pinned) 28.dp else 8.dp, end = 24.dp, bottom = 6.dp))
                 }
             }
             is ClipboardCard.Image -> {
@@ -1351,12 +1363,12 @@ private fun ClipboardRecordCard(
 private fun ClipboardSnippetRow(snippets: List<String>, key: String, onSnippet: (String) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     FlowRow(modifier.fillMaxWidth().testTag("clipboard-snippets:$key"), maxLines = 2,
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         snippets.forEachIndexed { index, part ->
-            Box(Modifier.heightIn(min = 30.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(8.dp))
+            Box(Modifier.heightIn(min = 28.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(8.dp))
                 .background(colors.onSurface.copy(alpha = .07f))
                 .clickable(role = Role.Button, onClickLabel = "只上屏这一段") { onSnippet(part) }
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag("clipboard-snippet:$key:$index"), contentAlignment = Alignment.CenterStart) {
                 Text(part, color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1369,7 +1381,7 @@ private fun ClipboardSnippetRow(snippets: List<String>, key: String, onSnippet: 
 private fun CompactClipboardAction(icon: ImageVector, description: String, onClick: () -> Unit, tag: String,
     enabled: Boolean = true, label: String? = null, modifier: Modifier = Modifier) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else .38f)
-    Row(modifier.heightIn(min = PanelCategoryHeight).widthIn(min = 28.dp).clip(RoundedCornerShape(6.dp))
+    Row(modifier.heightIn(min = ClipboardControlHeight).widthIn(min = 28.dp).clip(RoundedCornerShape(6.dp))
         .testTag(tag).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
@@ -1393,7 +1405,7 @@ private fun ClipboardGroupSortList(cards: List<ClipboardCard>, chosenKeys: Set<S
     val drag = rememberDragOrder(cards.map { it.key }, onSave)
     val rows = drag.order.mapNotNull(byKey::get)
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize().testTag("clipboard-sort-list"), state = drag.list,
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item(key = "#sort-header") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val all = cards.isNotEmpty() && chosenKeys.containsAll(cards.map { it.key })
@@ -1412,7 +1424,7 @@ private fun ClipboardGroupSortList(cards: List<ClipboardCard>, chosenKeys: Set<S
                 .border(if (dragging) 2.dp else 0.dp, if (dragging) colors.primary else Color.Transparent, shape)
                 .semantics { selected = chosen }
                 .clickable(role = Role.Checkbox, onClickLabel = if (chosen) "取消选择" else "选择") { onToggle(card.key) }
-                .heightIn(min = ClipboardPinnedRowHeight).padding(horizontal = 12.dp, vertical = 8.dp)
+                .heightIn(min = ClipboardPinnedRowHeight).padding(horizontal = 12.dp, vertical = 6.dp)
                 .testTag("clipboard-sort:${card.key}"),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (chosen) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
@@ -1440,7 +1452,7 @@ private fun ClipboardGroupSortList(cards: List<ClipboardCard>, chosenKeys: Set<S
 @Composable
 private fun ClipboardSectionSelectAll(label: String, all: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(modifier.fillMaxWidth().heightIn(min = 32.dp).clip(RoundedCornerShape(6.dp))
+    Row(modifier.fillMaxWidth().heightIn(min = ClipboardControlHeight).clip(RoundedCornerShape(6.dp))
         .semantics { selected = all }
         .clickable(role = Role.Checkbox, onClickLabel = if (all) "取消这一栏的全选" else "全选这一栏", onClick = onClick)
         .testTag(tag).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {

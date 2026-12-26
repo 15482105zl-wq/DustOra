@@ -74,10 +74,10 @@ class SchemaMarketViewModel(application: Application) : AndroidViewModel(applica
         if (_uiState.value.isLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            // 约束是上游版本体系，用代码基线版本比，不能用 DustOra 自己的版本号
+            // 双体系判定在 XimeIndexParser 里按约束主版本选基准，这里传 DustOra 自身版本号
             val result = XimeIndexSource.fetchSchemes(
                 context,
-                com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION
+                com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(context).orEmpty()
             )
             // 「已安装」：market/{schemeId}/ 里有下载文件，并且装进了 rime（卸载后只剩下载文件的算没装，按钮回到「获取」）
             val downloadedIds = withContext(Dispatchers.IO) {

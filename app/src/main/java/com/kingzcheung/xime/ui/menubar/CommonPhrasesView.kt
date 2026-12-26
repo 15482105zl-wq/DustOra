@@ -43,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -86,14 +85,14 @@ internal fun ClipboardPhrasesHeader(
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp).testTag("clipboard-phrases-header"),
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).testTag("clipboard-phrases-header"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeaderCircleButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", "clipboard-phrases-back", onBack)
         Spacer(Modifier.weight(1f))
         Row(
             Modifier.clip(RoundedCornerShape(50))
-                .background(colors.onSurface.copy(alpha = .08f)).padding(3.dp),
+                .background(colors.onSurface.copy(alpha = .08f)).padding(2.dp),
         ) {
             HeaderTab("剪贴板", page == ClipboardPhrasesPage.Clipboard, "clipboard-page-clipboard") {
                 onPage(ClipboardPhrasesPage.Clipboard)
@@ -112,8 +111,8 @@ internal fun ClipboardPhrasesHeader(
             HeaderCircleButton(Icons.Default.Add, "新增常用语", "phrases-add", onAddPhrase)
         } else {
             // Keep the tabs centred: the same width the two phrase buttons take
-            // (40dp circles in 48dp touch targets, 6dp apart).
-            Spacer(Modifier.width(102.dp))
+            // (40dp touch targets, 6dp apart).
+            Spacer(Modifier.width(86.dp))
         }
     }
 }
@@ -127,7 +126,7 @@ private fun HeaderTab(label: String, selected: Boolean, tag: String, onClick: ()
             .semantics { this.selected = selected }
             .clickable(role = Role.Tab, onClick = onClick)
             .testTag(tag)
-            .padding(horizontal = 18.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -148,14 +147,21 @@ private fun HeaderCircleButton(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    // 40dp touch target with a 36dp circle inside: the old 48dp minimum made the
+    // whole header 56dp tall and squeezed the records below it (boss screenshot).
     Box(
-        Modifier.minimumInteractiveComponentSize().size(40.dp).clip(CircleShape)
-            .background(colors.onSurface.copy(alpha = .08f))
+        Modifier.size(40.dp).clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, Modifier.size(19.dp), tint = colors.onSurface)
+        Box(
+            Modifier.size(36.dp).clip(CircleShape)
+                .background(colors.onSurface.copy(alpha = .08f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, description, Modifier.size(18.dp), tint = colors.onSurface)
+        }
     }
 }
 
@@ -196,7 +202,7 @@ internal fun CommonPhrasesView(
             // 多选管理顶栏（照豆包）：左「全选」，右删除和关闭。
             val allSelected = shown.isNotEmpty() && selectedShown.size == shown.size
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)
                     .testTag("phrases-manage-header"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -207,7 +213,7 @@ internal fun CommonPhrasesView(
                             selected = if (allSelected) emptySet() else shown.map { it.id }.toSet()
                         }
                         .heightIn(min = 40.dp)
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                         .testTag("phrases-manage-select-all"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -236,7 +242,7 @@ internal fun CommonPhrasesView(
         if (categories.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 CategoryChip("全部", shownCategory == null, "phrases-category:all") { category = null }
@@ -248,8 +254,8 @@ internal fun CommonPhrasesView(
         if (shown.size > 1) {
             Text(
                 "长按拖动排序",
-                color = colors.onSurfaceVariant.copy(alpha = .8f), fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                color = colors.onSurfaceVariant.copy(alpha = .8f), fontSize = 12.sp, lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp),
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -277,8 +283,8 @@ internal fun CommonPhrasesView(
                 LazyColumn(
                     Modifier.fillMaxSize().testTag("phrases-list"),
                     state = drag.list,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(rows, key = { it.id }) { phrase ->
                         val dragging = drag.dragging == phrase.id
@@ -305,8 +311,8 @@ internal fun CommonPhrasesView(
                                         onSelectText(phrase.text)
                                     }
                                 }
-                                .heightIn(min = 48.dp)
-                                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                                .heightIn(min = 44.dp)
+                                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                                 .testTag("phrase:${phrase.id}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -468,7 +474,7 @@ private fun CategoryChip(label: String, selected: Boolean, tag: String, onClick:
             .semantics { this.selected = selected }
             .clickable(role = Role.Tab, onClick = onClick)
             .testTag(tag)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

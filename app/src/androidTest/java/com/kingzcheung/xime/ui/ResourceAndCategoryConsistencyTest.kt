@@ -25,7 +25,7 @@ import org.junit.Test
 class ResourceAndCategoryConsistencyTest {
     @get:Rule val rule = createComposeRule()
 
-    @Test fun clipboardAndEmojiCategoryBarsMatchAtNormalAndLargeFonts() {
+    @Test fun clipboardCategoryBarIsCompactAndEmojiBarKeepsItsHeight() {
         val scale = mutableFloatStateOf(1f)
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, scale.floatValue)) {
@@ -47,8 +47,12 @@ class ResourceAndCategoryConsistencyTest {
             rule.runOnIdle { scale.floatValue = font }
             val expression = rule.onNodeWithTag("expression-controls", true).fetchSemanticsNode().boundsInRoot
             val clipboard = rule.onNodeWithTag("clipboard-controls", true).fetchSemanticsNode().boundsInRoot
-            assertEquals("Both menus at font scale $font", expression.height, clipboard.height, 1f)
-            if (font == 1f) saveUiEvidence("clipboard-expression-same-height", rule.onNodeWithTag("category-comparison"))
+            // Clipboard controls are deliberately 6dp shorter than the expression bar
+            // (28dp local height vs the shared 32dp, tighter row padding) so more
+            // records show; both still grow with the font instead of clipping.
+            assertEquals("Clipboard menu 6dp shorter at font scale $font",
+                expression.height - 6f, clipboard.height, 1f)
+            if (font == 1f) saveUiEvidence("clipboard-expression-compact-height", rule.onNodeWithTag("category-comparison"))
         }
     }
 

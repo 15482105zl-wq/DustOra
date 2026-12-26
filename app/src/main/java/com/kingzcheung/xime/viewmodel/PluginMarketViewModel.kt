@@ -52,10 +52,10 @@ class PluginMarketViewModel(app: Application) : AndroidViewModel(app) {
         val installed = installedVersions()
         val items = index.plugins.distinctBy { it.id }
             .filter { it.id.isNotBlank() && it.id !in XimeIndexSource.RETIRED_PLUGIN_IDS }.map {
-            // 约束是上游版本体系，用代码基线版本比，不能用 DustOra 自己的版本号
+            // 双体系判定在 XimeIndexParser 里按约束主版本选基准，这里传 DustOra 自身版本号
             XimeIndexParser.toPluginItem(
                 it,
-                com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION,
+                com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(context).orEmpty(),
                 installed
             )
         }
