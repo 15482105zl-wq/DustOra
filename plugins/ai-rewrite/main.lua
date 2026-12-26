@@ -179,7 +179,15 @@ end
 local function cleanOutput(out, src)
   out = out or ""
   out = out:gsub("<think>.-</think>", "")
+  -- 没闭合的思考块和游离的 </think>：从 <think> 起整段不要
+  out = out:gsub("<think>.*$", ""):gsub("</think>", "")
+  -- 聊天模板残留：<|im_start|>/<|im_end|>/<|endoftext|> 等特殊标记整段剥掉
+  out = out:gsub("<|[^>]*|>", "")
   out = trim(out)
+  -- 模板的角色行漏出来（assistant 单独一行或 assistant：开头），原文没这么写才剥
+  if not startsWith(trim(src), "assistant") then
+    out = trim(out:gsub("^assistant%s*\n", ""):gsub("^assistant：%s*", ""):gsub("^assistant:%s*", ""))
+  end
   out = out:gsub("^```[%w_%-]*%s*\n", ""):gsub("\n%s*```$", "")
   out = out:gsub("</?原文>", "")
   out = trim(out)
@@ -247,6 +255,11 @@ end
 -- 返回 nil 表示通过；否则返回给用户看的原因
 local function validate(mode, src, out)
   if out == nil or trim(out) == "" then return "AI 没有给出结果" end
+  -- 模板残留没剥干净（畸形标记）：不给结果
+  if contains(out, "<|") or contains(out, "|>") then return "结果里有模板残留" end
+  -- 完全一样（翻译同原文也算）：明确提示，不当结果给。改错字除外：
+  -- 没错就原样输出是它的正常结果，面板另有「没发现要改的地方」。
+  if mode.id ~= "fix" and trim(out) == trim(src) then return "这次没有明显变化" end
   -- 翻译时「对不起」译成 I'm sorry、「Sure」译成「当然」是正常的：和译文同一种文字的套话不拦
   local skipAscii, skipCjk = false, false
   if mode.translate then
@@ -277,6 +290,10 @@ local function validate(mode, src, out)
   end
 
   local n, m = charCount(src), charCount(out)
+  -- 缩短不能比原文长，一字都不许（通用长度范围给的 5% 余量不算数）
+  if mode.id == "shorten" and m > n then
+    return string.format("缩短的结果比原文还长（原文 %d 字，结果 %d 字）", n, m)
+  end
   local slack = 4
   if m < mode.lo * n - slack or m > mode.hi * n + slack then
     return string.format("长度不对（原文 %d 字，结果 %d 字）", n, m)
@@ -439,13 +456,23 @@ local function canLlm()
 end
 
 local function llmStatus()
-  if not canLlm() then return "unsupported", -1, 0 end
-  local ok, state, progress, size = pcall(host.llm.status)
-  if not ok then return "unsupported", -1, 0 end
-  return state, progress, size
+  if not canLlm() then return "unsupported", -1, 0, false end
+  local ok, state, progress, size, metered = pcall(host.llm.status)
+  if not ok then return "unsupported", -1, 0, false end
+  return state, progress, size, metered == true
 end
 
--- 返回 结果 或 nil, 原因。模型没下好时原因里带下载说明，面板另给下载按钮。
+-- 移动数据下点过一次「下载本地模型」、等再点一次确认
+local downloadConfirmed = false
+local function meteredDownloadText(size)
+  return "当前使用移动数据，下载约 " .. tostring(size) .. " MB，再点一次确认"
+end
+
+-- 本地模型原文上限（引擎那边定的）：超限原因原样显示，不再转去问接口
+local LLM_TOO_LONG = "这段太长，请选短一点，最多约 800 字"
+
+-- 返回 结果 或 nil, 原因, 是否定论。模型没下好时原因里带下载说明，面板另给下载按钮；
+-- 原文超限是定论（第三个值 true），面板直接显示原因，不再转去问接口。
 local function rewriteLocally(mode, instruction, text)
   if not canLlm() then return nil, nil end
   local state, progress, size = llmStatus()
@@ -458,7 +485,9 @@ local function rewriteLocally(mode, instruction, text)
   if state ~= "ready" then return nil, nil end
   local ok, out, err = pcall(host.llm.runWait, SYSTEM_PROMPT .. "\n" .. instruction, text, 90000)
   if not ok then return nil, "本地模型出错：" .. tostring(out) end
-  if out == nil or trim(out) == "" then return nil, tostring(err or "本地模型没有结果") end
+  if out == nil or trim(out) == "" then
+    return nil, tostring(err or "本地模型没有结果"), err == LLM_TOO_LONG
+  end
   return trim(out), nil
 end
 
@@ -553,9 +582,13 @@ local function buildUi()
     ui[#ui + 1] = { type = "text", value = "没填 API：只能用本地翻译（中英、中日、英日互译，不联网）。润色、改错字这些要点「设置」填 API。", style = "caption" }
   end
   if canLlm() then
-    local state, progress, size = llmStatus()
+    local state, progress, size, metered = llmStatus()
     if state == "missing" then
-      ui[#ui + 1] = { type = "text", value = "本地模型还没下载（约 " .. tostring(size) .. " MB，和智能整理共用），下完六个动作都能离线用，不用填 API。", style = "caption" }
+      if metered and not downloadConfirmed then
+        ui[#ui + 1] = { type = "text", value = meteredDownloadText(size), style = "caption" }
+      else
+        ui[#ui + 1] = { type = "text", value = "本地模型还没下载（约 " .. tostring(size) .. " MB，和智能整理共用），下完六个动作都能离线用，不用填 API。", style = "caption" }
+      end
       ui[#ui + 1] = { type = "button", key = "llm:download", label = "下载本地模型" }
     elseif state == "downloading" then
       ui[#ui + 1] = { type = "text", value = "本地模型下载中 " .. tostring(progress) .. "%，下完就能离线用。", style = "caption" }
@@ -592,6 +625,7 @@ function plugin.getPanelState(inputText)
       source = text
       resetResult()
       lastModeId = ""
+      downloadConfirmed = false
     end
   elseif awaitingRefresh then
     awaitingRefresh = false
@@ -600,6 +634,7 @@ function plugin.getPanelState(inputText)
     source = ""
     resetResult()
     lastModeId = ""
+    downloadConfirmed = false
   end
   local items = {}
   if result ~= "" then items[1] = { id = "result", text = result } end
@@ -629,7 +664,13 @@ local function rewrite(mode)
   -- 六个动作都先用本地语言模型；翻译先走专用离线翻译模型，不行再用语言模型
   local llmText, llmReason = nil, nil
   if not mode.translate then
-    llmText, llmReason = rewriteLocally(mode, modePrompt(mode, source), source)
+    local llmTerminal
+    llmText, llmReason, llmTerminal = rewriteLocally(mode, modePrompt(mode, source), source)
+    if llmTerminal then
+      generating = false
+      notice = llmReason
+      return
+    end
     if llmText ~= nil then
       generating = false
       local cleaned = cleanOutput(llmText, source)
@@ -661,7 +702,12 @@ local function rewrite(mode)
     return
   end
   if mode.translate then
-    local t, r = rewriteLocally(mode, modePrompt(mode, source), source)
+    local t, r, terminal = rewriteLocally(mode, modePrompt(mode, source), source)
+    if terminal then
+      generating = false
+      notice = r
+      return
+    end
     if t ~= nil then
       generating = false
       local cleaned = cleanOutput(t, source)
@@ -707,6 +753,14 @@ end
 
 function plugin.onPanelAction(actionId)
   if actionId == "llm:download" and canLlm() then
+    local state, _, size, metered = llmStatus()
+    if state == "missing" and metered and not downloadConfirmed then
+      downloadConfirmed = true
+      notice = meteredDownloadText(size)
+      awaitingRefresh = true
+      return
+    end
+    downloadConfirmed = false
     local ok, err = pcall(host.llm.download)
     notice = (ok and err == nil) and "本地模型开始下载，下完就能离线用。" or ("下载没开始：" .. tostring(err or "未知原因"))
     awaitingRefresh = true

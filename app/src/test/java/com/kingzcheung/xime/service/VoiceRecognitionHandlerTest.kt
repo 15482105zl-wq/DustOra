@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceRecognitionHandlerTest {
+    @Test fun `segment join adds no space after full-width marks including ellipsis`() {
+        // 省略号与 SpeechSegmentation 保留标点一致：段尾 …/…… 后直接接下一段。
+        assertEquals("等等……下一句", joinVoiceSegments(listOf("等等……", "下一句")))
+        assertEquals("等等…下一句", joinVoiceSegments(listOf("等等…", "下一句")))
+        for (mark in "，。？！、；：") {
+            assertEquals("你好${mark}Hello", joinVoiceSegments(listOf("你好$mark", "Hello")))
+        }
+        // 无标点段尾照加空格，空段跳过。
+        assertEquals("Hello world", joinVoiceSegments(listOf("Hello", "", "world")))
+        assertEquals("", joinVoiceSegments(emptyList()))
+    }
+
     @Test fun `Chinese dictated commands do not rewrite another language`() {
         for (language in listOf(com.kingzcheung.xime.settings.InputLanguage.ENGLISH,
             com.kingzcheung.xime.settings.InputLanguage.JAPANESE, com.kingzcheung.xime.settings.InputLanguage.UNSPECIFIED)) {

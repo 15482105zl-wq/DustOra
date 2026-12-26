@@ -56,6 +56,7 @@ class ClipboardPanelCompactRenderTest {
         page: ClipboardPhrasesPage,
         items: List<ClipboardItem>,
         pins: Set<String> = emptySet(),
+        panelHeight: Int = 300,
     ) {
         CompositionLocalProvider(
             LocalDensity provides Density(1f, fontScale),
@@ -63,7 +64,7 @@ class ClipboardPanelCompactRenderTest {
                 frostedGlass = FrostedGlassConfig.defaults(isDark = false, enabled = false)),
         ) {
             MaterialTheme(colorScheme = lightColorScheme()) {
-                Column(Modifier.width(360.dp).height(300.dp)) {
+                Column(Modifier.width(360.dp).height(panelHeight.dp)) {
                     ClipboardPhrasesHeader(page, onBack = {}, onPage = {},
                         onManagePhrases = {}, onAddPhrase = {})
                     ClipboardBoardView(items, emptyList(), false, false, pins, false, null,
@@ -135,9 +136,37 @@ class ClipboardPanelCompactRenderTest {
         assertTrue("filter chip ${filter.height}dp at fontScale 2, want >= 39 (18sp line x2 + padding)",
             filter.height >= 39f)
 
-        // 固定一行记录：大字号下不低于 40dp 一行高（实测约 41dp）。
+        // 固定一行记录：大字号下上下内边距留住，行高不低于 44dp、字不贴边不切字
+        // （内边距砍掉时实测约 41dp，不许靠下调断言过关）。
         val card = bounds("clipboard-card:text:1")
-        assertTrue("pinned card ${card.height}dp at fontScale 2, want >= 40",
-            card.height >= 40f)
+        assertTrue("pinned card ${card.height}dp at fontScale 2, want >= 44",
+            card.height >= 44f)
+    }
+
+    /** fontScale 2.0 固定行截图：只在 CYIME_RENDER_OUT=<目录> 时出图（平时跳过）。 */
+    @Test fun renderPinnedRowAtFontScale2() {
+        val out = System.getenv("CYIME_RENDER_OUT")
+        org.junit.Assume.assumeTrue(!out.isNullOrEmpty())
+        KeyboardThemes.initFromConfig(ApplicationProvider.getApplicationContext<Context>())
+        val pinned = (1L..3L).map {
+            ClipboardItem(it, "固定示例 $it", timestamp = 100 - it, isPinned = true)
+        }
+        val items = pinned + (11L..14L).map { ClipboardItem(it, "最近示例 $it", timestamp = 1000 - it) }
+        val pins = pinned.mapTo(mutableSetOf()) { "text:${it.id}" }
+        rule.setContent { Panel(2f, ClipboardPhrasesPage.Phrases, items, pins, panelHeight = 560) }
+        rule.waitForIdle()
+        val card = bounds("clipboard-card:text:1")
+        assertTrue("pinned card ${card.height}dp at fontScale 2, want >= 44",
+            card.height >= 44f)
+        java.io.File(out!!).mkdirs()
+        // Robolectric 下 captureToImage 等不到 PixelCopy；直接把整个窗口画到位图上
+        // （同 ClipboardFoldRenderTest）。
+        val root = rule.activity.window.decorView
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+        rule.runOnIdle { root.draw(android.graphics.Canvas(bitmap)) }
+        java.io.File(out, "clipboard-pinned-fontscale2.png").outputStream().use {
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 }

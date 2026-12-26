@@ -15,6 +15,69 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
+ * 改写上限与输出预算的纯计算（不碰 native，单测直接测）。
+ *
+ * 原文最多 [MAX_TEXT_CHARS] 字：上下文只有 2048 token，系统提示 + 指令 + 原文
+ * 再加输出，原文再长输出就被上下文挤没了。超限不静默回空，用
+ * [ERROR_PREFIX] + 原因经 AIDL 回到宿主，宿主转成错误原因给插件面板显示。
+ * 指令最多 [MAX_INSTRUCTION_CHARS] 字，超了截断（调用方记一行日志）。
+ */
+internal object RewriteLimits {
+    const val MAX_TEXT_CHARS = 800
+    const val MAX_INSTRUCTION_CHARS = 500
+    const val CONTEXT_TOKENS = 2048
+    const val TOO_LONG_REASON = "这段太长，请选短一点，最多约 800 字"
+    /** AIDL 返回协议：以此前缀开头 = 不是改写结果，是给用户看的失败原因。 */
+    const val ERROR_PREFIX = "\u0001DustOraRewriteError\u0001"
+    /** 聊天模板开销估算（im_start/im_end、角色名、换行等），保守多算。 */
+    private const val TEMPLATE_OVERHEAD_TOKENS = 32
+    private const val MIN_N_PREDICT = 64
+
+    data class Plan(
+        val error: String?,
+        val instruction: String,
+        val instructionTruncated: Boolean,
+        val nPredict: Int,
+    )
+
+    fun errorResult(reason: String): String = ERROR_PREFIX + reason
+
+    /** AIDL 返回值是错误原因时取出原因，否则 null。 */
+    fun parseError(result: String?): String? =
+        result?.takeIf { it.startsWith(ERROR_PREFIX) }?.removePrefix(ERROR_PREFIX)
+
+    /**
+     * 保守估算 token：中文 1 字 ≈ 1 token，其他字符也按 1 字 1 token 算，
+     * 只会高估占用、低估剩余，输出预算宁可少给也不许顶爆上下文。
+     */
+    fun estimateTokens(text: String): Int = text.length
+
+    /**
+     * 输出预算：min(原文长×1.5+64, 上下文剩余)。剩余 = 2048 − 系统提示 −
+     * 指令 − 原文 − 模板开销（都按保守估算）。下限 64：原文/指令有上限时
+     * 剩余远大于 64，下限不会顶爆上下文。
+     */
+    fun nPredict(system: String, instruction: String, text: String): Int {
+        val remaining = CONTEXT_TOKENS - estimateTokens(system) -
+            estimateTokens(instruction) - estimateTokens(text) - TEMPLATE_OVERHEAD_TOKENS
+        val wanted = (text.length * 3 + 1) / 2 + 64
+        return minOf(wanted, remaining).coerceAtLeast(MIN_N_PREDICT)
+    }
+
+    fun plan(system: String, instruction: String, text: String): Plan {
+        val trimmedText = text.trim()
+        val trimmedInstruction = instruction.trim()
+        if (trimmedText.length > MAX_TEXT_CHARS)
+            return Plan(TOO_LONG_REASON, trimmedInstruction, false, 0)
+        val truncated = trimmedInstruction.length > MAX_INSTRUCTION_CHARS
+        val usedInstruction =
+            if (truncated) trimmedInstruction.take(MAX_INSTRUCTION_CHARS) else trimmedInstruction
+        return Plan(null, usedInstruction, truncated,
+            nPredict(system, usedInstruction, trimmedText))
+    }
+}
+
+/**
  * 整理语言模型引擎，只在 :inference 进程跑（InferenceService 调用）。
  * native 崩溃/OOM 只死推理进程，键盘主进程不受影响，客户端断线自愈重绑。
  * 模型常驻本进程（约 600MB），一次只跑一句；空闲 5 分钟卸载。
@@ -49,20 +112,32 @@ internal object TidyLlmEngine {
 
     fun tidy(modelPath: String, text: String, requestId: Long): String? {
         if (!TidyLlm.shouldUseModel(text)) return null
+        // 整理也用同一套输出预算：原文×1.5+64 对整理绰绰有余（校验只许长到 1.3 倍），
+        // 模型跑偏时少生成一截，早点回退规则版。示例一问一答也算进提示占用。
+        val nPredict = RewriteLimits.nPredict(TidyLlm.SYSTEM_PROMPT,
+            TidyLlm.EXAMPLE_INPUT + TidyLlm.EXAMPLE_OUTPUT, text.trim())
         val raw = generate(modelPath, TidyLlm.SYSTEM_PROMPT, listOf(
             Pair("user", TidyLlm.EXAMPLE_INPUT),
             Pair("assistant", TidyLlm.EXAMPLE_OUTPUT),
-            Pair("user", text.trim())), text, requestId) ?: return null
+            Pair("user", text.trim())), nPredict, requestId) ?: return null
         return TidyLlm.validate(text, raw)
     }
 
-    /** AI 改写六动作共用同一模型；输出只剥思考块，质量校验在插件 Lua 里。 */
+    /**
+     * AI 改写六动作共用同一模型；输出只剥思考块，质量校验在插件 Lua 里。
+     * 原文超 [RewriteLimits.MAX_TEXT_CHARS] 字不静默回空：返回
+     * [RewriteLimits.ERROR_PREFIX] + 原因，宿主转成错误原因在面板显示。
+     */
     fun rewrite(modelPath: String, instruction: String, text: String, requestId: Long): String? {
-        if (text.isBlank() || text.length > 2000) return null
+        if (text.isBlank()) return null
         val system = "你是文字改写助手。只输出改写后的文字，不要解释，不要思考，不要加引号。" +
             "数字、专有名词和原意必须保留。"
+        val plan = RewriteLimits.plan(system, instruction, text)
+        if (plan.error != null) return RewriteLimits.errorResult(plan.error)
+        if (plan.instructionTruncated)
+            Log.i(TAG, "rewrite instruction truncated to ${RewriteLimits.MAX_INSTRUCTION_CHARS} chars")
         val raw = generate(modelPath, system, listOf(
-            Pair("user", instruction.trim() + "\n\n" + text.trim())), text, requestId) ?: return null
+            Pair("user", plan.instruction + "\n\n" + text.trim())), plan.nPredict, requestId) ?: return null
         var out = raw.trim()
         if (out.startsWith("<think>")) {
             val end = out.indexOf("</think>")
@@ -73,7 +148,7 @@ internal object TidyLlmEngine {
     }
 
     private fun generate(modelPath: String, system: String, messages: List<Pair<String, String>>,
-                         text: String, requestId: Long): String? {
+                         nPredict: Int, requestId: Long): String? {
         val file = File(modelPath)
         if (!file.isFile || file.length() != MODEL_SIZE_BYTES) return null
         inFlight.incrementAndGet()
@@ -90,7 +165,7 @@ internal object TidyLlmEngine {
                         .withMessages(system, messages)
                         .withChatTemplateKwargs(mapOf("enable_thinking" to "false"))
                         .withTemperature(0f)
-                        .withNPredict((text.length * 3 + 64).coerceIn(64, 1024))
+                        .withNPredict(nPredict)
                         .withStopStrings("<|im_end|>", "<|endoftext|>")
                     // 流式逐 token 取：每个 token 都是心跳，取消后据此判断是真卡死还是只是慢。
                     val stream = m.generateChat(params)
@@ -128,7 +203,7 @@ internal object TidyLlmEngine {
         model = null; loadedPath = null
         val params = ModelParameters()
             .setModel(modelPath)
-            .setCtxSize(2048)
+            .setCtxSize(RewriteLimits.CONTEXT_TOKENS)
             .setThreads(4)
             .setGpuLayers(0)
             .enableJinja()

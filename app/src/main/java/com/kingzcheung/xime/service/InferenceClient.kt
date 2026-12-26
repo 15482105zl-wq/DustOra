@@ -13,6 +13,52 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+/**
+ * 正在等结果的请求编号，整理和改写各一份、互不取消：新改写只顶掉旧改写，
+ * 新整理只顶掉旧整理。两边共用同一个引擎锁排队，顶掉对方只会让语音整理
+ * 无故回退规则版、或改写无故没结果。纯逻辑，单测直接测。
+ */
+internal class ActiveRequestSlots {
+    private val tidy = java.util.concurrent.atomic.AtomicLong(0)
+    private val rewrite = java.util.concurrent.atomic.AtomicLong(0)
+
+    /** 登记新整理请求，返回被顶掉的旧整理编号（0 = 没有）。 */
+    fun claimTidy(requestId: Long): Long = tidy.getAndSet(requestId)
+    /** 登记新改写请求，返回被顶掉的旧改写编号（0 = 没有）。 */
+    fun claimRewrite(requestId: Long): Long = rewrite.getAndSet(requestId)
+    fun clearTidy(requestId: Long) { tidy.compareAndSet(requestId, 0L) }
+    fun clearRewrite(requestId: Long) { rewrite.compareAndSet(requestId, 0L) }
+    fun activeTidy(): Long = tidy.get()
+    fun activeRewrite(): Long = rewrite.get()
+}
+
+/**
+ * 改写 binder 调用的有界执行器：最多 [maxThreads] 条线程、队列也有限，
+ * 连续改写不一条接一条新建线程。线程跑哪个请求就叫 rewrite-binder-请求号
+ * （日志和线程转储能对上号），跑完恢复池名。超时由调用方取消 Future +
+ * 发 tidyCancel 清理，这里只管线程不累积。
+ */
+internal class RewriteBinderExecutor(private val maxThreads: Int = 2) {
+    private val pool = java.util.concurrent.ThreadPoolExecutor(
+        maxThreads, maxThreads, 30L, TimeUnit.SECONDS,
+        java.util.concurrent.ArrayBlockingQueue(maxThreads),
+        { r -> Thread(r, "rewrite-binder-pool").apply { isDaemon = true } },
+        java.util.concurrent.ThreadPoolExecutor.AbortPolicy(),
+    ).apply { allowCoreThreadTimeOut(true) }
+
+    fun submit(requestId: Long, task: () -> String?): java.util.concurrent.Future<String?> =
+        pool.submit<String?> {
+            val thread = Thread.currentThread()
+            val poolName = thread.name
+            thread.name = "rewrite-binder-$requestId"
+            try { task() } finally { thread.name = poolName }
+        }
+
+    /** 当前池里线程数（测试断言不累积用）。 */
+    fun poolSize(): Int = pool.poolSize
+    fun shutdown() { pool.shutdownNow() }
+}
+
 class InferenceClient(context: Context) {
     // Shared model engines outlive one IME service instance. Binding through that
     // service leaks its connection when Android recreates the input method.
@@ -21,9 +67,17 @@ class InferenceClient(context: Context) {
     companion object {
         private const val TAG = "InferenceClient"
         const val MODEL_HANDWRITING = "handwriting"
+        /** 全进程共用一份：插件宿主可能建多个 InferenceClient，改写线程总数仍封顶 2 条。 */
+        private val rewriteExecutor = RewriteBinderExecutor(maxThreads = 2)
+        /**
+         * 编号序列和活跃槽也全进程共用一份：整理走输入法服务的 client、改写走
+         * 插件宿主的 client，是两个实例；各记各的编号会撞号（引擎按编号认取消，
+         * 撞号就误杀对方），各记各的活跃槽也顶不掉自己上一条。
+         * 整理/改写共用一个编号序列（不撞号），活跃槽分开（互不取消）。
+         */
+        private val requestSeq = java.util.concurrent.atomic.AtomicLong(0)
+        private val activeRequests = ActiveRequestSlots()
     }
-
-    private val tidyRequestSeq = java.util.concurrent.atomic.AtomicLong(0)
     @Volatile private var service: IInferenceService? = null
     @Volatile private var bound = false
 
@@ -166,9 +220,6 @@ class InferenceClient(context: Context) {
         }
     }
 
-    /** 正在等结果的整理请求编号；新请求进来先取消旧的，旧的排队/在跑都不白占引擎。 */
-    private val activeTidyRequestId = java.util.concurrent.atomic.AtomicLong(0)
-
     /**
      * 语音整理走本地语言模型：绑定推理进程、限时等结果（预算见 TidyLlm.timeoutMs，
      * 15–20 秒，含首次加载模型），超时就取消并返回 null
@@ -178,27 +229,47 @@ class InferenceClient(context: Context) {
     internal data class TidyOutcome(val text: String?, val timeout: Boolean)
 
 
-    /** AI 改写走同一本地模型；阻塞调用方线程（插件 Lua 线程），超时取消。 */
+    /**
+     * AI 改写走同一本地模型；阻塞调用方线程（插件 Lua 线程），超时取消。
+     * 只顶掉旧改写，不碰正在跑的语音整理（引擎锁排队，两边各等各的）。
+     * binder 调用跑在有界执行器上（最多 2 条线程），连续改写不新建线程；
+     * 超时发 tidyCancel 让引擎停下，并取消 Future 清掉排队中的任务。
+     */
     fun rewriteTextBlocking(modelPath: String, instruction: String, text: String, timeoutMs: Long): String? {
         val boundOk = kotlinx.coroutines.runBlocking { ensureBound() }
         if (!boundOk) return null
-        val requestId = tidyRequestSeq.incrementAndGet()
-        val previous = activeTidyRequestId.getAndSet(requestId)
-        val svc = try { requireService() } catch (e: Exception) { return null }
-        if (previous != 0L) runCatching { svc.tidyCancel(previous) }
-        val result = java.util.concurrent.atomic.AtomicReference<String?>(null)
-        val done = CountDownLatch(1)
-        Thread({
-            try { result.set(svc.rewriteText(modelPath, instruction, text, requestId)) }
-            catch (e: DeadObjectException) { invalidateBinding() }
-            catch (e: Exception) { FileLogger.w(TAG, "rewriteText failed", e) }
-            finally { done.countDown() }
-        }, "rewrite-binder-$requestId").apply { isDaemon = true }.start()
-        if (!done.await(timeoutMs, TimeUnit.MILLISECONDS)) {
-            runCatching { svc.tidyCancel(requestId) }
-            return null
+        val requestId = requestSeq.incrementAndGet()
+        val previous = activeRequests.claimRewrite(requestId)
+        try {
+            val svc = try { requireService() } catch (e: Exception) { return null }
+            if (previous != 0L) runCatching { svc.tidyCancel(previous) }
+            val future = try {
+                rewriteExecutor.submit(requestId) { svc.rewriteText(modelPath, instruction, text, requestId) }
+            } catch (e: java.util.concurrent.RejectedExecutionException) {
+                // 2 条线程 + 队列都满了：这次直接放弃并通知引擎别排队，不再堆任务。
+                FileLogger.w(TAG, "rewriteText rejected, executor full")
+                runCatching { svc.tidyCancel(requestId) }
+                return null
+            }
+            return try {
+                future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (e: java.util.concurrent.TimeoutException) {
+                runCatching { svc.tidyCancel(requestId) }
+                future.cancel(true)
+                null
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                runCatching { svc.tidyCancel(requestId) }
+                future.cancel(true)
+                null
+            } catch (e: java.util.concurrent.ExecutionException) {
+                if (e.cause is DeadObjectException) invalidateBinding()
+                else FileLogger.w(TAG, "rewriteText failed", e.cause ?: e)
+                null
+            }
+        } finally {
+            activeRequests.clearRewrite(requestId)
         }
-        return result.get()
     }
 
     suspend fun tidyText(modelPath: String, text: String, timeoutMs: Int): String? =
@@ -206,8 +277,9 @@ class InferenceClient(context: Context) {
 
     internal suspend fun tidyTextOutcome(modelPath: String, text: String, timeoutMs: Int): TidyOutcome {
         if (!ensureBound()) return TidyOutcome(null, timeout = false)
-        val requestId = tidyRequestSeq.incrementAndGet()
-        val previous = activeTidyRequestId.getAndSet(requestId)
+        val requestId = requestSeq.incrementAndGet()
+        // 只顶掉旧整理，不碰正在跑的改写（两边各一份编号，引擎锁排队）。
+        val previous = activeRequests.claimTidy(requestId)
         // tidyCancel 在 AIDL 里是 oneway，但 binder 发送本身仍可能在事务缓冲满时阻塞：
         // 放到 IO 线程发，调用方（主线程）不被 :inference 进程拖住。
         if (previous != 0L) withContext(Dispatchers.IO) { runCatching { requireService().tidyCancel(previous) } }
@@ -220,7 +292,7 @@ class InferenceClient(context: Context) {
             requireService()
         } catch (e: Exception) {
             FileLogger.w(TAG, "tidyText failed, fallback to rules", e)
-            activeTidyRequestId.compareAndSet(requestId, 0L)
+            activeRequests.clearTidy(requestId)
             return TidyOutcome(null, timeout = false)
         }
         Thread({
@@ -255,7 +327,7 @@ class InferenceClient(context: Context) {
             FileLogger.i(TAG, "tidyText cancelled after ${System.currentTimeMillis() - startedAt}ms, fallback to rules")
             throw e
         } finally {
-            activeTidyRequestId.compareAndSet(requestId, 0L)
+            activeRequests.clearTidy(requestId)
         }
     }
 

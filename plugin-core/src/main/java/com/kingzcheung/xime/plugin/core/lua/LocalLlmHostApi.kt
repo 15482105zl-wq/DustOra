@@ -15,4 +15,6 @@ interface LocalLlmHostApi {
     }
 }
 
-data class LocalLlmStatus(val state: String, val progress: Int = -1, val sizeMb: Int = 0)
+/** [metered] = 当前是移动数据（计费网络）：面板下载前要先让用户确认，Wi-Fi 直接下。 */
+data class LocalLlmStatus(val state: String, val progress: Int = -1, val sizeMb: Int = 0,
+    val metered: Boolean = false)

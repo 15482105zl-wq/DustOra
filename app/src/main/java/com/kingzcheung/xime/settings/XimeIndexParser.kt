@@ -64,17 +64,18 @@ object XimeIndexParser {
 
     /**
      * appVersion 兼容性（双体系）：空→true；>=X.Y.Z 取数值核心比较；无法解析→fail-open true。
-     * [dustoraVersion] 是 DustOra 自身版本号：约束主版本 >=2 时拿它比，1.x 约束是上游
-     * 体系、拿上游基线 [VersionUtil.UPSTREAM_BASE_VERSION] 比，两边不能混比。
+     * 拿哪个版本比由 [VersionUtil.baselineFor] 定（与插件安装同一口径，不在这里再抄一份）：
+     * 约束主版本 >=2 拿 DustOra 自身版本号 [dustoraVersion] 比，1.x 约束是上游体系、
+     * 拿上游基线比，两边不能混比。[dustoraVersion] 为空时 baselineFor 给空串、
+     * 数值核心解析不出 → fail-open。
      */
     fun isCompatible(dustoraVersion: String, constraint: String): Boolean {
         val c = constraint.trim()
         if (c.isEmpty()) return true
         if (!c.startsWith(">=")) return true // 不支持的操作符 → fail-open
-        val min = numericCore(c.removePrefix(">=").trim())
-        val app = numericCore(
-            if (min != null && min[0] >= 2) dustoraVersion else VersionUtil.UPSTREAM_BASE_VERSION
-        )
+        val minVersion = c.removePrefix(">=").trim()
+        val min = numericCore(minVersion)
+        val app = numericCore(VersionUtil.baselineFor(dustoraVersion, minVersion))
         // 任一无法解析（如 nightly-日期-commit、master 等非语义化版本号）→ fail-open
         if (min == null || app == null) return true
         for (i in 0..2) {

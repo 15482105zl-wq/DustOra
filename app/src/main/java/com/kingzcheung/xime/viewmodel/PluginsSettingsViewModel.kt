@@ -23,6 +23,8 @@ import kotlinx.coroutines.withContext
 data class PluginsUiState(
     val extensions: List<PluginInfo> = emptyList(),
     val icons: Map<String, PluginIcon> = emptyMap(),
+    /** 有新版本、能点更新的已装插件 id（和插件市场同一套查法）。 */
+    val pluginUpdateIds: Set<String> = emptySet(),
     val isLoading: Boolean = true,
     val errorMsg: String? = null
 )
@@ -38,6 +40,8 @@ class PluginsSettingsViewModel(application: Application) : AndroidViewModel(appl
 
     private val _importMessage = MutableStateFlow<String?>(null)
     val importMessage: StateFlow<String?> = _importMessage.asStateFlow()
+
+    private var updateCheckJob: kotlinx.coroutines.Job? = null
 
     init {
         refreshPlugins()
@@ -86,6 +90,14 @@ class PluginsSettingsViewModel(application: Application) : AndroidViewModel(appl
     }
     
     fun refreshPlugins() {
+        // 更新检查和列表加载分开跑：远程目录慢也不挡列表，查到哪份先标哪份。
+        // 重查先取消旧的，免得旧结果回来盖掉更新后的状态。
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch {
+            PluginUpdateCheck.check(context) { ids ->
+                _uiState.update { it.copy(pluginUpdateIds = ids) }
+            }
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMsg = null) }
             
@@ -161,7 +173,10 @@ class PluginsSettingsViewModel(application: Application) : AndroidViewModel(appl
             com.kingzcheung.xime.ui.settings.uninstallPluginCompletely(context, pluginId)
             
             _uiState.update { state ->
-                state.copy(extensions = state.extensions.filter { it.id != pluginId })
+                state.copy(
+                    extensions = state.extensions.filter { it.id != pluginId },
+                    pluginUpdateIds = state.pluginUpdateIds - pluginId,
+                )
             }
         }
     }

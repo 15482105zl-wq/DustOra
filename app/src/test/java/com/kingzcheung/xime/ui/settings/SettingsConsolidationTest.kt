@@ -1,9 +1,15 @@
 package com.kingzcheung.xime.ui.settings
 
+import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import java.io.File
+import java.nio.file.Files
 
 /**
  * 设置整理（一个主题一个页面）：语音/键盘/皮肤/剪贴板四组并入各页「更多设置」；
@@ -18,6 +24,40 @@ class SettingsConsolidationTest {
         assertTrue(speakerFilterStatusText(modelReady = false, downloadingPercent = 40, lastFailed = false).contains("40%"))
         // 还没查到（null）且没在下载时按已就绪写，不吓人。
         assertEquals("模型已就绪", speakerFilterStatusText(modelReady = null, downloadingPercent = null, lastFailed = false))
+    }
+
+    @Test fun speakerFilterLegacyFailedKeyIsDroppedNotMigrated() {
+        val dir = Files.createTempDirectory("speaker-filter-marker").toFile()
+        try {
+            val values = mutableMapOf<String, Any>()
+            val prefs = mock<SharedPreferences>()
+            val editor = mock<SharedPreferences.Editor>()
+            whenever(prefs.getBoolean(any<String>(), any<Boolean>())).thenAnswer {
+                values[it.getArgument<String>(0)] as Boolean? ?: it.getArgument<Boolean>(1)
+            }
+            whenever(prefs.edit()).thenReturn(editor)
+            whenever(editor.remove(any<String>())).thenAnswer {
+                values.remove(it.getArgument<String>(0)); editor
+            }
+
+            // 旧偏好键 true、标记文件不存在：不提示、删旧键、不转成文件，提示不永留。
+            values[SPEAKER_FILTER_LAST_FAILED_KEY] = true
+            assertFalse(readSpeakerFilterLastFailed(dir, prefs))
+            assertFalse("旧键应被删掉", values.containsKey(SPEAKER_FILTER_LAST_FAILED_KEY))
+            assertFalse("不许把旧键转成标记文件",
+                File(dir, SPEAKER_FILTER_LAST_FAILED_KEY).exists())
+            // 再读一次还是不提示。
+            assertFalse(readSpeakerFilterLastFailed(dir, prefs))
+
+            // 标记文件在（现行 :asr 写入）：提示；旧键顺带清掉，文件留着。
+            File(dir, SPEAKER_FILTER_LAST_FAILED_KEY).writeText("1")
+            values[SPEAKER_FILTER_LAST_FAILED_KEY] = true
+            assertTrue(readSpeakerFilterLastFailed(dir, prefs))
+            assertFalse(values.containsKey(SPEAKER_FILTER_LAST_FAILED_KEY))
+            assertTrue(File(dir, SPEAKER_FILTER_LAST_FAILED_KEY).exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun speakerFilterPendingExpiresAfterSevenDays() {

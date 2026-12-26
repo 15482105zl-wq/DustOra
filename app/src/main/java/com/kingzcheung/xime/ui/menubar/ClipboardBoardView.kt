@@ -1276,14 +1276,16 @@ private fun ClipboardRecordCard(
                         else clipboardPreviewText(text),
                         // A one-line record is as tall as a pinned row and its line sits in the middle; the old
                         // 48dp floor left a strip under the text (user 10-30). Longer text grows the card.
+                        // 上下内边距固定行也留 6dp：正常字号一行 23dp+12dp 不到 40dp 行高、不变高；
+                        // 大字号（fontScale 2）时行高随字长到 44dp 以上，字不贴边不切字。
                         Modifier.fillMaxWidth()
                             .heightIn(min = if (previewHeight == null && snippets.isEmpty()) ClipboardPinnedRowHeight else 0.dp)
                             .wrapContentHeight(Alignment.CenterVertically)
                             .padding(start = if (selecting || pinned) 28.dp else 8.dp,
                                 // 右下角「⋯」只让出 16dp（三个点画在最右边一窄条），一行记录照旧一行高（让 36dp 时 400dp 宽两列十个字就折成两行）。
                                 end = if (!selecting) 16.dp else if (pinned) 26.dp else 8.dp,
-                                top = if (oneLine) 0.dp else 6.dp,
-                                bottom = if (oneLine) 0.dp else if (snippets.isNotEmpty()) 4.dp else 6.dp),
+                                top = 6.dp,
+                                bottom = if (snippets.isNotEmpty()) 4.dp else 6.dp),
                         color = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
                         fontSize = 16.sp, lineHeight = 23.sp,
                         maxLines = if (oneLine) 1 else if (previewHeight != null) 3 else maxLines,

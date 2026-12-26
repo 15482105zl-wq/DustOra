@@ -42,7 +42,7 @@ import kotlin.math.sqrt
  * - 自恢复：连续两段被拒，说明可能认错了人——这两段原样放行（第一段被拒时
  *   先扣住等下一段判定，不先送静音），本次直通并提示面板。
  * - 失败不静默：模型缺失/加载失败/提取失败/超时/认人不可信/连续拒绝都走
- *   [onFailed]（服务侧写日志 + SharedPreferences `speaker_filter_last_failed`）
+ *   [onFailed]（服务侧写日志 + filesDir 标记文件 `speaker_filter_last_failed`）
  *   并经 [onNotice] 复用已有面板提示回调；认人成功走 [onRecognized] 清失败标记。
  * - 本人电平与判定段电平都用人声帧电平的中位数（不用最响窗口/能量平均，
  *   免得一两帧爆音把本人电平顶高、后面本人正常说话被当远处声音）。
@@ -103,7 +103,7 @@ internal const val SPEAKER_FILTER_EMBED_TIMEOUT_MS = 700L
 /** 松手收尾时等判定回来的宽限；过了就原样放行，不拖住出字。 */
 internal const val SPEAKER_FILTER_FLUSH_GRACE_MS = 150L
 
-/** 失败标记偏好键（设置页读它提示上次没生效）；成功认人清 false。 */
+/** 失败标记名：现行是 filesDir 下同名文件（旧偏好键同名，设置页读时删旧键不迁移）；成功认人删文件。 */
 internal const val SPEAKER_FILTER_LAST_FAILED_KEY = "speaker_filter_last_failed"
 
 /** 录音源 A/B 实验偏好键（默认关，设置页 UI 另一路接）：开 = VOICE_COMMUNICATION + 降噪 + 回声消除。 */

@@ -750,16 +750,7 @@ class VoiceRecognitionHandler(
             val keep = voiceKeepMarks(automatic, part.serverPunctuation, localSentences, part.language)
             normalizeVoiceText(part.text, language, keep, if (index == segments.lastIndex) marks else marks.copy(trailing = true),
                 arabicNumbers)
-        } .let { parts ->
-            // No space after a full-width mark: 你好。 Hello. -> 你好。Hello.
-            parts.filter(String::isNotEmpty).fold("") { acc, part ->
-                when {
-                    acc.isEmpty() -> part
-                    acc.last() in "，。？！、；：" -> acc + part
-                    else -> "$acc $part"
-                }
-            }
-        }
+        } .let { parts -> joinVoiceSegments(parts) }
             .let { formatVoiceScript(it, SettingsPreferences.isSttPauseSpace(context), traditional) }
             // 口水词去除只在定稿上屏前做，预览照旧出原样；只处理中文（VoiceFillerWords 里判）。
             .let { if (isFinal) applyFillerRemoval(it) else it }
@@ -897,3 +888,17 @@ class VoiceRecognitionHandler(
         onSpectrumChanged(smoothed.copyOf())
     }
 }
+
+/**
+ * 拼接逐段识别结果：全角标点后不加空格（你好。 Hello. -> 你好。Hello.），
+ * 其余段间加一个空格。标点集与 SpeechSegmentation 整句定稿保留的全角标点一致，
+ * 含省略号 …（「等等……下一句」不许拼成「等等…… 下一句」）。
+ */
+internal fun joinVoiceSegments(parts: List<String>): String =
+    parts.filter(String::isNotEmpty).fold("") { acc, part ->
+        when {
+            acc.isEmpty() -> part
+            acc.last() in "，。？！、；：…" -> acc + part
+            else -> "$acc $part"
+        }
+    }

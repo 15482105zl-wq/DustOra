@@ -610,7 +610,7 @@ object AppUpdater {
                 val url = hosts[(index + attempt) % hosts.size]
                 try {
                     chunkTemp.delete()
-                    downloadToFile(release, asset, url, chunkTemp, doneBytes)
+                    downloadToFile(release, asset, chunk, url, chunkTemp, doneBytes)
                     if (chunkTemp.length() != chunk.sizeBytes) throw IOException("分块不完整")
                     if (!digestMatches(chunkTemp, chunk.sha256)) throw IOException("分块校验失败")
                     FileOutputStream(partial, true).use { out ->
@@ -632,26 +632,26 @@ object AppUpdater {
         }
     }
 
-    /** 把 [url] 整份下到 [target]（不续传），进度按 [baseBytes] 加已下字节报。 */
+    /**
+     * 把分块 [chunk] 从 [url] 整份下到 [target]（不续传），进度按 [baseBytes] 加已下字节报。
+     * 写入按这一块的声明大小封顶（见 [copyCappedChunk]），不再只按整包剩余量算：
+     * 服务器多给的字节在这一块就拦下，不等拼进整包才发现。
+     */
     private suspend fun downloadToFile(
-        release: AppRelease, asset: AppReleaseAsset, url: String, target: File, baseBytes: Long,
+        release: AppRelease, asset: AppReleaseAsset, chunk: MirrorChunk,
+        url: String, target: File, baseBytes: Long,
     ) {
         val builder = Request.Builder().url(url).header("User-Agent", "DustOra/${BuildConfig.VERSION_NAME}")
         client.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            var downloaded = 0L
             var lastReport = 0L
+            val context = currentCoroutineContext()
             response.body.byteStream().use { input ->
                 FileOutputStream(target, false).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        if (asset.sizeBytes > 0 && baseBytes + downloaded + read > asset.sizeBytes)
-                            throw IOException("Download larger than expected")
-                        output.write(buffer, 0, read)
-                        downloaded += read
+                    copyCappedChunk(
+                        input, output, chunk.sizeBytes,
+                        checkActive = { context.ensureActive() },
+                    ) { downloaded ->
                         val now = System.currentTimeMillis()
                         if (now - lastReport >= 200) {
                             lastReport = now
@@ -662,6 +662,33 @@ object AppUpdater {
                 }
             }
         }
+    }
+
+    /**
+     * 把分块内容从 [input] 写进 [output]，按块封顶：已写加本次读到的超过声明的
+     * [chunkSizeBytes] 就立刻抛 [IOException]，超出的那一读不落盘、后面的也不再读。
+     * 正好等于声明大小照常写完。返回写出的字节数。纯拷贝循环，假流单测覆盖。
+     */
+    internal fun copyCappedChunk(
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        chunkSizeBytes: Long,
+        checkActive: () -> Unit = {},
+        onProgress: (downloaded: Long) -> Unit = {},
+    ): Long {
+        val buffer = ByteArray(64 * 1024)
+        var downloaded = 0L
+        while (true) {
+            checkActive()
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (downloaded + read > chunkSizeBytes)
+                throw IOException("Download larger than expected")
+            output.write(buffer, 0, read)
+            downloaded += read
+            onProgress(downloaded)
+        }
+        return downloaded
     }
 
     private suspend fun fetchApk(release: AppRelease, asset: AppReleaseAsset, url: String, partial: File) {

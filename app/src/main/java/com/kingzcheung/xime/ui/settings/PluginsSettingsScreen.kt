@@ -246,6 +246,8 @@ internal fun InstalledPluginsList(
                         pluginInstance = PluginManager.getPluginInstance(extension.id),
                         icon = uiState.icons[extension.id],
                         viewModel = viewModel,
+                        hasUpdate = extension.id in uiState.pluginUpdateIds,
+                        onOpenUpdate = onNavigateToPluginMarket,
                         onOpenMarketDetail = { onNavigateToPluginDetail(extension.id) },
                         isActive = when (extension.category) {
                             PluginCategory.ASR ->
@@ -269,6 +271,8 @@ private fun ExtensionItem(
     pluginInstance: Any?,
     icon: PluginIcon?,
     viewModel: PluginsSettingsViewModel,
+    hasUpdate: Boolean = false,
+    onOpenUpdate: () -> Unit = {},
     onOpenMarketDetail: () -> Unit = {},
     isActive: Boolean = false,
     onActivate: (() -> Unit)? = null
@@ -333,7 +337,8 @@ private fun ExtensionItem(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onOpenMarketDetail() }
+                // 有新版本点了直接去插件市场更新；没有照旧进它自己的那一页。
+                .clickable { if (hasUpdate) onOpenUpdate() else onOpenMarketDetail() }
                 .padding(12.dp)
         ) {
             // 第一行：图标 + 标题 + 状态指示器
@@ -436,6 +441,15 @@ private fun ExtensionItem(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (hasUpdate) {
+                    Text(
+                        text = "有新版本，点击更新",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 

@@ -4,10 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
+import com.kingzcheung.xime.viewmodel.PluginUpdateCheck
+import kotlinx.coroutines.launch
 
 /**
  * 高级设置层已删，原来那十项分类归位：
@@ -46,6 +50,10 @@ internal val EXTENSION_ROWS = listOf(
 internal fun visibleExtensionRows(installedIds: Set<String>): List<ExtensionRow> =
     EXTENSION_ROWS.filter { it.pluginId in installedIds }
 
+/** 扩展管理插件行副标题：有新版本时一眼看到、点了去更新；没有照旧写干什么的。 */
+internal fun extensionRowSubtitle(row: ExtensionRow, updateIds: Set<String>): String =
+    if (row.pluginId in updateIds) "有新版本，点击更新" else row.subtitle
+
 /**
  * 首页「扩展管理」：「扩展」入口（方案/模型/插件三页签市场）在最上面，
  * 已安装的 AI 改写、翻译点进各自设置，「全部插件」保留（安装、启用、卸载都在里面）。
@@ -53,11 +61,19 @@ internal fun visibleExtensionRows(installedIds: Set<String>): List<ExtensionRow>
  */
 @Composable
 fun ExtensionManagementContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var installedIds by remember {
         mutableStateOf(PluginManager.getAllInstallPlugins().map { it.id }.toSet())
     }
+    // 已装插件有新版本时行上直接写明（和插件市场同一套查法，不用先进市场才知道）。
+    var pluginUpdateIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var updateCheckJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         installedIds = PluginManager.getAllInstallPlugins().map { it.id }.toSet()
+        // 重查先取消旧的，免得旧结果回来盖掉更新后的状态。
+        updateCheckJob?.cancel()
+        updateCheckJob = scope.launch { PluginUpdateCheck.check(context) { pluginUpdateIds = it } }
     }
     SimpleSettingsScaffold("扩展管理", onBack) {
         SettingsGlassCard {
@@ -66,12 +82,27 @@ fun ExtensionManagementContent(onBack: () -> Unit, onNavigateToRoute: (String) -
             }
             visibleExtensionRows(installedIds).forEach { row ->
                 SimpleDivider()
-                SimpleRow(row.title, subtitle = row.subtitle, anchor = row.title) {
-                    onNavigateToRoute(pluginPageRoute(row.pluginId))
+                val hasUpdate = row.pluginId in pluginUpdateIds
+                SimpleRow(
+                    row.title,
+                    subtitle = extensionRowSubtitle(row, pluginUpdateIds),
+                    status = if (hasUpdate) "新版本" else null,
+                    anchor = row.title,
+                ) {
+                    // 有新版本点了直接去插件市场更新；没有照旧进它自己的设置页。
+                    onNavigateToRoute(
+                        if (hasUpdate) SettingsRoutes.MarketPlugins else pluginPageRoute(row.pluginId)
+                    )
                 }
             }
             SimpleDivider()
-            SimpleRow("全部插件", subtitle = "安装、启用、卸载", anchor = "全部插件") {
+            SimpleRow(
+                "全部插件",
+                subtitle = if (pluginUpdateIds.isEmpty()) "安装、启用、卸载"
+                    else "${pluginUpdateIds.size} 个插件有新版本，点击查看",
+                status = if (pluginUpdateIds.isEmpty()) null else "新版本",
+                anchor = "全部插件",
+            ) {
                 onNavigateToRoute(SettingsRoutes.Plugins)
             }
         }

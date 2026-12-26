@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
@@ -49,16 +50,11 @@ class PluginMarketViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun showCatalog(source: String, index: PluginsDirectIndex) {
-        val installed = installedVersions()
-        val items = index.plugins.distinctBy { it.id }
-            .filter { it.id.isNotBlank() && it.id !in XimeIndexSource.RETIRED_PLUGIN_IDS }.map {
-            // 双体系判定在 XimeIndexParser 里按约束主版本选基准，这里传 DustOra 自身版本号
-            XimeIndexParser.toPluginItem(
-                it,
-                com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(context).orEmpty(),
-                installed
-            )
-        }
+        val items = PluginUpdateCheck.catalogItems(
+            index,
+            com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(context).orEmpty(),
+            installedVersions(),
+        )
         state.update { it.copy(plugins = items, source = source) }
     }
 
@@ -93,4 +89,60 @@ class PluginMarketViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearMessage() = state.update { it.copy(message = null) }
+}
+
+/**
+ * 已装插件有没有新版本：和插件市场同一套查法（随包目录先报、远程目录再报，
+ * AI 改写不在随包目录里，只能靠远程那份），判定也和市场行一致
+ * （[MarketPluginItem.hasUpdate] 且与当前版本兼容才算能更新）。
+ * 首页更新提醒、扩展管理、全部插件列表共用，不用先打开插件市场才知道。
+ */
+internal object PluginUpdateCheck {
+
+    /** 目录条目 → 带已装版本的市场行（已下架的不列），与插件市场列表同一套。 */
+    fun catalogItems(
+        index: PluginsDirectIndex,
+        hostVersion: String,
+        installedVersions: Map<String, String>,
+    ): List<MarketPluginItem> = index.plugins.distinctBy { it.id }
+        .filter { it.id.isNotBlank() && it.id !in XimeIndexSource.RETIRED_PLUGIN_IDS }
+        .map {
+            // 双体系判定在 XimeIndexParser 里按约束主版本选基准，这里传 DustOra 自身版本号
+            XimeIndexParser.toPluginItem(it, hostVersion, installedVersions)
+        }
+
+    /** 能点更新的已装插件 id：目录版本高于本机、且与当前版本兼容。 */
+    fun updateIds(items: List<MarketPluginItem>): Set<String> =
+        items.filter { it.hasUpdate && it.compatible }.mapTo(HashSet()) { it.plugin.id }
+
+    /**
+     * 查一遍：随包目录的结果先经 [onResult] 报一次（离线也能看到随包插件的更新），
+     * 远程目录回来再报合并后的结果；远程读不到就停在随包那份，和插件市场一致。
+     * 返回最后一份结果。调用方取消时随之取消，不吞取消。
+     */
+    suspend fun check(
+        context: Context,
+        onResult: (Set<String>) -> Unit = {},
+    ): Set<String> {
+        val hostVersion =
+            com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(context).orEmpty()
+        fun idsOf(index: PluginsDirectIndex): Set<String> {
+            val installed = PluginManager.getAllInstallPlugins().associate { it.id to it.versionName }
+            return updateIds(catalogItems(index, hostVersion, installed))
+        }
+        // 随包目录读不出不挡远程那份；提醒查不到就当没有，不往外抛错。
+        val local = try {
+            withContext(Dispatchers.IO) { XimeIndexSource.bundledPlugins(context) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            PluginsDirectIndex()
+        }
+        var ids = idsOf(local)
+        onResult(ids)
+        val remote = XimeIndexSource.remotePlugins(context) ?: return ids
+        ids = idsOf(XimeIndexSource.withBundledPlugins(remote.second, local))
+        onResult(ids)
+        return ids
+    }
 }

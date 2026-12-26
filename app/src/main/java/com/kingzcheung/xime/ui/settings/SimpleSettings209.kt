@@ -2,6 +2,8 @@ package com.kingzcheung.xime.ui.settings
 
 import android.Manifest
 import android.content.Context
+import android.content.SharedPreferences
+import java.io.File
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -502,6 +504,19 @@ internal fun speakerFilterPendingValid(pending: Boolean, pendingAtMs: Long, nowM
 /** 过滤旁人声音上次没生效的标记（只读；写入方不在设置页，默认 false）。 */
 internal const val SPEAKER_FILTER_LAST_FAILED_KEY = "speaker_filter_last_failed"
 
+/**
+ * 读上次没生效标记：现行标记是 filesDir 下同名文件（:asr 进程写，见 AsrInferenceService）。
+ * 旧版写的是偏好键 [SPEAKER_FILTER_LAST_FAILED_KEY]，改写文件后旧键 true 没人清、
+ * 会让「上次没生效」永留。读时旧键为 true 直接删掉、不转成文件（那是旧账，
+ * 不代表上次真没生效）；提示只认标记文件在不在。
+ */
+internal fun readSpeakerFilterLastFailed(filesDir: File, prefs: SharedPreferences): Boolean {
+    if (prefs.getBoolean(SPEAKER_FILTER_LAST_FAILED_KEY, false)) {
+        prefs.edit().remove(SPEAKER_FILTER_LAST_FAILED_KEY).apply()
+    }
+    return File(filesDir, SPEAKER_FILTER_LAST_FAILED_KEY).exists()
+}
+
 /** 过滤旁人声音开关下的状态行：下载中 / 未下载 / 已就绪（上次没生效时写明）。 */
 internal fun speakerFilterStatusText(modelReady: Boolean?, downloadingPercent: Int?, lastFailed: Boolean): String = when {
     downloadingPercent != null -> "声纹模型下载中 $downloadingPercent%，下好自动打开"
@@ -547,9 +562,9 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         mutableStateOf(speakerPrefs.getBoolean("stt_speaker_filter_voice_comm_experiment", false))
     }
     val speakerFilterLastFailed = remember {
-        // :asr writes a marker file, not prefs (its cached prefs would overwrite settings).
-        java.io.File(context.filesDir, "speaker_filter_last_failed").exists() ||
-            speakerPrefs.getBoolean(SPEAKER_FILTER_LAST_FAILED_KEY, false)
+        // :asr writes a marker file, not prefs (its cached prefs would overwrite settings);
+        // a legacy true in prefs is dropped on read, never migrated to the file.
+        readSpeakerFilterLastFailed(context.filesDir, speakerPrefs)
     }
     var editingWords by remember { mutableStateOf(false) }
     // 过滤旁人声音「测一测（实验）」面板与没开过滤/没下模型时的提示。

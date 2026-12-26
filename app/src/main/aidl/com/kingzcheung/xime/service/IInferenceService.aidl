@@ -24,7 +24,10 @@ interface IInferenceService {
         返回整理后文字；模型没下好/加载失败/校验不过返回 null，调用方回退规则版。 */
     String tidyText(String modelPath, String text, long requestId);
 
-    /** AI 改写：同一本地模型按 instruction 改写，阻塞 binder 线程，校验在调用方。 */
+    /** AI 改写：同一本地模型按 instruction 改写，阻塞 binder 线程，校验在调用方。
+        原文最多约 800 字、指令最多 500 字（超了截断）；原文超限不回 null，
+        返回 "\u0001DustOraRewriteError\u0001" + 给用户看的原因，宿主转成错误原因
+        给插件面板显示（见 RewriteLimits）。 */
     String rewriteText(String modelPath, String instruction, String text, long requestId);
 
     /** 放弃当前整理：native 卡住不返回时推理进程自杀自愈，键盘不受影响。 */

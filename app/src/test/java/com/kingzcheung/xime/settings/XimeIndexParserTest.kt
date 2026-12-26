@@ -209,6 +209,13 @@ class XimeIndexParserTest {
         // DustOra 版本读不到（空串）时 >=2 约束 fail-open，1.x 约束照常按基线判
         assertTrue(XimeIndexParser.isCompatible("", ">=2.0.44"))
         assertFalse(XimeIndexParser.isCompatible("", ">=1.17.0"))
+        // 基准选择走 VersionUtil.baselineFor：1.x 约束卡在上游基线本身，
+        // DustOra 自身版本再低也不影响 1.x 判定、再高也抬不过基线。
+        val base = com.kingzcheung.xime.plugin.core.util.VersionUtil.UPSTREAM_BASE_VERSION
+        assertTrue(XimeIndexParser.isCompatible("2.0.0", ">=$base"))
+        val aboveBase = base.split('.').map { it.toInt() }
+            .let { "${it[0]}.${it[1]}.${it[2] + 1}" }
+        assertFalse(XimeIndexParser.isCompatible("2.9.9", ">=$aboveBase"))
     }
 
     @Test

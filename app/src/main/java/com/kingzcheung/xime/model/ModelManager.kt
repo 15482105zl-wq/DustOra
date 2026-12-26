@@ -424,9 +424,13 @@ object ModelManager {
                     // 声纹模型没了，过滤旁人开关关掉、待打开标记清掉：不假开，
                     // 以后重新下载好也不会自己突然打开，要用户再点开开关。
                     com.kingzcheung.xime.settings.SettingsPreferences.setSttSpeakerFilter(context, false)
+                    // 上次没生效标记（文件 + 旧偏好键）一并清：模型都卸了，
+                    // 以后重装不能还挂着旧的「上次没生效」。
+                    File(context.filesDir, "speaker_filter_last_failed").delete()
                     context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE).edit()
                         .putBoolean("speaker_filter_pending_enable", false)
-                        .remove("speaker_filter_pending_enable_at").apply()
+                        .remove("speaker_filter_pending_enable_at")
+                        .remove("speaker_filter_last_failed").apply()
                 }
                 MarketVersionStore.removeModelVersion(context, model.id)
                 DefaultModelInstaller.markHandled(context, model.id)
