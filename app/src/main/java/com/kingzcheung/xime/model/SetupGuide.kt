@@ -226,9 +226,11 @@ object SetupGuide {
                     VoiceUse.SOMETIMES -> com.kingzcheung.xime.speech.VoiceSimpleChoice.WHOLE
                     else -> com.kingzcheung.xime.speech.VoiceSimpleChoice.RECOMMENDED
                 }
-                manager.setManualDictation(InputLanguage.CHINESE,
-                    com.kingzcheung.xime.speech.VoicePlan.plan(choice, ready,
-                        SettingsPreferences.getVoiceDialect(app), facts.japanese).manual)
+                val manual = com.kingzcheung.xime.speech.VoicePlan.plan(choice, ready,
+                    SettingsPreferences.getVoiceDialect(app), facts.japanese).manual
+                // 模式中文、英文一起落：只写中文会留下英文旧组合（说完再出字但英文仍实时）。
+                manager.setManualDictation(InputLanguage.CHINESE, manual)
+                manager.setManualDictation(InputLanguage.ENGLISH, manual)
             }
             // 边说边出字有纠错模型时也开整句定稿（与语音页同一口径）；说完/推荐同样开。
             if (plan.answers.voice != VoiceUse.NEVER &&

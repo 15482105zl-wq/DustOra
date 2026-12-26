@@ -45,6 +45,7 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
     val downloads by ModelManager.downloadStates.collectAsState()
     var ready by remember { mutableStateOf(emptySet<String>()) }
     var plans by remember { mutableStateOf(emptyMap<InputLanguage, com.kingzcheung.xime.speech.SpeechPlan?>()) }
+    var actuals by remember { mutableStateOf(emptyMap<InputLanguage, com.kingzcheung.xime.speech.ActualVoicePlan?>()) }
     var refineReady by remember { mutableStateOf(false) }
     var captionsRefined by remember { mutableStateOf(false) }
     // 手动指定（他 12-14 22:47：「我现在根本不知道哪个场景用哪个模型好，我必须自己试过 测试过才知道结果」）：
@@ -61,12 +62,14 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
     var comboHint by remember { mutableStateOf(emptyMap<String, String>()) }
     var transcribeOpen by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ModelManager.loadFromRemote(context) } }
-    LaunchedEffect(models, downloads) {
+    LaunchedEffect(models, downloads, choiceVersion) {
         ready = withContext(Dispatchers.IO) {
             val packs = SpeechModelSelection.primaryIds.filter { runCatching { manager.selection(it).ready }.getOrDefault(false) }.toSet()
             if (runCatching { manager.isXasrReady() }.getOrDefault(false)) packs + SpeechModelCatalog.XASR else packs
         }
-        plans = withContext(Dispatchers.IO) { listOf(InputLanguage.CHINESE, InputLanguage.JAPANESE).associateWith { manager.plannedDictation(it) } }
+        plans = withContext(Dispatchers.IO) { listOf(InputLanguage.CHINESE, InputLanguage.ENGLISH, InputLanguage.JAPANESE).associateWith { manager.plannedDictation(it) } }
+        actuals = withContext(Dispatchers.IO) { InputLanguage.speech.associateWith {
+            runCatching { manager.actualVoicePlan(it) }.getOrNull() } }
         refineReady = withContext(Dispatchers.IO) { runCatching { manager.isQwen3Ready() }.getOrDefault(false) }
         captionsRefined = withContext(Dispatchers.IO) { manager.captionRefinerDir("zh") != null }
     }
@@ -101,7 +104,8 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                 Column(Modifier.fillMaxWidth().testTag("speech-language:${language.id}").padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("现在怎么认", style = MaterialTheme.typography.bodyLarge)
-                    Text(speechPlanSummary(language, plans[language], ready),
+                    Text(actuals[language]?.takeIf { it.usable }?.wayText
+                        ?: speechPlanSummary(language, plans[language], ready),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val rows = choiceRows[language].orEmpty()
@@ -136,8 +140,13 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                                 "speech-choice:${language.id}:legacy") { comboHint = comboHint + (language.id to "这是以前选的组合，保持原样；想改就点下面的实时出字或说完整句纠错。") }
                         }
                         // 按阶段选：实时出字 / 说完整句纠错，写回现有手动组合字符串。
-                        val preview = com.kingzcheung.xime.speech.VoicePlan.stagePreview(picked)
-                        val final = com.kingzcheung.xime.speech.VoicePlan.stageFinal(picked)
+                        // 自动时照实际在用的显示（英文自动也可能是 Paraformer 实时），不留空。
+                        val preview = if (picked != null)
+                            com.kingzcheung.xime.speech.VoicePlan.stagePreview(picked)
+                            else com.kingzcheung.xime.speech.VoicePlan.stagePreviewActual(actuals[language]?.mode)
+                        val final = if (picked != null)
+                            com.kingzcheung.xime.speech.VoicePlan.stageFinal(picked)
+                            else com.kingzcheung.xime.speech.VoicePlan.stageFinalActual(actuals[language])
                         fun applyStages(pre: String?, fin: String?) {
                             val problem = com.kingzcheung.xime.speech.VoicePlan
                                 .comboProblem(language.id, pre, fin)
@@ -149,6 +158,10 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                             comboHint = comboHint - language.id
                             manager.setManualDictation(language, manual); choiceVersion++
                         }
+                        if (picked == null) Text("现在是自动，下面照实际在用的显示；点任意一项改成自己选。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                         comboHint[language.id]?.let { hint ->
                             Text(hint, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
@@ -171,9 +184,10 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                         previewOptions.forEach { (id, name) ->
                             val detail = if (id == null) "说完才出字" else
                                 speechModelFacts(id) + if (id in ready) " · 已下载" else " · 未下载，点一下去下载"
-                            ChoiceRadio(name, detail, picked != null && preview == id,
+                            ChoiceRadio(name, detail, preview == id,
                                 "speech-stage-preview:${language.id}:${id ?: "none"}") {
                                 if (id != null && id !in ready) onNavigateToRoute(SettingsRoutes.modelMarketDetail(id))
+                                else if (picked == null && id == preview) Unit // 已是自动实际值
                                 else applyStages(id, final)
                             }
                         }
@@ -197,9 +211,10 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                                     "两个都要下载；整句定稿开着用 X-ASR 定稿，关着用 SenseVoice 纠错，不会先后都跑 · 已下载"
                                 else -> need.joinToString("、") { speechModelFacts(it) } + " · 已下载"
                             }
-                            ChoiceRadio(name, detail, picked != null && final == id,
+                            ChoiceRadio(name, detail, final == id,
                                 "speech-stage-final:${language.id}:${id ?: "none"}") {
                                 if (miss != null) onNavigateToRoute(SettingsRoutes.modelMarketDetail(miss))
+                                else if (picked == null && id == final) Unit
                                 else applyStages(preview, id)
                             }
                         }

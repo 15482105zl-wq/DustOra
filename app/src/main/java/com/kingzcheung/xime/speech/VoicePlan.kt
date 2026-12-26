@@ -154,6 +154,21 @@ object VoicePlan {
         else -> null
     }
 
+    /** 中文、英文手动组合一致时才对应一个傻瓜选项；不一致返回 null（高级里分别选的）。 */
+    fun simpleChoiceOf(chineseManual: String?, englishManual: String?): VoiceSimpleChoice? =
+        if (chineseManual == englishManual) choiceOf(chineseManual) else null
+
+    /** 自动（没手动指定）时高级两阶段照实际在用的模式显示，不留空让人以为没选。 */
+    fun stagePreviewActual(mode: String?): String? = when (mode) {
+        SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.TWO_PASS -> SpeechModelCatalog.PARAFORMER
+        SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.ZIPFORMER_TWO_PASS -> SpeechModelCatalog.ZIPFORMER
+        SpeechModelCatalog.ZIPFORMER_JA -> SpeechModelCatalog.ZIPFORMER_JA
+        SpeechModelCatalog.ZIPFORMER_JA_INT8 -> SpeechModelCatalog.ZIPFORMER_JA_INT8
+        else -> null
+    }
+
+    fun stageFinalActual(actual: ActualVoicePlan?): String? = actual?.finalizer
+
     /** 高级两阶段：实时出字阶段选的模型（null=不用）。 */
     fun stagePreview(manual: String?): String? = when {
         manual == null -> null

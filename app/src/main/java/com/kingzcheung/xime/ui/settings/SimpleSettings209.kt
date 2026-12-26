@@ -517,7 +517,8 @@ internal fun speakerFilterStatusText(modelReady: Boolean?, downloadingPercent: I
  * 缺模型点哪项直达该模型详情页下载，不跳模型管理列表。
  * 过滤旁人声音默认关；没下载声纹模型时点开记下持久化 pending 并直达声纹模型详情，
  * 下载完成后回本页/重进本页自动打开；模型没下好不生效。
- * 「推荐 / 边说边出字 / 说完再出字」三项单选是唯一入口，只管中文。
+ * 「推荐 / 边说边出字 / 说完再出字」三项单选是唯一入口，中文、英文一起落；
+ * 高级里把两种语言选得不一样时三项都不选并明说，点任意一项重新统一。
  * 整理默认关；Qwen3-0.6B 智能整理语言模型（约397MB）下载后本地整理，超时回退规则版。
  * 屏蔽外放音这里只开关，压低还是暂停在下面「更多语音设置」里选，老选择保持。
  */
@@ -571,12 +572,16 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
     var simpleManual by remember {
         mutableStateOf(manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.CHINESE))
     }
+    var simpleManualEn by remember {
+        mutableStateOf(manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.ENGLISH))
+    }
     var voiceReadyModels by remember { mutableStateOf(emptySet<String>()) }
     // 日语口径与引导页一致（SetupGuide）：启用了日语方案或系统语言日语。
     val voiceJapanese = com.kingzcheung.xime.settings.InputLanguage.JAPANESE in
         com.kingzcheung.xime.settings.LanguagePreferences.enabled(context) ||
         java.util.Locale.getDefault().language == "ja"
     var actualPlan by remember { mutableStateOf<com.kingzcheung.xime.speech.ActualVoicePlan?>(null) }
+    var actualPlanEn by remember { mutableStateOf<com.kingzcheung.xime.speech.ActualVoicePlan?>(null) }
     LaunchedEffect(downloads) {
         voiceReadyModels = withContext(Dispatchers.IO) {
             listOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.XASR)
@@ -586,8 +591,11 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 }.toSet()
         }
         simpleManual = manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.CHINESE)
+        simpleManualEn = manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.ENGLISH)
         // 状态卡读实际在用的计划；与 VoicePlan 推算不一致时以实际为准，日志记一行。
         actualPlan = withContext(Dispatchers.IO) { runCatching { manager.actualVoicePlan() }.getOrNull() }
+        actualPlanEn = withContext(Dispatchers.IO) { runCatching {
+            manager.actualVoicePlan(com.kingzcheung.xime.settings.InputLanguage.ENGLISH) }.getOrNull() }
         val expected = com.kingzcheung.xime.speech.VoicePlan.plan(
             voiceSimpleOf(simpleManual) ?: VoiceSimpleChoice.RECOMMENDED, voiceReadyModels,
             SettingsPreferences.getVoiceDialect(context), voiceJapanese)
@@ -675,6 +683,14 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                     if (usable) Text("中文用的模型：" + modelNames + "（已齐）",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    actualPlanEn?.let { en ->
+                        Text(if (en.usable) "英文现在：" + en.wayText + "（" +
+                            en.models.joinToString("、") {
+                                com.kingzcheung.xime.speech.SpeechModelSelection.displayName(it) ?: it } + "）"
+                            else "英文还没有可用的语音模型",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     // 声纹模型状态还没查完先不显示这一行，免得短暂闪一下「关着」。
                     if (speakerModelReady != null) Text(
                         "过滤旁人声音：" + if (speakerFilter && speakerModelReady == true) "开着" else "关着",
@@ -694,10 +710,16 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         }
         SettingsGlassCard {
             Text(
-                "语音怎么出字（只管中文，英文、日语自动选）", style = MaterialTheme.typography.bodyLarge,
+                "语音怎么出字（中文、英文一起，日语自动选）", style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.settingsSearchAnchor("语音怎么出字").padding(horizontal = 20.dp, vertical = 12.dp),
             )
+            if (com.kingzcheung.xime.speech.VoicePlan.simpleChoiceOf(simpleManual, simpleManualEn) == null &&
+                simpleManual != simpleManualEn)
+                Text("中文、英文现在选得不一样（在高级里分别选的）。点下面任意一项，两种语言重新统一。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             VoiceSimpleChoice.entries.forEach { choice ->
                 val missing = voiceSimpleMissing(choice, voiceReadyModels, SettingsPreferences.getVoiceDialect(context), voiceJapanese)
                 Row(
@@ -708,14 +730,17 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                         } else if (choice == VoiceSimpleChoice.STREAMING &&
                             SpeechModelCatalog.XASR !in voiceReadyModels &&
                             SpeechModelCatalog.SENSEVOICE !in voiceReadyModels &&
-                            voiceSimpleOf(simpleManual) == VoiceSimpleChoice.STREAMING) {
+                            com.kingzcheung.xime.speech.VoicePlan.simpleChoiceOf(simpleManual, simpleManualEn) == VoiceSimpleChoice.STREAMING) {
                             onNavigateToRoute(SettingsRoutes.modelMarketDetail(SpeechModelCatalog.XASR))
                         } else {
                             val manual = voiceSimpleManual(choice, voiceReadyModels,
                                 SettingsPreferences.getVoiceDialect(context), voiceJapanese)
+                            // 中文、英文一起落，免得英文还留旧的实时组合。
                             manager.setManualDictation(
                                 com.kingzcheung.xime.settings.InputLanguage.CHINESE, manual)
-                            simpleManual = manual
+                            manager.setManualDictation(
+                                com.kingzcheung.xime.settings.InputLanguage.ENGLISH, manual)
+                            simpleManual = manual; simpleManualEn = manual
                             // 边说边出字有纠错模型（X-ASR/SenseVoice）时也开整句定稿，和说完再出字一致，
                             // 停顿后纠错带标点才生效；没纠错模型只边说边出字，不开。
                             if (choice != VoiceSimpleChoice.STREAMING ||
@@ -727,7 +752,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                         .testTag("voice-simple:${choice.name}"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RadioButton(selected = voiceSimpleOf(simpleManual) == choice, onClick = null)
+                    RadioButton(selected = com.kingzcheung.xime.speech.VoicePlan.simpleChoiceOf(simpleManual, simpleManualEn) == choice, onClick = null)
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {
                         Text(choice.title, style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
