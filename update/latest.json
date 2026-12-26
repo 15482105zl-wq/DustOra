@@ -1,80 +1,80 @@
 {
-  "version": "2.0.45",
-  "tag": "2.0.45",
-  "notes": "# 2.0.45\n\n- AI 改写插件更新到 0.8.1：上一版把最低宿主版本写成了 DustOra 自己的版本号，商店里判不兼容、安装按钮是灰的；这版改对，刷新插件商店就能装。六个动作（润色、改错字、更正式、更口语、缩短、翻译）先用智能整理同一个本地 Qwen3-0.6B，不填 API 也能用。\n- 宿主兼容判断改成双体系：插件约束写 2.x 时拿 DustOra 自己的版本号比，写 1.x 时拿上游基线比，以后不会再出现版本号对不上装不上的情况。\n- 剪贴板和常用语面板收紧：顶部页签行、分类筛选行、卡片间距都变矮，同样高度能多露几条记录；大字号下文字不截断、按钮不出屏。",
+  "version": "2.0.46",
+  "tag": "2.0.46",
+  "notes": "# 2.0.46\n\n- AI 改写插件更新到 0.8.2：原文最多约 800 字，超了面板会明说请选短一点；六个动作的结果校验更严，缩短不会比原文长、没变化会提示；用移动数据下载本地模型前先确认一次。\n- 智能整理和 AI 改写互不打断，各等各的；改写不再一次次新建线程。\n- 插件有新版本时，扩展管理和首页都会提醒，点击就能去更新。\n- 更新下载按分块大小封顶，数据不对立刻停。\n- 声纹旧失败提示不再一直留着；语音分段省略号后不再多空格；剪贴板固定行大字号不切字。",
   "assets": [
     {
-      "name": "DustOra-2.0.45-arm64-v8a.apk",
-      "size": 86746773,
-      "sha256": "f68511de247aa1a34300f87f9b42ffc60ad4b95943f157985409e055e7c4c42d",
+      "name": "DustOra-2.0.46-arm64-v8a.apk",
+      "size": 86750465,
+      "sha256": "6cb28b9676814b7c3aa2266a42154601344d447eda28c28ee0949adf97d328f1",
       "mirror": {
         "chunkSize": 8388608,
         "chunks": [
           {
-            "name": "2.0.45/part-000.bin",
+            "name": "2.0.46/part-000.bin",
             "size": 8388608,
-            "sha256": "4ae6700bb453c13676f68157b1c673434959766fa8f3397d5d168268fb54c0f9",
-            "ref": "b30932d2a6914b8450a1885f0c3861c2bc9262a2"
+            "sha256": "7ec0a455839876a729236a45a7c6f854aa22de438bf8bbcf9519b0c2f5929ced",
+            "ref": "11d63d1eea37d64d2b9ca3268a59d498ce36b7f1"
           },
           {
-            "name": "2.0.45/part-001.bin",
+            "name": "2.0.46/part-001.bin",
             "size": 8388608,
-            "sha256": "ea6391884dbfb0637fffce050c14e3e2573d91e9e2bb85f7ca4e66d9c671569c",
-            "ref": "b30932d2a6914b8450a1885f0c3861c2bc9262a2"
+            "sha256": "a8bd12a4fc2f4442d84c305648ce697c4c91ead0b85e1ce72ad789dd0dd9cb62",
+            "ref": "11d63d1eea37d64d2b9ca3268a59d498ce36b7f1"
           },
           {
-            "name": "2.0.45/part-002.bin",
+            "name": "2.0.46/part-002.bin",
             "size": 8388608,
-            "sha256": "c3f94f0984b111425d050f26b077f8cf19c541077adef24b76a6a7b1d5f3f9cb",
-            "ref": "b30932d2a6914b8450a1885f0c3861c2bc9262a2"
+            "sha256": "dd64f245aec5990703e11f568866d5a925005fa8eab6a57c2969ec8de3677287",
+            "ref": "11d63d1eea37d64d2b9ca3268a59d498ce36b7f1"
           },
           {
-            "name": "2.0.45/part-003.bin",
+            "name": "2.0.46/part-003.bin",
             "size": 8388608,
-            "sha256": "b5977a92bc09107d98f426d516401e4cfec653217c1a9787ea6489f07682fcc3",
-            "ref": "b30932d2a6914b8450a1885f0c3861c2bc9262a2"
+            "sha256": "85773970afa43c56048ba0516a6ed119208d153682191d206cac023bbfd423e6",
+            "ref": "11d63d1eea37d64d2b9ca3268a59d498ce36b7f1"
           },
           {
-            "name": "2.0.45/part-004.bin",
+            "name": "2.0.46/part-004.bin",
             "size": 8388608,
-            "sha256": "e52a236073b28627420ff8acda7ac9f408c4bef2b787b0e3b6b3d1175e07aa18",
-            "ref": "b30932d2a6914b8450a1885f0c3861c2bc9262a2"
+            "sha256": "13d2b32d6cd414f9d2017fc24bcc60bbac50eb7b04a6920ea26dab286d0da9ad",
+            "ref": "11d63d1eea37d64d2b9ca3268a59d498ce36b7f1"
           },
           {
-            "name": "2.0.45/part-005.bin",
+            "name": "2.0.46/part-005.bin",
             "size": 8388608,
-            "sha256": "791224df848d508d490c18c85fd39fd1ad062e4c04bf92bcb203ca139830d610",
-            "ref": "46491425a32bfaecb130b716d7dd05ffa471519d"
+            "sha256": "67bcfaaf80bacdfceed94797d1dd0d23929bd611359e10b8310adaa02323f132",
+            "ref": "fcc97a2e66ab15ba2762f3eaaf9473a6a90beafe"
           },
           {
-            "name": "2.0.45/part-006.bin",
+            "name": "2.0.46/part-006.bin",
             "size": 8388608,
-            "sha256": "a274d8c4ed2943f219bd1b594f36d1f439aeb4f68e060581ccdaf5205833538f",
-            "ref": "46491425a32bfaecb130b716d7dd05ffa471519d"
+            "sha256": "52b9c21c88ff725632900b916b534c046a41e8bc19e037f1942ddd39e62edd95",
+            "ref": "fcc97a2e66ab15ba2762f3eaaf9473a6a90beafe"
           },
           {
-            "name": "2.0.45/part-007.bin",
+            "name": "2.0.46/part-007.bin",
             "size": 8388608,
-            "sha256": "984a5b3e460facbbfdbaaaaa3a014d2153ccaa0720e9543effffd9579b1bea23",
-            "ref": "46491425a32bfaecb130b716d7dd05ffa471519d"
+            "sha256": "1d8a5b12e98df20e39fbd32fc2429fab1c83d8065c0873ddece8bce02480e13c",
+            "ref": "fcc97a2e66ab15ba2762f3eaaf9473a6a90beafe"
           },
           {
-            "name": "2.0.45/part-008.bin",
+            "name": "2.0.46/part-008.bin",
             "size": 8388608,
-            "sha256": "e1fe95d5a07e7307cf1b30a2f73b29d623dcd168e8f9ae26af6f3ba7b539b926",
-            "ref": "46491425a32bfaecb130b716d7dd05ffa471519d"
+            "sha256": "ab476b2dffbd312a20d1ac62cdf3ce4ffd284845d0b09d43c1b9f83a8f8bcc34",
+            "ref": "fcc97a2e66ab15ba2762f3eaaf9473a6a90beafe"
           },
           {
-            "name": "2.0.45/part-009.bin",
+            "name": "2.0.46/part-009.bin",
             "size": 8388608,
-            "sha256": "69b48e2ec94d80cbb542e2df3d641296c065a0e36ca65447b69ee5b2d047ec94",
-            "ref": "46491425a32bfaecb130b716d7dd05ffa471519d"
+            "sha256": "11aaaa3ba1207780920f4b684fdacc2618225bcdda37c03637b1f539a1ea7045",
+            "ref": "fcc97a2e66ab15ba2762f3eaaf9473a6a90beafe"
           },
           {
-            "name": "2.0.45/part-010.bin",
-            "size": 2860693,
-            "sha256": "eb421127b6d3778e25bbd1f559b9aa1a1752f18a959190762d01bbf9e69dcd50",
-            "ref": "eab15e233e4b9c3c17fc8b4c390a4a30d469d9c1"
+            "name": "2.0.46/part-010.bin",
+            "size": 2864385,
+            "sha256": "b09c03f2b41392b79c62dbc44b1fd7e44abc529acec749751f412f6d85d7fcc9",
+            "ref": "096a4c02110da4038c7a1144c2de1328dd6a123f"
           }
         ]
       }
