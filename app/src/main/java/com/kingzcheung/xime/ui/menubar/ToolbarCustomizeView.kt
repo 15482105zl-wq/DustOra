@@ -247,10 +247,10 @@ fun ToolbarCustomizeView(
             // 放网格卡内、翻页区让高，低高度窄屏也不会被挤截断。
             if (hiddenCount > 0) Text(
                 "有 $hiddenCount 个工具因当前键盘或未安装插件没有列出，切到对应键盘或装上插件后可见",
-                color = keyTextColor.copy(alpha = .55f), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 3,
+                color = keyTextColor.copy(alpha = .55f), fontSize = 10.sp, lineHeight = 12.sp, maxLines = 3,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
                     .testTag("quick-actions-hidden-note"))
         }
     }
