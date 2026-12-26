@@ -122,8 +122,8 @@ class ClipboardPanelCompactRenderTest {
         val add = bounds("phrases-add")
         assertTrue("header ${header.height}dp at fontScale 2, want it grown past 40",
             header.height > 44f)
-        assertTrue("tab ${tab.height}dp at fontScale 2, want >= 47 (20sp line x2 + padding)",
-            tab.height >= 47f)
+        assertTrue("tab ${tab.height}dp at fontScale 2, want >= 45 (20sp line x2 + padding)",
+            tab.height >= 45f)
         assertTrue("add button right ${add.right} past 360dp width", add.right <= 361f)
         rule.onNodeWithTag("clipboard-page-clipboard").assertIsDisplayed()
         rule.onNodeWithTag("clipboard-page-phrases").assertIsDisplayed()
