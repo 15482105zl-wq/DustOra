@@ -207,8 +207,7 @@ class LuaAiRewriteOfflineTest {
         val (adapter, http, _) = setup(key = null, offline = FakeOffline(OfflineTranslateHostApi.STATE_MISSING), llm = llm)
         val source = "我明天早上八点到公司，你们先开会吧"
         for (mode in listOf("polish", "fix", "formal", "casual", "shorten", "translate")) {
-            adapter.getPanelState(source)
-            val before = adapter.getPanelState("").ui.orEmpty()
+            val before = adapter.getPanelState(source).ui.orEmpty()
                 .filter { it.type == UiNodeType.BUTTON }.map { it.key }
             assertTrue("$mode button missing: $before", "mode:$mode" in before)
             adapter.onPanelAction("mode:$mode")
@@ -223,8 +222,7 @@ class LuaAiRewriteOfflineTest {
     fun `本地语言模型没下载：面板给下载按钮，点了开始下载`() {
         val llm = FakeLlm(LocalLlmHostApi.STATE_MISSING)
         val (adapter, http, _) = setup(key = null, offline = FakeOffline(), llm = llm)
-        adapter.getPanelState("我明天早上八点到公司，你们先开会吧")
-        var state = adapter.getPanelState("")
+        var state = adapter.getPanelState("我明天早上八点到公司，你们先开会吧")
         assertTrue(state.ui.orEmpty().any { it.type == UiNodeType.BUTTON && it.key == "llm:download" })
         assertTrue(texts(state).any { it.contains("379 MB") && it.contains("不用填 API") })
         adapter.onPanelAction("mode:polish")
