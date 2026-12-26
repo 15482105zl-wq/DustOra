@@ -136,6 +136,7 @@ class SettingsEffectGateTest {
             "handwriting_training" to "方案页排序用的方案 id，不是设置",
             "在线语音" to "方案页排序用的显示名，不是设置",
             // 旧键：save() 还写/删它们，只为装回旧版时不丢设置；现在读的是 _v2 或别的键。
+            "speaker_filter_last_failed" to "旧版声纹失败偏好键，现只删不读，失败状态改看标记文件",
             "zhuyin_simplified" to "旧版注音简繁开关，已并进「繁体输出」，save() 只删它",
             "flick_direction_disc" to "旧键，现在读 flick_direction_disc_v2；save() 同时写旧键给降级用",
             "glide_typing" to "旧键，键上滑动只存 key_slide_*；save() 只删它，读到时（旧备份）换算一次",
