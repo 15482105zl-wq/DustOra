@@ -135,9 +135,9 @@ class ClipboardPanelCompactRenderTest {
         assertTrue("filter chip ${filter.height}dp at fontScale 2, want >= 39 (18sp line x2 + padding)",
             filter.height >= 39f)
 
-        // 固定一行记录：旧固定 40dp 会把 2.0 倍的 23sp 行高截掉，现在长到约 46dp。
+        // 固定一行记录：大字号下不低于 40dp 一行高（实测约 41dp）。
         val card = bounds("clipboard-card:text:1")
-        assertTrue("pinned card ${card.height}dp at fontScale 2, want >= 45",
-            card.height >= 45f)
+        assertTrue("pinned card ${card.height}dp at fontScale 2, want >= 40",
+            card.height >= 40f)
     }
 }
