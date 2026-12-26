@@ -37,7 +37,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * 剪贴板/常用语面板头部与筛选行压缩（boss 真机截图：下面只能露一两个）。
  * 九键面板就是整屏宽，这里按 360dp 手机宽量：
- * - 正常字号头部 44dp（旧 56）、筛选行 30dp（旧 36），300dp 面板里整行露出的记录变多；
+ * - 正常字号头部 40dp（旧 56）、筛选行 30dp（旧 36），300dp 面板里整行露出的记录变多；
  * - 大字号 2.0 下头部、筛选片、固定一行记录都随字体长高，不截字、不出屏。
  * 密度钉死 1.0，量到的像素就是 dp。
  */
@@ -84,12 +84,12 @@ class ClipboardPanelCompactRenderTest {
 
         val header = bounds("clipboard-phrases-header")
         val controls = bounds("clipboard-controls")
-        assertTrue("header ${header.height}dp, want about 44 (was 56)",
-            header.height in 43f..45f)
+        assertTrue("header ${header.height}dp, want about 40 (was 56)",
+            header.height in 39f..41f)
         assertTrue("controls ${controls.height}dp, want about 30 (was 36)",
             controls.height in 29f..31f)
-        assertTrue("header+controls ${header.height + controls.height}dp, want <= 75 (was 92)",
-            header.height + controls.height <= 75f)
+        assertTrue("header+controls ${header.height + controls.height}dp, want <= 71 (was 92)",
+            header.height + controls.height <= 71f)
         // 返回按钮触摸区收紧到 40dp，不再是 48dp 最小值撑高整行。
         val back = bounds("clipboard-phrases-back")
         assertTrue("back touch ${back.width}x${back.height}, want 40x40",
@@ -120,8 +120,8 @@ class ClipboardPanelCompactRenderTest {
         val header = bounds("clipboard-phrases-header")
         val tab = bounds("clipboard-page-phrases")
         val add = bounds("phrases-add")
-        assertTrue("header ${header.height}dp at fontScale 2, want it grown past 44",
-            header.height > 50f)
+        assertTrue("header ${header.height}dp at fontScale 2, want it grown past 40",
+            header.height > 44f)
         assertTrue("tab ${tab.height}dp at fontScale 2, want >= 47 (20sp line x2 + padding)",
             tab.height >= 47f)
         assertTrue("add button right ${add.right} past 360dp width", add.right <= 361f)
