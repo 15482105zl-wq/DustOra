@@ -127,7 +127,12 @@ internal object PluginUpdateCheck {
         val hostVersion =
             com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(context).orEmpty()
         fun idsOf(index: PluginsDirectIndex): Set<String> {
-            val installed = PluginManager.getAllInstallPlugins().associate { it.id to it.versionName }
+            // 插件框架还没初始化（设置页先于键盘进程起来）时当没有已装插件，不抛错
+            val installed = try {
+                PluginManager.getAllInstallPlugins().associate { it.id to it.versionName }
+            } catch (_: IllegalStateException) {
+                return emptySet()
+            }
             return updateIds(catalogItems(index, hostVersion, installed))
         }
         // 随包目录读不出不挡远程那份；提醒查不到就当没有，不往外抛错。
