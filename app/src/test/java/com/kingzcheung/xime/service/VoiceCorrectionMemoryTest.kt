@@ -90,4 +90,103 @@ class VoiceCorrectionMemoryTest {
         assertEquals("塞伯 赛博\n南崩 难绷",
             VoiceCorrectionMemory.appendRule("塞伯 赛博\n\n", "南崩", "难绷"))
     }
+
+    @Test fun appendRuleDoesNotDeleteLongerPhraseWithSameHead() {
+        // 已有「apple store → Apple Store」时记 apple→Apple：前者保留，不能误删。
+        assertEquals("apple store → Apple Store\napple Apple",
+            VoiceCorrectionMemory.appendRule("apple store → Apple Store", "apple", "Apple"))
+        // 带空格错词的旧空格写法（无分隔符）仍被新条目覆盖。
+        assertEquals("apple store → Apple Store",
+            VoiceCorrectionMemory.appendRule("apple store 苹果商店", "apple store", "Apple Store"))
+        // 有分隔符的行不走空格兜底：记 apple store 时「apple storex → 某店」保留。
+        assertEquals("apple storex → 某店\napple store → Apple Store",
+            VoiceCorrectionMemory.appendRule("apple storex → 某店", "apple store", "Apple Store"))
+    }
+
+    @Test fun appendRuleLatinWrongCaseInsensitive() {
+        // 纯拉丁错词判重不分大小写：旧的大小写写法被删，新记的一定生效。
+        assertEquals("apple store → Apple Store",
+            VoiceCorrectionMemory.appendRule("Apple Store → 苹果店", "apple store", "Apple Store"))
+        assertEquals("apple Apple",
+            VoiceCorrectionMemory.appendRule("APPLE 苹果", "apple", "Apple"))
+        assertEquals("Apple Store",
+            VoiceCorrections.parse(
+                VoiceCorrectionMemory.appendRule("APPLE STORE → 苹果店", "apple store", "Apple Store"))
+                .apply("apple store"))
+        // 中文错词仍原样判重，不误删别的词。
+        assertEquals("南崩 难绷\n塞伯 赛博",
+            VoiceCorrectionMemory.appendRule("南崩 难绷", "塞伯", "赛博"))
+    }
+
+    @Test fun latinJoinSplitAndLetterFixDetected() {
+        // 并词：Git Hub→GitHub（纯删空格）。
+        assertEquals("Git Hub" to "GitHub",
+            detect("use Git Hub now", "use GitHub now", committed = 15))
+        // 拆词：GitHub→Git Hub（纯加空格）。
+        assertEquals("GitHub" to "Git Hub",
+            detect("use GitHub now", "use Git Hub now", committed = 14))
+        // 多段英文并成一个词：chat G B D→ChatGPT。
+        assertEquals("chat G B D" to "ChatGPT",
+            detect("use chat G B D now", "use ChatGPT now", committed = 18))
+        // apple store→Apple Store 照常。
+        assertEquals("apple store" to "Apple Store",
+            detect("go apple store now", "go Apple Store now", committed = 18))
+        // 词内补字母：Gogle→Google；词内删字母：Gooogle→Google。
+        assertEquals("Gogle" to "Google",
+            detect("open Gogle now", "open Google now", committed = 14))
+        assertEquals("Gooogle" to "Google",
+            detect("open Gooogle now", "open Google now", committed = 16))
+    }
+
+    @Test fun wholeWordAppendOrDeleteNoPrompt() {
+        // 整词纯追加：接着打下一句/加一个词不提示。
+        assertNull(detect("play cat", "play cat dog", committed = 8))
+        assertNull(detect("这也太南崩了", "这也太南崩了我们走吧", committed = 6))
+        // 词尾加字母（接着打这个词）不提示。
+        assertNull(detect("play cat now", "play cats now", committed = 12))
+        assertNull(detect("play cyber now", "play cyberpunk now", committed = 14))
+        // 整词纯删除不提示。
+        assertNull(detect("play cat dog", "play dog", committed = 12))
+        assertNull(detect("play cats now", "play cat now", committed = 13))
+    }
+
+    @Test fun appendingNextSentenceDoesNotInflateDiff() {
+        // 改完词接着打下一句（中间没停顿）：差异只算改的那个词。
+        assertEquals("南崩" to "难绷",
+            detect("这也太南崩了", "这也太难绷了我们走吧", committed = 6))
+        assertEquals("Gogle" to "Google",
+            detect("open Gogle", "open Google and search", committed = 10))
+        assertEquals("Git Hub" to "GitHub",
+            detect("use Git Hub", "use GitHub please", committed = 11))
+    }
+
+    @Test fun lengthLimitPerSide() {
+        // 八方→Bluetooth：中文侧 2 字、英文侧 9 字，逐侧判断可记。
+        assertEquals("八方" to "Bluetooth",
+            detect("打开八方", "打开Bluetooth", committed = 4))
+        // 中文侧超 8 字不记，哪怕另一侧是英文。
+        assertNull(detect("一二三四五六七八九", "Bluetooth", committed = 9))
+        // 英文侧超 24 不记。
+        assertNull(detect("八方", "abcdefghijklmnopqrstuvwxyz", committed = 2))
+        // 中英混排侧按中文上限 8。
+        assertNull(detect("八方", "蓝牙Bluetooth啊", committed = 2))
+    }
+
+    @Test fun debounceWaitsForPauseAndSkipsComposing() {
+        val debounce = VoiceCorrectionDebounce()
+        // 改词后没停顿够 1.5 秒不判断；接着打字重置计时，拿最终文字判断。
+        assertEquals(true, debounce.onEdit(0L, "这也太难绷了", composing = false))
+        assertNull(debounce.poll(1_000L))
+        assertEquals(true, debounce.onEdit(1_000L, "这也太难绷了我们走吧", composing = false))
+        assertNull(debounce.poll(2_499L))
+        assertEquals("这也太难绷了我们走吧", debounce.poll(2_500L))
+        // 取走即清空，不重复判断。
+        assertNull(debounce.poll(9_999L))
+        // 组词中不判断：取消待判断，组词结束后的变化重新计时。
+        assertEquals(true, debounce.onEdit(0L, "太难", composing = false))
+        assertEquals(false, debounce.onEdit(500L, "太难绷", composing = true))
+        assertNull(debounce.poll(9_999L))
+        assertEquals(true, debounce.onEdit(600L, "太难绷了", composing = false))
+        assertEquals("太难绷了", debounce.poll(2_100L))
+    }
 }

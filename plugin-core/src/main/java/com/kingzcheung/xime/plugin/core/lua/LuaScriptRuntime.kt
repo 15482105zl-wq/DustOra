@@ -777,11 +777,14 @@ class LuaScriptRuntime(
      *     （AI 改写的「翻译」：剪贴板长按翻译先用本地模型，12-01）。结果由翻译线程直接交回，不经 Lua 回调，
      *     所以在 onPanelAction 里等不会和自己抢 luaLock。
      */
-    /** host.llm: status() -> state, progress, sizeMb, metered（移动数据=true，下载前先确认）;
+    /** host.llm: capabilityVersion 能力版本号（见 LocalLlmHostApi.capabilityVersion，
+     *  旧宿主没有这个字段，插件据此决定只传指令和原文还是自己拼规则和标签）;
+     *  status() -> state, progress, sizeMb, metered（移动数据=true，下载前先确认）;
      *  download() -> nil|原因; runWait(instruction, text[, timeoutMs]) -> 结果 | nil, 原因
      *  （原文超限时原因 = 固定错误码 LocalLlmHostApi.ERROR_TOO_LONG，插件按码判断） */
     private fun buildLlmTable(api: LocalLlmHostApi): LuaTable {
         val llm = LuaTable()
+        if (api.capabilityVersion > 0) llm.set("capabilityVersion", api.capabilityVersion)
         llm.set("status", luaFunction { _ ->
             val status = api.status()
             LuaValue.varargsOf(arrayOf(LuaValue.valueOf(status.state),

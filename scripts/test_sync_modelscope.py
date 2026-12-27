@@ -1,0 +1,83 @@
+"""Tests for the catalog-mirror parser in scripts/store/sync_modelscope.py.
+
+Run: python scripts/test_sync_modelscope.py
+No network access: parsing only, against synthetic Kotlin catalog text.
+"""
+import importlib.util
+from pathlib import Path
+import unittest
+
+spec = importlib.util.spec_from_file_location(
+    'sync_modelscope', Path(__file__).with_name('store') / 'sync_modelscope.py')
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+SHA_A = 'a' * 64
+SHA_B = 'b' * 64
+SHA_C = 'c' * 64
+CONSTS = {'DownloadMirrors.CYIME_MODELSCOPE': 'https://ms.example/'}
+
+CATALOG = '''
+private const val RELEASE = "https://gh.example/models/"
+val all = listOf(
+    // 退役版不查，第一版只查非退役的那个
+    ModelInfo("demo", "演示", "说明", ModelCategory.OTHER,
+        versions = listOf(
+            ModelVersion(version = "v0", size = "1 MB", retired = true,
+                files = listOf(ModelFile("a.onnx", RELEASE + "a0.onnx", "%s", 1L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "a0.onnx")))),
+            ModelVersion(version = "v1", size = "1 MB",
+                files = listOf(ModelFile("a.onnx", RELEASE + "a1.onnx", "%s", 1L,
+                    mirrors = listOf(RELEASE + "a1.onnx",
+                        DownloadMirrors.CYIME_MODELSCOPE + "a1.onnx")))),
+            ModelVersion(version = "v2", size = "1 MB",
+                files = listOf(ModelFile("a.onnx", RELEASE + "a2.onnx", "%s", 1L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "a2.onnx")))),
+        )),
+    // when 分支都是第一版的 ABI 变体，全查；archiveMirrors 按版本 sha256 核
+    ModelInfo("engine", "引擎", "说明", ModelCategory.OTHER,
+        versions = listOf(when (NativeAbi.current) {
+            NativeAbi.ARM64 -> ModelVersion(version = "e1", size = "1 MB",
+                archiveUrl = RELEASE + "e-arm64.tar.bz2", sha256 = "%s",
+                archiveMirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "e-arm64.tar.bz2"),
+                files = listOf(ModelFile("lib.so", "", "%s", 1L)))
+            else -> ModelVersion(version = "e1", size = "1 MB",
+                archiveUrl = RELEASE + "e-x86.tar.bz2", sha256 = "%s",
+                archiveMirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "e-x86.tar.bz2"),
+                files = listOf(ModelFile("lib.so", "", "%s", 1L)))
+        })),
+    // 没有镜像的模型不产生条目
+    ModelInfo("plain", "无镜像", "说明", ModelCategory.OTHER,
+        versions = listOf(ModelVersion(version = "v1", size = "1 MB",
+            files = listOf(ModelFile("p.onnx", RELEASE + "p.onnx", "%s", 1L))))),
+)
+''' % (SHA_A, SHA_B, SHA_C, SHA_A, SHA_B, SHA_C, SHA_A, SHA_B)
+
+
+class ParseCatalogMirrorsTest(unittest.TestCase):
+    def test_first_non_retired_version_only_and_when_branches(self):
+        found = m.parse_catalog_mirrors(CATALOG, CONSTS)
+        got = [(x['model'], x['version'], x['url'], x['sha256']) for x in found]
+        self.assertEqual([
+            ('demo', 'v1', 'https://gh.example/models/a1.onnx', SHA_B),
+            ('demo', 'v1', 'https://ms.example/a1.onnx', SHA_B),
+            ('engine', 'e1', 'https://ms.example/e-arm64.tar.bz2', SHA_A),
+            ('engine', 'e1', 'https://ms.example/e-x86.tar.bz2', SHA_C),
+        ], got)
+
+    def test_unknown_expression_fails_loud(self):
+        bad = CATALOG.replace('DownloadMirrors.CYIME_MODELSCOPE + "a1.onnx"',
+                              'Somewhere.ELSE + "a1.onnx"')
+        with self.assertRaises(ValueError):
+            m.parse_catalog_mirrors(bad, CONSTS)
+
+    def test_real_catalogs_parse(self):
+        mirrors = m.catalog_mirrors()
+        self.assertGreaterEqual(len(mirrors), 60)
+        # CAM++ 声纹魔搭已撤：目录里不该再有它的镜像
+        self.assertFalse([x for x in mirrors
+                          if 'speaker' in x['model'] or 'campplus' in x['url']])
+
+
+if __name__ == '__main__':
+    unittest.main()

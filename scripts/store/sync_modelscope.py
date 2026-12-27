@@ -11,7 +11,10 @@
       上传名和本地文件名不同时写成 本地路径=上传名，例如 ch_PP-OCRv5_det_mobile.onnx=ocr-ppocr-v5-det-mobile.onnx
   py -3 -B scripts\\store\\sync_modelscope.py app [版本]        # 已公开的 GitHub Release 安装包 → 魔搭 app/<版本>/，再写 app/releases.json
       版本默认取 app/build.gradle.kts；优先用本机 app/build/outputs 里哈希相同的包，没有再从 GitHub 下载。打包器发布后自动运行。
-  py -3 -B scripts\\store\\sync_modelscope.py check            # 逐个下载魔搭上的副本，核对 sha256
+  py -3 -B scripts\\store\\sync_modelscope.py check            # 逐个下载副本核对 sha256：商店镜像 + 代码目录
+                                                              # （Builtin/Candidate/SpeechModelCatalog）每个模型
+                                                              # 非退役第一版的 mirrors/archiveMirrors（约 3.8GB，
+                                                              # 手动跑，不进 CI）；报解析几条、核对几条防漏检
   加 --dry-run 只列出要传的文件，不上传。
 
 规则和 App 一样（StoreMirrors.kt）：只有写了 sha256 的文件才转存，App 下载后照样校验。
@@ -296,6 +299,170 @@ def cmd_app(args) -> None:
         print(f"国内下载页：{MODELSCOPE_PAGE}（app/{tag}/）")
 
 
+# ---- 代码目录 mirrors 解析（check 用）----
+# 目录是 Kotlin 代码：ModelInfo(versions = listOf(ModelVersion(files = listOf(
+# ModelFile(名, 地址, sha256, 大小, mirrors = listOf(...))), archiveMirrors = ...)))。
+# 只查每个模型非退役的第一版（when (NativeAbi) 分支都是第一版的 ABI 变体，全查）；
+# 解析不出的表达式直接报错停下，不许悄悄漏检。
+
+def _strip_comments(text: str) -> str:
+    out, i, in_str = [], 0, False
+    while i < len(text):
+        c = text[i]
+        if in_str:
+            out.append(c)
+            if c == "\\" and i + 1 < len(text):
+                out.append(text[i + 1]); i += 2; continue
+            if c == '"':
+                in_str = False
+            i += 1; continue
+        if c == '"':
+            in_str = True; out.append(c); i += 1; continue
+        if text.startswith("//", i):
+            j = text.find("\n", i); i = len(text) if j < 0 else j; continue
+        if text.startswith("/*", i):
+            j = text.find("*/", i); i = len(text) if j < 0 else j + 2; continue
+        out.append(c); i += 1
+    return "".join(out)
+
+
+def _span(text: str, start: int) -> int:
+    """text[start] 是 '('，返回配对 ')' 的下一个下标。"""
+    depth, in_str, i = 0, False, start
+    while i < len(text):
+        c = text[i]
+        if in_str:
+            if c == "\\":
+                i += 2; continue
+            if c == '"':
+                in_str = False
+        elif c == '"':
+            in_str = True
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    raise ValueError("括号不配对，目录解析失败")
+
+
+def _split_top(text: str, sep: str = ",") -> list[str]:
+    parts, depth, in_str, cur = [], 0, False, ""
+    for c in text:
+        if in_str:
+            cur += c
+            if c == '"':
+                in_str = False
+            continue
+        if c == '"':
+            in_str = True; cur += c; continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        if c == sep and depth == 0:
+            parts.append(cur); cur = ""; continue
+        cur += c
+    if cur.strip():
+        parts.append(cur)
+    return parts
+
+
+def _eval_expr(expr: str, consts: dict) -> str:
+    """目录里的地址表达式：字符串字面量、常量 + 字面量、$常量 模板。认不出就报错。"""
+    expr = expr.strip()
+    out = ""
+    for part in _split_top(expr, "+"):
+        part = part.strip()
+        if part.startswith('"') and part.endswith('"') and len(part) >= 2:
+            body = part[1:-1]
+            def repl(m):
+                if m.group(1) not in consts:
+                    raise ValueError(f"目录里有认不出的模板变量 ${m.group(1)}")
+                return consts[m.group(1)]
+            out += re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", repl, body)
+        elif part in consts:
+            out += consts[part]
+        else:
+            raise ValueError(f"目录里有认不出的表达式：{part!r}（在 {expr!r} 里）")
+    return out
+
+
+def parse_catalog_mirrors(text: str, consts: dict) -> list[dict]:
+    """一份目录代码 → 非退役第一版的全部镜像 [{model, version, name, url, sha256}]。"""
+    text = _strip_comments(text)
+    consts = dict(consts)
+    for m in re.finditer(r'(?:private\s+)?(?:const\s+)?val\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"', text):
+        consts[m.group(1)] = m.group(2)
+    found = []
+    for m in re.finditer(r"ModelInfo\(", text):
+        body = text[m.end():_span(text, m.end() - 1) - 1]
+        first = _split_top(body)[0].strip()
+        model = consts.get(first, first.strip('"'))
+        versions = [body[vm.end():_span(body, vm.end() - 1) - 1]
+                    for vm in re.finditer(r"ModelVersion\(", body)]
+        has_when = "when (" in body or "when(" in body
+        chosen = []
+        for v in versions:
+            if re.search(r"retired\s*=\s*true", v):
+                continue
+            chosen.append(v)
+            if not has_when:
+                break
+        for v in chosen:
+            vm = re.search(r'version\s*=\s*"([^"]*)"', v)
+            version = vm.group(1) if vm else "?"
+            am = re.search(r"archiveMirrors\s*=\s*listOf\(", v)
+            if am:
+                sha = re.search(r'sha256\s*=\s*"([0-9a-fA-F]{64})"', v)
+                if not sha:
+                    raise ValueError(f"{model} {version} 有 archiveMirrors 但没登记 sha256")
+                for e in _split_top(v[am.end():_span(v, am.end() - 1) - 1]):
+                    found.append({"model": model, "version": version, "name": "(archive)",
+                                  "url": _eval_expr(e, consts), "sha256": sha.group(1).lower()})
+            for fm in re.finditer(r"ModelFile\(", v):
+                fbody = v[fm.end():_span(v, fm.end() - 1) - 1]
+                mm = re.search(r"mirrors\s*=\s*listOf\(", fbody)
+                if not mm:
+                    continue
+                args = _split_top(fbody)
+                name = _eval_expr(args[0], consts) if args else "?"
+                sha = next((a.strip().strip('"').lower() for a in args
+                            if re.fullmatch(r'"[0-9a-fA-F]{64}"', a.strip())), None)
+                if not sha:
+                    raise ValueError(f"{model} {version} {name} 有 mirrors 但没登记 sha256")
+                for e in _split_top(fbody[mm.end():_span(fbody, mm.end() - 1) - 1]):
+                    found.append({"model": model, "version": version, "name": name,
+                                  "url": _eval_expr(e, consts), "sha256": sha})
+    return found
+
+
+def catalog_mirrors() -> list[dict]:
+    """三份代码目录的镜像全集。DownloadMirrors.CYIME_MODELSCOPE 从源码读，不写死。"""
+    mirrors_src = (ROOT / "app/src/main/java/com/kingzcheung/xime/model/DownloadMirrors.kt").read_text(encoding="utf-8")
+    m = re.search(r'CYIME_MODELSCOPE\s*=\s*"([^"]*)"', mirrors_src)
+    if not m:
+        sys.exit("DownloadMirrors.kt 里找不到 CYIME_MODELSCOPE")
+    consts = {"DownloadMirrors.CYIME_MODELSCOPE": m.group(1)}
+    found = []
+    for path in CATALOG_FILES:
+        if path.is_file():
+            found += parse_catalog_mirrors(path.read_text(encoding="utf-8"), consts)
+    return found
+
+
+def download_sha256(url: str) -> str:
+    """边下边算 sha256，不落盘（镜像对账要下几 GB）。"""
+    req = urllib.request.Request(url, headers={"User-Agent": "cyime-store-sync"})
+    h = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=600) as src:
+        for chunk in iter(lambda: src.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def cmd_check(args) -> None:
     bad = 0
     pairs = [(RESOLVE + "store/mirror/" + mirror_path(u), s) for u, s in external_files()]
@@ -329,6 +496,23 @@ def cmd_check(args) -> None:
                 ok = False
             print("ok " if ok else "BAD", url)
             bad += 0 if ok else 1
+    # 代码目录每个模型非退役第一版的 mirrors/archiveMirrors 逐条下载核对 sha256。
+    # 解析条数和实际核对条数都报出来：解析漏了或去重吞了，一眼能看出来。
+    try:
+        mirrors = catalog_mirrors()
+    except ValueError as e:
+        sys.exit(f"代码目录解析失败，停止对账：{e}")
+    unique = {(m["url"], m["sha256"]): m for m in mirrors}
+    print(f"代码目录镜像：解析 {len(mirrors)} 条，去重后核对 {len(unique)} 条")
+    for m in unique.values():
+        try:
+            ok = download_sha256(m["url"]) == m["sha256"]
+        except Exception as e:  # noqa: BLE001
+            print("下载失败", m["model"], m["version"], m["name"], m["url"], e)
+            ok = False
+        print("ok " if ok else "BAD", m["model"], m["version"], m["name"], m["url"])
+        bad += 0 if ok else 1
+    print(f"对账完成：坏 {bad} 条")
     sys.exit(1 if bad else 0)
 
 

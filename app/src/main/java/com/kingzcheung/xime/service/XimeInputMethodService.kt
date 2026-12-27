@@ -1303,6 +1303,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     private val voiceAutoSendRunnable = Runnable { fireVoiceAutoSend() }
     private val clearVoiceCorrectionPrompt = Runnable { voiceCorrectionPromptState.value = null }
+    /** 纠错提示防抖：改词停顿约 1.5 秒后拿最终文字判断，组词中不判断。 */
+    private val voiceCorrectionDebounce = VoiceCorrectionDebounce()
+    private val judgeVoiceCorrectionRunnable = Runnable { judgeVoiceCorrectionEdit() }
 
     private fun onVoiceTextCommitted(text: String) {
         // 写进键盘内置输入框、密码框、无痕状态：不盯守、不自动发送。
@@ -1311,6 +1314,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val before = runCatching {
             currentInputConnection?.getTextBeforeCursor(200, 0)?.toString()
         }.getOrNull() ?: return
+        voiceCorrectionDebounce.cancel()
+        mainHandler.removeCallbacks(judgeVoiceCorrectionRunnable)
         voiceCorrectionWatch = VoiceCorrectionWatch(
             sessionId = uiState.value.inputSessionId,
             before = before,
@@ -1362,7 +1367,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /**
      * 光标/选区变化时核对：倒计时期间光标前文字变了（打字、删字、挪光标）就取消倒计时；
-     * 纠错盯守窗口内把刚上屏的一个词改成另一个词，弹提示问要不要记住。
+     * 纠错盯守窗口内改了刚上屏的文字，先防抖——停顿约 1.5 秒后拿最终文字判断
+     * 是不是把一个词改成了另一个词，组词中不判断，免得中间状态弹错提示。
      */
     private fun checkVoicePostCommitEdit() {
         val countingDown = voiceAutoSendCountdownState.value != null
@@ -1374,17 +1380,46 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }.getOrNull() ?: return
         if (countingDown && beforeNow != voiceAutoSendSnapshot) cancelVoiceAutoSendCountdown()
         if (watch == null) return
-        if (watch.sessionId != uiState.value.inputSessionId ||
-            System.currentTimeMillis() > watch.deadlineMs) {
+        if (watch.sessionId != uiState.value.inputSessionId) {
+            voiceCorrectionWatch = null
+            voiceCorrectionDebounce.cancel()
+            mainHandler.removeCallbacks(judgeVoiceCorrectionRunnable)
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now > watch.deadlineMs) {
+            // 窗口内已经改过、正在防抖等停顿的，不因过了窗口就作废；
+            // 窗口内没改过的盯守到此结束。
+            if (voiceCorrectionDebounce.dueAtMs < 0) voiceCorrectionWatch = null
+            return
+        }
+        val composing = candidateState.value.let {
+            it.isComposing || it.inputText.isNotEmpty() || it.preeditText.isNotEmpty()
+        }
+        mainHandler.removeCallbacks(judgeVoiceCorrectionRunnable)
+        if (voiceCorrectionDebounce.onEdit(now, beforeNow, composing)) {
+            mainHandler.postDelayed(judgeVoiceCorrectionRunnable, VoiceCorrectionMemory.DEBOUNCE_MS)
+        }
+    }
+
+    /** 防抖到点：拿最终文字判断改了哪个词，是词替换才弹提示问要不要记住。 */
+    private fun judgeVoiceCorrectionEdit() {
+        val after = voiceCorrectionDebounce.poll(System.currentTimeMillis()) ?: return
+        val watch = voiceCorrectionWatch ?: return
+        if (watch.sessionId != uiState.value.inputSessionId) {
             voiceCorrectionWatch = null
             return
         }
         val pair = VoiceCorrectionMemory.detectWordReplacement(
-            watch.before, beforeNow, watch.committedLength) ?: return
-        // 已经记过的（词表里已有这一对）不再问。
+            watch.before, after, watch.committedLength) ?: return
+        // 已经记过的（词表里已有这一对，纯拉丁错词不分大小写）不再问。
         val rules = SettingsPreferences.getSttCorrectionsText(this)
         voiceCorrectionWatch = null
-        if (rules.lineSequence().any { VoiceCorrections.parseLine(it) == pair }) return
+        if (rules.lineSequence().any { line ->
+                VoiceCorrections.parseLine(line)?.let {
+                    VoiceCorrectionMemory.sameWrong(it.first, pair.first) && it.second == pair.second
+                } == true
+            }) return
         voiceCorrectionPromptState.value = pair
         mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
         mainHandler.postDelayed(clearVoiceCorrectionPrompt, VoiceCorrectionMemory.PROMPT_TIMEOUT_MS)
@@ -6760,6 +6795,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 切走输入框：说完即发倒计时和纠错盯守都作废，提示条收起。
         cancelVoiceAutoSendCountdown()
         voiceCorrectionWatch = null
+        voiceCorrectionDebounce.cancel()
+        mainHandler.removeCallbacks(judgeVoiceCorrectionRunnable)
         dismissVoiceCorrectionMemory()
         // 整理条属于上一个输入框：切走就收掉，原文/整理版一并清，不带到新框撤回。
         dismissVoiceCleanup()

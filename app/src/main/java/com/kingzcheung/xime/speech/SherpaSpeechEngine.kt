@@ -2,6 +2,7 @@ package com.kingzcheung.xime.speech
 
 import android.content.Context
 import com.k2fsa.sherpa.onnx.*
+import com.kingzcheung.xime.util.FileLogger
 import java.io.File
 
 /** 0.25 s; X-ASR fails below 1440 samples (see [SherpaSpeechEngine.createXasr]). */
@@ -109,9 +110,14 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
                 // (instead of SenseVoice) and the first pause does not wait for it.
                 finalizer = createXasr(selection.finalizerDir)
             }
-            if (punctuator != null || offline != null || senseVoiceCtc != null || finalizer != null)
-                android.util.Log.i("CyIME-AsrTiming", "asr_cold_start finalizer_ms=" +
-                    "${(System.nanoTime() - finalizerStartedNs) / 1_000_000} finalizer_sync=1")
+            if (punctuator != null || offline != null || senseVoiceCtc != null || finalizer != null) {
+                val finalizerMs = (System.nanoTime() - finalizerStartedNs) / 1_000_000
+                android.util.Log.i("CyIME-AsrTiming",
+                    "asr_cold_start finalizer_ms=$finalizerMs finalizer_sync=1")
+                // 文件日志也记一份（只记数字）：logcat 抓不到时导出日志里能看冷启动耗时。
+                FileLogger.i("CyIME-AsrTiming",
+                    "asr_cold_start finalizer_ms=$finalizerMs finalizer_sync=1")
+            }
             vad = Vad(context.assets, if (japanese) japaneseVadConfig() else VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
                 model = "speech/silero_vad.onnx", threshold = .6f, minSilenceDuration = .064f,
                 minSpeechDuration = .15f, windowSize = 512, maxSpeechDuration = 30f)))
@@ -299,6 +305,8 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         val finalizerMs = (System.nanoTime() - loadingAt) / 1_000_000
         android.util.Log.i("CyIME-AsrTiming", "second pass ${if (xasr != null) "X-ASR" else "SenseVoice"} loaded in background in " +
             "$finalizerMs ms asr_cold_start finalizer_ms=$finalizerMs finalizer_sync=0")
+        FileLogger.i("CyIME-AsrTiming",
+            "asr_cold_start finalizer_ms=$finalizerMs finalizer_sync=0")
     }
     override fun releaseRefinement(): Boolean {
         if (japanese || selection.first == null || (selection.secondDir == null && selection.finalizerDir == null)) return false
