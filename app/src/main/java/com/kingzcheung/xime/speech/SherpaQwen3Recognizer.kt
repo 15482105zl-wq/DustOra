@@ -42,7 +42,8 @@ internal class SherpaQwen3Recognizer(
         private const val MAX_HOTWORDS = 24
 
         fun defaultHotwords(context: Context): String =
-            VoiceWords.forFiles(context.filesDir)
+            // 手填英文只给 X-ASR，Qwen3 这边只带汉字词。
+            VoiceWords.chineseOnly(VoiceWords.forFiles(context.filesDir))
                 .asSequence()
                 .filter { it.user }
                 .map { it.text.trim() }

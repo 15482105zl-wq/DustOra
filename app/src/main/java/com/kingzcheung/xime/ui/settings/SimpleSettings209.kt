@@ -795,7 +795,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
             }
         }
         SettingsGlassCard {
-            SimpleRow("常说的词", subtitle = "人名、店名写进去，说的时候更容易认对。只收 2 到 6 个汉字。需要 X-ASR 或 SenseVoice 才生效" +
+            SimpleRow("常说的词", subtitle = "人名、店名、英文名写进去，说的时候更容易认对。汉字 2 到 6 个，英文 2 到 24 个（英文只在 X-ASR 生效）。需要 X-ASR 或 SenseVoice 才生效" +
                 if (SpeechModelCatalog.XASR !in voiceReadyModels && SpeechModelCatalog.SENSEVOICE !in voiceReadyModels)
                     "。需先下载 X-ASR 或 SenseVoice" else "",
                 anchor = "常说的词", enabled = sttEnabled) { editingWords = true }
@@ -979,7 +979,8 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
 }
 
 /** 常说的词：上方输入框加保存，下面已保存列表每行编辑/删除（boss 模板）。
- *  只收 2 到 6 个汉字；英文当场提示走语音纠错，不悄悄丢。老版本存的不支持词标出来让用户改或删。 */
+ *  汉字 2 到 6 个；英文 2 到 24 个、字母开头，可带数字、空格、连字符，中英合计最多 200 个。
+ *  老版本存的不支持词标出来让用户改或删。 */
 @Composable
 internal fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -998,13 +999,13 @@ internal fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
     }
     fun validate(word: String, excludeIndex: Int): String? = when {
         word.isEmpty() -> "先写一个词"
-        word.any { it.code < 128 && it.isLetter() } ->
-            "英文词请在识别出错时，点弹出的『记住』来纠正"
-        !com.kingzcheung.xime.speech.VoiceWords.eligible(word) ->
-            "只收 2 到 6 个汉字"
-        words.withIndex().any { it.index != excludeIndex && it.value == word } -> "已存在"
+        !com.kingzcheung.xime.speech.VoiceWords.manualEligible(word) ->
+            "汉字 2 到 6 个；英文 2 到 24 个、字母开头，可带数字、空格、连字符"
+        words.withIndex().any { it.index != excludeIndex &&
+            com.kingzcheung.xime.speech.VoiceWords.manualKey(it.value) ==
+                com.kingzcheung.xime.speech.VoiceWords.manualKey(word) } -> "已存在"
         excludeIndex < 0 && words.count {
-            com.kingzcheung.xime.speech.VoiceWords.eligible(it) } >=
+            com.kingzcheung.xime.speech.VoiceWords.manualEligible(it) } >=
             com.kingzcheung.xime.speech.VoiceWords.MAX_MANUAL -> "最多 200 个，先删几个"
         else -> null
     }
@@ -1014,7 +1015,7 @@ internal fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
         title = { Text("常说的词") },
         text = {
             Column {
-                Text("每行一个，只收 2 到 6 个汉字。保存后下一次说话生效。",
+                Text("每行一个：汉字 2 到 6 个；英文 2 到 24 个、字母开头，可带数字、空格、连字符（如 GitHub）。中英合计最多 200 个，英文只在 X-ASR 生效。保存后下一次说话生效。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
@@ -1055,7 +1056,7 @@ internal fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
                                 Column(Modifier.weight(1f)) {
                                     Text(word, style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurface)
-                                    if (!com.kingzcheung.xime.speech.VoiceWords.eligible(word))
+                                    if (!com.kingzcheung.xime.speech.VoiceWords.manualEligible(word))
                                         Text("不支持，请改或删",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.error)

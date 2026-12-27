@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.speech
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,6 +57,53 @@ class VoiceWordsTest {
     @Test fun manualWords_firstAndEligibleOnly() {
         val got = VoiceWords.select(sequenceOf("烟绯"), emptySequence(), null,
             manual = sequenceOf("Claude", "阿", "一二三四五六七", "刻晴", "刻晴"))
-        assertEquals(listOf("刻晴", "烟绯"), got.map { it.text })
+        assertEquals(listOf("Claude", "刻晴", "烟绯"), got.map { it.text })
+    }
+
+    @Test fun manualLatin_shape() {
+        assertTrue(VoiceWords.manualEligible("GitHub"))
+        assertTrue(VoiceWords.manualEligible("Apple Store"))
+        assertTrue(VoiceWords.manualEligible("iPhone 15"))
+        assertTrue(VoiceWords.manualEligible("Wi-Fi"))
+        assertTrue(VoiceWords.manualEligible("A1"))
+        assertFalse(VoiceWords.manualEligible("G"))
+        assertFalse(VoiceWords.manualEligible("15iPhone"))
+        assertFalse(VoiceWords.manualEligible("-GitHub"))
+        assertFalse(VoiceWords.manualEligible("GitHub-"))
+        assertFalse(VoiceWords.manualEligible("Git  Hub"))
+        assertFalse(VoiceWords.manualEligible("Git -Hub"))
+        assertFalse(VoiceWords.manualEligible("Git--Hub"))
+        assertFalse(VoiceWords.manualEligible("Git_Hub"))
+        assertFalse(VoiceWords.manualEligible("GitHubGitHubGitHubGitHubX"))
+        // eligible 不放宽：用户词/细胞词库仍只收汉字。
+        assertFalse(VoiceWords.eligible("GitHub"))
+        assertTrue(VoiceWords.eligible("烟绯"))
+    }
+
+    @Test fun manualWords_chineseAndLatinShareCap_caseInsensitiveDedupe() {
+        val manual = (0 until 150).map { "词" + ('一' + it % 20) + ('甲' + it / 20) } +
+            (0 until 100).map { "Word$it" } + listOf("github", "GitHub")
+        val got = VoiceWords.select(emptySequence(), emptySequence(), null, manual.asSequence())
+        assertEquals(VoiceWords.MAX_MANUAL, got.size)
+        val deduped = VoiceWords.select(emptySequence(), emptySequence(), null,
+            manual = sequenceOf("GitHub", "github", "GITHUB"))
+        assertEquals(listOf("GitHub"), deduped.map { it.text })
+    }
+
+    @Test fun transducerHotwords_latinWholeWordOriginalCase() {
+        val text = VoiceWords.transducerHotwords(listOf(
+            VoiceWords.Word("烟绯", true), VoiceWords.Word("GitHub", true),
+            VoiceWords.Word("Apple Store", true), VoiceWords.Word("iPhone 15", true),
+            VoiceWords.Word("Wi-Fi", true)))
+        assertEquals("烟 绯 :2.0\nGitHub :2.0\nApple Store :2.0\niPhone 15 :2.0\nWi-Fi :2.0", text)
+    }
+
+    @Test fun xasrWordsByLanguage_senseVoiceChineseOnly() {
+        val words = listOf(VoiceWords.Word("烟绯", true), VoiceWords.Word("GitHub", true))
+        assertEquals(listOf("烟绯"), VoiceWords.forXasr(words, "zh").map { it.text })
+        assertEquals(words, VoiceWords.forXasr(words, "auto"))
+        assertEquals(listOf("GitHub"), VoiceWords.forXasr(words, "en").map { it.text })
+        assertEquals(emptyList<VoiceWords.Word>(), VoiceWords.forXasr(words, "ja"))
+        assertEquals(listOf("烟绯"), VoiceWords.chineseOnly(words).map { it.text })
     }
 }

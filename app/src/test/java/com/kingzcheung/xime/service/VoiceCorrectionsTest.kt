@@ -50,6 +50,31 @@ class VoiceCorrectionsTest {
     // 中文没有词边界：错词出现在更长的词里也会换，词表要写得够长。
     @Test fun chineseMatchesInsideLongerText() = assertEquals("云难绷塌", fix("南崩 难绷", "云南崩塌"))
 
+    @Test fun flexibleSpaceHyphenMatching() {
+        val rules = "git hub → GitHub\nwi-fi → WiFi"
+        assertEquals("use GitHub now", fix(rules, "use git hub now"))
+        assertEquals("use GitHub now", fix(rules, "use GitHub now"))
+        assertEquals("use GitHub now", fix(rules, "use git-hub now"))
+        assertEquals("连上WiFi了", fix(rules, "连上wifi了"))
+        assertEquals("连上WiFi了", fix(rules, "连上wi fi了"))
+        // 整词边界：前后接着字母不换，连字符接着字母也不换。
+        assertEquals("xgithub", fix(rules, "xgithub"))
+        assertEquals("githubx", fix(rules, "githubx"))
+        assertEquals("git-hub-x", fix(rules, "git-hub-x"))
+        // 不跨标点。
+        assertEquals("git.hub", fix(rules, "git.hub"))
+        assertEquals("git, hub", fix(rules, "git, hub"))
+    }
+
+    @Test fun flexibleOnlyForSpaceHyphenLatinAtLeastFourLetters() {
+        // 错词没空格连字符：不忽略，app le 不换。
+        assertEquals("app le", fix("apple → Apple", "app le"))
+        // 字母不到 4 个：不忽略。
+        assertEquals("abc", fix("a bc → Abc", "abc"))
+        // 中文带空格不走这条。
+        assertEquals("南崩", fix("南 崩 → 难绷", "南崩"))
+    }
+
     @Test fun emptyListLeavesTextAlone() {
         assertEquals("南崩", fix("", "南崩"))
         assertEquals(0, VoiceCorrections.of("").size)

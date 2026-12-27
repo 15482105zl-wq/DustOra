@@ -379,8 +379,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val voiceSpeakerFilterRejectedState = mutableStateOf(false)
     /** 说完即发倒计时：非 null 时是这一轮倒计时的总时长（毫秒），键盘最上方显示倒计时条，点一下取消。 */
     private val voiceAutoSendCountdownState = mutableStateOf<Long?>(null)
-    /** 语音纠错自动记忆的提示（错词 to 正词）：非 null 时键盘底部弹「记住 错词→正词？」。 */
-    private val voiceCorrectionPromptState = mutableStateOf<Pair<String, String>?>(null)
+    /** 语音纠错自动记忆的提示：非 null 时键盘底部弹「记住 错词→正词？」，
+     *  自动写完的那次弹「已记住」带撤销。 */
+    private val voiceCorrectionPromptState = mutableStateOf<VoiceCorrectionPrompt?>(null)
+    /** 自动写之前那份词表，撤销时原样恢复。 */
+    private var voiceCorrectionAutoSnapshot: String? = null
     /** 语音上屏后的整理条：null 不显示；带改前、改后文字，条上直接对比（2.0.10）。 */
     private val voiceCleanupState =
         mutableStateOf<com.kingzcheung.xime.speech.VoiceCleanupUi?>(null)
@@ -1302,7 +1305,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private var voiceAutoSendSnapshot: String? = null
 
     private val voiceAutoSendRunnable = Runnable { fireVoiceAutoSend() }
-    private val clearVoiceCorrectionPrompt = Runnable { voiceCorrectionPromptState.value = null }
+    private val clearVoiceCorrectionPrompt = Runnable {
+        // 提示超时没点算一次（两次自动记）；已自动写的那条通知超时只是收起，不计数。
+        voiceCorrectionPromptState.value?.takeIf { !it.autoWritten }?.let { prompt ->
+            SettingsPreferences.setSttCorrectionAutoCounts(this,
+                VoiceCorrectionAutoRemember.onTimeout(
+                    SettingsPreferences.getSttCorrectionAutoCounts(this), prompt.wrong, prompt.right))
+        }
+        voiceCorrectionPromptState.value = null
+        voiceCorrectionAutoSnapshot = null
+    }
     /** 纠错提示防抖：改词停顿约 1.5 秒后拿最终文字判断，组词中不判断。 */
     private val voiceCorrectionDebounce = VoiceCorrectionDebounce()
     private val judgeVoiceCorrectionRunnable = Runnable { judgeVoiceCorrectionEdit() }
@@ -1412,15 +1424,38 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         val pair = VoiceCorrectionMemory.detectWordReplacement(
             watch.before, after, watch.committedLength) ?: return
-        // 已经记过的（词表里已有这一对，纯拉丁错词不分大小写）不再问。
+        // 已经记过的（词表里已有这一对，纯拉丁错词不分大小写）不再问，计数也清掉。
         val rules = SettingsPreferences.getSttCorrectionsText(this)
         voiceCorrectionWatch = null
         if (rules.lineSequence().any { line ->
                 VoiceCorrections.parseLine(line)?.let {
                     VoiceCorrectionMemory.sameWrong(it.first, pair.first) && it.second == pair.second
                 } == true
-            }) return
-        voiceCorrectionPromptState.value = pair
+            }) {
+            SettingsPreferences.setSttCorrectionAutoCounts(this,
+                VoiceCorrectionAutoRemember.clear(
+                    SettingsPreferences.getSttCorrectionAutoCounts(this), pair.first, pair.second))
+            return
+        }
+        // 明确点关闭拒绝过的同一对，以后不再弹、不计数、不自动写。
+        if (VoiceCorrectionAutoRemember.isRejected(
+                SettingsPreferences.getSttCorrectionAutoCounts(this), pair.first, pair.second)) return
+        // 两次自动记：上次提示超时没点、这次又改出同一对，总开关开着就自动写，
+        // 弹可撤销的通知；总开关关着不自动写，只弹提示问。
+        val counts = SettingsPreferences.getSttCorrectionAutoCounts(this)
+        if (VoiceCorrectionAutoRemember.shouldAutoWrite(
+                counts, pair.first, pair.second, SettingsPreferences.isSttCorrections(this))) {
+            voiceCorrectionAutoSnapshot = rules
+            SettingsPreferences.setSttCorrectionsText(
+                this, VoiceCorrectionMemory.appendRule(rules, pair.first, pair.second))
+            SettingsPreferences.setSttCorrectionAutoCounts(this,
+                VoiceCorrectionAutoRemember.clear(counts, pair.first, pair.second))
+            voiceCorrectionPromptState.value =
+                VoiceCorrectionPrompt(pair.first, pair.second, autoWritten = true)
+        } else {
+            voiceCorrectionAutoSnapshot = null
+            voiceCorrectionPromptState.value = VoiceCorrectionPrompt(pair.first, pair.second)
+        }
         mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
         mainHandler.postDelayed(clearVoiceCorrectionPrompt, VoiceCorrectionMemory.PROMPT_TIMEOUT_MS)
     }
@@ -1444,7 +1479,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     /** 点了提示条的「记住」：写进现有纠错词表并打开语音纠错（不打开记了也不生效）。
      *  [editedRight] 是编辑后填的正确词，null 用原词。 */
     internal fun confirmVoiceCorrectionMemory(editedRight: String? = null) {
-        val pair = voiceCorrectionPromptState.value ?: return
+        val prompt = voiceCorrectionPromptState.value ?: return
+        if (prompt.autoWritten) return
+        val pair = prompt.wrong to prompt.right
         // 正词可以带空格（Apple Store 这类英文短语）：连续空白折成一个空格，
         // 存进词表时 appendRule 用 → 分隔，parseLine 读得回来。带分隔符本身
         // （→、=）的记不了，读回来会拆错位。
@@ -1462,10 +1499,36 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         SettingsPreferences.setSttCorrectionsText(
             this, VoiceCorrectionMemory.appendRule(rules, pair.first, right))
         SettingsPreferences.setSttCorrections(this, true)
+        SettingsPreferences.setSttCorrectionAutoCounts(this,
+            VoiceCorrectionAutoRemember.clear(
+                VoiceCorrectionAutoRemember.clear(
+                    SettingsPreferences.getSttCorrectionAutoCounts(this), pair.first, pair.second),
+                pair.first, right))
+    }
+
+    /** 撤销自动写：词表恢复到自动写之前那份，计数清零，之后再改出同一对重新从问开始。 */
+    internal fun undoVoiceCorrectionAuto() {
+        val prompt = voiceCorrectionPromptState.value?.takeIf { it.autoWritten } ?: return
+        voiceCorrectionAutoSnapshot?.let { SettingsPreferences.setSttCorrectionsText(this, it) }
+        SettingsPreferences.setSttCorrectionAutoCounts(this,
+            VoiceCorrectionAutoRemember.clear(
+                SettingsPreferences.getSttCorrectionAutoCounts(this), prompt.wrong, prompt.right))
+        voiceCorrectionPromptState.value = null
+        voiceCorrectionAutoSnapshot = null
+        mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
+        endVoiceCorrectionEdit()
     }
 
     internal fun dismissVoiceCorrectionMemory() {
+        // 明确点关闭是拒绝：记下，以后同一对不再弹、不计数、不自动写（超时才计数）；
+        // 已自动写的那条关闭只是收起通知，不算拒绝。
+        voiceCorrectionPromptState.value?.takeIf { !it.autoWritten }?.let { prompt ->
+            SettingsPreferences.setSttCorrectionAutoCounts(this,
+                VoiceCorrectionAutoRemember.onDismiss(
+                    SettingsPreferences.getSttCorrectionAutoCounts(this), prompt.wrong, prompt.right))
+        }
         voiceCorrectionPromptState.value = null
+        voiceCorrectionAutoSnapshot = null
         mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
         endVoiceCorrectionEdit()
     }

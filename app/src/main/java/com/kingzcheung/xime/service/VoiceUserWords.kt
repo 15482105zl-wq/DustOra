@@ -35,8 +35,8 @@ internal object VoiceUserWords {
     fun writeManual(context: Context) {
         runCatching {
             val words = com.kingzcheung.xime.settings.SettingsPreferences.getSttManualWords(context)
-                .lineSequence().map { it.trim() }.filter(VoiceWords::eligible)
-                .distinct().take(VoiceWords.MAX_MANUAL).toList()
+                .lineSequence().map { it.trim() }.filter(VoiceWords::manualEligible)
+                .distinctBy(VoiceWords::manualKey).take(VoiceWords.MAX_MANUAL).toList()
             val file = File(context.filesDir, VoiceWords.MANUAL_FILE)
             file.parentFile?.mkdirs()
             val temp = File(file.parentFile, "${file.name}.tmp")

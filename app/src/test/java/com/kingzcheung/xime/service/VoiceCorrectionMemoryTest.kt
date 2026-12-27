@@ -189,4 +189,39 @@ class VoiceCorrectionMemoryTest {
         assertEquals(true, debounce.onEdit(600L, "太难绷了", composing = false))
         assertEquals("太难绷了", debounce.poll(2_100L))
     }
+
+    @Test fun autoRemember_timeoutCounts_dismissDoesNot() {
+        var counts = ""
+        // 第一次只弹提示，不自动写。
+        assertEquals(false, VoiceCorrectionAutoRemember.shouldAutoWrite(counts, "git hub", "GitHub", true))
+        // 明确关闭是拒绝：以后不计数、不自动写。
+        val rejected = VoiceCorrectionAutoRemember.onDismiss(counts, "git hub", "GitHub")
+        assertEquals(true, VoiceCorrectionAutoRemember.isRejected(rejected, "Git Hub", "GitHub"))
+        assertEquals(rejected, VoiceCorrectionAutoRemember.onTimeout(rejected, "git hub", "GitHub"))
+        assertEquals(false, VoiceCorrectionAutoRemember.shouldAutoWrite(rejected, "git hub", "GitHub", true))
+        // 超时计数一次，第二次总开关开着自动写。
+        counts = VoiceCorrectionAutoRemember.onTimeout(counts, "git hub", "GitHub")
+        assertEquals(1, VoiceCorrectionAutoRemember.countOf(counts, "Git Hub", "GitHub"))
+        assertEquals(true, VoiceCorrectionAutoRemember.shouldAutoWrite(counts, "git hub", "GitHub", true))
+        // 总开关关着不自动写，只弹；再超时也不攒过头。
+        assertEquals(false, VoiceCorrectionAutoRemember.shouldAutoWrite(counts, "git hub", "GitHub", false))
+        counts = VoiceCorrectionAutoRemember.onTimeout(counts, "git hub", "GitHub")
+        assertEquals(1, VoiceCorrectionAutoRemember.countOf(counts, "git hub", "GitHub"))
+        // 记完/撤销后清零。
+        counts = VoiceCorrectionAutoRemember.clear(counts, "git hub", "GitHub")
+        assertEquals(0, VoiceCorrectionAutoRemember.countOf(counts, "git hub", "GitHub"))
+    }
+
+    @Test fun autoRemember_manualDeleteClearsCount() {
+        var counts = VoiceCorrectionAutoRemember.onTimeout("", "南崩", "难绷")
+        counts = VoiceCorrectionAutoRemember.onTimeout(counts, "塞伯", "赛博")
+        // 手动删掉南崩那条：它的计数清零，另一条不动。
+        val after = VoiceCorrectionAutoRemember.onManualRulesEdit(
+            counts, "南崩 难绷\n塞伯 赛博", "塞伯 赛博")
+        assertEquals(0, VoiceCorrectionAutoRemember.countOf(after, "南崩", "难绷"))
+        assertEquals(1, VoiceCorrectionAutoRemember.countOf(after, "塞伯", "赛博"))
+        // 没删任何一条：计数不动。
+        assertEquals(counts, VoiceCorrectionAutoRemember.onManualRulesEdit(
+            counts, "南崩 难绷", "南崩 难绷\n新词 正词"))
+    }
 }

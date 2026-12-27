@@ -6,7 +6,8 @@ import java.io.File
  * 语音识别参考的用户词：用户自己的词（主进程写的 [USER_FILE]：我的短语、个人词库、用户词库里常选的词，近的在前）和
  * 已启用的细胞词库。识别时给这些词加分（X-ASR 用 sherpa-onnx 原生热词）。
  *
- * 只留 2～[MAX_CHARS] 个汉字的词。九键词组模型里常见的词（单词概率高于 e^[COMMON]）去掉：模型本来就认得，
+ * 用户词和细胞词库只留 2～[MAX_CHARS] 个汉字的词（[eligible] 不放宽）；手填词另可写英文
+ * （[manualEligible]），英文只给 X-ASR，SenseVoice 不带。九键词组模型里常见的词（单词概率高于 e^[COMMON]）去掉：模型本来就认得，
  * 加分只会把同音的常用词改错。没装九键词组模型时不按常见程度筛，只靠上限。
  * 2026-11-15 合成语音测评（asr-lexicon-1115）：词表 300 词召回 35%→82%，对照句不变；5000 词时开始有少量误加，
  * 所以用户自己的词在前、加分高，细胞词库的词在后、加分低，各自封顶。
@@ -16,6 +17,8 @@ internal object VoiceWords {
     const val MANUAL_FILE = "voice/manual_words.txt"
     const val MAX_MANUAL = 200
     const val MAX_CHARS = 6
+    /** 手填英文最长几个字符（字母开头，可带数字、空格、连字符）。 */
+    const val MAX_MANUAL_LATIN = 24
     const val MAX_USER = 1000
     const val MAX_CELL = 3000
     /** ln P 高于这个（约百万分之六）的词算常见。输入法 −12.0、豆包 −12.9、原神 −13.2、其中 −10.4、我们 −5.6。 */
@@ -33,6 +36,37 @@ internal object VoiceWords {
     fun eligible(text: String) = text.length in 2..MAX_CHARS && text.all(::isHan)
 
     /**
+     * 手填英文：2～[MAX_MANUAL_LATIN] 个字符，字母开头，其余只许字母、数字、空格、连字符；
+     * 不以空格/连字符结尾，无连续空格、无空格挨连字符、无连续连字符。原大小写保留。
+     */
+    fun isManualLatin(text: String): Boolean =
+        text.length in 2..MAX_MANUAL_LATIN &&
+            text.first().let { it.code < 128 && it.isLetter() } &&
+            text.all { (it.code < 128 && it.isLetterOrDigit()) || it == ' ' || it == '-' } &&
+            !text.endsWith(' ') && !text.endsWith('-') &&
+            "  " !in text && " -" !in text && "- " !in text && "--" !in text
+
+    /** 手填词判定：2～6 个汉字，或上面的英文；中英合计封顶 [MAX_MANUAL]。 */
+    fun manualEligible(text: String) = eligible(text) || isManualLatin(text)
+
+    /** 判重键：英文不分大小写，汉字原样。 */
+    fun manualKey(text: String) = if (isManualLatin(text)) text.lowercase() else text
+
+    /**
+     * X-ASR 带哪些词：中文（zh）不变只带汉字词，auto 中英都带，英文（en）只带手填英文，
+     * 其余语言不带。英文只进 X-ASR 热词，SenseVoice 那边用 [chineseOnly]。
+     */
+    fun forXasr(words: List<Word>, language: String): List<Word> = when (language) {
+        "zh" -> chineseOnly(words)
+        "auto" -> words
+        "en" -> words.filter { isManualLatin(it.text) }
+        else -> emptyList()
+    }
+
+    /** SenseVoice 只带汉字词，英文手填词不进它的解码加分。 */
+    fun chineseOnly(words: List<Word>): List<Word> = words.filter { eligible(it.text) }
+
+    /**
      * [user]：用户词，重要的在前。[cell]：细胞词库的词，重要的在前。[model] 为 null 时不按常见程度筛。
      * 同一个词只留一次（用户词优先）。
      */
@@ -47,16 +81,26 @@ internal object VoiceWords {
         fun take(words: Sequence<String>, limit: Int, isUser: Boolean): List<Word> =
             words.map { it.trim() }.filter { eligible(it) && it !in seen && !common(it) }
                 .onEach { seen.add(it) }.take(limit).map { Word(it, isUser) }.toList()
-        // 手填词排最前、豁免常见词筛选（用户亲手写的就是要认），只留 2-6 汉字和上限。
-        val manualWords = manual.map { it.trim() }.filter { eligible(it) && it !in seen }
-            .onEach { seen.add(it) }.take(MAX_MANUAL).map { Word(it, true) }.toList()
+        // 手填词排最前、豁免常见词筛选（用户亲手写的就是要认）；中英合计上限，英文判重不分大小写。
+        val manualSeen = HashSet<String>()
+        val manualWords = manual.map { it.trim() }
+            .filter { manualEligible(it) && manualKey(it) !in manualSeen }
+            .onEach { manualSeen.add(manualKey(it)); seen.add(it) }
+            .take(MAX_MANUAL).map { Word(it, true) }.toList()
         val own = take(user, MAX_USER, true)
         return manualWords + own + take(cell, MAX_CELL, false)
     }
 
-    /** sherpa-onnx 离线 transducer 的热词串（modelingUnit = "bpe"）：每行一个词，字之间空格，行尾 `:分数`。 */
+    /**
+     * sherpa-onnx 离线 transducer 的热词串（modelingUnit = "bpe"），行尾 `:分数`。
+     * 中英分开编码：汉字照旧逐字空格（烟 绯 :2.0）；英文整词原大小写（GitHub :2.0），
+     * 多词、数字、连字符原样（Apple Store :2.0、iPhone 15 :2.0、Wi-Fi :2.0），
+     * 由 sherpa 按 bpe.vocab 切片段（官方 bpe.model 导出词表已复核：英文片段带词首标记，
+     * 数字不在词表里，带数字的词数字部分可能按未知片段处理，其余字母照常加分）。
+     */
     fun transducerHotwords(words: List<Word>): String = words.joinToString("\n") { w ->
-        w.text.toCharArray().joinToString(" ") + " :" + (if (w.user) USER_SCORE else CELL_SCORE)
+        val body = if (isManualLatin(w.text)) w.text else w.text.toCharArray().joinToString(" ")
+        body + " :" + (if (w.user) USER_SCORE else CELL_SCORE)
     }
 
     /** 用户词库学到的词最多取这么多（写进 [USER_FILE] 前）；至少选过 [MIN_COMMITS] 次。 */

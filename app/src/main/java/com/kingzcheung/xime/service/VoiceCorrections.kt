@@ -6,12 +6,16 @@ package com.kingzcheung.xime.service
  * - 每行一条；有 =、→、-> 或 Tab 时按它分开(错词里可以带空格)，否则按第一个空格分开。
  * - 从左往右扫，同一位置先配最长的错词；换上去的字不再参与匹配，A→B、B→C 不会连成 A→C。
  * - 英文错词只在整词处替换，不分大小写(cat 不动 category)；中文没有词边界，按原样匹配。
+ * - 含空格或连字符的纯拉丁错词（至少 4 个字母）匹配时忽略空格和连字符：
+ *   git hub → GitHub 也认 GitHub、git-hub；整词边界，不跨标点（git.hub 不认）。
  * - 只在识别器给出的原文上调用一次(预览和定稿同一套)，不会在已上屏的文字上重复替换。
  */
 internal class VoiceCorrections private constructor(
     /** 两字以上的错词按前两个字分桶(长的在前)，单字错词另放；几百条同字开头的也只比同一桶。 */
     private val byPrefix: Map<Int, List<Pair<String, String>>>,
     private val single: Map<Char, Pair<String, String>>,
+    /** 忽略空格/连字符匹配的条目（错词去空格连字符后的小写形式 to 正词），长的在前。 */
+    private val flexible: List<Pair<String, String>> = emptyList(),
 ) {
     val size: Int = byPrefix.values.sumOf { it.size } + single.size
 
@@ -22,15 +26,51 @@ internal class VoiceCorrections private constructor(
         var i = 0
         while (i < text.length) {
             val first = text[i].lowercaseChar()
-            val hit = (if (i + 1 < text.length) byPrefix[key(first, text[i + 1])]?.firstOrNull { (wrong, _) -> matchesAt(text, i, wrong) } else null)
+            val exact = (if (i + 1 < text.length) byPrefix[key(first, text[i + 1])]?.firstOrNull { (wrong, _) -> matchesAt(text, i, wrong) } else null)
                 ?: single[first]?.takeIf { matchesAt(text, i, it.first) }
+            // 忽略空格/连字符的匹配和原样匹配比谁吃得长；一样长认原样那条。
+            var hit = exact
+            var consumed = exact?.first?.length ?: 0
+            if (flexible.isNotEmpty() && isLatin(text[i])) {
+                for ((normalized, right) in flexible) {
+                    if (normalized[0] != first) continue
+                    val end = flexibleEnd(text, i, normalized) ?: continue
+                    if (end - i > consumed) { hit = text.substring(i, end) to right; consumed = end - i }
+                }
+            }
             if (hit == null) { i++; continue }
             val sb = out ?: StringBuilder(text.length + 8).also { out = it }
             sb.append(text, copied, i).append(hit.second)
-            i += hit.first.length
+            i += consumed
             copied = i
         }
         return out?.append(text, copied, text.length)?.toString() ?: text
+    }
+
+    /**
+     * [normalized]（错词去掉空格连字符、小写）在 [text] 的 [at] 处忽略空格/连字符匹配，
+     * 返回吃掉的结尾下标，不匹配返回 null。空格/连字符只许夹在字母数字之间，
+     * 标点不跨；两头整词边界（前一个字不能是字母数字或连字符，后面不能接着字母数字，
+     * 也不能是连字符再接字母数字）。
+     */
+    private fun flexibleEnd(text: String, at: Int, normalized: String): Int? {
+        if (at > 0 && (isLatin(text[at - 1]) || text[at - 1] == '-')) return null
+        var i = at
+        var n = 0
+        while (n < normalized.length) {
+            if (i >= text.length) return null
+            val c = text[i]
+            if (c == ' ' || c == '-') {
+                if (n == 0) return null
+                i++
+                continue
+            }
+            if (!isLatin(c) || c.lowercaseChar() != normalized[n]) return null
+            i++; n++
+        }
+        if (i < text.length && isLatin(text[i])) return null
+        if (i + 1 < text.length && text[i] == '-' && isLatin(text[i + 1])) return null
+        return i
     }
 
     private fun matchesAt(text: String, at: Int, wrong: String): Boolean {
@@ -64,7 +104,16 @@ internal class VoiceCorrections private constructor(
             rules.lineSequence().mapNotNull(::parseLine).forEach { (wrong, right) -> pairs.remove(wrong); pairs[wrong] = right }
             val (longer, short) = pairs.entries.map { it.key to it.value }.partition { it.first.length > 1 }
             val byPrefix = longer.groupBy { key(it.first[0], it.first[1]) }.mapValues { (_, list) -> list.sortedByDescending { it.first.length } }
-            return VoiceCorrections(byPrefix, short.associateBy { it.first[0].lowercaseChar() })
+            // 忽略空格/连字符只给含空格或连字符的纯拉丁错词，至少 4 个字母，两头是字母数字。
+            val flexible = longer.filter { (wrong, _) ->
+                wrong.any { it == ' ' || it == '-' } &&
+                    wrong.count { it.code < 128 && it.isLetter() } >= 4 &&
+                    wrong.all { isLatin(it) || it == ' ' || it == '-' } &&
+                    isLatin(wrong.first()) && isLatin(wrong.last())
+            }.map { (wrong, right) ->
+                wrong.filter { it != ' ' && it != '-' }.lowercase() to right
+            }.sortedByDescending { it.first.length }
+            return VoiceCorrections(byPrefix, short.associateBy { it.first[0].lowercaseChar() }, flexible)
         }
 
         private val EMPTY = VoiceCorrections(emptyMap(), emptyMap())

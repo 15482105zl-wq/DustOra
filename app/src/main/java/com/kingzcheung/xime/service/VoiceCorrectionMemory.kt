@@ -213,3 +213,82 @@ internal class VoiceCorrectionDebounce(
         dueAtMs = -1L
     }
 }
+
+/** 纠错提示条状态：[autoWritten] 为 true 时是「已自动记住」通知，带撤销，不再问记不记。 */
+data class VoiceCorrectionPrompt(
+    val wrong: String,
+    val right: String,
+    val autoWritten: Boolean = false,
+)
+
+/**
+ * 两次自动记：同一对纠错第一次弹提示问，提示超时没点算一次；第二次再改出同一对、
+ * 且语音纠错总开关开着，就自动写进词表并弹可撤销的通知（撤销恢复写之前的整份词表）。
+ * 明确点关闭是拒绝：记成 -1，以后不再弹、不计数、不自动写；总开关关着不自动写、只弹提示问（点记住照旧打开总开关）；
+ * 在设置里手动删掉一条规则，它的计数清零，之后再改出同一对重新从问开始。
+ * 计数存设置里（每行 错词<TAB>正词<TAB>次数），这里只放可测的纯逻辑。
+ */
+internal object VoiceCorrectionAutoRemember {
+    /** 超时几次后下一次自动写。 */
+    const val TIMEOUTS_BEFORE_AUTO = 1
+    /** 明确点关闭拒绝后的标记：以后不再弹、不计数、不自动写。 */
+    const val REJECTED = -1
+
+    private fun key(wrong: String, right: String): String =
+        (if (VoiceCorrectionMemory.isPureLatin(wrong)) wrong.lowercase() else wrong) + "\t" + right
+
+    fun parse(stored: String): Map<String, Int> = stored.lineSequence().mapNotNull { line ->
+        val cols = line.split('\t')
+        if (cols.size != 3) return@mapNotNull null
+        val count = cols[2].toIntOrNull()?.takeIf { it == REJECTED || it > 0 } ?: return@mapNotNull null
+        key(cols[0], cols[1]) to count
+    }.toMap()
+
+    fun serialize(counts: Map<String, Int>): String =
+        counts.entries.filter { it.value == REJECTED || it.value > 0 }
+            .joinToString("\n") { "${it.key}\t${it.value}" }
+
+    fun countOf(stored: String, wrong: String, right: String): Int =
+        parse(stored)[key(wrong, right)] ?: 0
+
+    /** 这一对是不是已被明确拒绝（点过关闭）：拒绝后不再弹提示。 */
+    fun isRejected(stored: String, wrong: String, right: String): Boolean =
+        countOf(stored, wrong, right) == REJECTED
+
+    /** 这次改出同一对要不要自动写：总开关开着、且之前超时过。关着只弹提示。 */
+    fun shouldAutoWrite(stored: String, wrong: String, right: String, masterEnabled: Boolean): Boolean =
+        masterEnabled && countOf(stored, wrong, right) >= TIMEOUTS_BEFORE_AUTO
+
+    /** 提示超时：计数加一，封顶到自动写门槛（总开关关着超时多次也不攒过头）；已拒绝的不计数。 */
+    fun onTimeout(stored: String, wrong: String, right: String): String {
+        if (isRejected(stored, wrong, right)) return stored
+        val counts = parse(stored).toMutableMap()
+        val k = key(wrong, right)
+        counts[k] = minOf((counts[k] ?: 0) + 1, TIMEOUTS_BEFORE_AUTO)
+        return serialize(counts)
+    }
+
+    /** 明确点关闭是拒绝：记下，以后这一对不再弹、不计数、不自动写。 */
+    fun onDismiss(stored: String, wrong: String, right: String): String {
+        val counts = parse(stored).toMutableMap()
+        counts[key(wrong, right)] = REJECTED
+        return serialize(counts)
+    }
+
+    /** 已记住（手动点记住、自动写、撤销自动写）后清掉这一对的计数。 */
+    fun clear(stored: String, wrong: String, right: String): String =
+        serialize(parse(stored) - key(wrong, right))
+
+    /**
+     * 设置里手动改词表：旧词表里有、新词表里没了的那对（手动删掉或改掉）计数清零，
+     * 还在的和新加的不动。
+     */
+    fun onManualRulesEdit(stored: String, oldRules: String, newRules: String): String {
+        fun pairs(rules: String) = rules.lineSequence()
+            .mapNotNull { VoiceCorrections.parseLine(it) }
+            .map { key(it.first, it.second) }.toSet()
+        val removed = pairs(oldRules) - pairs(newRules)
+        if (removed.isEmpty()) return stored
+        return serialize(parse(stored).filterKeys { it !in removed })
+    }
+}

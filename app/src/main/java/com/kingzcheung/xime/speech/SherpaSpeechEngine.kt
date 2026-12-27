@@ -33,7 +33,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     private fun ctcSenseVoice(): Boolean = selection.recognitionLanguage == "zh" && selection.secondDir != null &&
         !SpeechModelCatalog.isJapaneseZipformer(selection.mode) &&
         // 有流式首遍时也走这条路：二次校正要每帧概率做声音证据（[EvidenceFusion]，speech-arch-1214）。
-        (selection.first != null || VoiceWords.forFiles(filesDir).isNotEmpty())
+        (selection.first != null || VoiceWords.chineseOnly(VoiceWords.forFiles(filesDir)).isNotEmpty())
     private var senseVoiceCtc: SenseVoiceCtc? = null
     private var ctcWords: List<VoiceWords.Word>? = null
     private var ctcSearch: CtcHotwordSearch? = null
@@ -206,7 +206,8 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     /** X-ASR 解一整句；[keepMarks] 带不带它自带的标点。热词逻辑与 refinePunctuated 共用。 */
     private fun decodeXasr(samples: FloatArray, keepMarks: Boolean): String {
         val dir = checkNotNull(selection.finalizerDir)
-        val words = if (selection.recognitionLanguage == "zh") VoiceWords.forFiles(filesDir) else emptyList()
+        // 英文手填词只给 X-ASR：zh 中文不变，auto 中英都带，en 只带英文。
+        val words = VoiceWords.forXasr(VoiceWords.forFiles(filesDir), selection.recognitionLanguage)
         if (finalizer != null && words.isNotEmpty() && !xasrHasVocab &&
             xasrRebuiltForWords != words.map { it.text }) {
             xasrRebuiltForWords = words.map { it.text }
@@ -322,8 +323,11 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     // 用户词（VoiceWords）：有词且 bpe.model 能导出 bpe.vocab 时改用束搜索 + 每次识别带热词。2026-11-15 合成语音
     // 测评（asr-lexicon-1115）：300 个用户词召回 137→197，对照句字错率 5.97→6.01、无误加，每句多约 25 ms。
     private fun createXasr(dir: File): OfflineRecognizer {
-        val words = if (selection.recognitionLanguage == "zh") VoiceWords.forFiles(filesDir) else emptyList()
-        val vocab = if (words.isEmpty()) null else File(dir, "bpe.model").takeIf { it.isFile }?.let { BpeVocab.fileFor(it, noBackupDir) }
+        val words = VoiceWords.forXasr(VoiceWords.forFiles(filesDir), selection.recognitionLanguage)
+        // bpe.model 目录里有官方那份用目录的，没有或哈希不对用随包自带的，不补下载。
+        val vocab = if (words.isEmpty()) null else BpeVocab.fileForModelDir(dir, noBackupDir) {
+            appContext.assets.open(BpeVocab.ASSET)
+        }
         xasrHasVocab = vocab != null
         xasrHotwords = if (vocab != null) VoiceWords.transducerHotwords(words) else ""
         return OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
@@ -356,7 +360,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         if (punctuated && selection.finalizerDir != null) return null
         val sv = ctc()
         val r = sv.run(samples)
-        val words = VoiceWords.forFiles(filesDir)
+        val words = VoiceWords.chineseOnly(VoiceWords.forFiles(filesDir))
         val ids = if (words.isEmpty()) greedy(r.frames) else {
             val search = ctcSearch?.takeIf { ctcWords === words } ?: CtcHotwordSearch(words.mapNotNull { w ->
                 sv.encode(w.text)?.let { it to if (w.user) VoiceWords.SV_USER_LAMBDA else VoiceWords.SV_CELL_LAMBDA }
@@ -414,7 +418,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         val sv = ctc()
         val r = sv.run(samples)
         if (words) {
-            val list = VoiceWords.forFiles(filesDir)
+            val list = VoiceWords.chineseOnly(VoiceWords.forFiles(filesDir))
             val search = ctcSearch?.takeIf { ctcWords === list } ?: CtcHotwordSearch(list.mapNotNull { w ->
                 sv.encode(w.text)?.let { it to if (w.user) VoiceWords.SV_USER_LAMBDA else VoiceWords.SV_CELL_LAMBDA }
             }).also { ctcSearch = it; ctcWords = list }

@@ -168,6 +168,7 @@ object SettingsPreferences {
     const val KEY_STT_ARABIC_NUMBERS = "stt_arabic_numbers"
     const val KEY_STT_CORRECTIONS = "stt_corrections"
     const val KEY_STT_CORRECTIONS_TEXT = "stt_corrections_text"
+    const val KEY_STT_CORRECTION_AUTO_COUNTS = "stt_correction_auto_counts"
     const val KEY_STT_FILLER = "stt_filler_words"
     const val KEY_STT_FILLER_MODE = "stt_filler_mode"
     const val KEY_STT_FILLER_CUSTOM = "stt_filler_custom"
@@ -1607,6 +1608,11 @@ object SettingsPreferences {
     fun getSttCorrectionsText(context: Context): String = getPrefs(context).getString(KEY_STT_CORRECTIONS_TEXT, "").orEmpty()
     fun setSttCorrectionsText(context: Context, text: String) =
         getPrefs(context).edit().putString(KEY_STT_CORRECTIONS_TEXT, text).apply()
+    /** 两次自动记的超时计数（VoiceCorrectionAutoRemember），只存本机。 */
+    fun getSttCorrectionAutoCounts(context: Context): String =
+        getPrefs(context).getString(KEY_STT_CORRECTION_AUTO_COUNTS, "").orEmpty()
+    fun setSttCorrectionAutoCounts(context: Context, text: String) =
+        getPrefs(context).edit().putString(KEY_STT_CORRECTION_AUTO_COUNTS, text).apply()
 
     /**
      * 口水词去除（2026-12-13 对照豆包补）：最终结果上屏前删孤立的嗯、呃、额，激进模式再加

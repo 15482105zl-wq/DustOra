@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.kingzcheung.xime.service.VoiceCorrectionAutoRemember
 import com.kingzcheung.xime.service.VoiceCorrections
 import com.kingzcheung.xime.settings.SettingsPreferences
 
@@ -37,7 +38,7 @@ internal fun SpeechCorrectionSettings() {
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("语音纠错", style = MaterialTheme.typography.bodyLarge)
-                Text("每行一条：错词 空格 正词；带空格的用 → 分开，如 apple store → Apple Store。语音上屏后改了词，会问你要不要记住。",
+                Text("每行一条：错词 空格 正词；带空格的用 → 分开，如 apple store → Apple Store。语音上屏后改了词会问你要不要记住；提示超时没点，下次再改同一个词会自动记住并可撤销。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = enabled, onCheckedChange = null, colors = settingsSwitchColors())
@@ -46,7 +47,13 @@ internal fun SpeechCorrectionSettings() {
             val count = remember(rules) { VoiceCorrections.of(rules).size }
             OutlinedTextField(
                 value = rules,
-                onValueChange = { rules = it; SettingsPreferences.setSttCorrectionsText(context, it) },
+                onValueChange = {
+                    // 手动删掉一条，它的自动记计数清零。
+                    SettingsPreferences.setSttCorrectionAutoCounts(context,
+                        VoiceCorrectionAutoRemember.onManualRulesEdit(
+                            SettingsPreferences.getSttCorrectionAutoCounts(context), rules, it))
+                    rules = it; SettingsPreferences.setSttCorrectionsText(context, it)
+                },
                 label = { Text("纠错词表") },
                 placeholder = { Text("南崩 难绷\n塞伯朋克 赛博朋克") },
                 supportingText = { Text("$count 条") },

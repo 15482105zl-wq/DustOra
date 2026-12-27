@@ -390,6 +390,8 @@ data class VoicePostCallbacks(
     val onConfirmVoiceCorrection: ((String?) -> Unit)? = null,
     val onStartVoiceCorrectionEdit: ((android.widget.EditText?) -> Unit)? = null,
     val onDismissVoiceCorrection: (() -> Unit)? = null,
+    /** 撤销自动记住的纠错（恢复自动写之前的词表）。 */
+    val onUndoVoiceCorrectionAuto: (() -> Unit)? = null,
     val onUndoVoiceCleanup: (() -> Unit)? = null,
     val onDismissVoiceCleanup: (() -> Unit)? = null,
     val onSmartTidy: (() -> Unit)? = null,

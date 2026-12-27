@@ -1,6 +1,8 @@
 package com.kingzcheung.xime.speech
 
 import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
 
 /**
  * sherpa-onnx 热词要的 bpe.vocab（每行 `片段<TAB>分数`），从模型自带的 sentencepiece bpe.model 导出，
@@ -8,6 +10,53 @@ import java.io.File
  * 是重复的 SentencePiece（字段 1 片段字符串、字段 2 分数 float、字段 3 类型）。
  */
 internal object BpeVocab {
+    /**
+     * X-ASR 官方归档里的 bpe.model 随包带一份（assets/[ASSET]，119265 字节）。
+     * 模型目录清单里没有它、已下载的目录多半缺这个文件；不把它加进必备文件、
+     * 不改模型版本、不补下载——目录里有且哈希对就用目录的，否则用自带的。
+     */
+    const val ASSET = "speech/xasr-bpe.model"
+    const val EXPECTED_SHA256 = "f87a38025a5fdd1e4e9591f6a44bb81295097ce0b80df6f4ab9f44e52c64ca5f"
+    const val EXPECTED_SIZE = 119265L
+
+    fun sha256(file: File): String? = runCatching {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
+    /** 目录里的 bpe.model 是不是官方那份（大小和哈希都对）。 */
+    fun isOfficial(file: File): Boolean =
+        file.isFile && file.length() == EXPECTED_SIZE && sha256(file) == EXPECTED_SHA256
+
+    /**
+     * X-ASR 热词用的 bpe.vocab：模型目录 [modelDir] 里有官方 bpe.model 就用它，
+     * 没有或哈希不对就用随包自带的（[openAsset] 打开 assets/[ASSET]，解到缓存后同样验哈希）。
+     * 都拿不到返回 null，识别照旧走贪心、无热词。
+     */
+    fun fileForModelDir(modelDir: File, cacheDir: File, openAsset: () -> InputStream): File? {
+        val inDir = File(modelDir, "bpe.model")
+        if (isOfficial(inDir)) return fileFor(inDir, cacheDir)
+        val bundled = runCatching {
+            val dir = File(cacheDir, "asr-hotwords").apply { mkdirs() }
+            val file = File(dir, "bundled-bpe.model")
+            if (isOfficial(file)) return@runCatching file
+            val temp = File(dir, "bundled-bpe.model.tmp")
+            openAsset().use { input -> temp.outputStream().use { input.copyTo(it) } }
+            if (!isOfficial(temp)) { temp.delete(); return@runCatching null }
+            if (!temp.renameTo(file)) { file.delete(); if (!temp.renameTo(file)) return@runCatching null }
+            file
+        }.getOrNull() ?: return null
+        return fileFor(bundled, cacheDir)
+    }
+
     fun parse(model: ByteArray): List<Pair<String, Float>> {
         val out = ArrayList<Pair<String, Float>>()
         val r = Reader(model, 0, model.size)

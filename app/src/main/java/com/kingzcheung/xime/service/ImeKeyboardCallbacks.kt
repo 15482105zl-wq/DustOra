@@ -100,6 +100,7 @@ internal fun rememberImeKeyboardCallbacks(
                 onConfirmVoiceCorrection = { right -> service.confirmVoiceCorrectionMemory(right) },
                 onStartVoiceCorrectionEdit = { et -> service.startVoiceCorrectionEdit(et) },
                 onDismissVoiceCorrection = { service.dismissVoiceCorrectionMemory() },
+                onUndoVoiceCorrectionAuto = { service.undoVoiceCorrectionAuto() },
                 onUndoVoiceCleanup = { service.undoVoiceCleanup() },
                 onDismissVoiceCleanup = { service.dismissVoiceCleanup() },
                 onSmartTidy = { service.smartTidyCurrentText() },
