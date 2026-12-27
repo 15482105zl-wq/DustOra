@@ -113,6 +113,21 @@ internal object BpeVocab {
         }
     }
 
+    /**
+     * bpe.vocab 文件里的片段集合（每行 `片段<TAB>分数` 取片段），给热词逐词查能不能编码
+     * （[VoiceWords.encodable]）。<unk>、字节片段（<0xXX>）和特殊符号剔掉：
+     * 靠它们兜底的词 sherpa 会整批丢掉热词，不算能编码。读不到返回空集。
+     * 只在加载 X-ASR 时读一次，不进每句识别路径。
+     */
+    fun piecesOf(vocab: File): Set<String> = runCatching {
+        vocab.readLines(Charsets.UTF_8).map { it.substringBefore('\t') }
+            .filter { it.isNotEmpty() && it != "<unk>" && it != "<blk>" && it != "<sos/eos>" &&
+                !BYTE_PIECE.matches(it) }
+            .toSet()
+    }.getOrDefault(emptySet())
+
+    private val BYTE_PIECE = Regex("<0x[0-9A-Fa-f]{2}>")
+
     /** [cacheDir] 下与 [model] 对应的 bpe.vocab（按大小和修改时间命名，旧的删掉）；导出失败返回 null。 */
     fun fileFor(model: File, cacheDir: File): File? = runCatching {
         val dir = File(cacheDir, "asr-hotwords").apply { mkdirs() }

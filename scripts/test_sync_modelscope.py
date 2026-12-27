@@ -71,6 +71,22 @@ class ParseCatalogMirrorsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.parse_catalog_mirrors(bad, CONSTS)
 
+    def test_split_top_escaped_quote_in_description(self):
+        # 描述字段里有转义引号和逗号：\" 不是字符串结束，不在引号里误切。
+        parts = m._split_top(r'"demo", "他说\"你好,世界\"", "x"')
+        self.assertEqual([r'"demo"', r' "他说\"你好,世界\""', ' "x"'], parts)
+        # 整份目录解析也照常：描述带转义引号，镜像一条不少。
+        catalog = CATALOG.replace('"说明"', r'"他说\"你好,世界\""', 1)
+        found = m.parse_catalog_mirrors(catalog, CONSTS)
+        self.assertEqual(4, len(found))
+
+    def test_split_top_escaped_backslash_before_quote(self):
+        # \\ 是转义反斜杠，后面的 " 才是字符串结束，逗号照常切。
+        parts = m._split_top(r'"a\\", "b,c"')
+        self.assertEqual([r'"a\\"', r' "b,c"'], parts)
+        # 转义对原样保留不反转义，_eval_expr 拿到的还是原文。
+        self.assertEqual(r'a\"b', m._eval_expr(r'"a\"b"', {}))
+
     def test_real_catalogs_parse(self):
         mirrors = m.catalog_mirrors()
         self.assertGreaterEqual(len(mirrors), 60)

@@ -16,6 +16,9 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     /** X-ASR 用束搜索带用户词（[VoiceWords]）时的热词串；加载 X-ASR 时定下，空串 = 贪心、无热词（与以前相同）。 */
     private var xasrHotwords = ""
     private var xasrHasVocab = false
+    /** 加载 X-ASR 时从 bpe.vocab 读一次的片段集合，热词逐词查能不能编码（编不了只跳过该词，
+     *  不让 sherpa 因一个 <unk> 整批丢掉）；不进每句路径重复解析。 */
+    private var xasrPieces: Set<String> = emptySet()
     /** 上次因为有词重建 X-ASR 时的词表（词的文本）；bpe.vocab 导不出来时同一份词表不再反复重建。 */
     private var xasrRebuiltForWords: List<String>? = null
     /**
@@ -213,8 +216,15 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
             xasrRebuiltForWords = words.map { it.text }
             finalizer?.release(); finalizer = null
         }
+        // 词全被过滤掉（只剩带数字/生僻字）时束搜索白开：放掉重建成贪心，同一份词表不反复重建。
+        if (finalizer != null && xasrHasVocab && words.isNotEmpty() &&
+            VoiceWords.transducerHotwords(words, xasrPieces).isEmpty() &&
+            xasrRebuiltForWords != words.map { it.text }) {
+            xasrRebuiltForWords = words.map { it.text }
+            finalizer?.release(); finalizer = null
+        }
         val recognizer = finalizer ?: createXasr(dir).also { finalizer = it }
-        if (xasrHasVocab) xasrHotwords = VoiceWords.transducerHotwords(words)
+        if (xasrHasVocab) xasrHotwords = VoiceWords.transducerHotwords(words, xasrPieces)
         val s = if (xasrHotwords.isNotEmpty()) recognizer.createStream(xasrHotwords) else recognizer.createStream()
         try {
             s.acceptWaveform(if (samples.size < XASR_MIN_SAMPLES) samples.copyOf(XASR_MIN_SAMPLES) else samples, 16000)
@@ -325,11 +335,16 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     private fun createXasr(dir: File): OfflineRecognizer {
         val words = VoiceWords.forXasr(VoiceWords.forFiles(filesDir), selection.recognitionLanguage)
         // bpe.model 目录里有官方那份用目录的，没有或哈希不对用随包自带的，不补下载。
-        val vocab = if (words.isEmpty()) null else BpeVocab.fileForModelDir(dir, noBackupDir) {
+        val vocabFile = if (words.isEmpty()) null else BpeVocab.fileForModelDir(dir, noBackupDir) {
             appContext.assets.open(BpeVocab.ASSET)
         }
+        // 片段集合只在这里解析一次存字段；逐词过滤后一个不剩（只剩带数字/生僻字）
+        // 按无 vocab 处理走贪心，不白开束搜索。
+        xasrPieces = vocabFile?.let { BpeVocab.piecesOf(it) } ?: emptySet()
+        xasrHotwords = VoiceWords.transducerHotwords(words, xasrPieces)
+        val vocab = if (xasrHotwords.isEmpty()) null else vocabFile
         xasrHasVocab = vocab != null
-        xasrHotwords = if (vocab != null) VoiceWords.transducerHotwords(words) else ""
+        if (vocab == null) xasrHotwords = ""
         return OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
             transducer = OfflineTransducerModelConfig(requireFile(dir, "encoder-epoch-99-avg-1.int8.onnx"),
                 requireFile(dir, "decoder-epoch-99-avg-1.onnx"), requireFile(dir, "joiner-epoch-99-avg-1.int8.onnx")),

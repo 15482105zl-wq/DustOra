@@ -29,8 +29,15 @@ class VoiceWordsTest {
         assertTrue(got.all { it.user })
     }
 
+    /** 够切下面几个词的片段集合（真词表 5000 片段，汉字是「▁字」、英文靠 DP 切）。 */
+    private val pieces = setOf(
+        "▁烟", "▁绯", "▁刻", "▁晴", "▁", "W", "i", "-", "F",
+        "▁G", "it", "H", "u", "b", "▁A", "p", "le", "▁S", "to", "re",
+    )
+
     @Test fun transducerHotwords_spaceSeparatedCharsWithScore() {
-        val text = VoiceWords.transducerHotwords(listOf(VoiceWords.Word("烟绯", true), VoiceWords.Word("刻晴", false)))
+        val text = VoiceWords.transducerHotwords(
+            listOf(VoiceWords.Word("烟绯", true), VoiceWords.Word("刻晴", false)), pieces)
         assertEquals("烟 绯 :2.0\n刻 晴 :1.5", text)
     }
 
@@ -93,9 +100,37 @@ class VoiceWordsTest {
     @Test fun transducerHotwords_latinWholeWordOriginalCase() {
         val text = VoiceWords.transducerHotwords(listOf(
             VoiceWords.Word("烟绯", true), VoiceWords.Word("GitHub", true),
-            VoiceWords.Word("Apple Store", true), VoiceWords.Word("iPhone 15", true),
-            VoiceWords.Word("Wi-Fi", true)))
-        assertEquals("烟 绯 :2.0\nGitHub :2.0\nApple Store :2.0\niPhone 15 :2.0\nWi-Fi :2.0", text)
+            VoiceWords.Word("Apple Store", true),
+            VoiceWords.Word("Wi-Fi", true)), pieces)
+        assertEquals("烟 绯 :2.0\nGitHub :2.0\nApple Store :2.0\nWi-Fi :2.0", text)
+    }
+
+    @Test fun transducerHotwords_digitWordSkipped_batchSurvives() {
+        // 带数字的词（iPhone 15、MP3）编不进热词，只跳过它自己；
+        // 同批 GitHub、Wi-Fi、中文词照常——以前一个带数字整批被 sherpa 丢掉。
+        val text = VoiceWords.transducerHotwords(listOf(
+            VoiceWords.Word("iPhone 15", true), VoiceWords.Word("GitHub", true),
+            VoiceWords.Word("MP3", true), VoiceWords.Word("Wi-Fi", true),
+            VoiceWords.Word("烟绯", true)), pieces)
+        assertEquals("GitHub :2.0\nWi-Fi :2.0\n烟 绯 :2.0", text)
+        // 全是带数字的：空串，调用方按无热词走贪心。
+        assertEquals("", VoiceWords.transducerHotwords(
+            listOf(VoiceWords.Word("iPhone 15", true)), pieces))
+        // 没片段集合（词表没导出）：空串。
+        assertEquals("", VoiceWords.transducerHotwords(
+            listOf(VoiceWords.Word("GitHub", true)), emptySet()))
+    }
+
+    @Test fun transducerHotwords_rareHanziSkipped_batchSurvives() {
+        // 生僻字词表里没有「▁龘」片段，只跳过该词，其余照常。
+        val text = VoiceWords.transducerHotwords(listOf(
+            VoiceWords.Word("龘龘", true), VoiceWords.Word("烟绯", true),
+            VoiceWords.Word("GitHub", true)), pieces)
+        assertEquals("烟 绯 :2.0\nGitHub :2.0", text)
+        assertEquals(false, VoiceWords.encodable("龘龘", pieces))
+        assertEquals(true, VoiceWords.encodable("烟绯", pieces))
+        assertEquals(true, VoiceWords.encodable("GitHub", pieces))
+        assertEquals(false, VoiceWords.encodable("iPhone 15", pieces))
     }
 
     @Test fun xasrWordsByLanguage_senseVoiceChineseOnly() {

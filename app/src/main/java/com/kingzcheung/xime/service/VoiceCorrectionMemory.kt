@@ -71,8 +71,42 @@ internal object VoiceCorrectionMemory {
         var start = start0
         var endBefore = endBefore0
         var endAfter = endAfter0
-        val wrongRaw = before.substring(start, endBefore)
-        val rightRaw = after.substring(start, endAfter)
+        var wrongRaw = before.substring(start, endBefore)
+        var rightRaw = after.substring(start, endAfter)
+        // 接着打的字恰好是错词末字时，尾巴锚定会把那个字当原文尾巴锚住，
+        // 差异只剩错词头一个字（打开八方→打开Python方锚成八→Python）被单字
+        // 守卫杀掉。两边都顶文末、锚住的正是最后一个汉字、正词是英文时，
+        // 把锚住的字并回错词（八方→Python）。代价：真只改头一个字、尾字
+        // 原样保留的（八→Python，方没动）也会记成八方→Python，两者分不开。
+        if (wrongRaw.length == 1 && isHan(wrongRaw[0]) &&
+            rightRaw.isNotEmpty() && rightRaw.all(::isLatinPhraseChar) &&
+            rightRaw.any { it.isLetter() } &&
+            endBefore + 1 == before.length && endAfter + 1 == after.length &&
+            isHan(before[endBefore]) && after[endAfter] == before[endBefore]) {
+            endBefore++
+            wrongRaw = before.substring(start, endBefore)
+        }
+        // 改完不停顿接着打字：错词纯中文、正词是「英文 + 后续中文」（八方改成
+        // Python 又接着打然后，差异是八方→Python然后），只取英文部分记。
+        // 截取必须赶在下面末字相同守卫之前：八方→Python方（接着打的字恰好和
+        // 错词末字相同）不先截会被守卫整条杀掉。英文尾巴的空格一并去掉
+        // （Apple␣然后截出 Apple）。截完照常走单字/形状检查。
+        if (wrongRaw.isNotEmpty() && wrongRaw.all(::isHan)) {
+            val latinEnd = rightRaw.indexOfFirst { !isLatinPhraseChar(it) }
+            if (latinEnd > 0 && isHan(rightRaw[latinEnd])) {
+                val latin = rightRaw.substring(0, latinEnd).trimEnd()
+                if (latin.any { it.isLetter() }) {
+                    endAfter = start + latin.length
+                    rightRaw = latin
+                }
+            }
+            // 纯中文改纯中文、两边都顶到文末、正词比错词多 2 字及以上
+            // （八方改成蓝牙又接着打好的，差异八方→蓝牙好的）：多半是接着打的
+            // 新话混进了差异，不提示。代价：文末真把 2 字词改成 4 字词也不再提示。
+            if (rightRaw.isNotEmpty() && rightRaw.all(::isHan) &&
+                endBefore == before.length && endAfter == after.length &&
+                rightRaw.length - wrongRaw.length >= 2) return null
+        }
         if (wrongRaw.isNotEmpty() && rightRaw.isNotEmpty() &&
             wrongRaw.last() == rightRaw.last()) return null
         // 纯插入/纯删除只认两种：词内补改字母（Gogle→Google、Gooogle→Google）和
@@ -121,7 +155,7 @@ internal object VoiceCorrectionMemory {
         if (side.all(::isLatinPhraseChar)) {
             val shape = !side.startsWith(' ') && !side.endsWith(' ') &&
                 !side.startsWith('-') && !side.endsWith('-') && "  " !in side &&
-                " -" !in side && "- " !in side
+                " -" !in side && "- " !in side && "--" !in side
             return shape && side.length <= MAX_LATIN_WORD_LENGTH
         }
         return side.all(::isWordChar) && side.length <= MAX_WORD_LENGTH
@@ -129,6 +163,9 @@ internal object VoiceCorrectionMemory {
 
     /** 词里能有的字：汉字、字母、数字。标点、空格、换行、符号都不算词的一部分。 */
     private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit()
+
+    /** 纯中文只认汉字（假名、韩文、数字不算），与 VoiceWords.eligible 同一范围。 */
+    private fun isHan(c: Char): Boolean = c in '㐀'..'鿿'
 
     private fun isLatinWordChar(c: Char): Boolean = c.code < 128 && c.isLetterOrDigit()
 

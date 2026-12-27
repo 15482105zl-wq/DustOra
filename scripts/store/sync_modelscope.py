@@ -349,22 +349,29 @@ def _span(text: str, start: int) -> int:
 
 
 def _split_top(text: str, sep: str = ",") -> list[str]:
-    parts, depth, in_str, cur = [], 0, False, ""
-    for c in text:
+    # 字符串里的转义成对消费（下标跳 2）：\" 不是字符串结束，\\ 后面的 " 才是。
+    # 不能用「前一字符是反斜杠」判断——那分不清 \" 和 \\" 。转义对原样保留，不反转义。
+    parts, depth, in_str, cur, i = [], 0, False, "", 0
+    while i < len(text):
+        c = text[i]
         if in_str:
+            if c == "\\" and i + 1 < len(text):
+                cur += text[i:i + 2]; i += 2; continue
             cur += c
             if c == '"':
                 in_str = False
+            i += 1
             continue
         if c == '"':
-            in_str = True; cur += c; continue
+            in_str = True; cur += c; i += 1; continue
         if c in "([{":
             depth += 1
         elif c in ")]}":
             depth -= 1
         if c == sep and depth == 0:
-            parts.append(cur); cur = ""; continue
+            parts.append(cur); cur = ""; i += 1; continue
         cur += c
+        i += 1
     if cur.strip():
         parts.append(cur)
     return parts

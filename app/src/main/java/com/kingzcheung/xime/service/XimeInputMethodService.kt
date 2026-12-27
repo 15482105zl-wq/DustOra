@@ -1519,14 +1519,24 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         endVoiceCorrectionEdit()
     }
 
+    /** 亲手点提示条的关闭：明确拒绝，记下以后同一对不再弹、不计数、不自动写（超时才计数）；
+     *  已自动写的那条关闭只是收起通知，不算拒绝。 */
     internal fun dismissVoiceCorrectionMemory() {
-        // 明确点关闭是拒绝：记下，以后同一对不再弹、不计数、不自动写（超时才计数）；
-        // 已自动写的那条关闭只是收起通知，不算拒绝。
         voiceCorrectionPromptState.value?.takeIf { !it.autoWritten }?.let { prompt ->
             SettingsPreferences.setSttCorrectionAutoCounts(this,
                 VoiceCorrectionAutoRemember.onDismiss(
                     SettingsPreferences.getSttCorrectionAutoCounts(this), prompt.wrong, prompt.right))
         }
+        hideVoiceCorrectionPromptPassive()
+    }
+
+    /**
+     * 被动收起提示条：切输入框、收键盘、窗口隐藏、restartInput 换到别的框。
+     * 只清界面和 8 秒定时器，不记拒绝、不计超时——用户没表态，不能替他拒绝，
+     * 后台把定时器跑完也不能算他超时没点。幂等，几处入口先后都来也只清一次。
+     * 代价认下：同框快速收起再弹出，提示不再存活（下次再改同一对重新弹）。
+     */
+    internal fun hideVoiceCorrectionPromptPassive() {
         voiceCorrectionPromptState.value = null
         voiceCorrectionAutoSnapshot = null
         mainHandler.removeCallbacks(clearVoiceCorrectionPrompt)
@@ -5919,6 +5929,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 新连接开始时旧组合区一律失效；同一输入框重启时撤掉被定格的拼音编码。
         val identity = attribute?.let { Triple(it.packageName, it.fieldId, it.inputType) }
         val sameField = restarting && identity != null && identity == lastEditorIdentity
+        // restartInput 没经 onFinishInput 换到别的框：旧纠错提示不带到新框，被动收起
+        // （不记拒绝、不计超时）；同框重启提示照旧留着。
+        if (!sameField) hideVoiceCorrectionPromptPassive()
         // 收着时换到别的输入框：收起时记下的键盘样子不带过去。
         keepStateOnHide.fieldStarted(identity)
         // 听写中宿主重启了同一个输入框（B 站评论框写满一行时重设文字、改输入类型，光标被放回开头）：
@@ -6860,7 +6873,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         voiceCorrectionWatch = null
         voiceCorrectionDebounce.cancel()
         mainHandler.removeCallbacks(judgeVoiceCorrectionRunnable)
-        dismissVoiceCorrectionMemory()
+        // 切框是被动收起，不算拒绝、不计超时。
+        hideVoiceCorrectionPromptPassive()
         // 整理条属于上一个输入框：切走就收掉，原文/整理版一并清，不带到新框撤回。
         dismissVoiceCleanup()
         // 在清拼音之前记下：宿主换了个框接着用这段字时，新框开始输入时接回来（InlineHandoff）。
@@ -6928,6 +6942,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             return
         }
         penInputViewActive = false
+        // 收键盘是被动收起纠错提示：不记拒绝、不计超时（8 秒定时器不在后台跑完）。
+        hideVoiceCorrectionPromptPassive()
         // 先记下停在哪页，后面关工具页、复位键盘都在这之后。
         if (imeWindowShown) {
             keepKeyboardStateOnHide()
@@ -6990,6 +7006,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             leaveKeyboardPage()
         }
         super.onWindowHidden()
+        // 窗口隐藏同样被动收起纠错提示（与 onFinishInputView 幂等，先后都来只清一次）。
+        hideVoiceCorrectionPromptPassive()
         // 键盘收起整理条就作废（撤回窗口随之结束），原文/整理版不留到下次弹出。
         dismissVoiceCleanup()
         if (::keyboardContainer.isInitialized) keyboardContainer.clearMouseHover()

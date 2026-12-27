@@ -82,20 +82,52 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}-4.14.1
+          # 换种子：旧缓存可能只有部分 SDK 的 android-all，预下载补齐后
+          # 在新 key 下存一份完整的；restore-keys 仍能捞回旧的打底。
+          key: robolectric-${{ runner.os }}-4.14.1-v2
           restore-keys: |
             robolectric-${{ runner.os }}-
+
+      # Robolectric 的 android-all 是运行时从 Maven 下的（全量单测用 sdk 29/30/33/34
+      # 四版，render 用 34），下载抖动以前靠给 render/全量单测外层套 3 次重试兜，
+      # 真 flaky 也被重试盖住。改为单独一步预下载、只在这一步重试：
+      # 跑四个 SDK 各一个现成测试类把四版 android-all 下齐（版本映射由
+      # Robolectric 自己定，不硬编码 curl 抄版本号，免得升级就漂移）。
+      # 失败先看日志：是下载/网络签名才清残片重试，断言失败直接红、不重试。
+      - name: Pre-download Robolectric android-all (sdk 29/30/33/34)
+        run: |
+          set -o pipefail
+          clean_partial() {
+            find ~/.m2/repository/org/robolectric -name '*.part' -delete 2>/dev/null || true
+            find ~/.m2/repository/org/robolectric -name '*.lastUpdated' -delete 2>/dev/null || true
+            for jar in $(find ~/.m2/repository/org/robolectric -name '*.jar' 2>/dev/null); do
+              unzip -t -q "$jar" >/dev/null 2>&1 || { echo "removing corrupt jar: $jar"; rm -f "$jar"; }
+            done
+          }
+          for i in 1 2 3; do
+            clean_partial
+            if ./gradlew :app:testDebugUnitTest \
+                --tests "com.kingzcheung.xime.service.CapitalIEditTest" \
+                --tests "com.kingzcheung.xime.ui.theme.MonetThemeOldAndroidTest" \
+                --tests "com.kingzcheung.xime.ui.render.LanguageMenuRenderTest" \
+                --tests "com.kingzcheung.xime.ui.theme.MonetThemeTest" \
+                --no-daemon 2>&1 | tee /tmp/robolectric-predownload.log; then
+              exit 0
+            fi
+            if grep -qiE "failed to fetch|unknownhost|connectexception|sockettimeout|connection reset|premature end|502|503|504" /tmp/robolectric-predownload.log; then
+              echo "android-all download attempt $i failed (network), retrying"
+              sleep 30
+            else
+              echo "pre-download tests failed for a non-download reason, not retrying"
+              exit 1
+            fi
+          done
+          exit 1
 
       - name: Render toolbar customize screenshots
         env:
           CYIME_RENDER_OUT: ${{ github.workspace }}/render-out
-        run: |
-          for i in 1 2 3; do
-            ./gradlew :app:testDebugUnitTest --tests "com.kingzcheung.xime.ui.render.ToolbarCustomizeRemoveTest" --tests "com.kingzcheung.xime.ui.render.SpeakerFilterProbePanelTest" --tests "com.kingzcheung.xime.ui.render.ModelDetailDeleteTest" --tests "com.kingzcheung.xime.ui.render.ClipboardPanelCompactRenderTest" --no-daemon && exit 0
-            echo "render attempt $i failed, retrying"
-            sleep 30
-          done
-          exit 1
+        run: ./gradlew :app:testDebugUnitTest --tests "com.kingzcheung.xime.ui.render.ToolbarCustomizeRemoveTest" --tests "com.kingzcheung.xime.ui.render.SpeakerFilterProbePanelTest" --tests "com.kingzcheung.xime.ui.render.ModelDetailDeleteTest" --tests "com.kingzcheung.xime.ui.render.ClipboardPanelCompactRenderTest" --no-daemon
 
       - name: Upload toolbar customize screenshots
         if: always()
@@ -106,13 +138,7 @@ jobs:
           retention-days: 30
 
       - name: Run Unit Tests
-        run: |
-          for i in 1 2 3; do
-            ./gradlew :app:testDebugUnitTest :plugin-core:testDebugUnitTest --no-daemon && exit 0
-            echo "unit test attempt $i failed, retrying"
-            sleep 30
-          done
-          exit 1
+        run: ./gradlew :app:testDebugUnitTest :plugin-core:testDebugUnitTest --no-daemon
         
       - name: Generate Test Report
         if: always()

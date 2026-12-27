@@ -17,7 +17,8 @@ internal object VoiceWords {
     const val MANUAL_FILE = "voice/manual_words.txt"
     const val MAX_MANUAL = 200
     const val MAX_CHARS = 6
-    /** 手填英文最长几个字符（字母开头，可带数字、空格、连字符）。 */
+    /** 手填英文最长几个字符（字母开头，可带数字、空格、连字符；带数字的词存得下，
+     *  但进不了 X-ASR 热词，见 [transducerHotwords]，界面保存时明说）。 */
     const val MAX_MANUAL_LATIN = 24
     const val MAX_USER = 1000
     const val MAX_CELL = 3000
@@ -94,13 +95,47 @@ internal object VoiceWords {
     /**
      * sherpa-onnx 离线 transducer 的热词串（modelingUnit = "bpe"），行尾 `:分数`。
      * 中英分开编码：汉字照旧逐字空格（烟 绯 :2.0）；英文整词原大小写（GitHub :2.0），
-     * 多词、数字、连字符原样（Apple Store :2.0、iPhone 15 :2.0、Wi-Fi :2.0），
-     * 由 sherpa 按 bpe.vocab 切片段（官方 bpe.model 导出词表已复核：英文片段带词首标记，
-     * 数字不在词表里，带数字的词数字部分可能按未知片段处理，其余字母照常加分）。
+     * 多词、连字符原样（Apple Store :2.0、Wi-Fi :2.0），由 sherpa 按 bpe.vocab 切片段。
+     *
+     * 逐词先查能不能按 [pieces]（bpe.vocab 的片段集合，与模型 tokens.txt 逐行一致，
+     * 2026-12-28 离线核对 5000 片段全等）编码，编不了的只跳过这一个词：
+     * sherpa 遇到编不出的词会报 <unk> 并把整批热词全部丢掉（官方模型 + sherpa-onnx
+     * 2.0.4 实测：iPhone 15、MP3 这类带数字的词在批里，GitHub、Wi-Fi、中文词一起失效）。
+     * 数字不在词表里，带数字的英文词无条件整词跳过（不剥数字）；中文生僻字
+     * （词表里没有「▁字」片段，如龘）同样只跳过该词，其余照常。
+     * [pieces] 为空（词表没导出）时返回空串，调用方按无热词处理。
      */
-    fun transducerHotwords(words: List<Word>): String = words.joinToString("\n") { w ->
-        val body = if (isManualLatin(w.text)) w.text else w.text.toCharArray().joinToString(" ")
-        body + " :" + (if (w.user) USER_SCORE else CELL_SCORE)
+    fun transducerHotwords(words: List<Word>, pieces: Set<String>): String {
+        if (pieces.isEmpty()) return ""
+        return words.filter { encodable(it.text, pieces) }.joinToString("\n") { w ->
+            val body = if (isManualLatin(w.text)) w.text else w.text.toCharArray().joinToString(" ")
+            body + " :" + (if (w.user) USER_SCORE else CELL_SCORE)
+        }
+    }
+
+    /** 带数字的英文词进不了热词（数字不在 bpe 词表里）；界面文案照此明说。 */
+    fun hasDigit(text: String): Boolean = text.any { it in '0'..'9' }
+
+    /**
+     * [text] 能不能按 [pieces] 切成片段：汉字逐字空格后每字是「▁字」片段；
+     * 英文整词前面加词首标记 ▁、词内空格换 ▁，再 DP 看能不能全切开
+     * （GitHub 不是单个片段，▁G/it/H/u/b 这样切才行；大小写、连字符照原样查）。
+     * <unk> 和字节片段不在 [pieces] 里（导出时已剔，见 BpeVocab.piecesOf），
+     * 靠它们兜底不算能编码。
+     */
+    fun encodable(text: String, pieces: Set<String>): Boolean {
+        if (hasDigit(text)) return false
+        val body = if (isManualLatin(text)) text else text.toCharArray().joinToString(" ")
+        val s = "▁" + body.replace(' ', '▁')
+        val reachable = BooleanArray(s.length + 1)
+        reachable[0] = true
+        for (i in s.indices) {
+            if (!reachable[i]) continue
+            for (j in i + 1..s.length) {
+                if (s.substring(i, j) in pieces) reachable[j] = true
+            }
+        }
+        return reachable[s.length]
     }
 
     /** 用户词库学到的词最多取这么多（写进 [USER_FILE] 前）；至少选过 [MIN_COMMITS] 次。 */
