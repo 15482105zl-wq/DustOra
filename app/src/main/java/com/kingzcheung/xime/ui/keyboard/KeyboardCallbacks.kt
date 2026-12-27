@@ -111,6 +111,7 @@ data class KeyboardCallbacks(
     val onConfirmVoiceCorrection: ((String?) -> Unit)? get() = voicePost.onConfirmVoiceCorrection
     val onStartVoiceCorrectionEdit: ((android.widget.EditText?) -> Unit)? get() = voicePost.onStartVoiceCorrectionEdit
     val onDismissVoiceCorrection: (() -> Unit)? get() = voicePost.onDismissVoiceCorrection
+    val onUndoVoiceCorrectionAuto: (() -> Unit)? get() = voicePost.onUndoVoiceCorrectionAuto
     val onUndoVoiceCleanup: (() -> Unit)? get() = voicePost.onUndoVoiceCleanup
     val onDismissVoiceCleanup: (() -> Unit)? get() = voicePost.onDismissVoiceCleanup
     val onSmartTidy: (() -> Unit)? get() = voicePost.onSmartTidy
