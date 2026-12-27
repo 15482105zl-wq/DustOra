@@ -73,6 +73,19 @@ class OfflineAsrStartupTest {
         fun fire() { task?.also { task = null; delayMs = null }?.run() }
     }
 
+    @Test fun coldStartLineCarriesAllFiveTimingsAsNumbersOnly() {
+        // bind/load/queue_drain/finalizer/total 五段都在一行，只记数字；
+        // start 返回时后两项还没发生记 -1，实测由送音/定稿加载处同前缀补记。
+        assertEquals(
+            "asr_cold_start bind_ms=120 load_ms=900 queue_drain_ms=-1 finalizer_ms=-1 total_ms=1050 cold=1 ok=1",
+            OfflineAsrBackend.asrColdStartLine(bindMs = 120, loadMs = 900, queueDrainMs = -1,
+                finalizerMs = -1, totalMs = 1050, cold = true, ok = true))
+        assertEquals(
+            "asr_cold_start bind_ms=0 load_ms=30 queue_drain_ms=45 finalizer_ms=800 total_ms=40 cold=0 ok=1",
+            OfflineAsrBackend.asrColdStartLine(bindMs = 0, loadMs = 30, queueDrainMs = 45,
+                finalizerMs = 800, totalMs = 40, cold = false, ok = true))
+    }
+
     @Test fun idleUnbindWaitsForTheUnloadTimeAndNeverHappensWhenResident() {
         assertEquals(5 * 60_000L + OfflineAsrBackend.UNBIND_AFTER_RELEASE_MS, OfflineAsrBackend.idleUnbindDelayMs(5))
         assertNull(OfflineAsrBackend.idleUnbindDelayMs(0))

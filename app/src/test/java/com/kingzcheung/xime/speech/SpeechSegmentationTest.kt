@@ -314,17 +314,18 @@ class SpeechSegmentationTest {
         val regions = java.util.Collections.synchronizedList(mutableListOf<Int>())
         val stops = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
         val s = LocalSpeechSession(engine, {}, {}, { _, size, b -> regions.add(size); stops.add(b == SpeechBoundary.STOP) }, wholeSentence = true)
-        repeat(45) { s.acceptPcm(pcm(16000)) } // 45 s without any pause
+        repeat(61) { s.acceptPcm(pcm(16000)) } // 61 s without any pause: two hard cuts
         s.finish()
-        assertTrue(regions.toString(), regions.size >= 2)
-        // The hard cut lands on the next 32 ms frame: at most 30 s + 512 samples.
-        assertTrue(regions.toString(), regions.all { it <= (WHOLE_SENTENCE_MAX_SEGMENT_MS + 2000) * 16 + 512 })
+        assertTrue(regions.toString(), regions.size >= 3)
+        // Strictly within 30 s: the hard cut lands one 32 ms frame early, never 30 s + a frame.
+        assertTrue(regions.toString(), regions.all { it <= 30 * 16000 })
         assertTrue(regions.toString(), regions.first() >= WHOLE_SENTENCE_MAX_SEGMENT_MS * 16)
-        assertEquals(45 * 16000, regions.sum()) // every sample decoded exactly once per pass
-        // The end-of-input re-read covers the same samples in blocks of at most 28 s.
-        // The stop region is left to the re-read; earlier regions were each decoded once.
+        assertEquals(61 * 16000, regions.sum()) // every sample decoded exactly once per pass
+        // Every second-pass decode (pause regions and the end-of-input re-read alike) is
+        // strictly within 30 s; the re-read blocks themselves stay within 28 s.
+        assertTrue(engine.refined.toString(), engine.refined.all { it <= 30 * 16000 })
         val reread = engine.refined.drop(stops.count { !it })
-        assertEquals(45 * 16000, reread.sum()); assertTrue(reread.all { it <= WHOLE_SENTENCE_MAX_SEGMENT_MS * 16 })
+        assertEquals(61 * 16000, reread.sum()); assertTrue(reread.all { it <= WHOLE_SENTENCE_MAX_SEGMENT_MS * 16 })
     }
 
     @Test fun `whole sentence has no effect without a second pass`() {

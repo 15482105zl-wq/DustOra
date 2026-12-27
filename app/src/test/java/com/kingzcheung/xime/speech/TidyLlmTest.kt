@@ -60,4 +60,43 @@ class TidyLlmTest {
         assertTrue(TidyLlm.timeoutMs("短句测试一下") in 15_000..20_000)
         assertEquals(20_000, TidyLlm.timeoutMs("字".repeat(400)))
     }
+    @Test fun promptKeepsEnglishAsIs() {
+        // 英文单词、缩写、数字保持原样：不翻译、不音译、不改大小写、不吞词间空格。
+        assertTrue(TidyLlm.SYSTEM_PROMPT.contains("不翻译"))
+        assertTrue(TidyLlm.SYSTEM_PROMPT.contains("不音译"))
+        assertTrue(TidyLlm.SYSTEM_PROMPT.contains("不改大小写"))
+        assertTrue(TidyLlm.SYSTEM_PROMPT.contains("不吞掉英文词与词之间的空格"))
+    }
+    @Test fun fallbackReasonCodesAreDistinctNumbers() {
+        assertEquals(
+            listOf(1, 2, 3, 4),
+            listOf(TidyLlm.FALLBACK_ENGINE_BUSY, TidyLlm.FALLBACK_COLD_LOAD_TIMEOUT,
+                TidyLlm.FALLBACK_INFERENCE_TIMEOUT, TidyLlm.FALLBACK_VALIDATE_REJECTED))
+    }
+    @Test fun acceptsMixedChineseEnglish() {
+        assertEquals("把这个PDF发给Tom。",
+            TidyLlm.validate("嗯那个把这个PDF发给Tom", "把这个PDF发给Tom。"))
+        assertEquals("我用ChatGPT写了一封email。",
+            TidyLlm.validate("嗯我用ChatGPT写了一封email", "我用ChatGPT写了一封email。"))
+        assertEquals("家里Wi-Fi断了，重启一下路由器。",
+            TidyLlm.validate("家里Wi-Fi断了重启一下路由器", "家里Wi-Fi断了，重启一下路由器。"))
+        assertEquals("明天去Apple Store买MacBook。",
+            TidyLlm.validate("明天去Apple Store买MacBook", "明天去Apple Store买MacBook。"))
+        // 中英交界空格增减放行，英文词本身不变就行。
+        assertEquals("把这个 PDF 发给 Tom。",
+            TidyLlm.validate("把这个PDF发给Tom", "把这个 PDF 发给 Tom。"))
+    }
+    @Test fun rejectsEnglishCaseChangeTranslationAndSwallowedSpace() {
+        // 改大小写
+        assertNull(TidyLlm.validate("我用ChatGPT写了一封email", "我用Chatgpt写了一封email。"))
+        assertNull(TidyLlm.validate("我的iPhone没电了先用你的", "我的Iphone没电了，先用你的。"))
+        // 翻译/音译掉英文词
+        assertNull(TidyLlm.validate("把这个PDF发给Tom", "把这个文件发给汤姆。"))
+        assertNull(TidyLlm.validate("我的iPhone没电了先用你的", "我的苹果手机没电了，先用你的。"))
+        // 吞掉英文词间空格
+        assertNull(TidyLlm.validate("我说Hello world这句话", "我说Helloworld这句话。"))
+        // 编出原文没有的英文词
+        assertNull(TidyLlm.validate("把这个PDF发给Tom让他明天带到公司来",
+            "把这个PDF发给Tom和Jerry让他明天带到公司来。"))
+    }
 }

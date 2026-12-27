@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.speech.VoiceTextTidy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -57,6 +58,22 @@ class VoiceCorrectionsTest {
     @Test fun cacheFollowsTheText() {
         assertEquals("难绷", VoiceCorrections.of("南崩 难绷").apply("南崩"))
         assertEquals("南蹦", VoiceCorrections.of("南崩 南蹦").apply("南崩"))
+    }
+
+    // 带空格的错词和正词用箭头分开，整条照样替换，英文词间空格不吞。
+    @Test fun arrowRuleWithSpacesOnBothSides() {
+        assertEquals("apple store" to "Apple Store",
+            VoiceCorrections.parseLine("apple store → Apple Store"))
+        assertEquals("go Apple Store now",
+            fix("apple store → Apple Store", "go apple store now"))
+    }
+
+    // 纠错在定稿上屏前贴行（整句一次替换），之后智能整理只整理纠错后的文字，
+    // 不把正词改回去，整理结果也不再过一遍纠错连锁。
+    @Test fun correctedFinalThenTidyKeepsCorrection() {
+        val final = fix("南崩 难绷\n难绷 难崩", "嗯，这也太南崩了")
+        assertEquals("嗯，这也太难绷了", final)
+        assertEquals("这也太难绷了。", VoiceTextTidy.tidy(final))
     }
 
     // 预览只说到一半时不动，说完整了再换，和定稿一致。

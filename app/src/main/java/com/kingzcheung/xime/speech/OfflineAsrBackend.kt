@@ -26,6 +26,19 @@ class OfflineAsrBackend(
         /** 空闲多久解绑 :asr；设成常驻（0 分钟）返回 null，一直绑着。 */
         internal fun idleUnbindDelayMs(engineIdleMinutes: Int): Long? =
             if (engineIdleMinutes <= 0) null else engineIdleMinutes * 60_000L + UNBIND_AFTER_RELEASE_MS
+
+        /**
+         * 冷启动一行，只记数字：绑定、加载、排队音频送完、定稿模型加载、总耗时。
+         * queue_drain_ms / finalizer_ms 在 start 返回这一刻还没发生（排队音频在
+         * SpeechRecognitionManager 送、定稿模型在 :asr 后台加载），这里记 -1，
+         * 实测值由那两处以同一 asr_cold_start 前缀补记一行；-1 不是 0，不编数。
+         */
+        internal fun asrColdStartLine(bindMs: Long, loadMs: Long, queueDrainMs: Long,
+                                      finalizerMs: Long, totalMs: Long, cold: Boolean,
+                                      ok: Boolean): String =
+            "asr_cold_start bind_ms=$bindMs load_ms=$loadMs queue_drain_ms=$queueDrainMs " +
+                "finalizer_ms=$finalizerMs total_ms=$totalMs " +
+                "cold=${if (cold) 1 else 0} ok=${if (ok) 1 else 0}"
     }
 
     /** 解绑计时：正式运行挂在主线程，测试换成手动的。 */
@@ -251,8 +264,9 @@ class OfflineAsrBackend(
                 else if (wholeSentence) WHOLE_SENTENCE_DECODE_TIMEOUT_MS + WHOLE_SESSION_BUDGET_MS + 3000L else 8000L
             // 每次会话开始都重新 startAsr：服务端会重置语音会话并重设回调，
             // 否则 preload 预热时 stop() 清空的 callback 会导致 partial 结果丢失
-            // 冷启动耗时只记数字（boss 复制这一行就能看慢在哪段）：绑定、加载、总耗时、是否冷启动
-            // （start 前 :asr 没连着 = 之前已解绑，这次要重新拉起进程）。
+            // 冷启动耗时只记数字（boss 复制这一行就能看慢在哪段）：绑定、加载、排队音频
+            // 送完、定稿模型加载、总耗时、是否冷启动（start 前 :asr 没连着 = 之前已解绑，
+            // 这次要重新拉起进程）。后两项这一刻还没发生记 -1，实测见 asrColdStartLine。
             val coldStart = !client.isConnected
             val startBeganNs = System.nanoTime()
             var bindMs = -1L
@@ -274,8 +288,9 @@ class OfflineAsrBackend(
                     if (!it) problem = client.startProblem
                 }
             }
-            FileLogger.i(TAG, "asr_cold_start bind_ms=$bindMs load_ms=$loadMs " +
-                "total_ms=${(System.nanoTime() - startBeganNs) / 1_000_000} cold=${if (coldStart) 1 else 0} ok=${if (bound) 1 else 0}")
+            FileLogger.i(TAG, asrColdStartLine(bindMs, loadMs, queueDrainMs = -1L,
+                finalizerMs = -1L, totalMs = (System.nanoTime() - startBeganNs) / 1_000_000,
+                cold = coldStart, ok = bound))
             bound
         } catch (e: InterruptedException) {
             // 快速取消竞态：stopRecognition/cancelRecognition 会 interrupt 录音线程，

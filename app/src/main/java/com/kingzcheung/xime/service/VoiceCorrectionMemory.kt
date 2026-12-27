@@ -40,9 +40,10 @@ internal object VoiceCorrectionMemory {
         var endBefore = before.length - suffix
         var endAfter = after.length - suffix
         // 英文只改了大小写/一个字母时差异只有一个字母：扩到整个英文词再记，
-        // 不然会记下 c→C 这种没用的条目。中文没有词边界，不扩。
-        if (before.substring(start, endBefore).all(::isLatinWordChar) &&
-            after.substring(start, endAfter).all(::isLatinWordChar)) {
+        // 不然会记下 c→C 这种没用的条目。带空格的英文短语同理（apple store
+        // 改大小写差异只落在两个词首，扩到短语两头）。中文没有词边界，不扩。
+        if (before.substring(start, endBefore).all { isLatinWordChar(it) || it == ' ' } &&
+            after.substring(start, endAfter).all { isLatinWordChar(it) || it == ' ' }) {
             while (start > 0 && isLatinWordChar(before[start - 1]) &&
                 isLatinWordChar(after[start - 1]) && before[start - 1] == after[start - 1]) start--
             while (endBefore < before.length && endAfter < after.length &&
@@ -54,11 +55,17 @@ internal object VoiceCorrectionMemory {
         val right = after.substring(start, endAfter)
         if (wrong.isEmpty() || right.isEmpty()) return null
         // 单字替换不提示：改一个字多半是顺手修字，记下来会误伤所有带这个字的词。
-        if (wrong.length < 2 || right.length < 2) return null
-        val maxLength = if (wrong.all(::isLatinWordChar) && right.all(::isLatinWordChar))
-            MAX_LATIN_WORD_LENGTH else MAX_WORD_LENGTH
+        if (wrong.count { !it.isWhitespace() } < 2 ||
+            right.count { !it.isWhitespace() } < 2) return null
+        // 带空格的只认英文短语（apple store → Apple Store）：中文里加空格多半是
+        // 顺手断句，不当纠错记。parseLine 支持 → 分隔，存的时候用箭头（appendRule）。
+        val latinPhrase = listOf(wrong, right).all { side ->
+            side.all { isLatinWordChar(it) || it == ' ' } &&
+                !side.startsWith(' ') && !side.endsWith(' ') && "  " !in side
+        }
+        val maxLength = if (latinPhrase) MAX_LATIN_WORD_LENGTH else MAX_WORD_LENGTH
         if (wrong.length > maxLength || right.length > maxLength) return null
-        if (!wrong.all(::isWordChar) || !right.all(::isWordChar)) return null
+        if (!latinPhrase && (!wrong.all(::isWordChar) || !right.all(::isWordChar))) return null
         // 差异必须完整落在刚上屏那段里：起点不早于那段的开头。
         val committedStart = before.length - committedLength
         if (start < committedStart) return null
@@ -76,9 +83,17 @@ internal object VoiceCorrectionMemory {
      */
     fun appendRule(rules: String, wrong: String, right: String): String {
         val kept = rules.lineSequence()
-            .filter { line -> VoiceCorrections.parseLine(line)?.first != wrong }
+            .filter { line ->
+                // 同错词旧行删掉：箭头/等号写法按 parseLine 认；带空格错词的旧空格
+                // 写法 parseLine 会拆错位，整行以「错词 + 空格」开头也算同一条。
+                VoiceCorrections.parseLine(line)?.first != wrong &&
+                    !line.trim().startsWith("$wrong ")
+            }
             .joinToString("\n").trimEnd('\n')
-        val entry = "$wrong $right"
+        // 错词或正词带空格（或分隔符）时空格分不开，parseLine 支持 →，用箭头存；
+        // 不带空格的照旧空格写法，词表里看起来和以前一样。
+        val entry = if (wrong.any { it.isWhitespace() } || right.any { it.isWhitespace() })
+            "$wrong → $right" else "$wrong $right"
         return if (kept.isEmpty()) entry else "$kept\n$entry"
     }
 }

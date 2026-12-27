@@ -7,10 +7,21 @@ package com.kingzcheung.xime.speech
  * 一律回退规则版整理（VoiceTextTidy），用户无感知。
  */
 object TidyLlm {
+    /**
+     * 整理回退规则版的原因编号，日志只记编号不记文字：
+     * 1 引擎忙（改写占着，整理不等）2 冷加载超时（模型还没加载完就超时）
+     * 3 推理超时（模型已加载、生成中超时）4 校验拒绝（模型输出没过 [validate]）。
+     */
+    const val FALLBACK_ENGINE_BUSY = 1
+    const val FALLBACK_COLD_LOAD_TIMEOUT = 2
+    const val FALLBACK_INFERENCE_TIMEOUT = 3
+    const val FALLBACK_VALIDATE_REJECTED = 4
+
     const val SYSTEM_PROMPT =
         "你是文字整理助手。把用户打的字整理通顺：删掉嗯、啊、呃、那个、就是说等口水词和重复的词，" +
             "改正明显的错别字和语序问题，补上标点，让句子自然完整。保持原意和人称，不添加原文没有的信息，" +
-            "数字、网址和专有名词原样保留。只输出整理后的文字，不要解释，不要思考。"
+            "数字、网址和专有名词原样保留。英文单词、缩写和数字保持原样：不翻译、不音译、不改大小写，" +
+            "不吞掉英文词与词之间的空格。只输出整理后的文字，不要解释，不要思考。"
 
     const val EXAMPLE_INPUT = "嗯那个我明天想去一趟银行然后然后把那个卡办了"
     const val EXAMPLE_OUTPUT = "我明天想去一趟银行，把卡办了。"
@@ -54,9 +65,11 @@ object TidyLlm {
         // 数字一个不许变：电话、金额、年份改了就是事故。中文数字先统一转阿拉伯再比，
         // 「三点」改「五点」拦下，「三点」改「3点」放行。
         if (numbersOf(text) != numbersOf(original)) return null
-        // 原文没有的拉丁字母不许新出现（编英文词）。
-        val originalLatin = original.filter { it.isLetter() && it.code < 128 }.toSet()
-        if (text.any { it.isLetter() && it.code < 128 && it !in originalLatin }) return null
+        // 英文词原样保留：词的顺序、拼写、大小写、词间空格一个不许变。
+        // 「把这个PDF发给Tom」放行；ChatGPT 改 Chatgpt、iPhone 改苹果手机、
+        // Hello world 粘成 Helloworld 都判废回退规则版。中英交界处的空格增减不算
+        // （PDF发给 / PDF 发给都行），只认英文词本身。
+        if (latinTokens(text) != latinTokens(original)) return null
         // 否定词个数不许变：「不去了」变「去了」、「不去不吃」变「不去吃」意思都变。
         // 相邻重复先折叠（「不不不行」整理成「不行」是真整理）。
         if (negationCount(original) != negationCount(text)) return null
@@ -70,6 +83,12 @@ object TidyLlm {
         '零' to 0, '一' to 1, '二' to 2, '两' to 2, '三' to 3, '四' to 4,
         '五' to 5, '六' to 6, '七' to 7, '八' to 8, '九' to 9)
     private val chineseUnits = mapOf('十' to 10, '百' to 100, '千' to 1000, '万' to 10000)
+
+    private val latinTokenPattern = Regex("[A-Za-z]+(?:[-'][A-Za-z]+)*")
+
+    /** 文中英文词按出现顺序（Wi-Fi、USB-C、don't 算一个词；大小写照原样比）。 */
+    internal fun latinTokens(s: String): List<String> =
+        latinTokenPattern.findAll(s).map { it.value }.toList()
 
     /** 文中所有数字序列（阿拉伯与中文统一成数值）按出现顺序。 */
     internal fun numbersOf(s: String): List<Long> {

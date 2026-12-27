@@ -46,8 +46,11 @@ class LocalLlmHostApiImpl(context: Context) : LocalLlmHostApi {
         val path = File(dir, BuiltinModelCatalog.TIDY_MODEL_FILE).absolutePath
         if (!File(path).isFile) return null to "本地模型还没下载"
         val out = client.rewriteTextBlocking(path, instruction, text, timeoutMs)
-        // 引擎超限等明确原因经 AIDL 带标记回来：转成错误原因给面板显示，不静默空。
-        RewriteLimits.parseError(out)?.let { return null to it }
+        // 引擎超限经 AIDL 带标记回固定错误码：原样以同一常量交给插件判断，
+        // 说明文案由插件显示，不拿中文文案当协议比对。
+        RewriteLimits.parseError(out)?.let {
+            return null to if (it == RewriteLimits.TOO_LONG_CODE) LocalLlmHostApi.ERROR_TOO_LONG else it
+        }
         return if (out.isNullOrBlank()) null to "本地模型没有结果，再试一次" else out to null
     }
 }

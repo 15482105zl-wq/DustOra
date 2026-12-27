@@ -9,9 +9,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * AI 改写本地模型三件事的纯逻辑测试：
+ * AI 改写本地模型纯逻辑测试：
  * 原文 800 字上限/指令 500 字截断/输出预算、整理与改写互不取消、
- * 改写 binder 执行器最多 2 条线程不累积。
+ * 整理+改写共用 binder 执行器最多 2 条线程不累积、
+ * 改写占引擎时整理限时降级、排队取消跳过。
  */
 class RewriteLimitsTest {
 
@@ -35,13 +36,30 @@ class RewriteLimitsTest {
         assertTrue(plan800.nPredict < 800 * 3 / 2 + 64)
 
         val plan801 = RewriteLimits.plan(system, instruction, "字".repeat(801))
-        assertEquals("这段太长，请选短一点，最多约 800 字", plan801.error)
+        assertEquals(RewriteLimits.TOO_LONG_CODE, plan801.error)
+        assertEquals("too_long", RewriteLimits.TOO_LONG_CODE)
     }
 
     @Test
-    fun `超限原因经 AIDL 标记协议往返，普通结果不误判`() {
-        val wire = RewriteLimits.errorResult(RewriteLimits.TOO_LONG_REASON)
-        assertEquals(RewriteLimits.TOO_LONG_REASON, RewriteLimits.parseError(wire))
+    fun `原文带标签时800字按去标签算，801字回固定错误码`() {
+        // 插件把原文框成 <原文>\n…\n</原文> 交给本地模型，标签不占 800 字名额
+        val wrapped800 = "<原文>\n" + "字".repeat(800) + "\n</原文>"
+        assertNull(RewriteLimits.plan(system, instruction, wrapped800).error)
+        val wrapped801 = "<原文>\n" + "字".repeat(801) + "\n</原文>"
+        assertEquals(RewriteLimits.TOO_LONG_CODE,
+            RewriteLimits.plan(system, instruction, wrapped801).error)
+        // 框里自己写的标签照算：795 字 + 内层 </原文> 5 字 = 800 放行，多一字超限
+        val inner800 = "<原文>\n" + "字".repeat(795) + "</原文>" + "\n</原文>"
+        assertNull(RewriteLimits.plan(system, instruction, inner800).error)
+        val inner801 = "<原文>\n" + "字".repeat(796) + "</原文>" + "\n</原文>"
+        assertEquals(RewriteLimits.TOO_LONG_CODE,
+            RewriteLimits.plan(system, instruction, inner801).error)
+    }
+
+    @Test
+    fun `超限错误码经 AIDL 标记协议往返，普通结果不误判`() {
+        val wire = RewriteLimits.errorResult(RewriteLimits.TOO_LONG_CODE)
+        assertEquals(RewriteLimits.TOO_LONG_CODE, RewriteLimits.parseError(wire))
         assertNull(RewriteLimits.parseError("改写后的文字"))
         assertNull(RewriteLimits.parseError(null))
     }
@@ -94,7 +112,7 @@ class RewriteLimitsTest {
             for (id in 1L..10L) {
                 val out = executor.submit(id) {
                     threadIds += System.identityHashCode(Thread.currentThread())
-                    assertEquals("rewrite-binder-$id", Thread.currentThread().name)
+                    assertEquals("inference-binder-$id", Thread.currentThread().name)
                     "ok-$id"
                 }.get(5, TimeUnit.SECONDS)
                 assertEquals("ok-$id", out)
@@ -134,5 +152,100 @@ class RewriteLimitsTest {
         } finally {
             executor.shutdown()
         }
+    }
+
+    @Test
+    fun `执行器线程被改写占满时整理不排队直接降级`() {
+        val executor = RewriteBinderExecutor(maxThreads = 2)
+        try {
+            val started = CountDownLatch(2)
+            val release = CountDownLatch(1)
+            val rewrites = (1L..2L).map { id ->
+                executor.submit(id) {
+                    started.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                    "rewrite-$id"
+                }
+            }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            // 两条线程都被改写占着：整理不进队列，立刻回 null 回规则版。
+            val startedAt = System.nanoTime()
+            assertNull(executor.submitIfThreadFree(3L) { "tidy" })
+            assertTrue((System.nanoTime() - startedAt) / 1_000_000 < 250)
+            // 排队中的改写被取消后不占名额：取消两条排队的，线程空出来整理照样进得去。
+            val queued = (3L..4L).map { id -> executor.submit(id) { "queued-$id" } }
+            queued.forEach { assertTrue(it.cancel(false)) }
+            release.countDown()
+            rewrites.forEach { assertTrue(it.get(5, TimeUnit.SECONDS)!!.startsWith("rewrite-")) }
+            // 线程空出来后整理正常提交。
+            assertEquals("tidy", executor.submitIfThreadFree(5L) { "tidy" }!!.get(5, TimeUnit.SECONDS))
+        } finally {
+            executor.shutdown()
+        }
+    }
+
+    @Test
+    fun `改写占引擎时整理300ms内回规则版且不留排队请求`() {
+        assertEquals(300L, TidyLlmEngine.TIDY_BUSY_WAIT_MS)
+        val gate = TidyEngineGate()
+        // 改写先占住引擎（排队进门的那种）。
+        assertTrue(gate.acquireBlocking(1L))
+        val startedAt = System.nanoTime()
+        val acquire = gate.acquireTidy(2L, TidyLlmEngine.TIDY_BUSY_WAIT_MS)
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+        assertEquals(TidyEngineAcquire.BUSY, acquire)
+        assertTrue("整理应限时约300ms降级，实际 ${elapsedMs}ms", elapsedMs in 250..900)
+        // 引擎忙回 null，调用方用规则版（tidy 的既有约定）。
+        val tidied: String? = if (acquire == TidyEngineAcquire.ACQUIRED) "模型版" else null
+        assertEquals("规则版", tidied ?: "规则版")
+        gate.release(1L)
+        // 没留下排队请求：下一条整理立刻拿到引擎，不被刚才那条堵住。
+        assertEquals(TidyEngineAcquire.ACQUIRED, gate.acquireTidy(3L, TidyLlmEngine.TIDY_BUSY_WAIT_MS))
+        gate.release(3L)
+    }
+
+    @Test
+    fun `取消后排队的改写请求被跳过不白跑`() {
+        val gate = TidyEngineGate()
+        assertTrue(gate.acquireBlocking(1L))
+        val queuedResult = java.util.concurrent.atomic.AtomicReference<Boolean?>()
+        val queued = Thread { queuedResult.set(gate.acquireBlocking(2L)) }.apply { start() }
+        Thread.sleep(200)
+        // 排队中取消：不是正在跑的，记下编号，轮到它时跳过。
+        assertFalse(gate.cancel(2L))
+        gate.release(1L)
+        queued.join(5_000)
+        assertFalse(queued.isAlive)
+        assertEquals(false, queuedResult.get())
+        // 队列没被毒化：下一条正常拿到。
+        assertEquals(TidyEngineAcquire.ACQUIRED, gate.acquireTidy(3L, TidyLlmEngine.TIDY_BUSY_WAIT_MS))
+        gate.release(3L)
+    }
+
+    @Test
+    fun `取消后排队的整理请求被跳过不白跑`() {
+        val gate = TidyEngineGate()
+        assertTrue(gate.acquireBlocking(1L))
+        val queuedResult = java.util.concurrent.atomic.AtomicReference<TidyEngineAcquire?>()
+        // 测试里给长一点的等待让它真排上队（生产是 300ms）。
+        val queued = Thread { queuedResult.set(gate.acquireTidy(2L, 5_000L)) }.apply { start() }
+        Thread.sleep(200)
+        assertFalse(gate.cancel(2L))
+        gate.release(1L)
+        queued.join(5_000)
+        assertFalse(queued.isAlive)
+        assertEquals(TidyEngineAcquire.CANCELLED, queuedResult.get())
+        assertEquals(0L, gate.busyId)
+    }
+
+    @Test
+    fun `引擎空闲时整理立刻拿到取消正在跑的回true`() {
+        val gate = TidyEngineGate()
+        val startedAt = System.nanoTime()
+        assertEquals(TidyEngineAcquire.ACQUIRED, gate.acquireTidy(1L, TidyLlmEngine.TIDY_BUSY_WAIT_MS))
+        assertTrue((System.nanoTime() - startedAt) / 1_000_000 < 250)
+        assertTrue(gate.cancel(1L))
+        gate.release(1L)
+        assertEquals(0L, gate.busyId)
     }
 }

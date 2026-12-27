@@ -726,6 +726,13 @@ class SpeechRecognitionManager(
         /** Only this worker touches the backend; the microphone never waits for model/IPC work. */
         private fun deliverAudio() {
             var attempted = false
+            // 冷启动排队音频：模型加载期间录下的音在 audioQueue 里排着，start 返回时
+            // 数一下排了多少块，送完这批的耗时记 queue_drain_ms（只记数字，
+            // 与 OfflineAsrBackend 的 asr_cold_start 同前缀，-1 = 没送完就取消了）。
+            var queuedAtReady = -1
+            var drainedQueued = 0
+            var readyAtNs = 0L
+            var queueDrainLogged = false
             try {
                 while (previousRecording?.backendFinished?.await(50, TimeUnit.MILLISECONDS) == false) {
                     if (cancelRequested || released) return
@@ -744,6 +751,12 @@ class SpeechRecognitionManager(
                 backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs)
                 backendOperationStartedAt = 0L
                 backendReady = true
+                queuedAtReady = audioQueue.size
+                readyAtNs = System.nanoTime()
+                if (queuedAtReady == 0) {
+                    FileLogger.i(TAG, "asr_cold_start queue_drain_ms=0 queued_chunks=0")
+                    queueDrainLogged = true
+                }
                 FileLogger.i(TAG, "ASR backend ready session=$session elapsedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt)}")
                 while (!cancelRequested && !released) {
                     val chunk = audioQueue.poll(50, TimeUnit.MILLISECONDS)
@@ -771,6 +784,13 @@ class SpeechRecognitionManager(
                         }
                         currentBackend.processAudioChunk(chunk.pcm)
                         backendOperationStartedAt = 0L
+                        if (!queueDrainLogged && queuedAtReady > 0 &&
+                            ++drainedQueued >= queuedAtReady) {
+                            FileLogger.i(TAG, "asr_cold_start queue_drain_ms=" +
+                                "${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - readyAtNs)} " +
+                                "queued_chunks=$queuedAtReady")
+                            queueDrainLogged = true
+                        }
                     }
                     else if (captureEnded && audioQueue.isEmpty()) break
                 }
@@ -779,6 +799,9 @@ class SpeechRecognitionManager(
                 cancelRequested = true
                 forceStopAudio()
             } finally {
+                if (queuedAtReady > 0 && !queueDrainLogged)
+                    FileLogger.i(TAG, "asr_cold_start queue_drain_ms=-1 " +
+                        "queued_chunks=$queuedAtReady drained_chunks=$drainedQueued")
                 if (attempted) try {
                     backendOperationBudgetMs = maxOf(JOIN_TIMEOUT_MS, currentBackend.finishTimeoutMs, ENGINE_START_BUDGET_MS)
                     backendOperationStartedAt = System.nanoTime()

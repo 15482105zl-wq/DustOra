@@ -148,6 +148,38 @@ class WholeSessionRereadTest {
         assertEquals(listOf(0 to 5 * s), wholeSessionChunks(5 * s, listOf(2 * s)))
     }
 
+    /** 重识别分块严格不超过 30 s（实际 28 s 上限）：边界长度、停顿正好落在上限上/外都不许超。 */
+    @Test fun `re-read chunks never exceed 30 seconds at any boundary`() {
+        val s = 16000
+        val limit30 = 30 * s
+        val totals = listOf(1, 28 * s - 1, 28 * s, 28 * s + 1, 30 * s, 30 * s + 1,
+            56 * s + 1, 90 * s, WHOLE_SESSION_MAX_SAMPLES)
+        val pauseSets = listOf(
+            emptyList(),
+            listOf(8 * s),                       // 正好 8 s：不算可切停顿，硬切
+            listOf(8 * s + 1, 28 * s),           // 停顿正好在 28 s 上限上
+            listOf(28 * s + 1, 56 * s + 1),      // 停顿刚过上限：不能为了等它超限
+            (1..40).map { it * 7 * s },          // 密停顿
+            (1..40).map { it * 29 * s },         // 疏停顿，每块都得硬切
+        )
+        for (total in totals) for (pauses in pauseSets) {
+            val chunks = wholeSessionChunks(total, pauses)
+            assertTrue("$total $pauses -> $chunks", chunks.isNotEmpty())
+            assertEquals("$total $pauses -> $chunks", 0, chunks.first().first)
+            assertEquals("$total $pauses -> $chunks", total, chunks.last().second)
+            chunks.zipWithNext().forEach { (a, b) -> assertEquals("$total $pauses -> $chunks", a.second, b.first) }
+            chunks.forEach { (start, end) ->
+                assertTrue("$total $pauses -> $chunks", end > start)
+                assertTrue("chunk ${end - start} samples over 30 s: $total $pauses -> $chunks",
+                    end - start <= limit30)
+                assertTrue("chunk ${end - start} samples over the 28 s cap: $total $pauses -> $chunks",
+                    end - start <= WHOLE_SENTENCE_MAX_SEGMENT_MS * 16)
+            }
+            assertEquals("$total $pauses -> $chunks", total, chunks.sumOf { it.second - it.first })
+        }
+        assertTrue(wholeSessionChunks(0, emptyList()).isEmpty())
+    }
+
     @Test fun `over budget keeps the text finalized at the pauses`() {
         val engine = object : Engine() {
             override fun refinePunctuated(samples: FloatArray): String {

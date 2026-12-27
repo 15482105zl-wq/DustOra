@@ -136,9 +136,10 @@ object BuiltinModelCatalog {
                     // 上游 Release 标签就拼作 recongition；字面量写全，打包脚本按文本解析目录。
                     // 2026-12-11：k2-fsa 重新导出了这个文件（PyTorch 2.4.1 → 2.14.1，权重没变；逐字节对过，
                     // 只差 producer 版本串和 52 处 count_include_pad 属性，且 pads 全是 0，该属性不起作用），
-                    // 钉住新文件的哈希和大小；ModelScope 镜像里还是旧文件，留作备用。
-                    ModelFile("3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx", "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx", "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25", 28281139L,
-                        mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx")),
+                    // 钉住新文件的哈希和大小。魔搭 Cyletix/cyime-model 里还是旧文件
+                    // （f682b514…、28,281,138 字节），与钉住的哈希对不上、下载后校验必失败，
+                    // 故不挂魔搭镜像；魔搭更新到新文件后再加回。在此之前只有上游一条线路。
+                    ModelFile("3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx", "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx", "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25", 28281139L),
                 )))),
         // 2026-11-03 起不再提供下载：中文边说边出字用 Paraformer，定稿用 SenseVoice / X-ASR（效果更好）。
         // 已经下载、正在用的照旧能用；条目留着，模型管理里可以删。

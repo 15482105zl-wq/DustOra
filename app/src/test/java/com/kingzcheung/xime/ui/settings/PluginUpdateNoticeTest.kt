@@ -2,6 +2,8 @@ package com.kingzcheung.xime.ui.settings
 
 import com.kingzcheung.xime.settings.MarketPlugin
 import com.kingzcheung.xime.settings.PluginsDirectIndex
+import com.kingzcheung.xime.update.AppRelease
+import com.kingzcheung.xime.update.AppUpdateState
 import com.kingzcheung.xime.viewmodel.PluginUpdateCheck
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -89,5 +91,41 @@ class PluginUpdateNoticeTest {
         assertEquals("2 个模型、1 个插件有新版本", both.title)
         assertTrue("副标题要说清两边各去哪更新", "扩展管理" in both.subtitle && "模型管理" in both.subtitle)
         assertEquals(SettingsRoutes.Extensions, both.route)
+    }
+
+    @Test
+    fun homeTwoUpdateRowsAreIndependent() {
+        // 首页两行更新提示互不影响：第一行是应用新版本，第二行是模型/插件。
+        val release = AppRelease(
+            version = "2.0.47", tag = "v2.0.47",
+            pageUrl = "https://example.invalid/releases/v2.0.47", asset = null,
+        )
+        assertEquals(release, pendingUpdate(AppUpdateState.Available(release)))
+        assertEquals(release, pendingUpdate(AppUpdateState.Downloading(release, 1, 2)))
+        assertEquals(release,
+            pendingUpdate(AppUpdateState.ReadyToInstall(release, java.io.File("x.apk"))))
+        assertEquals(release, pendingUpdate(AppUpdateState.Failed("失败", release)))
+        assertNull(pendingUpdate(AppUpdateState.Idle))
+        assertNull(pendingUpdate(AppUpdateState.Checking))
+        assertNull(pendingUpdate(AppUpdateState.UpToDate("2.0.46")))
+        assertNull(pendingUpdate(AppUpdateState.Failed("失败", null)))
+        // 应用行没提示时模型/插件行照常出，反过来也一样。
+        assertNull(homeUpdateNotice(0, 0))
+        assertEquals("1 个插件有新版本", homeUpdateNotice(0, 1)!!.title)
+    }
+
+    @Test
+    fun returningHomeRechecksUpdateCounts() {
+        // 返回首页重查：模型数、插件数、更新后提示都挂在回到前台（RESUMED）上，
+        // 不是只在首页第一次出现时查一次——在子页更新完回来，旧提醒要自己消失。
+        val main = java.io.File(
+            "src/main/java/com/kingzcheung/xime/ui/settings/SettingsMainScreen.kt").readText()
+        val recheck = main.substringAfter("返回首页重查")
+            .substringBefore("val density")
+        assertTrue("重查没挂 RESUMED", "repeatOnLifecycle" in recheck &&
+            "Lifecycle.State.RESUMED" in recheck)
+        assertTrue("返回首页不重查模型更新数", "modelUpdateCount =" in recheck)
+        assertTrue("返回首页不重查插件更新数", "PluginUpdateCheck.check" in recheck)
+        assertTrue("返回首页不重查更新后提示", "ReleaseNotes.shouldPromptNow" in recheck)
     }
 }

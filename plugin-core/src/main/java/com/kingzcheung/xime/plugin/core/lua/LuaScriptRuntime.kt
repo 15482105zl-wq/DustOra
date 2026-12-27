@@ -778,7 +778,8 @@ class LuaScriptRuntime(
      *     所以在 onPanelAction 里等不会和自己抢 luaLock。
      */
     /** host.llm: status() -> state, progress, sizeMb, metered（移动数据=true，下载前先确认）;
-     *  download() -> nil|原因; runWait(instruction, text[, timeoutMs]) -> 结果 | nil, 原因 */
+     *  download() -> nil|原因; runWait(instruction, text[, timeoutMs]) -> 结果 | nil, 原因
+     *  （原文超限时原因 = 固定错误码 LocalLlmHostApi.ERROR_TOO_LONG，插件按码判断） */
     private fun buildLlmTable(api: LocalLlmHostApi): LuaTable {
         val llm = LuaTable()
         llm.set("status", luaFunction { _ ->

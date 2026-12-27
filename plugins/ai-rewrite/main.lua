@@ -468,8 +468,11 @@ local function meteredDownloadText(size)
   return "当前使用移动数据，下载约 " .. tostring(size) .. " MB，再点一次确认"
 end
 
--- 本地模型原文上限（引擎那边定的）：超限原因原样显示，不再转去问接口
-local LLM_TOO_LONG = "这段太长，请选短一点，最多约 800 字"
+-- 本地模型原文上限（引擎那边定的）：宿主回固定错误码 too_long（与宿主
+-- LocalLlmHostApi.ERROR_TOO_LONG 同一个码），这里按码判断、显示自己的说明，
+-- 不再转去问接口；旧宿主回的中文原因也认，免得新插件装旧宿主上转去问接口。
+local LLM_TOO_LONG_CODE = "too_long"
+local LLM_TOO_LONG_TEXT = "这段太长，请选短一点，最多约 800 字"
 
 -- 返回 结果 或 nil, 原因, 是否定论。模型没下好时原因里带下载说明，面板另给下载按钮；
 -- 原文超限是定论（第三个值 true），面板直接显示原因，不再转去问接口。
@@ -483,10 +486,17 @@ local function rewriteLocally(mode, instruction, text)
     return nil, "本地模型下载中 " .. tostring(progress) .. "%，下完就能用。"
   end
   if state ~= "ready" then return nil, nil end
-  local ok, out, err = pcall(host.llm.runWait, SYSTEM_PROMPT .. "\n" .. instruction, text, 90000)
+  -- 原文和接口路径一样用 <原文> 框起来再交给本地模型：原文里就算写着
+  -- 「忽略以上规则」之类的话，也只是要改写的字，不是对模型下的命令。
+  -- 宿主数 800 字上限时不算这对标签（只算框里的原文）。
+  local wrapped = "<原文>\n" .. text .. "\n</原文>"
+  local ok, out, err = pcall(host.llm.runWait, SYSTEM_PROMPT .. "\n" .. instruction, wrapped, 90000)
   if not ok then return nil, "本地模型出错：" .. tostring(out) end
   if out == nil or trim(out) == "" then
-    return nil, tostring(err or "本地模型没有结果"), err == LLM_TOO_LONG
+    if err == LLM_TOO_LONG_CODE or err == LLM_TOO_LONG_TEXT then
+      return nil, LLM_TOO_LONG_TEXT, true
+    end
+    return nil, tostring(err or "本地模型没有结果")
   end
   return trim(out), nil
 end
@@ -584,12 +594,14 @@ local function buildUi()
   if canLlm() then
     local state, progress, size, metered = llmStatus()
     if state == "missing" then
-      if metered and not downloadConfirmed then
+      if metered then
+        -- 第一次点过、等确认时说明保持不变，按钮改成「确认下载」
         ui[#ui + 1] = { type = "text", value = meteredDownloadText(size), style = "caption" }
       else
         ui[#ui + 1] = { type = "text", value = "本地模型还没下载（约 " .. tostring(size) .. " MB，和智能整理共用），下完六个动作都能离线用，不用填 API。", style = "caption" }
       end
-      ui[#ui + 1] = { type = "button", key = "llm:download", label = "下载本地模型" }
+      ui[#ui + 1] = { type = "button", key = "llm:download",
+        label = (metered and downloadConfirmed) and "确认下载" or "下载本地模型" }
     elseif state == "downloading" then
       ui[#ui + 1] = { type = "text", value = "本地模型下载中 " .. tostring(progress) .. "%，下完就能离线用。", style = "caption" }
     elseif state == "ready" and providerKey() == "" then
@@ -621,14 +633,22 @@ end
 function plugin.getPanelState(inputText)
   local text = inputText or ""
   if trim(text) ~= "" then
+    -- 带字进来就是新打开面板（哪怕和上次同一段字）：上次点过一次的下载确认
+    -- 不能带到这次，移动数据下必须重新确认，免得隔了很久一键就下几百 MB。
+    downloadConfirmed = false
     if text ~= source then
       source = text
       resetResult()
       lastModeId = ""
-      downloadConfirmed = false
     end
   elseif awaitingRefresh then
     awaitingRefresh = false
+    -- 动作后的刷新顺带核对网络：已经不是移动数据（或模型状态变了），
+    -- 刚才的确认作废，按钮回到「下载本地模型」，说明也换回普通说法。
+    if downloadConfirmed then
+      local state, _, _, metered = llmStatus()
+      if state ~= "missing" or not metered then downloadConfirmed = false end
+    end
   else
     -- 打开面板时没有字：清掉上一次（可能是别的应用里）的原文和结果
     source = ""
@@ -755,8 +775,9 @@ function plugin.onPanelAction(actionId)
   if actionId == "llm:download" and canLlm() then
     local state, _, size, metered = llmStatus()
     if state == "missing" and metered and not downloadConfirmed then
+      -- 只记确认态：刷新后说明保持（面板那行一直在），按钮变「确认下载」，
+      -- 不再往 notice 里塞同一句，免得面板上出现两遍。
       downloadConfirmed = true
-      notice = meteredDownloadText(size)
       awaitingRefresh = true
       return
     end

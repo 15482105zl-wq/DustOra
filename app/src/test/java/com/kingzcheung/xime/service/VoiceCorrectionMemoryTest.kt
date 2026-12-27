@@ -59,6 +59,26 @@ class VoiceCorrectionMemoryTest {
         assertNull(detect("旧字南崩了", "新字难绷了", committed = 3))
     }
 
+    @Test fun englishPhraseWithSpacesDetected() {
+        // 带空格的英文短语改对大小写也提示记住（空格规则，存的时候用箭头分开）。
+        assertEquals("apple store" to "Apple Store",
+            detect("go apple store now", "go Apple Store now", committed = 18))
+        // 中文里加空格仍不提示，宁可漏记。
+        assertNull(detect("你好世界", "你好 世界", committed = 4))
+    }
+
+    @Test fun appendRuleWithSpacesUsesArrow() {
+        // parseLine 支持 → 分隔：错词或正词带空格时写箭头，读回来还是原来那一对。
+        val stored = VoiceCorrectionMemory.appendRule("", "apple store", "Apple Store")
+        assertEquals("apple store → Apple Store", stored)
+        assertEquals("apple store" to "Apple Store", VoiceCorrections.parseLine(stored))
+        assertEquals("Apple Store",
+            VoiceCorrections.parse(stored).apply("apple store"))
+        // 同错词的旧行（空格写法）也要被新箭头行覆盖掉，不留两条。
+        assertEquals("apple store → Apple Store",
+            VoiceCorrectionMemory.appendRule("apple store 苹果商店", "apple store", "Apple Store"))
+    }
+
     @Test fun appendRuleReplacesSameWrongWord() {
         assertEquals("南崩 难绷", VoiceCorrectionMemory.appendRule("", "南崩", "难绷"))
         assertEquals("塞伯 赛博\n南崩 难绷",

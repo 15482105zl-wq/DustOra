@@ -1410,8 +1410,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      *  [editedRight] 是编辑后填的正确词，null 用原词。 */
     internal fun confirmVoiceCorrectionMemory(editedRight: String? = null) {
         val pair = voiceCorrectionPromptState.value ?: return
-        val right = (editedRight ?: pair.second).trim()
-        if (right.isEmpty() || right == pair.first || right.any { it.isWhitespace() } ||
+        // 正词可以带空格（Apple Store 这类英文短语）：连续空白折成一个空格，
+        // 存进词表时 appendRule 用 → 分隔，parseLine 读得回来。带分隔符本身
+        // （→、=）的记不了，读回来会拆错位。
+        val right = (editedRight ?: pair.second).trim().replace(Regex("\\s+"), " ")
+        if (right.isEmpty() || right == pair.first ||
+            right.any { it == '→' || it == '=' } || "->" in right ||
             (right.all { it.code < 128 } && right.length > 24)) {
             Toast.makeText(this, "这个词记不了，检查一下", Toast.LENGTH_SHORT).show()
             return

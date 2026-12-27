@@ -103,22 +103,22 @@ fun SettingsMainContent(
     LaunchedEffect(Unit) { com.kingzcheung.xime.model.SentenceModelGuarantee.ensure(context) }
     var showReleaseNotesNotice by remember { mutableStateOf(false) }
     var modelUpdateCount by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
-        modelUpdateCount = withContext(Dispatchers.IO) {
-            com.kingzcheung.xime.model.ModelManager.getAllModels().count { model ->
-                val installed = com.kingzcheung.xime.model.ModelManager.installedVersionOf(context, model)?.version
-                installed != null && model.resolvedVersion()?.version?.let { it != installed } == true
-            }
-        }
-    }
     // 插件更新和模型同一行提醒：和插件市场同一套查法（随包先报、远程再报）。
     var pluginUpdateCount by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
-        com.kingzcheung.xime.viewmodel.PluginUpdateCheck.check(context) { pluginUpdateCount = it.size }
-    }
-    LaunchedEffect(Unit) {
-        showReleaseNotesNotice = withContext(Dispatchers.IO) {
-            com.kingzcheung.xime.update.ReleaseNotes.shouldPromptNow(context)
+    // 返回首页重查：模型/插件在子页更新完、更新内容看过之后，回到首页旧提醒
+    // 要自己消失，所以每次回到前台都重查一遍，不只首页第一次出现时查。
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            modelUpdateCount = withContext(Dispatchers.IO) {
+                com.kingzcheung.xime.model.ModelManager.getAllModels().count { model ->
+                    val installed = com.kingzcheung.xime.model.ModelManager.installedVersionOf(context, model)?.version
+                    installed != null && model.resolvedVersion()?.version?.let { it != installed } == true
+                }
+            }
+            showReleaseNotesNotice = withContext(Dispatchers.IO) {
+                com.kingzcheung.xime.update.ReleaseNotes.shouldPromptNow(context)
+            }
+            com.kingzcheung.xime.viewmodel.PluginUpdateCheck.check(context) { pluginUpdateCount = it.size }
         }
     }
     val density = LocalDensity.current

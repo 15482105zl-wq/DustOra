@@ -201,7 +201,11 @@ internal class SpeechSegmenter(
             quietFrames * 32 >= pauseMs -> finish(SpeechBoundary.PAUSE)
             // Prefer a low-energy break near the cap before forcing an acoustic cut.
             samples >= maxSegmentMs * 16 && quietFrames >= 8 -> finish(SpeechBoundary.PAUSE)
-            samples >= (maxSegmentMs + 2000) * 16 -> finish(SpeechBoundary.LIMIT)
+            // 整句定稿的 30 s 是定稿模型的硬上限：帧长 512 样本，等到上限本身才切会超到 30.016 s，
+            // 故这一档提前一帧切（limit-511），每段严格不超过 30 s。其他档的 +2 s 只是余量，
+            // 照旧在上限处切，不改变既有分段行为。
+            samples >= (maxSegmentMs + 2000) * 16 -
+                (if (maxSegmentMs >= WHOLE_SENTENCE_MAX_SEGMENT_MS) 511 else 0) -> finish(SpeechBoundary.LIMIT)
         }
     }
 
@@ -260,9 +264,9 @@ private fun markPlaceholders(text: String): String = buildString {
     text.forEachIndexed { i, c ->
         val mark = keptMarks[c]
         val numeric = c in ".,:" && text.getOrNull(i - 1)?.isDigit() == true && text.getOrNull(i + 1)?.isDigit() == true
-        // e.g. / dustan.lovable.app: a dot between lowercase Latin letters is part of the word.
-        val wordDot = c == '.' && text.getOrNull(i - 1)?.let { it in 'a'..'z' } == true &&
-            text.getOrNull(i + 1)?.let { it in 'a'..'z' } == true
+        // e.g. / U.S.A / dustan.lovable.app: a dot between Latin letters is part of the word.
+        val wordDot = c == '.' && text.getOrNull(i - 1)?.let { it in 'a'..'z' || it in 'A'..'Z' } == true &&
+            text.getOrNull(i + 1)?.let { it in 'a'..'z' || it in 'A'..'Z' } == true
         append(if (mark != null && !numeric && !wordDot) placeholder.getValue(mark) else c)
     }
 }
@@ -349,9 +353,17 @@ private fun cleanSpeechTextOnly(text: String): String {
             val numeric = when (c) {
                 '.', '．' -> after?.isDigit() == true && (before?.isDigit() == true ||
                     before == null || before.isWhitespace() || before in "+-−×÷/*=(（") ||
-                    (before?.let { it in 'a'..'z' } == true && after?.let { it in 'a'..'z' } == true)
+                    (before?.let { it in 'a'..'z' || it in 'A'..'Z' } == true &&
+                        after?.let { it in 'a'..'z' || it in 'A'..'Z' } == true)
                 ',' -> before?.isDigit() == true && after?.isDigit() == true
-                '-', '－' -> startsNumber(i + 1)
+                // Wi-Fi / USB-C / COVID-19 / e-mail: hyphen inside a Latin word stays,
+                // it is not a minus sign and must not split the word into two.
+                '-', '－' -> startsNumber(i + 1) ||
+                    (before != null && after != null && before.isLetterOrDigit() &&
+                        after.isLetterOrDigit() && (before.code < 128 || after.code < 128))
+                // Tom_2026 / tom@example.com: underscore and @ inside an ASCII token stay.
+                '_', '@' -> before?.let { it.code < 128 && it.isLetterOrDigit() } == true &&
+                    after?.let { it.code < 128 && it.isLetterOrDigit() } == true
                 '/', '／', '*', '＊' -> (left?.isDigit() == true || left == ')' || left == '）') &&
                     startsNumber(i + 1)
                 ':', '：' -> left?.isDigit() == true && right?.isDigit() == true

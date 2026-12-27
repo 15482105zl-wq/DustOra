@@ -58,11 +58,12 @@ object SpeechModelCatalog {
             versions = listOf(ModelVersion(version = "2026-06-03", size = "136.4MB",
                 archiveUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2", sha256 = "5d02c36d7b44e886b7c8f0d8e051f8713acab96c264bb6ef9e718be39a6a2224",
                 archiveMirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2"),
+                // 解包后逐文件校验：哈希/大小按上游归档（sha256 与上面钉住的一致）实测填写。
                 files = listOf(
-                    ModelFile("encoder-epoch-99-avg-1.int8.onnx", "", "", 0L),
-                    ModelFile("decoder-epoch-99-avg-1.onnx", "", "", 0L),
-                    ModelFile("joiner-epoch-99-avg-1.int8.onnx", "", "", 0L),
-                    ModelFile("tokens.txt", "", "", 0L),
+                    ModelFile("encoder-epoch-99-avg-1.int8.onnx", "", "7f6aa62056efd8af9da13e0faa81cd3f284d2fb2e3b63de56fd2dfd3450910dc", 161015713L),
+                    ModelFile("decoder-epoch-99-avg-1.onnx", "", "72f47405d3c1033bebccbef82f90071e7b4ba3e71b9c986f2b74244b25723aed", 11309084L),
+                    ModelFile("joiner-epoch-99-avg-1.int8.onnx", "", "aedb7fa697b2ab43f20499826fff7c997eea7d67db77be97769aeeeb726e63b3", 2581422L),
+                    ModelFile("tokens.txt", "", "b818a60878b9aae978cbb8ad594acbd403d76d1af2e31ef4197c84e2dbdba27c", 58806L),
                 )))),
         ModelInfo("sensevoice-multilingual-int8", "SenseVoice · 多语言", "支持中英日粤韩，停顿后出字；可独立识别，也可为流式模型再认一遍。", ModelCategory.ASR,
             versions = listOf(ModelVersion(version = "2365baeacb50", size = "228.5 MB", files = listOf(

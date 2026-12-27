@@ -98,6 +98,9 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
             // With X-ASR finalizing whole sentences, SenseVoice loads only if something still asks for it.
             // Beside a streaming model it loads in the background (prepareRefinement), so the first words
             // do not wait for it: 2026-10-30, sherpa-onnx 1.13.8 on x86, SenseVoice int8 takes 1.2–2.2 s to load.
+            // 定稿模型同步加载的耗时记 finalizer_ms（只记数字，与 asr_cold_start 同前缀）；
+            // 有流式首遍时它在后台加载，耗时在 prepareRefinement 里记。
+            val finalizerStartedNs = System.nanoTime()
             if (selection.secondDir != null && selection.finalizerDir == null) {
                 if (japanese) punctuator = createSenseVoice(selection.secondDir)
                 else if (online == null) { if (ctcSenseVoice()) ctc() else offline = createSenseVoice(selection.secondDir) }
@@ -106,6 +109,9 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
                 // (instead of SenseVoice) and the first pause does not wait for it.
                 finalizer = createXasr(selection.finalizerDir)
             }
+            if (punctuator != null || offline != null || senseVoiceCtc != null || finalizer != null)
+                android.util.Log.i("CyIME-AsrTiming", "asr_cold_start finalizer_ms=" +
+                    "${(System.nanoTime() - finalizerStartedNs) / 1_000_000} finalizer_sync=1")
             vad = Vad(context.assets, if (japanese) japaneseVadConfig() else VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
                 model = "speech/silero_vad.onnx", threshold = .6f, minSilenceDuration = .064f,
                 minSpeechDuration = .15f, windowSize = 512, maxSpeechDuration = 30f)))
@@ -290,8 +296,9 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         val loadingAt = System.nanoTime()
         val xasr = selection.finalizerDir
         if (xasr != null) finalizer = createXasr(xasr) else if (ctcSenseVoice()) ctc() else refiner()
+        val finalizerMs = (System.nanoTime() - loadingAt) / 1_000_000
         android.util.Log.i("CyIME-AsrTiming", "second pass ${if (xasr != null) "X-ASR" else "SenseVoice"} loaded in background in " +
-            "${(System.nanoTime() - loadingAt) / 1_000_000} ms")
+            "$finalizerMs ms asr_cold_start finalizer_ms=$finalizerMs finalizer_sync=0")
     }
     override fun releaseRefinement(): Boolean {
         if (japanese || selection.first == null || (selection.secondDir == null && selection.finalizerDir == null)) return false

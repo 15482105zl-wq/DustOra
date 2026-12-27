@@ -56,8 +56,21 @@ class DownloadMirrorsTest {
         assertNull(DownloadMirrors.testCandidate("https://example.com/", test))
     }
 
+    /** 声纹模型魔搭上还是旧文件（哈希与目录钉住的新文件对不上），镜像已撤，只剩上游一条线路。 */
+    @Test fun speakerModelHasNoModelScopeMirrorUntilItMatchesThePinnedHash() {
+        val speaker = BuiltinModelCatalog.models.first { it.id == BuiltinModelCatalog.SPEAKER_MODEL }
+        val file = speaker.versions.single().files.single()
+        assertEquals("e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25", file.sha256)
+        assertEquals(28281139L, file.sizeBytes)
+        assertTrue(file.mirrors.toString(), file.mirrors.none { it.startsWith(DownloadMirrors.CYIME_MODELSCOPE) })
+        assertEquals(listOf(file.downloadUrl),
+            DownloadMirrors.candidates(file.downloadUrl, file.mirrors, preferDomestic = true))
+    }
+
     /**
      * GitHub 在国内常下不动：商店里每个还能下载的文件都要有一条国内线路（魔搭或 HuggingFace 国内镜像）。
+     * 唯一例外是声纹模型：魔搭副本是旧文件、哈希对不上，挂上也只会校验失败（见上一条测试），
+     * 魔搭更新到新文件后把镜像加回、例外一并去掉。
      */
     @Test fun everyDownloadableModelHasADomesticRoute() {
         val missing = BuiltinModelCatalog.models.flatMap { model ->
@@ -71,7 +84,7 @@ class DownloadMirrorsTest {
             }
         }.filterNot { (_, urls) ->
                 urls.firstOrNull()?.let(DownloadMirrors::isDomestic) == true }.map { it.first }
-        assertEquals(emptyList<String>(), missing)
+        assertEquals(listOf("speaker-campplus-zh/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"), missing)
     }
 
     @Test fun localImportMatchesOnlyCompleteVerifiedVersions() {
