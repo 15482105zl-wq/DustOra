@@ -795,7 +795,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
             }
         }
         SettingsGlassCard {
-            SimpleRow("常说的词", subtitle = "人名、店名、英文名写进去，说的时候更容易认对。汉字 2 到 6 个，英文 2 到 24 个（英文只在 X-ASR 生效）。需要 X-ASR 或 SenseVoice 才生效" +
+            SimpleRow("常说的词", subtitle = "人名、店名、英文名写进去，说的时候更容易认对。汉字 2 到 6 个，英文 2 到 24 个（英文只在 X-ASR 生效）。带数字的词暂时不能提高识别。需要 X-ASR 或 SenseVoice 才生效" +
                 if (SpeechModelCatalog.XASR !in voiceReadyModels && SpeechModelCatalog.SENSEVOICE !in voiceReadyModels)
                     "。需先下载 X-ASR 或 SenseVoice" else "",
                 anchor = "常说的词", enabled = sttEnabled) { editingWords = true }
@@ -992,6 +992,17 @@ internal fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var editingIndex by remember { mutableStateOf(-1) }
     var error by remember { mutableStateOf<String?>(null) }
+    // 生僻字编不进热词的小字判断：随包 bpe.model 异步读（119KB 不卡打开），
+    // 与引擎同一份词表同一套剔除（BpeVocab.piecesFromModel）；读不到为空集、不提示。
+    var hotwordPieces by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(Unit) {
+        hotwordPieces = withContext(Dispatchers.IO) {
+            runCatching {
+                context.assets.open(com.kingzcheung.xime.speech.BpeVocab.ASSET)
+                    .use { com.kingzcheung.xime.speech.BpeVocab.piecesFromModel(it.readBytes()) }
+            }.getOrDefault(emptySet())
+        }
+    }
 
     fun persist(next: List<String>) {
         words = next
@@ -1057,14 +1068,22 @@ internal fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
                                 Column(Modifier.weight(1f)) {
                                     Text(word, style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurface)
-                                    if (!com.kingzcheung.xime.speech.VoiceWords.manualEligible(word))
-                                        Text("不支持，请改或删",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error)
-                                    else if (com.kingzcheung.xime.speech.VoiceWords.hasDigit(word))
-                                        Text("带数字，暂时不能提高识别，可在识别错时点记住",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    when (com.kingzcheung.xime.speech.VoiceWords
+                                        .hotwordHint(word, hotwordPieces)) {
+                                        com.kingzcheung.xime.speech.VoiceWords.HotwordHint.UNSUPPORTED ->
+                                            Text("不支持，请改或删",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error)
+                                        com.kingzcheung.xime.speech.VoiceWords.HotwordHint.DIGIT ->
+                                            Text("带数字，暂时不能提高识别，可在识别错时点记住",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        com.kingzcheung.xime.speech.VoiceWords.HotwordHint.UNENCODABLE ->
+                                            Text("这个词暂时不能提高识别，可在识别错时点记住",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        com.kingzcheung.xime.speech.VoiceWords.HotwordHint.NONE -> Unit
+                                    }
                                 }
                                 TextButton(onClick = {
                                     editingIndex = index; input = word; error = null

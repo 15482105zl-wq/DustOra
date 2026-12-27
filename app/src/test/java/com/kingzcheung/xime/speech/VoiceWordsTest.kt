@@ -133,6 +133,16 @@ class VoiceWordsTest {
         assertEquals(false, VoiceWords.encodable("iPhone 15", pieces))
     }
 
+    @Test fun hotwordHint_rareHanziDigitEmptyPieces() {
+        // 生僻字编不进：提示；常用词不提示；带数字走数字文案；词表空不误标全部。
+        assertEquals(VoiceWords.HotwordHint.UNENCODABLE, VoiceWords.hotwordHint("龘龘", pieces))
+        assertEquals(VoiceWords.HotwordHint.NONE, VoiceWords.hotwordHint("烟绯", pieces))
+        assertEquals(VoiceWords.HotwordHint.NONE, VoiceWords.hotwordHint("GitHub", pieces))
+        assertEquals(VoiceWords.HotwordHint.DIGIT, VoiceWords.hotwordHint("iPhone 15", pieces))
+        assertEquals(VoiceWords.HotwordHint.NONE, VoiceWords.hotwordHint("龘龘", emptySet()))
+        assertEquals(VoiceWords.HotwordHint.UNSUPPORTED, VoiceWords.hotwordHint("阿", pieces))
+    }
+
     @Test fun xasrWordsByLanguage_senseVoiceChineseOnly() {
         val words = listOf(VoiceWords.Word("烟绯", true), VoiceWords.Word("GitHub", true))
         assertEquals(listOf("烟绯"), VoiceWords.forXasr(words, "zh").map { it.text })

@@ -54,6 +54,16 @@ class BpeVocabTest {
         assertTrue(pieces.any { it.first == "▁烟" })
     }
 
+    @Test fun piecesFromModel_rareHanziHintWithRealAsset() {
+        // 真随包词表：喆、犇不在表里要提示，烟绯在表里不提示；<unk>/字节片段已剔。
+        val pieces = BpeVocab.piecesFromModel(officialModel())
+        assertTrue(pieces.isNotEmpty() && "<unk>" !in pieces)
+        assertEquals(VoiceWords.HotwordHint.UNENCODABLE, VoiceWords.hotwordHint("喆喆", pieces))
+        assertEquals(VoiceWords.HotwordHint.UNENCODABLE, VoiceWords.hotwordHint("犇犇", pieces))
+        assertEquals(VoiceWords.HotwordHint.NONE, VoiceWords.hotwordHint("烟绯", pieces))
+        assertEquals(emptySet<String>(), BpeVocab.piecesFromModel(byteArrayOf(1, 2, 3)))
+    }
+
     @Test fun fileForModelDir_prefersOfficialInDir_elseBundled() {
         val official = officialModel()
         val root = Files.createTempDirectory("bpe-vocab").toFile()

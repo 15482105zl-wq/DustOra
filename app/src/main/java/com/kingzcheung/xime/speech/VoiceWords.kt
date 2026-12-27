@@ -113,6 +113,21 @@ internal object VoiceWords {
         }
     }
 
+    /** 列表小字种类：不支持 / 带数字 / 编不进热词（生僻字等）/ 无。 */
+    enum class HotwordHint { UNSUPPORTED, DIGIT, UNENCODABLE, NONE }
+
+    /**
+     * 「常说的词」列表该词下面显哪条小字，与引擎同一个 [encodable] 判断。
+     * [pieces] 为空（词表没读到）不提示编不进，避免全部误标；带数字排在编不进前面，
+     * 文案不打架。按 X-ASR 词表判，SenseVoice 是另一套词表、可能其实生效。
+     */
+    fun hotwordHint(text: String, pieces: Set<String>): HotwordHint = when {
+        !manualEligible(text) -> HotwordHint.UNSUPPORTED
+        hasDigit(text) -> HotwordHint.DIGIT
+        pieces.isNotEmpty() && !encodable(text, pieces) -> HotwordHint.UNENCODABLE
+        else -> HotwordHint.NONE
+    }
+
     /** 带数字的英文词进不了热词（数字不在 bpe 词表里）；界面文案照此明说。 */
     fun hasDigit(text: String): Boolean = text.any { it in '0'..'9' }
 

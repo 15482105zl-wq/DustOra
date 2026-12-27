@@ -826,7 +826,7 @@ internal fun SetupMoreContent(
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("常说的词", style = GuideText.optionTitle())
-                                    Text("人名、店名、英文名写进去，说的时候更容易认对。汉字 2 到 6 个，英文 2 到 24 个",
+                                    Text("人名、店名、英文名写进去，说的时候更容易认对。汉字 2 到 6 个，英文 2 到 24 个。带数字的词暂时不能提高识别",
                                         style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Spacer(Modifier.width(12.dp))

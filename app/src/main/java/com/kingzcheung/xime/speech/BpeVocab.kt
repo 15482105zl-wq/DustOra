@@ -120,11 +120,17 @@ internal object BpeVocab {
      * 只在加载 X-ASR 时读一次，不进每句识别路径。
      */
     fun piecesOf(vocab: File): Set<String> = runCatching {
-        vocab.readLines(Charsets.UTF_8).map { it.substringBefore('\t') }
-            .filter { it.isNotEmpty() && it != "<unk>" && it != "<blk>" && it != "<sos/eos>" &&
-                !BYTE_PIECE.matches(it) }
-            .toSet()
+        filterPieces(vocab.readLines(Charsets.UTF_8).map { it.substringBefore('\t') })
     }.getOrDefault(emptySet())
+
+    /** 随包 bpe.model 直接解析出的片段集合，剔除规则与 [piecesOf] 同一份，界面提示和引擎判断不漂移。读不到返回空集。 */
+    fun piecesFromModel(model: ByteArray): Set<String> = runCatching {
+        filterPieces(parse(model).map { it.first })
+    }.getOrDefault(emptySet())
+
+    private fun filterPieces(pieces: List<String>): Set<String> =
+        pieces.filter { it.isNotEmpty() && it != "<unk>" && it != "<blk>" && it != "<sos/eos>" &&
+            !BYTE_PIECE.matches(it) }.toSet()
 
     private val BYTE_PIECE = Regex("<0x[0-9A-Fa-f]{2}>")
 
