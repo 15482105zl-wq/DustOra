@@ -188,8 +188,18 @@ class RewriteLimitsTest {
     fun `改写占引擎时整理300ms内回规则版且不留排队请求`() {
         assertEquals(300L, TidyLlmEngine.TIDY_BUSY_WAIT_MS)
         val gate = TidyEngineGate()
-        // 改写先占住引擎（排队进门的那种）。
-        assertTrue(gate.acquireBlocking(1L))
+        // 改写在另一条线程占住引擎（生产里改写走 binder 执行器、整理走调用线程，
+        // 从来不是同一条；同线程拿 ReentrantLock 会重入直接进门，测不出忙）。
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = Thread {
+            if (gate.acquireBlocking(1L)) {
+                held.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                gate.release(1L)
+            }
+        }.apply { start() }
+        assertTrue(held.await(5, TimeUnit.SECONDS))
         val startedAt = System.nanoTime()
         val acquire = gate.acquireTidy(2L, TidyLlmEngine.TIDY_BUSY_WAIT_MS)
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
@@ -198,7 +208,9 @@ class RewriteLimitsTest {
         // 引擎忙回 null，调用方用规则版（tidy 的既有约定）。
         val tidied: String? = if (acquire == TidyEngineAcquire.ACQUIRED) "模型版" else null
         assertEquals("规则版", tidied ?: "规则版")
-        gate.release(1L)
+        release.countDown()
+        holder.join(5_000)
+        assertFalse(holder.isAlive)
         // 没留下排队请求：下一条整理立刻拿到引擎，不被刚才那条堵住。
         assertEquals(TidyEngineAcquire.ACQUIRED, gate.acquireTidy(3L, TidyLlmEngine.TIDY_BUSY_WAIT_MS))
         gate.release(3L)

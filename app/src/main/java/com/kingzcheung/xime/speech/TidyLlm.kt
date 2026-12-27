@@ -59,8 +59,11 @@ object TidyLlm {
         }
         if (text.isEmpty() || text.contains('\n') && original.none { it == '\n' } &&
             text.count { it == '\n' } > 2) return null
-        // 长度比：整理只删口水补标点，不该变长很多或短一半。
-        val ratio = text.length.toDouble() / original.trim().length.coerceAtLeast(1)
+        // 长度比：整理只删口水补标点，不该变长很多或短一半。空白不计：
+        // 中英交界加空格（把这个PDF发给Tom → 把这个 PDF 发给 Tom）是放行的，
+        // 短句里几个空格就能把比例顶过线，不能因此判废。
+        val ratio = text.count { !it.isWhitespace() }.toDouble() /
+            original.count { !it.isWhitespace() }.coerceAtLeast(1)
         if (ratio < 0.55 || ratio > 1.3) return null
         // 数字一个不许变：电话、金额、年份改了就是事故。中文数字先统一转阿拉伯再比，
         // 「三点」改「五点」拦下，「三点」改「3点」放行。
