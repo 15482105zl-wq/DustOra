@@ -1,80 +1,80 @@
 {
-  "version": "2.0.50",
-  "tag": "2.0.50",
-  "notes": "# 2.0.50\n\n- 常说的词可以写英文了：汉字 2 到 6 个，英文 2 到 24 个、字母开头，可带数字、空格、连字符（如 GitHub、Apple Store、Wi-Fi），中英合计最多 200 个。英文只在 X-ASR 生效（中英自动和英文输入时带上），SenseVoice 不带。带数字的词（如 iPhone 15）暂时不能提高识别，可在识别错时点记住；一个词编不进热词只跳过它自己，不影响同批其他词。\n- X-ASR 热词需要的词表文件随包带了一份，模型目录里缺这个文件时热词也能用，不用重新下载模型。\n- 语音纠错匹配忽略空格和连字符：记了 git hub → GitHub，识别出 GitHub、git-hub 也会换；整词才换，不跨标点。\n- 同一个词改两次会自动记住：第一次提示超时没点，第二次再改会自动写入并提示，可撤销；点关闭就是拒绝，以后不再提示这一对；手动删掉一条规则，它的计数清零。语音纠错总开关关着时不自动写，只弹提示。",
+  "version": "2.0.51",
+  "tag": "2.0.51",
+  "notes": "# 2.0.51\n\n- 「常说的词」两个入口的简介补明：带数字的词暂时不能提高识别。\n- 含生僻字、编不进热词的词（如「喆喆」「犇犇」）在「常说的词」列表该词下面小字提示「这个词暂时不能提高识别，可在识别错时点记住」，不再静默跳过。判断与引擎用同一个逻辑和同一份词表，词表读不到时不提示。",
   "assets": [
     {
-      "name": "DustOra-2.0.50-arm64-v8a.apk",
-      "size": 86790664,
-      "sha256": "99dabb3e423d2e437babfe4acb7a0e63b17c70ffc97c8190728918d518dbf01c",
+      "name": "DustOra-2.0.51-arm64-v8a.apk",
+      "size": 86793616,
+      "sha256": "40321b73a20cc802ae83a9343abff078b44fda02c71777bb2c8b1513fdb0d40b",
       "mirror": {
         "chunkSize": 8388608,
         "chunks": [
           {
-            "name": "2.0.50/part-000.bin",
+            "name": "2.0.51/part-000.bin",
             "size": 8388608,
-            "sha256": "3ccb8833805e0ba24cb14cbdcca01b4833877fc13e210d270d13d756b586e5d6",
-            "ref": "d36dfd0111be3508dfb9751c8307925c4a2bff95"
+            "sha256": "f352a051f32fba7ea5d8e7d4c21a7921ce277dbbd23d08ebd5ac6759a5b67aeb",
+            "ref": "75621df68ac2c901ae103ff0e828b6aeb69797b6"
           },
           {
-            "name": "2.0.50/part-001.bin",
+            "name": "2.0.51/part-001.bin",
             "size": 8388608,
-            "sha256": "53e2fde45841baa6758189df66407dd1e950d5d6fa95197025e380a03a6abe38",
-            "ref": "d36dfd0111be3508dfb9751c8307925c4a2bff95"
+            "sha256": "c22233802ef82f442e1bec0705e310f812bd3e8e82f186c92ea5c148a843afd5",
+            "ref": "75621df68ac2c901ae103ff0e828b6aeb69797b6"
           },
           {
-            "name": "2.0.50/part-002.bin",
+            "name": "2.0.51/part-002.bin",
             "size": 8388608,
-            "sha256": "16188c0e91490e2cc8643feac7b3491e22a92ed2336dbd860d9a817314cef859",
-            "ref": "d36dfd0111be3508dfb9751c8307925c4a2bff95"
+            "sha256": "94203af486839c5ec91dc4521e8c381f5ebf10885cc1deb5bd6d49efdc0c8791",
+            "ref": "75621df68ac2c901ae103ff0e828b6aeb69797b6"
           },
           {
-            "name": "2.0.50/part-003.bin",
+            "name": "2.0.51/part-003.bin",
             "size": 8388608,
-            "sha256": "aabb8bd09949be1a3b50de467aa1c0cdf9a76e427ca01a612dfef027a73de2c0",
-            "ref": "d36dfd0111be3508dfb9751c8307925c4a2bff95"
+            "sha256": "6deb7499157c5a58b30af48e3a3e2daa6bad933e7fa9f4d5fcaeb7c87b22a129",
+            "ref": "75621df68ac2c901ae103ff0e828b6aeb69797b6"
           },
           {
-            "name": "2.0.50/part-004.bin",
+            "name": "2.0.51/part-004.bin",
             "size": 8388608,
-            "sha256": "02883311fa85853fa4fc9d319c13f6c6ebde2c88db36a7926b73ae99be06fd72",
-            "ref": "d36dfd0111be3508dfb9751c8307925c4a2bff95"
+            "sha256": "f725834b90b98a8f52b46624c6fc73827e8270a78a2f03fb15a5632e76d94fe0",
+            "ref": "75621df68ac2c901ae103ff0e828b6aeb69797b6"
           },
           {
-            "name": "2.0.50/part-005.bin",
+            "name": "2.0.51/part-005.bin",
             "size": 8388608,
-            "sha256": "6edfefda244777429efdd457a65bacc0fef9feac0165527b066f9f78e487fba0",
-            "ref": "95c262c0d0ca70157695463017604948361e57ee"
+            "sha256": "17bd1dd6ffbf657c50eaabb9f32cf5c444247924de0e50c1dcd7fa51512b273b",
+            "ref": "57ad081a0b069af525da3fbbf035f13572d42594"
           },
           {
-            "name": "2.0.50/part-006.bin",
+            "name": "2.0.51/part-006.bin",
             "size": 8388608,
-            "sha256": "c36f4e9dbc3e6813b07ee56450af31ebd5514ebf738b6b42c69c2bd172843639",
-            "ref": "95c262c0d0ca70157695463017604948361e57ee"
+            "sha256": "06a21a9b61c596260d5df1ddb78d69f1ffbd9ee2f6ab89c3da199ffef8db4a43",
+            "ref": "57ad081a0b069af525da3fbbf035f13572d42594"
           },
           {
-            "name": "2.0.50/part-007.bin",
+            "name": "2.0.51/part-007.bin",
             "size": 8388608,
-            "sha256": "2c83863f3052ccbfe418f67938a11fdab42fd13e51ca61577127a23a4d6da6ce",
-            "ref": "95c262c0d0ca70157695463017604948361e57ee"
+            "sha256": "70f2f9b496c34ee2447c3019a65daa4ff601214408289f9193961fa5c2433d1d",
+            "ref": "57ad081a0b069af525da3fbbf035f13572d42594"
           },
           {
-            "name": "2.0.50/part-008.bin",
+            "name": "2.0.51/part-008.bin",
             "size": 8388608,
-            "sha256": "7fe491fa17398dd31906c7a5034e2d3f5d6d687c7bc48dc6b6f403eaa28b1c1b",
-            "ref": "95c262c0d0ca70157695463017604948361e57ee"
+            "sha256": "89268165cc593fef008cb1691ffc5c0db1250dc94b3262285b382f9ba30623f2",
+            "ref": "57ad081a0b069af525da3fbbf035f13572d42594"
           },
           {
-            "name": "2.0.50/part-009.bin",
+            "name": "2.0.51/part-009.bin",
             "size": 8388608,
-            "sha256": "27f882cfea26bfb1d3eeb2c0b3f67b6c48f8d1e7b3004c3c7772832e5c6000bd",
-            "ref": "95c262c0d0ca70157695463017604948361e57ee"
+            "sha256": "31ac7be2b5ee9d988d14976e64ab4ea3cf51b33bd58e2251b7848e95fc52e69b",
+            "ref": "57ad081a0b069af525da3fbbf035f13572d42594"
           },
           {
-            "name": "2.0.50/part-010.bin",
-            "size": 2904584,
-            "sha256": "72ad2cb4c1956ff1adaa4c3f1ccfd7abea6886958b965441fa3d015a4a5d6c86",
-            "ref": "57dfb1a40c666e40795caeda273bb3ad7c4be255"
+            "name": "2.0.51/part-010.bin",
+            "size": 2907536,
+            "sha256": "cd79fe592fed7bd2810cda5261e3ac827577a67b553aaa71cd69ffcf24c50754",
+            "ref": "99a08e7ab6f6cfaa98151911195139929c9172cb"
           }
         ]
       }
