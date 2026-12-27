@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 插件更新提醒：扩展管理行上写明、首页和模型同一行。
+ * 插件更新提醒：扩展管理行上写明、首页和模型同一小节。
  * 判定和插件市场同一套（目录版本高于本机且兼容才算）。
  */
 class PluginUpdateNoticeTest {
@@ -76,21 +76,42 @@ class PluginUpdateNoticeTest {
     }
 
     @Test
-    fun homeNoticeCombinesModelsAndPluginsInOneRow() {
+    fun homeNoticeOnlyModelsKeepsSingleRow() {
         assertNull(homeUpdateNotice(0, 0))
 
         val modelsOnly = homeUpdateNotice(2, 0)!!
-        assertEquals("2 个模型有新版本", modelsOnly.title)
-        assertEquals(SettingsRoutes.ModelLocal, modelsOnly.route)
+        assertEquals("模型更新", modelsOnly.sectionTitle)
+        assertEquals(1, modelsOnly.rows.size)
+        assertEquals("2 个模型有新版本", modelsOnly.rows[0].title)
+        assertEquals("点击前往「模型管理」更新", modelsOnly.rows[0].subtitle)
+        assertEquals(SettingsRoutes.ModelLocal, modelsOnly.rows[0].route)
+    }
 
+    @Test
+    fun homeNoticeOnlyPluginsKeepsSingleRow() {
         val pluginsOnly = homeUpdateNotice(0, 1)!!
-        assertEquals("1 个插件有新版本", pluginsOnly.title)
-        assertEquals(SettingsRoutes.Extensions, pluginsOnly.route)
+        assertEquals("插件更新", pluginsOnly.sectionTitle)
+        assertEquals(1, pluginsOnly.rows.size)
+        assertEquals("1 个插件有新版本", pluginsOnly.rows[0].title)
+        assertEquals("点击前往「扩展管理」更新", pluginsOnly.rows[0].subtitle)
+        assertEquals(SettingsRoutes.Extensions, pluginsOnly.rows[0].route)
+    }
 
-        val both = homeUpdateNotice(2, 1)!!
-        assertEquals("2 个模型、1 个插件有新版本", both.title)
-        assertTrue("副标题要说清两边各去哪更新", "扩展管理" in both.subtitle && "模型管理" in both.subtitle)
-        assertEquals(SettingsRoutes.Extensions, both.route)
+    @Test
+    fun homeNoticeBothModelsAndPluginsTwoRowsInOneSection() {
+        // 同时有更新：同一小节两行，模型行去模型管理、插件行去扩展管理，
+        // 不能合并成一行只跳一边。
+        val both = homeUpdateNotice(2, 3)!!
+        assertEquals("模型与插件更新", both.sectionTitle)
+        assertEquals(2, both.rows.size)
+
+        assertEquals("2 个模型有新版本", both.rows[0].title)
+        assertEquals("点击前往「模型管理」更新", both.rows[0].subtitle)
+        assertEquals(SettingsRoutes.ModelLocal, both.rows[0].route)
+
+        assertEquals("3 个插件有新版本", both.rows[1].title)
+        assertEquals("点击前往「扩展管理」更新", both.rows[1].subtitle)
+        assertEquals(SettingsRoutes.Extensions, both.rows[1].route)
     }
 
     @Test
@@ -109,9 +130,9 @@ class PluginUpdateNoticeTest {
         assertNull(pendingUpdate(AppUpdateState.Checking))
         assertNull(pendingUpdate(AppUpdateState.UpToDate("2.0.46")))
         assertNull(pendingUpdate(AppUpdateState.Failed("失败", null)))
-        // 应用行没提示时模型/插件行照常出，反过来也一样。
+        // 应用行没提示时模型/插件小节照常出，反过来也一样。
         assertNull(homeUpdateNotice(0, 0))
-        assertEquals("1 个插件有新版本", homeUpdateNotice(0, 1)!!.title)
+        assertEquals("1 个插件有新版本", homeUpdateNotice(0, 1)!!.rows[0].title)
     }
 
     @Test

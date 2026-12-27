@@ -103,7 +103,7 @@ fun SettingsMainContent(
     LaunchedEffect(Unit) { com.kingzcheung.xime.model.SentenceModelGuarantee.ensure(context) }
     var showReleaseNotesNotice by remember { mutableStateOf(false) }
     var modelUpdateCount by remember { mutableStateOf(0) }
-    // 插件更新和模型同一行提醒：和插件市场同一套查法（随包先报、远程再报）。
+    // 插件更新和模型在同一小节提醒：和插件市场同一套查法（随包先报、远程再报）。
     var pluginUpdateCount by remember { mutableStateOf(0) }
     // 返回首页重查：模型/插件在子页更新完、更新内容看过之后，回到首页旧提醒
     // 要自己消失，所以每次回到前台都重查一遍，不只首页第一次出现时查。
@@ -203,19 +203,23 @@ fun SettingsMainContent(
                         )
                     }
                 }
-            // 首页顶部更新提示把模型和插件更新算在同一行（B2）。
+            // 首页顶部更新提示：模型和插件同时有更新时同一小节两行，各点各的；
+            // 只有一边有更新时保持一行。
             homeUpdateNotice(modelUpdateCount, pluginUpdateCount)?.let { notice ->
                 item {
                     SettingsSection(title = notice.sectionTitle) {
-                        SettingsItem(
-                            icon = Icons.TwoTone.CloudDownload,
-                            title = notice.title,
-                            subtitle = notice.subtitle,
-                            status = "新版本",
-                            statusTone = SettingsStatusTone.OK,
-                            onClick = { onNavigateToRoute(notice.route) },
-                            showArrow = true,
-                        )
+                        notice.rows.forEachIndexed { index, row ->
+                            if (index > 0) SettingsRowDivider()
+                            SettingsItem(
+                                icon = Icons.TwoTone.CloudDownload,
+                                title = row.title,
+                                subtitle = row.subtitle,
+                                status = "新版本",
+                                statusTone = SettingsStatusTone.OK,
+                                onClick = { onNavigateToRoute(row.route) },
+                                showArrow = true,
+                            )
+                        }
                     }
                 }
             }
@@ -351,34 +355,42 @@ internal fun readMainEntryStatus(context: android.content.Context): MainEntrySta
 /** 下载提示里的大小：和模型管理里写的 MB 一样按 1024 × 1024 字节算，取整。 */
 internal fun formatModelMegabytes(bytes: Long): String = "${(bytes + 524_288) / 1_048_576} MB"
 
-/** 首页顶部那一行更新提醒：模型和插件算在同一行，都没有就不出现。 */
-internal data class HomeUpdateNotice(
-    val sectionTitle: String,
+/**
+ * 首页顶部更新提醒小节：模型和插件同时有更新时同一小节两行，
+ * 模型行点进「模型管理」、插件行点进「扩展管理」；只有一边有更新时一行，
+ * 都没有就不出现。
+ */
+internal data class HomeUpdateNoticeRow(
     val title: String,
     val subtitle: String,
     val route: String,
 )
 
-internal fun homeUpdateNotice(modelCount: Int, pluginCount: Int): HomeUpdateNotice? = when {
-    modelCount <= 0 && pluginCount <= 0 -> null
-    pluginCount <= 0 -> HomeUpdateNotice(
-        sectionTitle = "模型更新",
+internal data class HomeUpdateNotice(
+    val sectionTitle: String,
+    val rows: List<HomeUpdateNoticeRow>,
+)
+
+internal fun homeUpdateNotice(modelCount: Int, pluginCount: Int): HomeUpdateNotice? {
+    val modelRow = HomeUpdateNoticeRow(
         title = "$modelCount 个模型有新版本",
         subtitle = "点击前往「模型管理」更新",
         route = SettingsRoutes.ModelLocal,
     )
-    modelCount <= 0 -> HomeUpdateNotice(
-        sectionTitle = "插件更新",
+    val pluginRow = HomeUpdateNoticeRow(
         title = "$pluginCount 个插件有新版本",
         subtitle = "点击前往「扩展管理」更新",
         route = SettingsRoutes.Extensions,
     )
-    else -> HomeUpdateNotice(
-        sectionTitle = "模型与插件更新",
-        title = "$modelCount 个模型、$pluginCount 个插件有新版本",
-        subtitle = "点击前往「扩展管理」更新插件，模型在「模型管理」更新",
-        route = SettingsRoutes.Extensions,
-    )
+    return when {
+        modelCount <= 0 && pluginCount <= 0 -> null
+        pluginCount <= 0 -> HomeUpdateNotice(sectionTitle = "模型更新", rows = listOf(modelRow))
+        modelCount <= 0 -> HomeUpdateNotice(sectionTitle = "插件更新", rows = listOf(pluginRow))
+        else -> HomeUpdateNotice(
+            sectionTitle = "模型与插件更新",
+            rows = listOf(modelRow, pluginRow),
+        )
+    }
 }
 
 /** 首页上直接开关统计时让标题栏的小字跟着出现、消失（它平时只在回到前台时重读）。 */
