@@ -130,6 +130,32 @@ class MixedScriptVoiceTextTest {
         assertEquals("open dustgo.apk. Then go", formatVoiceLayout("open dustgo.apk. then go"))
     }
 
+    // 2.0.53：带数字的英文词两边都补空格，单字母/纯数字保持原样。
+    @Test fun `排版带数字英文词两边补空格`() {
+        assertEquals("用 MP3 播放", formatVoiceLayout("用MP3播放"))
+        assertEquals("苹果 iPhone15 很好", formatVoiceLayout("苹果iPhone15很好"))
+        assertEquals("用 GPT4 写", formatVoiceLayout("用GPT4写"))
+        assertEquals("装 Windows10 系统", formatVoiceLayout("装Windows10系统"))
+        assertEquals("用 GPT4o 写", formatVoiceLayout("用GPT4o写"))
+        assertEquals("第3GPT 个", formatVoiceLayout("第3GPT个"))
+        for (sample in listOf("5G网很快", "穿T恤", "A1纸", "下午3点开会")) {
+            assertEquals(sample, sample, formatVoiceLayout(sample))
+        }
+        for (sample in listOf("用MP3播放", "苹果iPhone15很好", "用GPT4o写", "第3GPT个")) {
+            val once = formatVoiceLayout(sample)
+            assertEquals(sample, once, formatVoiceLayout(once))
+        }
+    }
+
+    // 2.0.53：name/news/so 不再当网址后缀，正常分句；真网址照旧。
+    @Test fun `排版name news so正常分句`() {
+        assertEquals("ok. Name is", formatVoiceLayout("ok.name is"))
+        assertEquals("good. News today", formatVoiceLayout("good.news today"))
+        assertEquals("it. So we", formatVoiceLayout("it.so we"))
+        assertEquals("打开 dustan.lovable.app 看看", formatVoiceLayout("打开dustan.lovable.app看看"))
+        assertEquals("xx.me", formatVoiceLayout("xx.me"))
+    }
+
     @Test fun `排版幂等`() {
         for (sample in samples + listOf("cloud.you", "is李磊", "我用ChatGPT写email",
                 "打开dustan.lovable.app看看", "done. then we go", "李磊。What's")) {

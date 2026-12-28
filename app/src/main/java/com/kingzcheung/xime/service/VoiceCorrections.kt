@@ -16,8 +16,11 @@ internal class VoiceCorrections private constructor(
     private val single: Map<Char, Pair<String, String>>,
     /** 忽略空格/连字符匹配的条目（错词去空格连字符后的小写形式 to 正词），长的在前。 */
     private val flexible: List<Pair<String, String>> = emptyList(),
+    /** 用户自己写的条数（自动登记的带空格变体不计，设置页显示用这个）。 */
+    private val userCount: Int = -1,
 ) {
-    val size: Int = byPrefix.values.sumOf { it.size } + single.size
+    val size: Int = if (userCount >= 0) userCount
+        else byPrefix.values.sumOf { it.size } + single.size
 
     fun apply(text: String): String {
         if (size == 0 || text.isEmpty()) return text
@@ -102,7 +105,20 @@ internal class VoiceCorrections private constructor(
             // 同一个错词写了两次，后写的算数。
             val pairs = LinkedHashMap<String, String>()
             rules.lineSequence().mapNotNull(::parseLine).forEach { (wrong, right) -> pairs.remove(wrong); pairs[wrong] = right }
-            val (longer, short) = pairs.entries.map { it.key to it.value }.partition { it.first.length > 1 }
+            // 排版会给汉字/英文连写补空格（发个ppt → 发个 ppt），原样错词就匹配不上了：
+            // 给这类错词按同一套空格规则多登记一个带空格写法，指向同一正词。
+            // 用户自己写的同名条目优先（比对忽略英文大小写）；两个错词生成同一变体，
+            // 按后写的源规则算数。变体不计入 size。
+            val userKeys = pairs.keys.mapTo(HashSet()) { it.lowercase() }
+            val variants = LinkedHashMap<String, String>()
+            for ((wrong, right) in pairs) {
+                val variant = spaceHanLatinWords(wrong)
+                if (variant == wrong || variant.lowercase() in userKeys) continue
+                variants.keys.firstOrNull { it.equals(variant, ignoreCase = true) }
+                    ?.let { variants.remove(it) }
+                variants[variant] = right
+            }
+            val (longer, short) = (pairs + variants).entries.map { it.key to it.value }.partition { it.first.length > 1 }
             val byPrefix = longer.groupBy { key(it.first[0], it.first[1]) }.mapValues { (_, list) -> list.sortedByDescending { it.first.length } }
             // 忽略空格/连字符只给含空格或连字符的纯拉丁错词，至少 4 个字母，两头是字母数字。
             val flexible = longer.filter { (wrong, _) ->
@@ -113,7 +129,7 @@ internal class VoiceCorrections private constructor(
             }.map { (wrong, right) ->
                 wrong.filter { it != ' ' && it != '-' }.lowercase() to right
             }.sortedByDescending { it.first.length }
-            return VoiceCorrections(byPrefix, short.associateBy { it.first[0].lowercaseChar() }, flexible)
+            return VoiceCorrections(byPrefix, short.associateBy { it.first[0].lowercaseChar() }, flexible, pairs.size)
         }
 
         private val EMPTY = VoiceCorrections(emptyMap(), emptyMap())

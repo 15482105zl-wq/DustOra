@@ -459,7 +459,12 @@ internal class SpeechTranscript(private val keepMarks: Boolean = false, private 
                 // 后段以英文字母开头时必须补，否则拼成 are.chaGPT 这种粘连。
                 if (isNotEmpty() && (previous != SpeechBoundary.LIMIT ||
                     last().isLetterOrDigit() && last().code < 128 && regionText.first().code < 128 ||
-                    last() in ".,;:?!" && regionText.first().let { it in 'a'..'z' || it in 'A'..'Z' })) append(' ')
+                    last() in ".,;:?!" && regionText.first().let { it in 'a'..'z' || it in 'A'..'Z' } ||
+                    // 前段「字母+英文标点」结尾、后段数字开头也补（are. 接 3）；
+                    // 标点前是数字的是小数（2. 接 0、version2. 接 0），不补。
+                    // keepMarks 时句点已转逗号，判断看转换后标点前一位，结论不变。
+                    last() in ".,;:?!" && regionText.first().isDigit() && length >= 2 &&
+                        this[length - 2].let { it in 'a'..'z' || it in 'A'..'Z' })) append(' ')
                 append(regionText)
             }
             previous = region.boundary

@@ -116,7 +116,7 @@ private fun isLatinLetter(c: Char): Boolean = c in 'a'..'z' || c in 'A'..'Z'
 private val dotSuffixes = setOf(
     // 域名后缀
     "com", "cn", "net", "org", "io", "app", "dev", "ai", "me", "co", "cc", "tv", "info", "biz",
-    "top", "site", "online", "tech", "store", "blog", "news", "pro", "mobi", "name", "asia",
+    "top", "site", "online", "tech", "store", "blog", "pro", "mobi", "asia",
     "gov", "edu", "mil", "int", "hk", "tw", "sg", "kr", "au", "ca", "us", "eu", "jp", "uk",
     "de", "fr", "ru",
     // 文件扩展名
@@ -125,7 +125,7 @@ private val dotSuffixes = setOf(
     "toml", "xml", "html", "htm", "css", "js", "ts", "jsx", "tsx", "kt", "java", "py", "cpp",
     "sh", "bat", "mp3", "mp4", "mkv", "avi", "mov", "wav", "flac", "png", "jpg", "jpeg", "gif",
     "webp", "svg", "ico", "onnx", "gguf", "bin", "dat", "db", "sqlite", "log", "csv", "epub",
-    "xipk", "jar", "war", "so", "dll", "dex", "lm",
+    "xipk", "jar", "war", "dll", "dex", "lm",
 )
 
 /**
@@ -208,26 +208,35 @@ internal fun formatVoiceLayout(text: String): String {
             i++
         }
     }
-    // 第二遍：汉字与英文单词之间补空格。
-    fun latinWordLetters(from: Int, step: Int): Int {
+    // 第二遍：汉字与英文单词之间补空格（与纠错词表变体共用同一套规则）。
+    return spaceHanLatinWords(dotted)
+}
+
+/**
+ * 汉字与英文词之间补一个空格：含 2 个及以上字母的词两边都补，带数字的也算
+ * （用MP3播放 → 用 MP3 播放、苹果iPhone15很好 → 苹果 iPhone15 很好、GPT4o 同理）。
+ * 单个字母不加（T恤、U盘、A股、5G网、A1纸），纯数字与汉字之间不加（下午3点）；
+ * 数字开头的左边不补（第3GPT个 → 第3GPT 个）。
+ * 连字符和缩写/网址里的点都算词内（Wi-Fi、U.S.A、dustan.lovable.app），句点不算。
+ */
+internal fun spaceHanLatinWords(text: String): String {
+    fun wordLetters(from: Int, step: Int): Int {
         var count = 0
         var i = from
-        // 连字符和缩写/网址里的点都算词内（Wi-Fi、U.S.A、dustan.lovable.app），
-        // 点后不是字母就停，句点不算。
-        while (i in dotted.indices && (isLatinLetter(dotted[i]) || dotted[i] == '-' ||
-                (dotted[i] == '.' && dotted.getOrNull(i + step)?.let(::isLatinLetter) == true))) {
-            if (isLatinLetter(dotted[i])) count++
+        while (i in text.indices && (isLatinLetter(text[i]) || text[i].isDigit() || text[i] == '-' ||
+                (text[i] == '.' && text.getOrNull(i + step)?.let(::isLatinLetter) == true))) {
+            if (isLatinLetter(text[i])) count++
             i += step
         }
         return count
     }
     return buildString {
-        for (i in dotted.indices) {
-            val c = dotted[i]
+        for (i in text.indices) {
+            val c = text[i]
             if (i > 0) {
-                val prev = dotted[i - 1]
-                val boundary = (isHanChar(prev) && isLatinLetter(c) && latinWordLetters(i, 1) >= 2) ||
-                    (isLatinLetter(prev) && isHanChar(c) && latinWordLetters(i - 1, -1) >= 2)
+                val prev = text[i - 1]
+                val boundary = (isHanChar(prev) && isLatinLetter(c) && wordLetters(i, 1) >= 2) ||
+                    ((isLatinLetter(prev) || prev.isDigit()) && isHanChar(c) && wordLetters(i - 1, -1) >= 2)
                 if (boundary) append(' ')
             }
             append(c)

@@ -363,5 +363,16 @@ class SpeechSegmentationTest {
         val t3 = SpeechTranscript(keepMarks = true)
         t3.update(1, "都不会", SpeechBoundary.LIMIT)
         assertEquals("都不会打字了", t3.update(2, "打字了", SpeechBoundary.STOP))
+        // 2.0.53：前段字母+标点结尾、后段数字开头补空格（句点已转逗号）。
+        val t4 = SpeechTranscript(keepMarks = true)
+        t4.update(1, "are.", SpeechBoundary.LIMIT)
+        assertEquals("are, 3 people", t4.update(2, "3 people", SpeechBoundary.STOP))
+        // 小数不补：标点前是数字。
+        val t5 = SpeechTranscript(keepMarks = true)
+        t5.update(1, "2.", SpeechBoundary.LIMIT)
+        assertEquals("2,0", t5.update(2, "0", SpeechBoundary.STOP))
+        val t6 = SpeechTranscript(keepMarks = true)
+        t6.update(1, "version2.", SpeechBoundary.LIMIT)
+        assertEquals("version2,0", t6.update(2, "0", SpeechBoundary.STOP))
     }
 }

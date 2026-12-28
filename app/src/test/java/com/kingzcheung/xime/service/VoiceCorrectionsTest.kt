@@ -115,4 +115,16 @@ class VoiceCorrectionsTest {
         assertEquals("连上 Wi-Fi 了", fix(rules, formatVoiceLayout("连上wifi了")))
         assertEquals("用 ChatGPT", fix("chaGPT = ChatGPT", formatVoiceLayout("用chaGPT")))
     }
+
+    // 2.0.53：错词汉字英文连写，排版补空格后靠自动登记的带空格变体照常生效。
+    @Test fun correctionsHanLatinVariant() {
+        val rules = "发个ppt = 发个PPT"
+        assertEquals("发个 PPT", fix(rules, formatVoiceLayout("发个ppt")))
+        // 用户自己写的带空格条目优先，变体不抢（大小写不同也算同名）。
+        val userFirst = "发个ppt = 发个PPT\n发个 PPT = 发个幻灯片"
+        assertEquals("发个幻灯片", fix(userFirst, formatVoiceLayout("发个ppt")))
+        // 变体不计入条数。
+        assertEquals(1, VoiceCorrections.parse(rules).size)
+        assertEquals(2, VoiceCorrections.parse(userFirst).size)
+    }
 }
