@@ -119,12 +119,15 @@ internal object VoiceWords {
     /**
      * 「常说的词」列表该词下面显哪条小字，与引擎同一个 [encodable] 判断。
      * [pieces] 为空（词表没读到）不提示编不进，避免全部误标；带数字排在编不进前面，
-     * 文案不打架。按 X-ASR 词表判，SenseVoice 是另一套词表、可能其实生效。
+     * 文案不打架。按 X-ASR 词表判；[senseVoiceOnly]（实际计划只用 SenseVoice）时
+     * 汉字生僻词不提示——SenseVoice 是另一套词表、可能其实生效，标了是误标。
+     * 英文编不进和带数字照常提示：SenseVoice 不收英文词，藏了等于假承诺。
      */
-    fun hotwordHint(text: String, pieces: Set<String>): HotwordHint = when {
+    fun hotwordHint(text: String, pieces: Set<String>, senseVoiceOnly: Boolean = false): HotwordHint = when {
         !manualEligible(text) -> HotwordHint.UNSUPPORTED
         hasDigit(text) -> HotwordHint.DIGIT
-        pieces.isNotEmpty() && !encodable(text, pieces) -> HotwordHint.UNENCODABLE
+        pieces.isNotEmpty() && !encodable(text, pieces) &&
+            !(senseVoiceOnly && !isManualLatin(text)) -> HotwordHint.UNENCODABLE
         else -> HotwordHint.NONE
     }
 

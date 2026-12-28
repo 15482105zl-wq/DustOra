@@ -754,6 +754,9 @@ class VoiceRecognitionHandler(
             .let { formatVoiceScript(it, SettingsPreferences.isSttPauseSpace(context), traditional) }
             // 口水词去除只在定稿上屏前做，预览照旧出原样；只处理中文（VoiceFillerWords 里判）。
             .let { if (isFinal) applyFillerRemoval(it) else it }
+            // 上屏排版在口水词之后、纠错之前：删词留下的双空格/句首小写一并收拾，
+            // 预览没有口水词这一步属既有差异；纠错词表写法优先，换出的写法不再排版。
+            .let { formatVoiceLayout(it) }
             .let { corrections?.apply(it) ?: it }
     }
 

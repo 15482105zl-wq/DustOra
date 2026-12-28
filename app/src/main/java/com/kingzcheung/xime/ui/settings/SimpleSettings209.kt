@@ -966,7 +966,15 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         }
     }
 
-    if (editingWords) ManualVoiceWordsDialog(onDismiss = { editingWords = false })
+    // 常说的词小字按实际计划判：中英计划都只用 SenseVoice 时汉字生僻词不误标；
+    // 计划还没加载完传 null，弹窗先不显编不进小字，免得闪一下再消失。
+    val senseVoiceOnly = if (actualPlan == null || actualPlanEn == null) null else
+        listOf(actualPlan!!.models, actualPlanEn!!.models).let { plans ->
+            plans.none { SpeechModelCatalog.XASR in it } &&
+                plans.any { SpeechModelCatalog.SENSEVOICE in it }
+        }
+    if (editingWords) ManualVoiceWordsDialog(senseVoiceOnly = senseVoiceOnly,
+        onDismiss = { editingWords = false })
     if (speakerProbeOpen) SpeakerFilterProbeDialog(onDismiss = { speakerProbeOpen = false })
     if (speakerProbeHint) AlertDialog(
         onDismissRequest = { speakerProbeHint = false },
@@ -983,7 +991,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
  *  带数字的词存得下但进不了热词，对话框说明和列表行内小字明说（不走红色错误槽）。
  *  老版本存的不支持词标出来让用户改或删。 */
 @Composable
-internal fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
+internal fun ManualVoiceWordsDialog(senseVoiceOnly: Boolean? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var words by remember {
         mutableStateOf(SettingsPreferences.getSttManualWords(context)
@@ -995,12 +1003,24 @@ internal fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
     // 生僻字编不进热词的小字判断：随包 bpe.model 异步读（119KB 不卡打开），
     // 与引擎同一份词表同一套剔除（BpeVocab.piecesFromModel）；读不到为空集、不提示。
     var hotwordPieces by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // 实际计划只用 SenseVoice 时汉字生僻词不显编不进小字；父级没传就自己异步查
+    // 中英实际计划，查到前先不判编不进，免得小字闪现又消失。
+    var resolvedSenseVoiceOnly by remember { mutableStateOf(senseVoiceOnly) }
     LaunchedEffect(Unit) {
         hotwordPieces = withContext(Dispatchers.IO) {
             runCatching {
                 context.assets.open(com.kingzcheung.xime.speech.BpeVocab.ASSET)
                     .use { com.kingzcheung.xime.speech.BpeVocab.piecesFromModel(it.readBytes()) }
             }.getOrDefault(emptySet())
+        }
+        if (resolvedSenseVoiceOnly == null) resolvedSenseVoiceOnly = withContext(Dispatchers.IO) {
+            runCatching {
+                val manager = com.kingzcheung.xime.speech.AsrModelManager(context)
+                val plans = listOf(manager.actualVoicePlan().models,
+                    manager.actualVoicePlan(com.kingzcheung.xime.settings.InputLanguage.ENGLISH).models)
+                plans.none { SpeechModelCatalog.XASR in it } &&
+                    plans.any { SpeechModelCatalog.SENSEVOICE in it }
+            }.getOrDefault(false)
         }
     }
 
@@ -1068,8 +1088,10 @@ internal fun ManualVoiceWordsDialog(onDismiss: () -> Unit) {
                                 Column(Modifier.weight(1f)) {
                                     Text(word, style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurface)
-                                    when (com.kingzcheung.xime.speech.VoiceWords
-                                        .hotwordHint(word, hotwordPieces)) {
+                                    when (com.kingzcheung.xime.speech.VoiceWords.hotwordHint(word,
+                                        // 实际计划未加载完先不判编不进，免得小字闪现又消失。
+                                        if (resolvedSenseVoiceOnly == null) emptySet() else hotwordPieces,
+                                        resolvedSenseVoiceOnly == true)) {
                                         com.kingzcheung.xime.speech.VoiceWords.HotwordHint.UNSUPPORTED ->
                                             Text("不支持，请改或删",
                                                 style = MaterialTheme.typography.bodySmall,

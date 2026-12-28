@@ -89,4 +89,52 @@ class MixedScriptVoiceTextTest {
         assertEquals("就是这个PDF",
             VoiceFillerWords.remove("就是这个PDF", VoiceFillerMode.AGGRESSIVE))
     }
+
+    // 2.0.52 上屏排版：句点补空格/大写、汉字英文补空格，保留样例逐条钉住。
+    @Test fun `排版句点后补空格并大写新句`() {
+        assertEquals("cloud. You", formatVoiceLayout("cloud.you"))
+        assertEquals("are. chaGPT", formatVoiceLayout("are.chaGPT"))
+        assertEquals("hello. 世界", formatVoiceLayout("hello.世界"))
+        assertEquals("done. Then we go", formatVoiceLayout("done. then we go"))
+        assertEquals("李磊。What's", formatVoiceLayout("李磊。What's"))
+        assertEquals("hello。世界", formatVoiceLayout("hello。世界"))
+    }
+
+    @Test fun `排版保留小数网址邮箱文件名缩写`() {
+        for (sample in listOf("版本2.0.51", "打开dustan.lovable.app看看", "a.b.com",
+                "发到tom@example.com邮箱", "下载dustgo.apk安装", "用Node.js写",
+                "e.g. the", "他在U.S.A读书", "U.S.A. is big", "archive.tar.gz")) {
+            val once = formatVoiceLayout(sample)
+            assertEquals(sample, once, formatVoiceLayout(once))
+        }
+        assertEquals("打开 dustan.lovable.app 看看", formatVoiceLayout("打开dustan.lovable.app看看"))
+        assertEquals("下载 dustgo.apk 安装", formatVoiceLayout("下载dustgo.apk安装"))
+        assertEquals("用 Node.js 写", formatVoiceLayout("用Node.js写"))
+        assertEquals("e.g. the", formatVoiceLayout("e.g. the"))
+        assertEquals("U.S.A. is big", formatVoiceLayout("U.S.A. is big"))
+    }
+
+    @Test fun `排版汉字英文补空格单字母和数字不加`() {
+        assertEquals("is 李磊", formatVoiceLayout("is李磊"))
+        assertEquals("李磊 is", formatVoiceLayout("李磊is"))
+        assertEquals("我用 ChatGPT 写 email", formatVoiceLayout("我用ChatGPT写email"))
+        assertEquals("穿T恤拿U盘炒A股", formatVoiceLayout("穿T恤拿U盘炒A股"))
+        assertEquals("下午3点开会", formatVoiceLayout("下午3点开会"))
+        assertEquals("家里 Wi-Fi 断了", formatVoiceLayout("家里Wi-Fi断了"))
+    }
+
+    @Test fun `排版大写只动全小写整词`() {
+        assertEquals("done. iPhone is here", formatVoiceLayout("done. iPhone is here"))
+        assertEquals("done. eBay is here", formatVoiceLayout("done. eBay is here"))
+        assertEquals("hello world", formatVoiceLayout("hello world"))
+        assertEquals("open dustgo.apk. Then go", formatVoiceLayout("open dustgo.apk. then go"))
+    }
+
+    @Test fun `排版幂等`() {
+        for (sample in samples + listOf("cloud.you", "is李磊", "我用ChatGPT写email",
+                "打开dustan.lovable.app看看", "done. then we go", "李磊。What's")) {
+            val once = formatVoiceLayout(sample)
+            assertEquals(sample, once, formatVoiceLayout(once))
+        }
+    }
 }

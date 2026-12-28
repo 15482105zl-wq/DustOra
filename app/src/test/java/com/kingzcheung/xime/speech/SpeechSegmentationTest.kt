@@ -350,4 +350,18 @@ class SpeechSegmentationTest {
         assertEquals(count, output.size); assertFalse(output.contains("迟到"))
         assertTrue(s.isIdle)
     }
+
+    @Test fun `forced cut after english period keeps sentence space`() {
+        // 2.0.52 第1项定位：LIMIT 硬切、前段以英文句点结尾时拼接丢空格（are.chaGPT）。
+        val t = SpeechTranscript(keepMarks = true)
+        t.update(1, "are.", SpeechBoundary.LIMIT)
+        assertEquals("are, chaGPT", t.update(2, "chaGPT", SpeechBoundary.STOP))
+        val t2 = SpeechTranscript(keepMarks = true)
+        t2.update(1, "hello.", SpeechBoundary.LIMIT)
+        assertEquals("hello, world", t2.update(2, "world", SpeechBoundary.STOP))
+        // 中文硬切仍不补假词界。
+        val t3 = SpeechTranscript(keepMarks = true)
+        t3.update(1, "都不会", SpeechBoundary.LIMIT)
+        assertEquals("都不会打字了", t3.update(2, "打字了", SpeechBoundary.STOP))
+    }
 }

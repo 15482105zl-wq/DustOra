@@ -141,6 +141,11 @@ class VoiceWordsTest {
         assertEquals(VoiceWords.HotwordHint.DIGIT, VoiceWords.hotwordHint("iPhone 15", pieces))
         assertEquals(VoiceWords.HotwordHint.NONE, VoiceWords.hotwordHint("龘龘", emptySet()))
         assertEquals(VoiceWords.HotwordHint.UNSUPPORTED, VoiceWords.hotwordHint("阿", pieces))
+        // 只用 SenseVoice：汉字生僻词不误标；英文编不进、带数字照常提示。
+        assertEquals(VoiceWords.HotwordHint.NONE,
+            VoiceWords.hotwordHint("龘龘", pieces, senseVoiceOnly = true))
+        assertEquals(VoiceWords.HotwordHint.DIGIT,
+            VoiceWords.hotwordHint("iPhone 15", pieces, senseVoiceOnly = true))
     }
 
     @Test fun xasrWordsByLanguage_senseVoiceChineseOnly() {

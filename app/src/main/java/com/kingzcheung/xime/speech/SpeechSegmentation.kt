@@ -455,8 +455,11 @@ internal class SpeechTranscript(private val keepMarks: Boolean = false, private 
                     previous = region.boundary
                     continue
                 }
+                // 硬切（LIMIT）处中文不补空格免得假词界；但前段以英文句点/逗号结尾、
+                // 后段以英文字母开头时必须补，否则拼成 are.chaGPT 这种粘连。
                 if (isNotEmpty() && (previous != SpeechBoundary.LIMIT ||
-                    last().isLetterOrDigit() && last().code < 128 && regionText.first().code < 128)) append(' ')
+                    last().isLetterOrDigit() && last().code < 128 && regionText.first().code < 128 ||
+                    last() in ".,;:?!" && regionText.first().let { it in 'a'..'z' || it in 'A'..'Z' })) append(' ')
                 append(regionText)
             }
             previous = region.boundary

@@ -107,4 +107,12 @@ class VoiceCorrectionsTest {
         assertEquals("太南", c.apply("太南"))
         assertEquals("太难绷", c.apply("太南崩"))
     }
+
+    // 2.0.52：排版在纠错之前，排版后的英文整词、忽略空格连字符照常匹配。
+    @Test fun correctionsAfterLayout() {
+        val rules = "chat gpt = ChatGPT\nwifi = Wi-Fi"
+        assertEquals("我用 ChatGPT 写", fix(rules, formatVoiceLayout("我用chatgpt写")))
+        assertEquals("连上 Wi-Fi 了", fix(rules, formatVoiceLayout("连上wifi了")))
+        assertEquals("用 ChatGPT", fix("chaGPT = ChatGPT", formatVoiceLayout("用chaGPT")))
+    }
 }
