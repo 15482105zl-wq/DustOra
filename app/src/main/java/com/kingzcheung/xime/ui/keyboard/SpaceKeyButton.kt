@@ -318,7 +318,8 @@ fun SpaceKeyButton(
                             // 锁状态机保留，但不再从右按钮进入。
                             if (startedVoice && voiceLock != null) {
                                 val inRoot = Offset(spaceOrigin[0] + change.position.x, spaceOrigin[1] + change.position.y)
-                                val action = spaceVoiceHoldAction(voiceLock.panel, inRoot)
+                                val action = spaceVoiceHoldAction(voiceLock.panel, inRoot,
+                                    with(density) { SPACE_VOICE_CAPSULE_MAX_HEIGHT_DP.dp.toPx() })
                                 if (action != voiceLock.holdAction) {
                                     voiceLock.holdAction = action
                                     if (action != 0) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)

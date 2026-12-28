@@ -37,8 +37,8 @@ class SpaceVoiceHoldPanelRenderTest {
 
     private fun render(dark: Boolean, level: Float, name: String, holdAction: Int = 0,
         internalTarget: Boolean = false, speakerFilterRejected: Boolean = false,
-        rightLabel: String = "发送", hint: String = "松手结束") {
-        val state = SpaceVoiceLockState().apply { holding = true; this.holdAction = holdAction }
+        rightLabel: String = "发送", hint: String = "松手结束", cancelArmed: Boolean = false) {
+        val state = SpaceVoiceLockState().apply { holding = true; this.holdAction = holdAction; this.cancelArmed = cancelArmed }
         rule.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalKeyGapLightVoice provides { level }) {
@@ -108,6 +108,16 @@ class SpaceVoiceHoldPanelRenderTest {
     @Test fun darkArmedInternalEnd() = render(dark = true, level = 0.85f,
         name = "voice-panel-dark-armed-internal", holdAction = 1,
         internalTarget = true, rightLabel = "结束", hint = "松手结束")
+    // 中间缺口上滑取消已到位：底部写「松手取消」，与松手丢句的结算一致，不再写「松手结束」。
+    @Test fun lightCancelArmedHint() = render(dark = false, level = 0.85f,
+        name = "voice-panel-light-cancel-armed", cancelArmed = true, hint = "松手取消")
+    // 滑到左右时取消提示让位：照旧写撤回/换行（结算优先级左右先于取消）。
+    @Test fun lightCancelArmedButRetractHint() = render(dark = false, level = 0.85f,
+        name = "voice-panel-light-cancel-retract", holdAction = -1,
+        cancelArmed = true, hint = "松手撤回")
+    @Test fun lightCancelArmedButNewlineHint() = render(dark = false, level = 0.85f,
+        name = "voice-panel-light-cancel-newline", holdAction = 1,
+        cancelArmed = true, hint = "松手发送")
     // 过滤没认出本人：可点的关闭过滤提示在。
     @Test fun lightFilterRejected() = render(dark = false, level = 0.85f,
         name = "voice-panel-light-filter-rejected", speakerFilterRejected = true)

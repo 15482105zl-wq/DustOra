@@ -38,6 +38,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 /**
  * 按住空格说话，滑到左右任意一把浮起来的锁上松手 = 锁定：手指离开也一直听，点一下空格结束并上屏
@@ -54,7 +57,7 @@ internal class SpaceVoiceLockState {
     var host: Rect = Rect.Zero
     /** 空格在 Compose 根里的位置。 */
     var space: Rect = Rect.Zero
-    /** 按住说话面板在 Compose 根里的位置（盖工具栏加按键区）：翼片判定按它的宽高比例算。面板自己量好写进来。 */
+    /** 按住说话面板在 Compose 根里的真实位置（盖工具栏加按键区）：胶囊命中和翼片判定都按它算。面板自己量好写进来。 */
     var panel: Rect = Rect.Zero
     /** 按钮尺寸（像素）；键盘外没量过时为 null，不能锁定。 */
     var metrics: SpaceVoiceLockMetrics? = null
@@ -163,18 +166,68 @@ internal const val SPACE_VOICE_LOCK_ICON_LIFT = 0.06f
 internal fun spaceVoiceCancelArmed(lockArmed: Boolean, yInKey: Float, keyHeight: Float, onCancelButton: Boolean = false): Boolean =
     !lockArmed && (yInKey < -keyHeight || onCancelButton)
 
+/** 两只胶囊的几何（面板宽高比例）：画（SpaceVoiceHoldPanel）和判定共用这一处，免得画的地方和能触发的地方漂移。
+ *  胶囊宽 0.515W、高 min(0.27H, 84dp)、中心 (0.24W/0.76W, 0.53H)，圆角半径 = 高/2（标准胶囊形）。 */
+internal const val SPACE_VOICE_CAPSULE_WIDTH_FRACTION = 0.515f
+internal const val SPACE_VOICE_CAPSULE_HEIGHT_FRACTION = 0.27f
+internal const val SPACE_VOICE_CAPSULE_MAX_HEIGHT_DP = 84f
+internal const val SPACE_VOICE_CAPSULE_CENTER_Y_FRACTION = 0.53f
+internal const val SPACE_VOICE_CAPSULE_LEFT_CENTER_X_FRACTION = 0.24f
+internal const val SPACE_VOICE_CAPSULE_RIGHT_CENTER_X_FRACTION = 0.76f
+
+/** 胶囊倾角（度）：照模板 14 度，面板越宽（横屏/平板）越收，免得外端沉出底边、内端顶到声波。左 -angle、右 +angle。 */
+internal fun spaceVoiceCapsuleAngleDeg(panelWidth: Float, panelHeight: Float): Float =
+    (14f * 1.35f / (panelWidth / panelHeight)).coerceIn(4f, 14f)
+
+/** 手指落在画出来的胶囊形状内（含倾角）：绕胶囊中心反向旋转后，按到中心线段的距离判。
+ *  armed 时画的 1.04 倍放大和投影不算形状，照未放大判，免得一触发命中区就涨。 */
+private fun spaceVoiceCapsuleContains(panel: Rect, fingerInRoot: Offset, capsuleMaxHeightPx: Float, side: Int): Boolean {
+    val w = panel.width
+    val h = panel.height
+    val capsuleW = w * SPACE_VOICE_CAPSULE_WIDTH_FRACTION
+    val capsuleH = minOf(h * SPACE_VOICE_CAPSULE_HEIGHT_FRACTION, capsuleMaxHeightPx)
+    val cx = panel.left + w * if (side < 0) SPACE_VOICE_CAPSULE_LEFT_CENTER_X_FRACTION
+        else SPACE_VOICE_CAPSULE_RIGHT_CENTER_X_FRACTION
+    val cy = panel.top + h * SPACE_VOICE_CAPSULE_CENTER_Y_FRACTION
+    val rotation = Math.toRadians((side * spaceVoiceCapsuleAngleDeg(w, h)).toDouble())
+    val dx = (fingerInRoot.x - cx).toDouble()
+    val dy = (fingerInRoot.y - cy).toDouble()
+    // 反向旋转回胶囊自己的坐标：左胶囊画的时候转 -angle，这里转回来。
+    val localX = dx * cos(rotation) + dy * sin(rotation)
+    val localY = -dx * sin(rotation) + dy * cos(rotation)
+    val r = capsuleH / 2.0
+    val segmentHalf = maxOf(0.0, capsuleW / 2.0 - r)
+    val nearestX = localX.coerceIn(-segmentHalf, segmentHalf)
+    return hypot(localX - nearestX, localY) <= r
+}
+
 /**
  * 按住说话手指滑到哪边：-1 左“撤回输入”、1 右“发送/换行”、0 都不在。
- * 按面板上两块翼片的范围判（豆包式面板，2026-12-13 重做）：手指在面板坐标里，
- * x < 0.42W 且 y < 0.61H×1.1 算左，x > 0.58W 同样条件算右，其他算 0；
+ * 先判胶囊本身：手指落在画出来的胶囊形状内（含倾角，含内端伸进中间缺口、外端下沉过门槛的部分）
+ * 就算那一边（2026-12-28 修画/触发不一致：内端约 15% 滑上去不触发、松手反而丢句）。
+ * 两只都命中（内端靠拢重叠）时归离哪只中心近的那边，不靠检查顺序。
+ * 没落在胶囊上再按翼片范围判（豆包式面板，2026-12-13 重做）：手指在面板坐标里，
+ * x < 0.42W 且 y < 0.66H 算左，x > 0.58W 同样条件算右，其他算 0；
  * 中间缺口（|x − 0.5W| < 0.08W，2026-12-28 加宽防误触）往上走仍然走已有的上滑取消。手指还在面板下半截
- * （空格附近）时不算，刚按上空格的抖动和沿底排横滑都不触发。面板还没量到时不算。
+ * （空格附近）时不算，刚按上空格的抖动和沿底排横滑都不触发。冲出面板顶边、侧边照旧算那一边。
+ * [panel] 是面板真实范围（不再换算判定范围）；[capsuleMaxHeightPx] 是胶囊高上限 84dp 换算的像素，调用方按密度给。
+ * 面板还没量到时不算。
  */
-internal fun spaceVoiceHoldAction(panel: Rect, fingerInRoot: Offset): Int {
+internal fun spaceVoiceHoldAction(panel: Rect, fingerInRoot: Offset, capsuleMaxHeightPx: Float): Int {
     if (panel.width <= 0f || panel.height <= 0f) return 0
+    val leftHit = spaceVoiceCapsuleContains(panel, fingerInRoot, capsuleMaxHeightPx, -1)
+    val rightHit = spaceVoiceCapsuleContains(panel, fingerInRoot, capsuleMaxHeightPx, 1)
+    if (leftHit || rightHit) {
+        if (leftHit && rightHit) {
+            val leftCx = panel.left + panel.width * SPACE_VOICE_CAPSULE_LEFT_CENTER_X_FRACTION
+            val rightCx = panel.left + panel.width * SPACE_VOICE_CAPSULE_RIGHT_CENTER_X_FRACTION
+            return if (fingerInRoot.x - leftCx <= rightCx - fingerInRoot.x) -1 else 1
+        }
+        return if (leftHit) -1 else 1
+    }
     val x = fingerInRoot.x - panel.left
     val y = fingerInRoot.y - panel.top
-    if (y >= panel.height * 0.61f * 1.1f) return 0
+    if (y >= panel.height * SPACE_VOICE_TRIGGER_Y_FRACTION) return 0
     if (x < panel.width * 0.42f) return -1
     if (x > panel.width * 0.58f) return 1
     return 0
@@ -189,7 +242,7 @@ internal fun spaceVoiceLockPull(center: Offset, finger: Offset, max: Float): Off
 }
 
 /** 取消按钮和取消区的颜色：浅、深主题上都认得出的红。 */
-private val SPACE_VOICE_CANCEL_RED = Color(0xFFE5534B)
+internal val SPACE_VOICE_CANCEL_RED = Color(0xFFE5534B)
 
 /**
  * 锁按钮这一层：铺满键区、不接触摸，只在按住说话时画出左右两把锁（开了上滑取消时中间加一个取消按钮），

@@ -52,16 +52,16 @@ import kotlin.math.sin
  * 液态玻璃——白天浅蓝底、夜里深蓝底，配色按模板固定、不随皮肤走（accent/surface/textColor
  * 只保留参数兼容调用方）；上部蓝色声波（25 根圆头竖条加三层椭圆光晕），高度跟随实时音量、
  * 静音时一排圆点；下部左右两只毛玻璃胶囊像「八」字一撇一捺斜向外（内端高、外端低贴边，
- * 各宽约 0.515W、高约 0.27H、中心在 0.63H 靠近拇指），左“撤回输入”、右“发送/换行”
+ * 各宽约 0.515W、高约 0.27H、中心在 0.53H），左“撤回输入”、右“发送/换行”
  * （按输入框回车动作定，和松手结算同一规则），内置输入框写“结束”；滑到哪边哪边变色
  * （左淡红、右蓝色）并轻微放大，触感在空格手势进入时震一次；底部提示松手结束/撤回/发送/换行。
  * 松手后到识别结果上屏（或出错）之间显示“识别中…”收尾态，最多约 1.5 秒，不卡住。
  *
- * 手势语义不变：判定仍在 SpaceVoiceLock.spaceVoiceHoldAction（x 偏离中心超过 0.045W 算那一边、
- * 中间缺口往上走上滑取消、松手按 holdAction 结算）。变的只有触发距离：面板写进状态的不是
- * 自己的真实范围，而是 [spaceVoiceHoldTriggerRect] 换算过的判定范围，把 y 门槛从原来的
- * 0.671H 降到 0.80H——手指在空格上（约 0.90H）往左上/右上滑一小段（上滑约 0.10H、
- * 横移约 0.045W）就触发，不用再滑到面板上半截。面板吞掉其他手指，别穿透按到下面的键；
+ * 手势语义不变：判定仍在 SpaceVoiceLock.spaceVoiceHoldAction（手指落在胶囊形状内算那一边，
+ * 胶囊外 x 越过 0.42W/0.58W 且高过 0.66H 算那一边，中间缺口往上走上滑取消、松手按 holdAction
+ * 结算）。胶囊几何和判定共用 SpaceVoiceLock 里一处定义，画的地方就是能触发的地方；
+ * 面板写进状态的是自己的真实范围。底部提示与结算对齐：上滑取消已到位且不在左右时写红色
+ * 「松手取消」，不在左右也没取消时才写「松手结束」。面板吞掉其他手指，别穿透按到下面的键；
  * 按住空格的那根手指已经在空格手势里，不受影响。全部 animate*AsState，没有无限动画。
  */
 @Composable
@@ -117,20 +117,27 @@ internal fun SpaceVoiceHoldPanel(
     val sub = if (isDark) Color(0xFF9BBCD6) else Color(0xFF698AA0)
     val capsuleIdle = if (isDark) Color(0xE13A546E) else Color(0xEBC4DCEB)
     val rightLabel = when { internalTarget -> "结束"; rightIsSend -> "发送"; else -> "换行" }
+    // 提示与松手结算同一优先级：左右先算，其次上滑取消，最后才是松手结束。
+    // 中间缺口高过取消线时松手整句丢弃，这里必须写「松手取消」，不能还写「松手结束」。
+    val cancelHint = state.holdAction == 0 && state.cancelArmed
     val hint = when (state.holdAction) {
         -1 -> "松手撤回"
         1 -> when { internalTarget -> "松手结束"; rightIsSend -> "松手发送"; else -> "松手换行" }
-        else -> "松手结束"
+        else -> if (cancelHint) "松手取消" else "松手结束"
     }
     val hintColor by animateColorAsState(
-        if (state.holdAction != 0) fg else sub, tween(140), label = "voiceHoldHintColor")
+        when {
+            cancelHint -> SPACE_VOICE_CANCEL_RED
+            state.holdAction != 0 -> fg
+            else -> sub
+        }, tween(140), label = "voiceHoldHintColor")
     BoxWithConstraints(
         modifier.fillMaxSize().zIndex(30f).clipToBounds()
             // 淡入淡出必须放在 background 前面，写在后面背景不跟着淡。
             .graphicsLayer { alpha = shown }
             .background(panelBg)
-            // 写进状态的是换算过的判定范围（见 spaceVoiceHoldTriggerRect），空格手势按它判定滑到哪边。
-            .onGloballyPositioned { state.panel = spaceVoiceHoldTriggerRect(it.boundsInRoot()) }
+            // 写进状态的是面板真实范围，空格手势按它判胶囊命中和翼片范围。
+            .onGloballyPositioned { state.panel = it.boundsInRoot() }
             // 面板在时吞掉其他手指，别穿透按到下面的键；按住空格的那根手指不受影响。
             .pointerInput(Unit) {
                 awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
@@ -142,10 +149,11 @@ internal fun SpaceVoiceHoldPanel(
         // 胶囊加宽贴边；2026-12-28 按模板第一版整体上移（中心 0.63H→0.53H）离手指远些防误触，
         // 倾角照模板 14 度，面板越宽（横屏/平板）倾角越收，
         // 免得外端沉出面板底边、内端顶到声波。
-        val capsuleW = w * 0.515f
-        val capsuleH = minOf(h * 0.27f, 84.dp)
-        val capsuleCy = h * 0.53f
-        val angle = (14f * 1.35f / (w / h)).coerceIn(4f, 14f)
+        // 几何与判定共用 SpaceVoiceLock 的定义（比例、倾角公式一处），画和触发不会漂移。
+        val capsuleW = w * SPACE_VOICE_CAPSULE_WIDTH_FRACTION
+        val capsuleH = minOf(h * SPACE_VOICE_CAPSULE_HEIGHT_FRACTION, SPACE_VOICE_CAPSULE_MAX_HEIGHT_DP.dp)
+        val capsuleCy = h * SPACE_VOICE_CAPSULE_CENTER_Y_FRACTION
+        val angle = spaceVoiceCapsuleAngleDeg(w.value, h.value)
         Box(Modifier.fillMaxSize().drawBehind {
             // 声波后面的三层椭圆光晕（模板同款：半径递减、蓝越往里越浓）。
             val cy = size.height * 0.185f
@@ -169,12 +177,12 @@ internal fun SpaceVoiceHoldPanel(
                             .size(w * 0.58f, h * 0.11f).testTag("space-voice-hold-waveform"))
                         VoiceCapsule("撤回输入", left = true, armed = state.holdAction == -1, retract = true,
                             idleColor = capsuleIdle, fg = fg, isDark = isDark, angle = angle,
-                            modifier = Modifier.offset(x = w * 0.24f - capsuleW / 2f, y = capsuleCy - capsuleH / 2f)
+                            modifier = Modifier.offset(x = w * SPACE_VOICE_CAPSULE_LEFT_CENTER_X_FRACTION - capsuleW / 2f, y = capsuleCy - capsuleH / 2f)
                                 .size(capsuleW, capsuleH)
                                 .testTag("space-voice-hold-retract"))
                         VoiceCapsule(rightLabel, left = false, armed = state.holdAction == 1, retract = false,
                             idleColor = capsuleIdle, fg = fg, isDark = isDark, angle = angle,
-                            modifier = Modifier.offset(x = w * 0.76f - capsuleW / 2f, y = capsuleCy - capsuleH / 2f)
+                            modifier = Modifier.offset(x = w * SPACE_VOICE_CAPSULE_RIGHT_CENTER_X_FRACTION - capsuleW / 2f, y = capsuleCy - capsuleH / 2f)
                                 .size(capsuleW, capsuleH)
                                 .testTag("space-voice-hold-lock"))
                         if (preparing && holding) {
@@ -220,24 +228,8 @@ private const val SPACE_VOICE_RECOGNIZING_MAX_MS = 1500L
 
 /** 触发门槛落在面板高度的几分之几：手指高过这条线（且偏离中心超过 0.08W）就算滑到那一边。
  *  2026-12-28 胶囊上移到 0.53H，门槛跟着抬到 0.66H（约胶囊下沿），滑动距离加大、
- *  手指小漂不触发；原来是 0.80H，滑一小段就触发、容易误触。 */
+ *  手指小漂不触发；原来是 0.80H，滑一小段就触发、容易误触。落在胶囊形状内不看这条线。 */
 internal const val SPACE_VOICE_TRIGGER_Y_FRACTION = 0.66f
-
-/** SpaceVoiceLock.spaceVoiceHoldAction 里写死的 y 系数（0.61×1.1）：判定函数不在本文件，
- *  靠把发布出去的范围高度放大来搬门槛。改判定函数时这里和单测一起改。 */
-private const val LOCK_Y_FACTOR = 0.61f * 1.1f
-
-/**
- * 面板发布给空格手势的判定范围：左右和顶边与面板一致，高度放大到
- * 真实高度 × [SPACE_VOICE_TRIGGER_Y_FRACTION] / [LOCK_Y_FACTOR]，这样判定函数算出的
- * y 门槛正好落在面板的 0.66H 处；x 的 0.42W/0.58W 两条界在判定函数里，中间缺口加宽。
- * 面板还没量到（宽或高为 0）时原样返回，判定函数对空范围返回 0。
- */
-internal fun spaceVoiceHoldTriggerRect(panel: Rect): Rect {
-    if (panel.width <= 0f || panel.height <= 0f) return panel
-    return Rect(panel.left, panel.top, panel.right,
-        panel.top + panel.height * SPACE_VOICE_TRIGGER_Y_FRACTION / LOCK_Y_FACTOR)
-}
 
 /** 液态玻璃胶囊：半透明毛玻璃底、白边、顶部一道高光，整只连字一起斜（左撇右捺）。
  *  只改绘制，判定在 SpaceVoiceLock 按发布范围算。滑进去才变色（左淡红、右蓝）并轻微放大。 */
