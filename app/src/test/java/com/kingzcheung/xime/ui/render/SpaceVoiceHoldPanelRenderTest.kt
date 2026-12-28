@@ -61,6 +61,14 @@ class SpaceVoiceHoldPanelRenderTest {
         rule.mainClock.advanceTimeBy(400)
         rule.onNodeWithTag("space-voice-hold-panel").assertIsDisplayed()
         rule.onNodeWithTag("space-voice-hold-waveform").assertIsDisplayed()
+        // 2026-12-28 布局：胶囊中心上移到约 0.56H（300dp 面板约 168），声波原样不动
+        // （高约 0.14H=42），松手提示位置不动（约 0.895H）。
+        val capsule = rule.onNodeWithTag("space-voice-hold-retract").fetchSemanticsNode().boundsInRoot
+        assertTrue("胶囊应上移：centerY=${capsule.center.y}", capsule.center.y in 150f..186f)
+        val wave = rule.onNodeWithTag("space-voice-hold-waveform").fetchSemanticsNode().boundsInRoot
+        assertTrue("声波大小原样：height=${wave.height}", wave.height in 36f..48f)
+        val hintBounds = rule.onNodeWithTag("space-voice-hold-release-hint").fetchSemanticsNode().boundsInRoot
+        assertTrue("松手提示不动：top=${hintBounds.top}", hintBounds.top > 250f)
         rule.onNodeWithText("撤回输入").assertIsDisplayed()
         rule.onNodeWithText(rightLabel).assertIsDisplayed()
         rule.onNodeWithText(hint).assertIsDisplayed()

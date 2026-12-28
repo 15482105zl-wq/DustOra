@@ -166,8 +166,8 @@ internal fun spaceVoiceCancelArmed(lockArmed: Boolean, yInKey: Float, keyHeight:
 /**
  * 按住说话手指滑到哪边：-1 左“撤回输入”、1 右“发送/换行”、0 都不在。
  * 按面板上两块翼片的范围判（豆包式面板，2026-12-13 重做）：手指在面板坐标里，
- * x < 0.455W 且 y < 0.61H×1.1 算左，x > 0.545W 同样条件算右，其他算 0；
- * 中间缺口（|x − 0.5W| < 0.045W）往上走仍然走已有的上滑取消。手指还在面板下半截
+ * x < 0.42W 且 y < 0.61H×1.1 算左，x > 0.58W 同样条件算右，其他算 0；
+ * 中间缺口（|x − 0.5W| < 0.08W，2026-12-28 加宽防误触）往上走仍然走已有的上滑取消。手指还在面板下半截
  * （空格附近）时不算，刚按上空格的抖动和沿底排横滑都不触发。面板还没量到时不算。
  */
 internal fun spaceVoiceHoldAction(panel: Rect, fingerInRoot: Offset): Int {
@@ -175,8 +175,8 @@ internal fun spaceVoiceHoldAction(panel: Rect, fingerInRoot: Offset): Int {
     val x = fingerInRoot.x - panel.left
     val y = fingerInRoot.y - panel.top
     if (y >= panel.height * 0.61f * 1.1f) return 0
-    if (x < panel.width * 0.455f) return -1
-    if (x > panel.width * 0.545f) return 1
+    if (x < panel.width * 0.42f) return -1
+    if (x > panel.width * 0.58f) return 1
     return 0
 }
 

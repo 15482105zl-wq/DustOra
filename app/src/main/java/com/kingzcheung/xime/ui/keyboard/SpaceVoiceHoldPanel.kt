@@ -139,12 +139,13 @@ internal fun SpaceVoiceHoldPanel(
     ) {
         val w = maxWidth
         val h = maxHeight
-        // 胶囊加宽贴边、往下靠近拇指；倾角照模板 14 度，面板越宽（横屏/平板）倾角越收，
+        // 胶囊加宽贴边；2026-12-28 稍微上移（中心 0.63H→0.56H）离手指远些防误触，弧度加大
+        // （倾角 14 度→18 度）；面板越宽（横屏/平板）倾角越收，
         // 免得外端沉出面板底边、内端顶到声波。
         val capsuleW = w * 0.515f
         val capsuleH = minOf(h * 0.27f, 84.dp)
-        val capsuleCy = h * 0.63f
-        val angle = (14f * 1.35f / (w / h)).coerceIn(4f, 14f)
+        val capsuleCy = h * 0.56f
+        val angle = (18f * 1.35f / (w / h)).coerceIn(5f, 18f)
         Box(Modifier.fillMaxSize().drawBehind {
             // 声波后面的三层椭圆光晕（模板同款：半径递减、蓝越往里越浓）。
             val cy = size.height * 0.185f
@@ -216,9 +217,10 @@ internal fun SpaceVoiceHoldPanel(
 /** “识别中…”收尾态最多显示多久：结果再慢也先把键盘还给用户，发送照旧等结果上屏后执行。 */
 private const val SPACE_VOICE_RECOGNIZING_MAX_MS = 1500L
 
-/** 触发门槛落在面板高度的几分之几：手指高过这条线（且偏离中心超过 0.045W）就算滑到那一边。
- *  原来是 0.671（要滑到上半截），现降到 0.80，滑一小段就触发、胶囊也下移到了 0.63H。 */
-internal const val SPACE_VOICE_TRIGGER_Y_FRACTION = 0.80f
+/** 触发门槛落在面板高度的几分之几：手指高过这条线（且偏离中心超过 0.08W）就算滑到那一边。
+ *  2026-12-28 胶囊上移到 0.56H，门槛跟着抬到 0.66H（约胶囊下沿），滑动距离加大、
+ *  手指小漂不触发；原来是 0.80H，滑一小段就触发、容易误触。 */
+internal const val SPACE_VOICE_TRIGGER_Y_FRACTION = 0.66f
 
 /** SpaceVoiceLock.spaceVoiceHoldAction 里写死的 y 系数（0.61×1.1）：判定函数不在本文件，
  *  靠把发布出去的范围高度放大来搬门槛。改判定函数时这里和单测一起改。 */
@@ -227,7 +229,7 @@ private const val LOCK_Y_FACTOR = 0.61f * 1.1f
 /**
  * 面板发布给空格手势的判定范围：左右和顶边与面板一致，高度放大到
  * 真实高度 × [SPACE_VOICE_TRIGGER_Y_FRACTION] / [LOCK_Y_FACTOR]，这样判定函数算出的
- * y 门槛正好落在面板的 0.80H 处；x 的 0.455W/0.545W 两条界不变，中间缺口照旧。
+ * y 门槛正好落在面板的 0.66H 处；x 的 0.42W/0.58W 两条界在判定函数里，中间缺口加宽。
  * 面板还没量到（宽或高为 0）时原样返回，判定函数对空范围返回 0。
  */
 internal fun spaceVoiceHoldTriggerRect(panel: Rect): Rect {
