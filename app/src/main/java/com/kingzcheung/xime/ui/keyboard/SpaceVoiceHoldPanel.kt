@@ -139,19 +139,20 @@ internal fun SpaceVoiceHoldPanel(
     ) {
         val w = maxWidth
         val h = maxHeight
-        // 胶囊加宽贴边；2026-12-28 稍微上移（中心 0.63H→0.56H）离手指远些防误触，弧度加大
-        // （倾角 14 度→18 度）；面板越宽（横屏/平板）倾角越收，
+        // 胶囊加宽贴边；2026-12-28 按模板第一版整体上移（中心 0.63H→0.53H）离手指远些防误触，
+        // 倾角照模板 14 度，面板越宽（横屏/平板）倾角越收，
         // 免得外端沉出面板底边、内端顶到声波。
         val capsuleW = w * 0.515f
         val capsuleH = minOf(h * 0.27f, 84.dp)
-        val capsuleCy = h * 0.56f
-        val angle = (18f * 1.35f / (w / h)).coerceIn(5f, 18f)
+        val capsuleCy = h * 0.53f
+        val angle = (14f * 1.35f / (w / h)).coerceIn(4f, 14f)
         Box(Modifier.fillMaxSize().drawBehind {
             // 声波后面的三层椭圆光晕（模板同款：半径递减、蓝越往里越浓）。
             val cy = size.height * 0.185f
-            for ((rxFraction, alpha) in listOf(0.386f to 0.10f, 0.279f to 0.13f, 0.179f to 0.16f)) {
+            // 声波椭圆缩小一圈（半径约原来的 0.85），照模板第一版。
+            for ((rxFraction, alpha) in listOf(0.328f to 0.10f, 0.237f to 0.13f, 0.152f to 0.16f)) {
                 val rx = size.width * rxFraction
-                val ry = rx * 0.55f
+                val ry = rx * 0.45f
                 drawOval(Color(0xFF46AAFF).copy(alpha = alpha),
                     topLeft = Offset(size.width / 2f - rx, cy - ry), size = Size(rx * 2f, ry * 2f))
             }
@@ -164,8 +165,8 @@ internal fun SpaceVoiceHoldPanel(
                     }
                 } else {
                     Box(Modifier.fillMaxSize()) {
-                        VoiceHoldWaveform(Modifier.offset(x = w * 0.16f, y = h * 0.185f - h * 0.07f)
-                            .size(w * 0.68f, h * 0.14f).testTag("space-voice-hold-waveform"))
+                        VoiceHoldWaveform(Modifier.offset(x = w * 0.21f, y = h * 0.185f - h * 0.055f)
+                            .size(w * 0.58f, h * 0.11f).testTag("space-voice-hold-waveform"))
                         VoiceCapsule("撤回输入", left = true, armed = state.holdAction == -1, retract = true,
                             idleColor = capsuleIdle, fg = fg, isDark = isDark, angle = angle,
                             modifier = Modifier.offset(x = w * 0.24f - capsuleW / 2f, y = capsuleCy - capsuleH / 2f)
@@ -218,7 +219,7 @@ internal fun SpaceVoiceHoldPanel(
 private const val SPACE_VOICE_RECOGNIZING_MAX_MS = 1500L
 
 /** 触发门槛落在面板高度的几分之几：手指高过这条线（且偏离中心超过 0.08W）就算滑到那一边。
- *  2026-12-28 胶囊上移到 0.56H，门槛跟着抬到 0.66H（约胶囊下沿），滑动距离加大、
+ *  2026-12-28 胶囊上移到 0.53H，门槛跟着抬到 0.66H（约胶囊下沿），滑动距离加大、
  *  手指小漂不触发；原来是 0.80H，滑一小段就触发、容易误触。 */
 internal const val SPACE_VOICE_TRIGGER_Y_FRACTION = 0.66f
 
