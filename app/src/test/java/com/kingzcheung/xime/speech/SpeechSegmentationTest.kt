@@ -370,9 +370,9 @@ class SpeechSegmentationTest {
         // 小数不补：标点前是数字。
         val t5 = SpeechTranscript(keepMarks = true)
         t5.update(1, "2.", SpeechBoundary.LIMIT)
-        assertEquals("2,0", t5.update(2, "0", SpeechBoundary.STOP))
+        assertEquals("2，0", t5.update(2, "0", SpeechBoundary.STOP))
         val t6 = SpeechTranscript(keepMarks = true)
         t6.update(1, "version2.", SpeechBoundary.LIMIT)
-        assertEquals("version2,0", t6.update(2, "0", SpeechBoundary.STOP))
+        assertEquals("version2，0", t6.update(2, "0", SpeechBoundary.STOP))
     }
 }

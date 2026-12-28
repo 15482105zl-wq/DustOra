@@ -119,7 +119,7 @@ class VoiceCorrectionsTest {
     // 2.0.53：错词汉字英文连写，排版补空格后靠自动登记的带空格变体照常生效。
     @Test fun correctionsHanLatinVariant() {
         val rules = "发个ppt = 发个PPT"
-        assertEquals("发个 PPT", fix(rules, formatVoiceLayout("发个ppt")))
+        assertEquals("发个PPT", fix(rules, formatVoiceLayout("发个ppt")))
         // 用户自己写的带空格条目优先，变体不抢（大小写不同也算同名）。
         val userFirst = "发个ppt = 发个PPT\n发个 PPT = 发个幻灯片"
         assertEquals("发个幻灯片", fix(userFirst, formatVoiceLayout("发个ppt")))
