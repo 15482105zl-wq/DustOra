@@ -373,6 +373,6 @@ class SpeechSegmentationTest {
         assertEquals("2，0", t5.update(2, "0", SpeechBoundary.STOP))
         val t6 = SpeechTranscript(keepMarks = true)
         t6.update(1, "version2.", SpeechBoundary.LIMIT)
-        assertEquals("version2，0", t6.update(2, "0", SpeechBoundary.STOP))
+        assertEquals("version2,0", t6.update(2, "0", SpeechBoundary.STOP))
     }
 }
