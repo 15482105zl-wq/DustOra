@@ -224,7 +224,8 @@ fun PluginConfigFormScreen(
     val toggleScope = rememberCoroutineScope()
     val contactsGate = rememberContactsPermissionGate(pluginId)
 
-    // 没有「保存」：字段边打边存，离开这页时把填的地址授权（文件导入的插件用；市场装的和内置的本来就放行）。
+    // 没有「保存」：字段边打边存，离开这页时把用户填的地址记为已授权（填地址本身就是同意；
+    // 插件自己声明的域名不在此列，市场第三方和文件导入的仍要逐个授权）。
     var uninstalled by remember(pluginId) { mutableStateOf(false) }
     if (!embedded) DisposableEffect(pluginId) {
         onDispose { if (!uninstalled) autoAuthorizeConfiguredHosts() }
@@ -366,15 +367,16 @@ fun PluginConfigFormScreen(
                 if (installedInfo != null) {
                     val trusted = PluginNetworkAuthHelper.trustsConfiguredHosts(installedInfo)
                     val trustsDeclared = PluginNetworkAuthHelper.trustsDeclaredHosts(installedInfo)
-                    // 市场装的和内置的插件：声明域名就是指定的接口地址，直接放行，这里只说一句，不列「未授权」（87）；
-                    // 文件导入的插件要授权的域名照旧列出来。
+                    // 官方插件：声明域名就是指定的接口地址，直接放行，这里只说一句，不列「未授权」（87）；
+                    // 市场第三方和文件导入的：声明域名逐个授权，列出来（92）。
+                    // 用户自己填的地址已直接放行（trusted），不列「未授权」，以前被拦过的旧地址也不再列。
                     val hosts = if (trustsDeclared) emptyList() else (installedInfo.declaredHosts +
-                        ExtensionManager.getConfiguredNetworkHosts(context, pluginId) +
-                        SettingsPreferences.getPluginPendingHosts(context, pluginId)).distinct()
-                    if (trusted || trustsDeclared || hosts.isNotEmpty()) item {
+                        (if (trusted) emptyList() else ExtensionManager.getConfiguredNetworkHosts(context, pluginId) +
+                            SettingsPreferences.getPluginPendingHosts(context, pluginId))).distinct()
+                    if (trustsDeclared || hosts.isNotEmpty()) item {
                         SettingsSection(title = "联网") {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (trusted || trustsDeclared) Text("仅连接指定的接口地址",
+                                if (trustsDeclared) Text("仅连接指定的接口地址",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (hosts.isNotEmpty()) NetworkAccessSection(

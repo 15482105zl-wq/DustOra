@@ -101,8 +101,15 @@ class CaptionSavingTest {
         assertEquals("ja" to "zh", captionTranslateDirection("東京", "ja"))
         assertEquals("zh" to "en", captionTranslateDirection("今天天气不错", "zh"))
         assertEquals("en" to "zh", captionTranslateDirection("Good morning", "en"))
-        assertEquals(java.util.Locale.JAPANESE, captionSpeechLocale("今日はいい天気ですね"))
-        assertEquals(java.util.Locale.SIMPLIFIED_CHINESE, captionSpeechLocale("今天天气不错"))
-        assertEquals(java.util.Locale.US, captionSpeechLocale("Good morning"))
+        assertEquals(java.util.Locale.JAPANESE, captionSpeechLocale("今日はいい天気ですね", "ja"))
+        // 有假名就是日语，字幕语言不是日语也照旧按日语念。
+        assertEquals(java.util.Locale.JAPANESE, captionSpeechLocale("ありがとう", "zh"))
+        // 日语字幕里只有汉字的句子，朗读和翻译一样按日语，不用中文语音念。
+        assertEquals(java.util.Locale.JAPANESE, captionSpeechLocale("東京", "ja"))
+        // 同样的汉字句在中文字幕里仍是中文语音。
+        assertEquals(java.util.Locale.SIMPLIFIED_CHINESE, captionSpeechLocale("東京", "zh"))
+        assertEquals(java.util.Locale.SIMPLIFIED_CHINESE, captionSpeechLocale("今天天气不错", "zh"))
+        assertEquals(java.util.Locale.US, captionSpeechLocale("Good morning", "en"))
+        assertEquals(java.util.Locale.US, captionSpeechLocale("Good morning", "ja"))
     }
 }

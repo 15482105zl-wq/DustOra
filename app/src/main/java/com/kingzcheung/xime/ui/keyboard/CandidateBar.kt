@@ -292,16 +292,17 @@ fun CandidateBar(
         ?: if (visuals.isDarkTheme) Color(0xFF202020) else Color(0xFFF2F2F2)
     val themeKey = com.kingzcheung.xime.ui.theme.LocalKeyboardPalette.current?.key ?: themeSurface
     val shadowRadius = with(LocalDensity.current) { 1.dp.toPx() }
-    // 候选栏/工具栏这一条跟按键一样厚：浅色玻璃默认底色 20%、按键 80%，栏里原来只有 20% 底色，
-    // 后面是深色应用时整条透出应用的深底，深字只能靠白光晕撑着（GitHub #40/#55，平板 11-01 复现）。
-    // 按键比底色厚时给这一条补一层同样的底色，补到按键的厚度；深色玻璃（底色比按键厚）和不透明主题都不变。
+    // 候选栏/工具栏这一条与键盘底色同厚，不再单独补到按键的厚度（boss 2026-12-29 定）：
+    // 浅色白色玻璃底色实际已补厚到 88%（存的默认 20%），用户只把按键调得比底色厚、没拖过
+    // 背景滑条时，旧补厚会让这一条比实际底色还厚，看着像另一块。条带有效不透明度封顶为
+    // 实际底色（见 frostedCandidateStripOpacity）；亲手拖过背景滑条的照旧设多少用多少。
     val glassNormalized = glass.normalized()
     val panelOpacity = com.kingzcheung.xime.ui.theme.LocalSharedKeyboardBackdrop.current?.opacity
         ?: glassNormalized.backgroundOpacity
-    // 浅色页亲手调过背景不透明度时，工具栏跟着键盘底色走，不再单独补厚（用户反馈 11-03）。
-    val stripBoost = if (glassEnabled && !glass.lightPanelCustom) glassStripBoostAlpha(panelOpacity, glassNormalized.keyOpacity) else 0f
     val stripOpacity = frostedCandidateStripOpacity(glass, panelOpacity)
-    val stripGlass = if (stripBoost > 0f) glass.copy(backgroundOpacity = stripOpacity) else glass
+    // 补厚量由封顶后的条带厚度反推：条带不比底色厚，这里恒为 0，不再叠一层。
+    val stripBoost = if (glassEnabled) glassStripBoostAlpha(panelOpacity, stripOpacity) else 0f
+    val stripGlass = glass.copy(backgroundOpacity = stripOpacity)
     val textSurface = remember(stripGlass, themeSurface, themeKey, shadowRadius, visuals.textColor, visuals.selectedTextColor, visuals.accentColor) {
         if (glassEnabled) resolveFrostedTextSurface(themeSurface, visuals.textColor,
             visuals.selectedTextColor, visuals.accentColor, stripGlass, themeKey, shadowRadius) else null
@@ -1950,8 +1951,9 @@ private fun CandidateExpansionButton(
 }
 
 /**
- * 候选栏这一条在键盘玻璃底色上再补多少同样的底色，才和按键一样厚：
- * 1 − (1 − 底色)(1 − 补) = 按键 ⇒ 补 = 1 − (1 − 按键)/(1 − 底色)。底色不比按键薄（深色玻璃、「我的图片」）时不补。
+ * 候选栏这一条在键盘玻璃底色上再补多少同样的底色，才达到目标厚度 [keyOpacity]：
+ * 1 − (1 − 底色)(1 − 补) = 目标 ⇒ 补 = 1 − (1 − 目标)/(1 − 底色)。目标不比底色厚时不补。
+ * 现在目标取封顶后的条带厚度（[frostedCandidateStripOpacity]，不超过实际底色），补厚量恒为 0。
  */
 internal fun glassStripBoostAlpha(panelOpacity: Float, keyOpacity: Float): Float {
     val panel = panelOpacity.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: return 0f
@@ -1960,15 +1962,22 @@ internal fun glassStripBoostAlpha(panelOpacity: Float, keyOpacity: Float): Float
     return (1f - (1f - key) / (1f - panel)).coerceIn(0f, 1f)
 }
 
-/** 磨砂模式下候选栏实际呈现的底色不透明度：小标签/方块与候选栏紧贴一体，必须用同一有效不透明度避免连接处深浅断层。 */
+/**
+ * 磨砂模式下候选栏条带实际呈现的底色不透明度，与键盘实际底色同源、封顶为实际底色：
+ * 没拖过背景滑条时条带不能比实际底色厚（boss 2026-12-29 定，旧版补到按键厚度，
+ * 按键调得比补厚后的 88% 底色还厚时这一条就比底色厚）；亲手拖过背景滑条的
+ * （lightPanelCustom）本来就跟着底色走，设多少用多少，不变。
+ * [sharedBackdropOpacity] 是共用背景实际画的底色不透明度（白色玻璃补厚、我的图片 100%
+ * 都已算在内）；没有共用背景时用配置里已生效的底色值。小标签/方块与候选栏紧贴一体，
+ * 必须用同一有效不透明度避免连接处深浅断层。
+ */
 internal fun frostedCandidateStripOpacity(
     glass: com.kingzcheung.xime.settings.FrostedGlassConfig,
     sharedBackdropOpacity: Float? = null,
 ): Float {
     val normalized = glass.normalized()
     val rawPanel = sharedBackdropOpacity?.takeIf { it.isFinite() } ?: normalized.backgroundOpacity
-    val panel = rawPanel.coerceIn(0f, 1f)
-    return if (glass.enabled && !glass.lightPanelCustom) maxOf(panel, normalized.keyOpacity) else panel
+    return rawPanel.coerceIn(0f, 1f)
 }
 
 /**

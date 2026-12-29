@@ -7,7 +7,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 浅色玻璃的候选栏补到按键的厚度，不再透出后面深色应用（GitHub #40/#55，平板 11-01 复现）。 */
+/**
+ * 候选栏条带与键盘实际底色同厚（boss 2026-12-29 定）：旧版补到按键厚度，
+ * 按键调得比补厚后的底色还厚时条带比底色厚。补厚量的叠加公式本身仍按原样测。
+ */
 class GlassStripBoostTest {
     @Test fun lightGlassStripReachesKeyOpacity() {
         val light = FrostedGlassConfig.defaults(isDark = false, enabled = true)
@@ -38,12 +41,33 @@ class GlassStripBoostTest {
             light.copy(backgroundOpacity = light.keyOpacity), surface).halo)
     }
 
-    @Test fun preeditTabMatchesCandidateStripEffectiveOpacityAcrossLightDarkAndCustom() {
+    @Test fun stripNeverThickerThanActualPanelWhenBackgroundSliderUntouched() {
+        // 浅色白色玻璃：存的底色 20% 实际补厚到 88%，用户只把按键调到 95%、没拖过背景滑条，
+        // 条带封顶为实际底色 88%，不再补到按键的 95%。
         val light = FrostedGlassConfig.defaults(isDark = false, enabled = true)
-        assertEquals(light.keyOpacity, frostedCandidateStripOpacity(light), 1e-4f)
+            .copy(backgroundOpacity = WHITE_GLASS_PANEL_OPACITY, keyOpacity = 0.95f)
+        assertEquals(WHITE_GLASS_PANEL_OPACITY, frostedCandidateStripOpacity(light), 1e-4f)
+        assertEquals(WHITE_GLASS_PANEL_OPACITY,
+            frostedCandidateStripOpacity(light, sharedBackdropOpacity = WHITE_GLASS_PANEL_OPACITY), 1e-4f)
+        // 封顶后反推的补厚量为 0，绘制层不再叠一层。
+        assertEquals(0f, glassStripBoostAlpha(WHITE_GLASS_PANEL_OPACITY,
+            frostedCandidateStripOpacity(light)), 0f)
 
+        // 深色同理：按键调得比底色厚，条带仍与底色同厚。
+        val dark = FrostedGlassConfig.defaults(isDark = true, enabled = true).copy(keyOpacity = 0.95f)
+        assertEquals(dark.backgroundOpacity, frostedCandidateStripOpacity(dark), 1e-4f)
+    }
+
+    @Test fun preeditTabMatchesCandidateStripEffectiveOpacityAcrossLightDarkAndCustom() {
+        // 条带与实际底色同厚：浅色默认（未补厚的原始值）条带就是底色值，不再补到按键厚度。
+        val light = FrostedGlassConfig.defaults(isDark = false, enabled = true)
+        assertEquals(light.backgroundOpacity, frostedCandidateStripOpacity(light), 1e-4f)
+
+        // 亲手拖过背景滑条：设多少用多少，行为不回退。
         val customLight = light.copy(backgroundOpacity = 0.32f, lightPanelCustom = true)
         assertEquals(0.32f, frostedCandidateStripOpacity(customLight), 1e-4f)
+        val customThickKeys = customLight.copy(keyOpacity = 0.95f)
+        assertEquals(0.32f, frostedCandidateStripOpacity(customThickKeys), 1e-4f)
 
         val dark = FrostedGlassConfig.defaults(isDark = true, enabled = true)
         assertEquals(dark.backgroundOpacity, frostedCandidateStripOpacity(dark), 1e-4f)

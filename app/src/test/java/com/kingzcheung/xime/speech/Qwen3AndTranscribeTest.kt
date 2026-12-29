@@ -9,6 +9,7 @@ import com.kingzcheung.xime.transcribe.TaskPhase
 import com.kingzcheung.xime.transcribe.TranscribeSegment
 import com.kingzcheung.xime.transcribe.TranscribeStore
 import com.kingzcheung.xime.transcribe.TranscribeTask
+import com.kingzcheung.xime.transcribe.applyRefineAgainDecision
 import com.kingzcheung.xime.transcribe.applyRefineDecision
 import com.kingzcheung.xime.transcribe.canImportAudioFile
 import com.kingzcheung.xime.transcribe.canStartLiveRecording
@@ -24,6 +25,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -396,5 +401,96 @@ class Qwen3AndTranscribeTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `concurrent save edit and delete in one process do not throw overlapping file lock`() {
+        // 文件锁按整个 JVM 记：同进程两线程同时落盘/编辑/删除时，
+        // 必须先在进程内锁排队再拿文件锁，否则第二线程 channel.lock()
+        // 不等待、当场抛 OverlappingFileLockException。
+        val dir = Files.createTempDirectory("cyime_transcribe_concurrent").toFile()
+        try {
+            val seg0 = TranscribeSegment(index = 0, startMs = 0L, endMs = 5_000L, text = "第一段", stage = SegmentStage.REFINED)
+            val seg1 = TranscribeSegment(index = 1, startMs = 5_000L, endMs = 10_000L, text = "第二段", stage = SegmentStage.REFINED)
+            val task = TranscribeTask(
+                id = "conc", title = "并发", sourceKind = "file", createdAt = 1_000L,
+                phase = TaskPhase.COMPLETED, totalSegments = 2, segments = listOf(seg0, seg1),
+            )
+            TranscribeStore.saveTaskToDir(dir, task)
+            val victim = task.copy(id = "victim")
+            TranscribeStore.saveTaskToDir(dir, victim)
+
+            val errors = ConcurrentLinkedQueue<Throwable>()
+            val start = CountDownLatch(1)
+            val pool = Executors.newFixedThreadPool(4)
+            fun submit(block: () -> Unit) = pool.submit(Runnable {
+                try {
+                    start.await()
+                    block()
+                } catch (t: Throwable) {
+                    errors += t
+                }
+            })
+            val futures = listOf(
+                submit { repeat(150) { TranscribeStore.saveTaskPreservingEditsToDir(dir, task) } },
+                submit { repeat(150) { TranscribeStore.updateSegmentTextInDir(dir, "conc", 0, "手改第一段") } },
+                submit { repeat(150) { TranscribeStore.saveTaskToDir(dir, victim) } },
+                submit { repeat(150) { TranscribeStore.deleteTaskInDir(dir, "victim") } },
+            )
+            start.countDown()
+            futures.forEach { it.get(60, TimeUnit.SECONDS) }
+            pool.shutdown()
+            assertTrue("并发落盘/编辑/删除不应抛异常：$errors", errors.isEmpty())
+
+            // 手改段在并发落盘下保留，其余段不受影响。
+            val loaded = TranscribeStore.loadTaskFromFile(File(dir, "conc.json"))
+            assertNotNull(loaded)
+            assertEquals("手改第一段", loaded!!.segments[0].text)
+            assertEquals(SegmentStage.EDITED, loaded.segments[0].stage)
+            assertEquals("第二段", loaded.segments[1].text)
+
+            // 删除与迟到落盘并发后，墓碑保证记录不复活。
+            TranscribeStore.deleteTaskInDir(dir, "victim")
+            TranscribeStore.saveTaskToDir(dir, victim)
+            assertFalse(File(dir, "victim.json").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `refine again keeps original refined text unless new result is adopted`() {
+        val refined = TranscribeSegment(
+            index = 0, startMs = 0L, endMs = 5_000L, text = "原精修文字", draftText = "初稿文字",
+            stage = SegmentStage.REFINED, modelBadge = "Qwen3-ASR 0.6B", draftModelBadge = "SenseVoice",
+        )
+        // 新结果被把关器拒收：原精修文字、阶段、徽标原样保留，不退回初稿。
+        val rejected = applyRefineAgainDecision(
+            refined, "初稿文字", upgraded = false,
+            rejectReason = "repetition", planKeepsDraftReason = "plan_keeps_draft",
+        )
+        assertEquals(refined, rejected)
+        // 该语言不送千问：同样保留原精修文字。
+        val planKept = applyRefineAgainDecision(
+            refined, "初稿文字", upgraded = false,
+            rejectReason = "plan_keeps_draft", planKeepsDraftReason = "plan_keeps_draft",
+        )
+        assertEquals(refined, planKept)
+        // 新结果被采纳：替换为新精修文字，初稿出处不动。
+        val adopted = applyRefineAgainDecision(
+            refined, "新精修文字", upgraded = true,
+            rejectReason = null, planKeepsDraftReason = "plan_keeps_draft",
+        )
+        assertEquals("新精修文字", adopted.text)
+        assertEquals(SegmentStage.REFINED, adopted.stage)
+        assertEquals("初稿文字", adopted.draftText)
+        // 原段还没精修过且新结果没采纳：照常标「保留初稿」。
+        val draft = refined.copy(text = "初稿文字", stage = SegmentStage.DRAFT, modelBadge = "SenseVoice")
+        val keptDraft = applyRefineAgainDecision(
+            draft, "初稿文字", upgraded = false,
+            rejectReason = "repetition", planKeepsDraftReason = "plan_keeps_draft",
+        )
+        assertEquals(SegmentStage.REFINED_KEPT, keptDraft.stage)
+        assertEquals("初稿文字", keptDraft.text)
     }
 }

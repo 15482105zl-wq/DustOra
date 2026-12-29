@@ -1897,10 +1897,14 @@ fun PluginDetailContent(
         }
         val pluginType = plugin.category.id
         val (iconContainer, iconContent) = pluginCategoryColors(pluginType)
+        // 和配置页同一口径：官方插件声明域名是指定接口、直接放行，不列「未授权」；
+        // 市场第三方和文件导入的声明域名逐个授权；用户自己填的地址已放行不列。
+        val trustsDeclared = com.kingzcheung.xime.plugin.PluginNetworkAuthHelper.trustsDeclaredHosts(plugin)
         val networkHosts = remember(plugin.id) {
-            (plugin.declaredHosts +
-                ExtensionManager.getConfiguredNetworkHosts(context, plugin.id) +
-                SettingsPreferences.getPluginPendingHosts(context, plugin.id)).distinct()
+            val trusted = com.kingzcheung.xime.plugin.PluginNetworkAuthHelper.trustsConfiguredHosts(plugin)
+            if (trustsDeclared) emptyList() else (plugin.declaredHosts +
+                (if (trusted) emptyList() else ExtensionManager.getConfiguredNetworkHosts(context, plugin.id) +
+                    SettingsPreferences.getPluginPendingHosts(context, plugin.id))).distinct()
         }
         val listState = rememberLazyListState()
         LazyColumn(
@@ -1965,7 +1969,7 @@ fun PluginDetailContent(
                     OutlinedButton(onClick = { confirmUninstall = true }) { Text("卸载") }
                 }
             }
-            if (networkHosts.isNotEmpty()) {
+            if (networkHosts.isNotEmpty() || (trustsDeclared && plugin.declaredHosts.isNotEmpty())) {
                 item {
                     Text(
                         "网络权限",
@@ -1980,7 +1984,11 @@ fun PluginDetailContent(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            NetworkAccessSection(
+                            if (trustsDeclared) Text(
+                                "仅连接指定的接口地址",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ) else NetworkAccessSection(
                                 pluginId = plugin.id,
                                 pluginName = plugin.name.ifEmpty { plugin.id },
                                 hosts = networkHosts,

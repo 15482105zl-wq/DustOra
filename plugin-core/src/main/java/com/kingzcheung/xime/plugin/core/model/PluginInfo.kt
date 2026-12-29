@@ -45,7 +45,7 @@ data class PluginInfo(
     val version: String get() = versionName
     val category: PluginCategory get() = PluginCategory.fromId(type)
 
-    /** 官方插件（内置、市场装的）；文件导入的是非官方。 */
+    /** 官方插件：内置的和市场里已知官方 id 的；市场第三方和文件导入的都是非官方。 */
     val isOfficial: Boolean get() = trustLevel == TrustLevel.TRUSTED
 
     /** 打开开关前要不要先弹确认：非官方插件打开时要，关掉和官方插件不要。 */

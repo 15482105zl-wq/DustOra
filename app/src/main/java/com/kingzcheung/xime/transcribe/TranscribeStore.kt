@@ -67,6 +67,22 @@ internal fun applyRefineDecision(
     },
 )
 
+/**
+ * 重新精修时把新决定落到段上：新结果被采纳（upgraded）才替换；
+ * 没采纳（该语言不送千问、或新结果被把关器拒收）而原段本就是精修过的，
+ * 原精修文字、阶段与徽标原样保留——重新精修失败不许把已有的好文字退回初稿。
+ * 原段还没精修过（初稿/保留初稿）时照常按 [applyRefineDecision] 落标记。
+ */
+internal fun applyRefineAgainDecision(
+    seg: TranscribeSegment,
+    text: String,
+    upgraded: Boolean,
+    rejectReason: String?,
+    planKeepsDraftReason: String,
+): TranscribeSegment =
+    if (!upgraded && seg.stage == SegmentStage.REFINED) seg
+    else applyRefineDecision(seg, text, upgraded, rejectReason, planKeepsDraftReason)
+
 enum class TaskPhase(val label: String) {
     RECORDING("正在录音"),
     DECODING("正在解析音轨"),
@@ -133,19 +149,34 @@ object TranscribeStore {
     private val writeLock = Any()
 
     // 界面进程与转写进程（:asr）共用同一目录：进程内锁不够，落盘与删除还要跨进程互斥，
-    // 否则删除与迟到落盘谁先谁后全靠运气。用目录里的锁文件做文件锁，同线程重入直接放行。
+    // 否则删除与迟到落盘谁先谁后全靠运气。用目录里的锁文件做文件锁。
+    // 锁序必须是进程内锁在外、文件锁在内：文件锁是按整个 JVM 记的，同进程另一线程
+    // 直接 channel.lock() 不会排队等待，而是当场抛 OverlappingFileLockException。
+    // 先拿 writeLock，同进程线程先在这里排队，轮到了再拿文件锁跟别的进程互斥。
+    // 同线程重入（saveTaskPreservingEditsToDir / updateSegmentTextInDir 内部再调
+    // saveTaskToDir）靠深度计数放行：synchronized 本身可重入，但文件锁同进程重入
+    // 同样抛 OverlappingFileLockException，所以重入时不再重复拿文件锁。
     private val dirLockDepth = ThreadLocal.withInitial { 0 }
 
-    private fun <T> withDirLock(directory: File, block: () -> T): T {
-        if ((dirLockDepth.get() ?: 0) > 0) return block()
-        directory.mkdirs()
-        return RandomAccessFile(File(directory, ".store.lock"), "rw").use { raf ->
-            raf.channel.lock().use {
-                dirLockDepth.set(1)
-                try {
-                    block()
-                } finally {
-                    dirLockDepth.set(0)
+    private fun <T> withDirLock(directory: File, block: () -> T): T = synchronized(writeLock) {
+        val depth = dirLockDepth.get() ?: 0
+        if (depth > 0) {
+            dirLockDepth.set(depth + 1)
+            try {
+                block()
+            } finally {
+                dirLockDepth.set(depth)
+            }
+        } else {
+            directory.mkdirs()
+            RandomAccessFile(File(directory, ".store.lock"), "rw").use { raf ->
+                raf.channel.lock().use {
+                    dirLockDepth.set(1)
+                    try {
+                        block()
+                    } finally {
+                        dirLockDepth.set(0)
+                    }
                 }
             }
         }
@@ -167,29 +198,31 @@ object TranscribeStore {
         saveTaskPreservingEditsToDir(dir(context), task)
 
     internal fun saveTaskPreservingEditsToDir(directory: File, task: TranscribeTask): TranscribeTask =
-        withDirLock(directory) { synchronized(writeLock) {
-        val target = File(directory, "${sanitizeId(task.id)}.json")
-        val disk = loadTaskFromFile(target)
-        val merged = task.copy(segments = preserveEditedSegments(disk, task.segments))
-        saveTaskToDir(directory, merged)
-        merged
-        } }
-
-    internal fun saveTaskToDir(directory: File, task: TranscribeTask) =
-        withDirLock(directory) { synchronized(writeLock) {
-        // 已删除的任务不许再写回来：删除是界面进程做的，取消是异步通知转写进程的，
-        // 转写进程在收到取消前落的盘会把刚删的记录复活。墓碑文件跨进程可见，挡住这类迟到写入。
-        if (tombstoneFile(directory, task.id).isFile) return@synchronized
-        directory.mkdirs()
-        val target = File(directory, "${sanitizeId(task.id)}.json")
-        val tmp = File(directory, ".${sanitizeId(task.id)}.${System.nanoTime()}.tmp")
-        val json = encodeTask(task).toString()
-        tmp.writeText(json, Charsets.UTF_8)
-        if (!tmp.renameTo(target)) {
-            tmp.copyTo(target, overwrite = true)
-            tmp.delete()
+        withDirLock(directory) {
+            val target = File(directory, "${sanitizeId(task.id)}.json")
+            val disk = loadTaskFromFile(target)
+            val merged = task.copy(segments = preserveEditedSegments(disk, task.segments))
+            saveTaskToDir(directory, merged)
+            merged
         }
-        } }
+
+    internal fun saveTaskToDir(directory: File, task: TranscribeTask) {
+        withDirLock(directory) {
+            // 已删除的任务不许再写回来：删除是界面进程做的，取消是异步通知转写进程的，
+            // 转写进程在收到取消前落的盘会把刚删的记录复活。墓碑文件跨进程可见，挡住这类迟到写入。
+            if (!tombstoneFile(directory, task.id).isFile) {
+                directory.mkdirs()
+                val target = File(directory, "${sanitizeId(task.id)}.json")
+                val tmp = File(directory, ".${sanitizeId(task.id)}.${System.nanoTime()}.tmp")
+                val json = encodeTask(task).toString()
+                tmp.writeText(json, Charsets.UTF_8)
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+            }
+        }
+    }
 
     fun loadTask(context: Context, id: String): TranscribeTask? =
         loadTaskFromFile(taskFile(context, id))
@@ -214,23 +247,23 @@ object TranscribeStore {
         updateSegmentTextInDir(dir(context), taskId, segmentIndex, newText)
 
     internal fun updateSegmentTextInDir(directory: File, taskId: String, segmentIndex: Int, newText: String): TranscribeTask? =
-        withDirLock(directory) { synchronized(writeLock) {
-        val current = loadTaskFromFile(File(directory, "${sanitizeId(taskId)}.json"))
-        if (current == null) {
-            null
-        } else {
-        val updated = current.copy(
-            updatedAt = System.currentTimeMillis(),
-            segments = current.segments.map { seg ->
-                if (seg.index == segmentIndex) {
-                    seg.copy(text = newText.trim(), stage = SegmentStage.EDITED)
-                } else seg
-            },
-        )
-        saveTaskToDir(directory, updated)
-        updated
+        withDirLock(directory) {
+            val current = loadTaskFromFile(File(directory, "${sanitizeId(taskId)}.json"))
+            if (current == null) {
+                null
+            } else {
+                val updated = current.copy(
+                    updatedAt = System.currentTimeMillis(),
+                    segments = current.segments.map { seg ->
+                        if (seg.index == segmentIndex) {
+                            seg.copy(text = newText.trim(), stage = SegmentStage.EDITED)
+                        } else seg
+                    },
+                )
+                saveTaskToDir(directory, updated)
+                updated
+            }
         }
-        } }
 
     private fun tombstoneFile(directory: File, id: String): File =
         File(directory, ".deleted_${sanitizeId(id)}.tomb")

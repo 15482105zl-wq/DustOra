@@ -31,13 +31,35 @@ class PluginNetworkAuthHelperTest {
         assertFalse(PluginNetworkAuthHelper.trustsConfiguredHosts(null))
     }
 
-    /** 87：市场/内置插件声明域名不标待授权；文件导入的仍标。 */
+    /** 87/92：只有官方插件声明域名免授权；市场第三方和文件导入的都要逐个授权。 */
     @Test
-    fun `市场和内置插件不标待授权红标`() {
-        assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = false), setOf("old.example.com"), emptySet()))
+    fun `只有官方插件声明域名免授权`() {
+        // 官方：内置和市场里已知官方 id 的。
+        assertTrue(PluginNetworkAuthHelper.trustsDeclaredHosts(info(PluginSource.ASSET, TrustLevel.TRUSTED)))
+        assertTrue(PluginNetworkAuthHelper.trustsDeclaredHosts(info(PluginSource.SYSTEM, TrustLevel.TRUSTED)))
+        assertTrue(PluginNetworkAuthHelper.trustsDeclaredHosts(info(PluginSource.REMOTE, TrustLevel.TRUSTED)))
+        // 市场第三方：标着「第三方」，声明域名不能免授权直接联网。
+        assertFalse(PluginNetworkAuthHelper.trustsDeclaredHosts(info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY)))
+        // 文件导入：哪怕来源之外都一样，要授权。
+        assertFalse(PluginNetworkAuthHelper.trustsDeclaredHosts(info(PluginSource.FILE, TrustLevel.THIRD_PARTY)))
+        assertFalse(PluginNetworkAuthHelper.trustsDeclaredHosts(info(PluginSource.REMOTE, TrustLevel.UNKNOWN)))
+        assertFalse(PluginNetworkAuthHelper.trustsDeclaredHosts(null))
+    }
+
+    /** 87/92：官方插件不标待授权红标；市场第三方和文件导入的声明域名未授权就标，授权完不标。 */
+    @Test
+    fun `官方插件不标待授权红标，市场第三方和文件导入的标`() {
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
             info(PluginSource.ASSET, TrustLevel.TRUSTED, allowCustom = false), emptySet(), emptySet()))
+        assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
+            info(PluginSource.REMOTE, TrustLevel.TRUSTED, allowCustom = false), emptySet(), emptySet()))
+        assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(
+            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = false), setOf("old.example.com"), emptySet()))
+        // 收自定义地址的市场第三方：用户填的地址放行，但声明域名未授权照样标红标。
+        assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(
+            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = true), emptySet(), emptySet()))
+        assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
+            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = false), emptySet(), setOf("api.example.com")))
         assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(
             info(PluginSource.FILE, TrustLevel.THIRD_PARTY), emptySet(), emptySet()))
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(

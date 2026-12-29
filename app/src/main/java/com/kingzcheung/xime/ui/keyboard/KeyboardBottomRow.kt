@@ -44,7 +44,9 @@ internal fun KeyboardBottomButtonRow(
     val glassNormalized = glass.normalized()
     val panelOpacity = com.kingzcheung.xime.ui.theme.LocalSharedKeyboardBackdrop.current?.opacity
         ?: glassNormalized.backgroundOpacity
-    val stripGlass = glass.copy(backgroundOpacity = maxOf(panelOpacity, glassNormalized.keyOpacity))
+    // 与候选栏同一规则：条带与实际底色同厚，不补到按键厚度（见 frostedCandidateStripOpacity），
+    // 字色/光晕按实际呈现的厚度算。
+    val stripGlass = glass.copy(backgroundOpacity = frostedCandidateStripOpacity(glass, panelOpacity))
     val textSurface = remember(stripGlass, themeSurface, themeKey, shadowRadius, visuals.textColor, visuals.selectedTextColor, visuals.accentColor) {
         if (glass.enabled) resolveFrostedTextSurface(themeSurface, visuals.textColor,
             visuals.selectedTextColor, visuals.accentColor, stripGlass, themeKey, shadowRadius) else null

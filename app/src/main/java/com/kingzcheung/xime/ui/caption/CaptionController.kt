@@ -1043,7 +1043,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
 
     private fun say(engine: android.speech.tts.TextToSpeech, text: String) {
         spokenText = text
-        val locale = captionSpeechLocale(text)
+        val locale = captionSpeechLocale(text, language.id)
         val set = runCatching { engine.setLanguage(locale) }.getOrDefault(android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED)
         if (set < android.speech.tts.TextToSpeech.LANG_AVAILABLE) {
             notice = if (locale == java.util.Locale.JAPANESE) "这部${deviceWord(app)}没有日语朗读语音，无法朗读这句"
@@ -1404,9 +1404,13 @@ internal fun captionTranslateDirection(text: String, languageId: String): Pair<S
     else -> "en" to "zh"
 }
 
-/** 「朗读」用哪种语音：日语句子用日语语音，不再被中文或英语语音念。 */
-internal fun captionSpeechLocale(text: String): java.util.Locale = when {
-    text.any { it in '぀'..'ヿ' } -> java.util.Locale.JAPANESE
+/**
+ * 「朗读」用哪种语音：日语句子用日语语音，不再被中文或英语语音念。
+ * 日语判定与「翻译」共用 [captionTextIsJapanese]：日语字幕里只有汉字的句子（如「東京」）
+ * 翻译按日语、朗读也按日语，不能翻译对了、念出来却是中文音。
+ */
+internal fun captionSpeechLocale(text: String, languageId: String): java.util.Locale = when {
+    captionTextIsJapanese(text, languageId) -> java.util.Locale.JAPANESE
     text.any { it in '一'..'鿿' } -> java.util.Locale.SIMPLIFIED_CHINESE
     else -> java.util.Locale.US
 }

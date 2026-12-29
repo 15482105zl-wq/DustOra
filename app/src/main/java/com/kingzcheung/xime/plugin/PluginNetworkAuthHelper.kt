@@ -23,18 +23,22 @@ object PluginNetworkAuthHelper {
 
     /**
      * 市场装的和内置的插件、且声明接受自定义地址的：用户在它设置页里填的接口地址直接算已授权，
-     * 填完就能测试、就能用，不用再点「保存」或找授权入口。文件导入的非官方插件仍要用户授权。
+     * 填完就能测试、就能用，不用再点「保存」或找授权入口——地址是用户自己填的，填本身就是同意。
+     * 这只管用户填的地址；插件自己声明的域名走 [trustsDeclaredHosts]，市场第三方仍要逐个授权。
+     * 文件导入的非官方插件填的地址也仍要用户授权。
      */
     fun trustsConfiguredHosts(info: PluginInfo?): Boolean =
         info != null && info.allowCustomHosts &&
             (info.source == PluginSource.REMOTE || info.trustLevel == TrustLevel.TRUSTED)
 
     /**
-     * 市场装的和内置的插件，manifest 里声明的域名就是它指定的接口地址，不再逐个要用户授权，
-     * 列表不标待授权红标、详情页也不列「未授权」（87）。文件导入的插件声明域名仍要授权。
+     * 只有官方插件（内置、市场里已知官方 id，见 [PluginInfo.isOfficial]）manifest 里声明的域名
+     * 才算它指定的接口地址，不再逐个要用户授权，列表不标待授权红标、详情页也不列「未授权」（87）。
+     * 市场里的第三方插件和文件导入的插件，声明域名都要用户逐个授权——标着「第三方」
+     * 就不能免授权直接联网（92）。
      */
     fun trustsDeclaredHosts(info: PluginInfo?): Boolean =
-        info != null && info.source != PluginSource.FILE
+        info?.isOfficial == true
 
     /** 还有没有待授权域名（列表红标和详情页共用同一口径）。 */
     fun hasPendingNetwork(info: PluginInfo?, pendingHosts: Set<String>, authorizedHosts: Set<String>): Boolean {

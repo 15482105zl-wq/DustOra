@@ -1008,11 +1008,18 @@ class TranscribeEngineService : Service() {
         }
     }
 
+    /**
+     * @param redoRefined 重新精修已完成记录：已精修/保留初稿的段也重跑，
+     * 送千问与把关用的初稿取各段 draftText（磁盘上的 text 仍是原精修文字，
+     * 新结果出来前不退回初稿）；新结果没被采纳时保留原精修文字，
+     * 中途失败/被杀/取消，未替换的段也都还是原文字。
+     */
     private suspend fun refineTaskWithQwen3(
         ctl: JobControl,
         wavFile: File,
         chunks: List<AudioChunk>,
         qwenDir: File,
+        redoRefined: Boolean = false,
     ) {
         val gate = ThirdPassGate.forContext(this)
         val hotwords = SherpaQwen3Recognizer.defaultHotwords(this)
@@ -1058,8 +1065,10 @@ class TranscribeEngineService : Service() {
                 val currentTask = TranscribeStore.loadTask(this, taskId) ?: return
                 val byIndex = currentTask.segments.associateBy { it.index }
                 // 用户改过的段不动；续跑时（或录音中已经精修过的）段也不重跑。
+                // 重新精修（redoRefined）时已精修/保留初稿的段正是要重跑的对象，只跳过手改段。
                 fun done(c: AudioChunk) = byIndex[c.index]?.stage.let {
-                    it == SegmentStage.EDITED || it == SegmentStage.REFINED || it == SegmentStage.REFINED_KEPT
+                    it == SegmentStage.EDITED ||
+                        (!redoRefined && (it == SegmentStage.REFINED || it == SegmentStage.REFINED_KEPT))
                 }
                 while (pos < chunks.size && done(chunks[pos])) {
                     refinedDone++
@@ -1080,14 +1089,29 @@ class TranscribeEngineService : Service() {
 
                 val activeQwen = qwen ?: SherpaQwen3Recognizer(qwenDir, hotwords = hotwords, numThreads = QWEN_THREADS)
                     .also { qwen = it }
-                val decisions = refineWindow(activeQwen, gate, wavFile, window, window.map { byIndex[it.index]?.text.orEmpty() })
+                // 重新精修时磁盘 text 是原精修文字，送千问/把关/切分的基准必须是初稿 draftText。
+                val decisions = refineWindow(
+                    activeQwen, gate, wavFile, window,
+                    window.map {
+                        val seg = byIndex[it.index]
+                        if (redoRefined) seg?.draftText.orEmpty() else seg?.text.orEmpty()
+                    },
+                )
                 refinedDone += window.size
 
                 // 重新读取最新磁盘状态，绝不覆盖精修期间用户刚刚手改过的段落
                 val latestTask = TranscribeStore.loadTask(this, taskId) ?: return
                 val updatedSegments = latestTask.segments.map { seg ->
                     val k = window.indexOfFirst { it.index == seg.index }
-                    if (k >= 0 && seg.stage != SegmentStage.EDITED) applyDecision(seg, decisions[k]) else seg
+                    when {
+                        k < 0 || seg.stage == SegmentStage.EDITED -> seg
+                        // 重新精修：成功一段替换一段，没采纳的保留原精修文字。
+                        redoRefined -> applyRefineAgainDecision(
+                            seg, decisions[k].text, decisions[k].upgraded,
+                            decisions[k].rejectReason, PLAN_KEEPS_DRAFT,
+                        )
+                        else -> applyDecision(seg, decisions[k])
+                    }
                 }
                 TranscribeStore.saveTaskPreservingEdits(
                     this,
@@ -1165,7 +1189,13 @@ class TranscribeEngineService : Service() {
     private fun applyDecision(seg: TranscribeSegment, decision: ThirdPassGate.Decision): TranscribeSegment =
         applyRefineDecision(seg, decision.text, decision.upgraded, decision.rejectReason, PLAN_KEEPS_DRAFT)
 
-    /** 已完成记录重新精修：非手改段退回初稿再送千问；没有千问模型或音频已不在时什么也不动。 */
+    /**
+     * 已完成记录重新精修：没有千问模型或音频已不在时什么也不动。
+     * 不先把各段退回初稿落盘——原精修文字一直留在磁盘上，
+     * 新结果成功一段替换一段（见 refineTaskWithQwen3 的 redoRefined），
+     * 千问中途失败/被杀/取消时未替换的段仍是原精修文字，不会只剩初稿。
+     * 这里只落进度（阶段/计数），段落原样保留，手改段照旧不动。
+     */
     private suspend fun runRefineAgain(ctl: JobControl) {
         val task = TranscribeStore.loadTask(this, ctl.taskId) ?: return
         if (task.phase == TaskPhase.RECORDING || task.phase == TaskPhase.DECODING) return
@@ -1174,23 +1204,18 @@ class TranscribeEngineService : Service() {
         if (!wavFile.isFile) return
         val kept = task.segments.filter { it.endMs > it.startMs && it.stage != SegmentStage.STREAMING }
         if (kept.isEmpty()) return
-        val reset = kept.map { seg ->
-            if (seg.stage == SegmentStage.EDITED) seg
-            else seg.copy(text = seg.draftText, stage = SegmentStage.DRAFT, modelBadge = seg.draftModelBadge)
-        }
         TranscribeStore.saveTaskPreservingEdits(
             this,
             task.copy(
                 phase = TaskPhase.REFINING,
                 refinedCount = 0,
-                totalSegments = reset.size,
-                segments = reset,
+                totalSegments = kept.size,
                 errorMessage = null,
                 updatedAt = System.currentTimeMillis(),
             ),
         )
-        val chunks = reset.map { AudioChunk(it.index, it.startMs * 16L, it.endMs * 16L) }
-        refineTaskWithQwen3(ctl, wavFile, chunks, qwenDir)
+        val chunks = kept.map { AudioChunk(it.index, it.startMs * 16L, it.endMs * 16L) }
+        refineTaskWithQwen3(ctl, wavFile, chunks, qwenDir, redoRefined = true)
     }
 
     private fun createSenseVoice(dir: File): OfflineRecognizer = OfflineRecognizer(
