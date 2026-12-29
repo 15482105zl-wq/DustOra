@@ -5,7 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 import com.kingzcheung.xime.keyboard.OverlayRoute
-import com.kingzcheung.xime.viewmodel.KeyboardPage
+import com.kingzcheung.xime.keyboard.KeyboardPage
 import com.kingzcheung.xime.rime.T9InputController
 import com.kingzcheung.xime.rime.RimeProcessResult
 import com.kingzcheung.xime.settings.SettingsPreferences
