@@ -147,6 +147,8 @@ private fun CaptionPage(controller: CaptionController, onExit: () -> Unit) {
     val selection = remember { CaptionSelection() }
     val actions = remember(controller) { CaptionActions(controller, selection) }
     var confirmExit by remember { mutableStateOf(false) }
+    // 自动保存关着时新开一段会把没保存的字幕清掉：先确认，不直接清。
+    var confirmNewSegment by remember { mutableStateOf(false) }
     var replying by remember { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
     // 横屏快捷回复是页面里的一条（不是对话框）：返回键只收起它，回到字幕；字幕主界面按返回才退出。
@@ -246,6 +248,25 @@ private fun CaptionPage(controller: CaptionController, onExit: () -> Unit) {
     }
     CaptionActionDialogs(actions)
     if (confirmExit) BigChoiceDialog("真的退出字幕吗？", "退出", "继续听", onYes = { confirmExit = false; controller.exit(); onExit() }, onNo = { confirmExit = false })
+    if (confirmNewSegment) Dialog(onDismissRequest = { confirmNewSegment = false }) {
+        Surface(shape = RoundedCornerShape(28.dp), color = captionDialogColor(), contentColor = MaterialTheme.colorScheme.onSurface) {
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("刚才的字幕还没有保存", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("自动保存是关着的。新开一段会把刚才的字幕清掉，先保存吗？", fontSize = 18.sp, lineHeight = 26.sp)
+                CaptionButton("保存后新开一段", Modifier.fillMaxWidth()) {
+                    confirmNewSegment = false
+                    val saved = controller.newSegment(saveFirst = true)
+                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, newSegmentToast(saved), android.widget.Toast.LENGTH_SHORT).show()
+                }
+                CaptionButton("不保存，直接新开一段", Modifier.fillMaxWidth()) {
+                    confirmNewSegment = false
+                    controller.newSegment(saveFirst = false)
+                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, newSegmentToast(false), android.widget.Toast.LENGTH_SHORT).show()
+                }
+                BigButton("取消", Modifier.fillMaxWidth(), outlined = true, onClick = { confirmNewSegment = false })
+            }
+        }
+    }
     if (replying && !sideRail) ReplyDialog(controller, fontSp, onDismiss = { replying = false })
     // 横屏要自己写字：要弹出键盘，才打开整页回话。
     if (writing) ReplyDialog(controller, fontSp, onDismiss = { writing = false })
@@ -258,27 +279,49 @@ private fun CaptionPage(controller: CaptionController, onExit: () -> Unit) {
         onSave = { more = false; save() }, onSearch = { more = false; searchingAll = true },
         onNewSegment = {
             more = false
-            controller.newSegment()
-            com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "已开始新的一段，刚才的字幕已保存", android.widget.Toast.LENGTH_SHORT).show()
+            when (newSegmentAction(CaptionAutoSave.isOn(context), controller.hasTranscript())) {
+                // 自动保存关着且有字幕：先确认，清掉前不许说已保存。
+                NewSegmentAction.ConfirmDiscard -> confirmNewSegment = true
+                NewSegmentAction.SaveThenClear -> {
+                    val saved = controller.newSegment()
+                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, newSegmentToast(saved), android.widget.Toast.LENGTH_SHORT).show()
+                }
+                NewSegmentAction.ClearOnly -> {
+                    controller.newSegment(saveFirst = false)
+                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, newSegmentToast(false), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
         },
         onExit = { more = false; confirmExit = true })
 }
 
-/** 保存：写好这次的文件并告诉在哪；复制全部、分享给别的应用。 */
+/** 字幕记录：打开只看这次保存了没有，不偷偷写文件；点「保存本次字幕」才写。另可复制全部、分享。 */
 @Composable
 private fun SaveDialog(controller: CaptionController, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val where = remember { controller.saveTranscript() }
+    // 只读当前状态：自动保存开着时文件本来就边听边更新；关着时没点保存就没有文件。
+    var where by remember { mutableStateOf(controller.savedWhere) }
+    val state = captionSaveState(controller.hasTranscript(), where)
     var history by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(28.dp), color = captionDialogColor(), contentColor = MaterialTheme.colorScheme.onSurface) {
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("字幕记录", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text(if (where == null) "这次还没有字幕。" else "这次的字幕已保存在“$where”，边听边更新，一次只有这一个文件。" +
-                    if (CaptionAutoSave.keepsThreeDays(context)) "字幕记录保留 3 天。" else "",
+                Text(when (state) {
+                    CaptionSaveState.Empty -> "这次还没有字幕。"
+                    CaptionSaveState.Unsaved -> "这次的字幕还没有保存。点下面的「保存本次字幕」才会写成文件。"
+                    CaptionSaveState.Saved -> "这次的字幕已保存在“$where”" +
+                        if (CaptionAutoSave.isOn(context)) "，边听边更新，一次只有这一个文件。" else "。"
+                } + if (state != CaptionSaveState.Empty && CaptionAutoSave.keepsThreeDays(context)) "字幕记录保留 3 天。" else "",
                     fontSize = 18.sp, lineHeight = 26.sp)
-                if (where != null) {
+                if (state != CaptionSaveState.Empty) {
+                    CaptionButton("保存本次字幕", Modifier.fillMaxWidth()) {
+                        where = controller.saveTranscript()
+                        com.kingzcheung.xime.ui.i18n.UiToast.makeText(context,
+                            if (where != null) "已保存本次字幕" else "保存失败，请再试一次",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
                     CaptionButton("复制全部", Modifier.fillMaxWidth()) {
                         if (controller.copyAll()) com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "已复制全部字幕", android.widget.Toast.LENGTH_SHORT).show()
                         onDismiss()

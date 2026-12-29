@@ -144,19 +144,23 @@ object VoicePlan {
             finalizer = finalizer.takeIf { it in ready || choice != VoiceSimpleChoice.STREAMING || x in ready || s in ready })
     }
 
-    /** 现在的手动组合对应哪个傻瓜选项；专业组合返回 null，三项都不选。 */
-    fun choiceOf(manual: String?): VoiceSimpleChoice? = when (manual) {
-        null -> VoiceSimpleChoice.RECOMMENDED
-        "paraformer:sensevoice", "paraformer:", "paraformer:xasr", "paraformer:sensevoice,xasr",
-        "zipformer:sensevoice", "zipformer:", "zipformer:xasr", "zipformer:sensevoice,xasr" ->
-            VoiceSimpleChoice.STREAMING
-        ":xasr", ":sensevoice", ":sensevoice,xasr" -> VoiceSimpleChoice.WHOLE
-        else -> null
-    }
+    /** 现在的手动组合对应哪个傻瓜选项；专业组合返回 null，三项都不选。旧的 SenseVoice+X-ASR 先迁移再判。 */
+    fun choiceOf(manual: String?): VoiceSimpleChoice? =
+        when (SpeechModelSelection.migrateDictationChoice(manual)) {
+            null -> VoiceSimpleChoice.RECOMMENDED
+            "paraformer:sensevoice", "paraformer:", "paraformer:xasr",
+            "zipformer:sensevoice", "zipformer:", "zipformer:xasr" ->
+                VoiceSimpleChoice.STREAMING
+            ":xasr", ":sensevoice" -> VoiceSimpleChoice.WHOLE
+            else -> null
+        }
 
-    /** 中文、英文手动组合一致时才对应一个傻瓜选项；不一致返回 null（高级里分别选的）。 */
-    fun simpleChoiceOf(chineseManual: String?, englishManual: String?): VoiceSimpleChoice? =
-        if (chineseManual == englishManual) choiceOf(chineseManual) else null
+    /** 中文、英文手动组合一致时才对应一个傻瓜选项；不一致返回 null（高级里分别选的）。旧组合先迁移再比。 */
+    fun simpleChoiceOf(chineseManual: String?, englishManual: String?): VoiceSimpleChoice? {
+        val zh = SpeechModelSelection.migrateDictationChoice(chineseManual)
+        val en = SpeechModelSelection.migrateDictationChoice(englishManual)
+        return if (zh == en) choiceOf(zh) else null
+    }
 
     /** 自动（没手动指定）时高级两阶段照实际在用的模式显示，不留空让人以为没选。 */
     fun stagePreviewActual(mode: String?): String? = when (mode) {
@@ -179,13 +183,14 @@ object VoicePlan {
         else -> null
     }
 
-    /** 高级两阶段：说完整句纠错阶段（null=不用，"sensevoice+xasr"=先 SenseVoice 再 X-ASR）。 */
-    fun stageFinal(manual: String?): String? = when {
-        manual == null -> null
-        manual.endsWith(",xasr") -> "sensevoice+xasr"
-        manual.endsWith(":xasr") || manual == ":xasr" -> SpeechModelCatalog.XASR
-        manual.endsWith(":sensevoice") || manual == ":sensevoice" -> SpeechModelCatalog.SENSEVOICE
-        else -> null
+    /** 高级两阶段：说完整句纠错阶段（null=不用）。旧的 SenseVoice+X-ASR 迁移后只剩 X-ASR。 */
+    fun stageFinal(manual: String?): String? {
+        val migrated = SpeechModelSelection.migrateDictationChoice(manual) ?: return null
+        return when {
+            migrated.endsWith(":xasr") -> SpeechModelCatalog.XASR
+            migrated.endsWith(":sensevoice") -> SpeechModelCatalog.SENSEVOICE
+            else -> null
+        }
     }
 
     /** 两阶段选择写回现有手动组合字符串；表示不了的旧组合原样保留（调用方显示「自定义（旧）」）。 */
@@ -202,16 +207,18 @@ object VoicePlan {
             null -> ""
             SpeechModelCatalog.XASR -> "xasr"
             SpeechModelCatalog.SENSEVOICE -> "sensevoice"
-            "sensevoice+xasr" -> "sensevoice,xasr"
+            // 「SenseVoice + X-ASR」已删：拼不出来，comboProblem 会明说用不了，不静默。
             else -> return null
         }
         return "$pre:$fin"
     }
 
-    /** 这个组合两阶段能不能表示；不能的旧组合显示「自定义（旧）」保持原样。 */
-    fun representable(manual: String?, languageId: String): Boolean =
-        manual != null && manual in SpeechModelSelection.dictationChoices(languageId) &&
-            manualOf(stagePreview(manual), stageFinal(manual)) == manual
+    /** 这个组合两阶段能不能表示；不能的旧组合显示「自定义（旧）」保持原样。旧的 SenseVoice+X-ASR 按迁移后的判。 */
+    fun representable(manual: String?, languageId: String): Boolean {
+        val migrated = SpeechModelSelection.migrateDictationChoice(manual)
+        return migrated != null && migrated in SpeechModelSelection.dictationChoices(languageId) &&
+            manualOf(stagePreview(migrated), stageFinal(migrated)) == migrated
+    }
 
     /**
      * 高级两阶段拼出的组合用不了时给人看的提示；能用返回 null。

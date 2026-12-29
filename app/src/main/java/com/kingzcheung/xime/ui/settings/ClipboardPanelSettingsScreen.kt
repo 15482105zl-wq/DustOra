@@ -99,6 +99,10 @@ fun ClipboardPanelSettingsContent(onBack: () -> Unit) {
             ClipboardPasteSettings()
             ClipboardHistoryLimitsSetting()
             SettingsSection(title = "隐私", content = {
+                // 2.0.55 第 8 项：验证码两行放回隐私组。之前整组被拿掉，老用户「验证码发到其他设备」
+                // 开关还开着、照样在发，却没地方关；放回来才能关。
+                VerificationCodeSettings(inSection = false)
+                SettingsRowDivider()
                 ClipboardSensitiveSetting(inSection = false)
             })
             SettingsSection(title = "备份", content = {

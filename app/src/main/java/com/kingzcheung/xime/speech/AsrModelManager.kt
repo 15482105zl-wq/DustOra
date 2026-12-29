@@ -264,15 +264,22 @@ class AsrModelManager(private val context: Context) {
         InputLanguage.CHINESE -> "zh"; InputLanguage.JAPANESE -> "ja"; InputLanguage.ENGLISH -> "en"; else -> language.id
     }
 
-    /** 这种语言听写手动指定的组合；null = 自动。 */
+    /** 这种语言听写手动指定的组合；null = 自动。旧的 SenseVoice+X-ASR 读取时自动转 X-ASR（老用户无感）。 */
     internal fun manualDictation(language: InputLanguage): String? =
-        preferences.getString(KEY_CHOICE + "dictation_" + language.id, null)?.takeIf { it in dictationChoices(language) }
+        SpeechModelSelection.migrateDictationChoice(
+            preferences.getString(KEY_CHOICE + "dictation_" + language.id, null))
+            ?.takeIf { it in dictationChoices(language) }
 
     /** [id] = null 或 [SpeechPlanner.AUTO]：回到自动。 */
     internal fun setManualDictation(language: InputLanguage, id: String?) {
         val key = KEY_CHOICE + "dictation_" + language.id
         if (id == null || id == SpeechPlanner.AUTO) preferences.edit().remove(key).apply()
-        else { require(id in dictationChoices(language)) { "不支持的组合：$id" }; preferences.edit().putString(key, id).apply() }
+        else {
+            // 旧的 SenseVoice+X-ASR 写回时也转 X-ASR，存下的不再有这个组合。
+            val migrated = SpeechModelSelection.migrateDictationChoice(id)!!
+            require(migrated in dictationChoices(language)) { "不支持的组合：$id" }
+            preferences.edit().putString(key, migrated).apply()
+        }
     }
 
     /** 录音转文字、实时字幕要不要千问再听一遍：[QWEN_ON] / [QWEN_OFF]；null = 自动（按调度表）。 */

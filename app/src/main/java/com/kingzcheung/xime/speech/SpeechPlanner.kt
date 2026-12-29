@@ -169,6 +169,8 @@ internal object SpeechPlanner {
             options.add(SpeechPlan(draft, listOf(SpeechPlan.Step(r1, f1)), c1))
             // 两步：第一步直接用 r1 的结果（不与初稿融合），第二步的实测（r1>r2 这一对）才成立。
             for (r2 in refiners) {
+                // 「SenseVoice + X-ASR」已删（2.0.55）：自动方案也不再生成这一对，哪怕调度表以后加了这一对的数。
+                if (r1 == "sensevoice" && r2 == "xasr") continue
                 // 同一个模型再听一遍（r2 == r1）只有表里量过这一对（如日语会议合窗再听）才算。
                 val p = policy.pair(language, r1, r2) ?: continue
                 val (c2, f2) = if (p.fuse && canFuse) p.cer to true else p.secondAlone to false

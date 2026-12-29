@@ -44,7 +44,31 @@ data class PluginInfo(
 ) {
     val version: String get() = versionName
     val category: PluginCategory get() = PluginCategory.fromId(type)
+
+    /** 官方插件（内置、市场装的）；文件导入的是非官方。 */
+    val isOfficial: Boolean get() = trustLevel == TrustLevel.TRUSTED
+
+    /** 打开开关前要不要先弹确认：非官方插件打开时要，关掉和官方插件不要。 */
+    fun needsEnableConfirm(turningOn: Boolean): Boolean = turningOn && !isOfficial
 }
+
+/**
+ * 插件装好时开还是关。
+ * 非官方（文件导入，[PluginSource.FILE]）无论从哪里导入、是不是覆盖旧版，默认都关着：
+ * 新代码等用户在插件页看过、确认后打开开关才跑。官方（内置、市场）照旧：
+ * 市场首次装先关着等用户打开（设置页随后按工具插件规则处理），覆盖安装保留原来的开关，
+ * [startDisabled] 明确要求关着时也关着。
+ */
+fun pluginStartsEnabled(source: PluginSource, existingEnabled: Boolean?, startDisabled: Boolean): Boolean = when {
+    startDisabled -> false
+    source == PluginSource.FILE -> false
+    existingEnabled != null -> existingEnabled
+    else -> source != PluginSource.REMOTE
+}
+
+/** 装好后要不要把开关记录明确写成关（免得旧的「已启用」记录把新装的非官方插件带开）。 */
+fun pluginInstallForcesDisabled(source: PluginSource, existing: Boolean, startDisabled: Boolean): Boolean =
+    startDisabled || source == PluginSource.FILE || (source == PluginSource.REMOTE && !existing)
 
 /**
  * 插件声明的工具栏按钮。

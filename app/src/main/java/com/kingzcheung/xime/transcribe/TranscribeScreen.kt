@@ -192,8 +192,9 @@ fun TranscribeScreen(
     }
 
     fun startRecordingWithCheck() {
-        if (!paraReady && !senseReady && !xasrReady && !qwenReady) {
-            UiToast.makeText(context, "还缺语音模型：推荐下载 X-ASR（约 136 MB），点下面「下载」，下完就能用", Toast.LENGTH_SHORT).show()
+        // 千问只精修、不出初稿：只下千问不能开始录（录完文字是空的），先提示下载初稿模型。
+        if (!canStartLiveRecording(paraReady, senseReady, xasrReady)) {
+            UiToast.makeText(context, "还缺初稿模型（Paraformer、SenseVoice、X-ASR 之一）：推荐下载 X-ASR（约 136 MB），点下面「下载」，下完就能录", Toast.LENGTH_SHORT).show()
             return
         }
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -206,7 +207,7 @@ fun TranscribeScreen(
     }
 
     fun startImportWithCheck() {
-        if (!senseReady && !xasrReady && !qwenReady) {
+        if (!canImportAudioFile(senseReady, xasrReady, qwenReady)) {
             UiToast.makeText(context, "还缺初稿模型：推荐下载 X-ASR（约 136 MB，中英带标点），点下面「下载」，下完就能用", Toast.LENGTH_SHORT).show()
             return
         }

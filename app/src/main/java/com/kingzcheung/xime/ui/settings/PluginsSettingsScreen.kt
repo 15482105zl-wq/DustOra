@@ -283,7 +283,7 @@ private fun ExtensionItem(
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumeTick++ }
     var isEnabled by remember(extension.id, resumeTick) { mutableStateOf(viewModel.isPluginEnabled(extension.id)) }
     val contactsGate = rememberContactsPermissionGate(extension.id)
-    // 从文件装的插件默认是开的：通讯录插件没授权时开关显示关着，拨一下就要权限。
+    // 通讯录插件没授权时开关显示关着，拨一下就要权限（非官方的先弹来源确认，再要权限）。
     val contactsUnauthorized = remember(extension.id, resumeTick, isEnabled) {
         isEnabled && extension.capabilities?.contacts == true &&
             !com.kingzcheung.xime.contacts.ContactSuggestions.hasPermission(context)
@@ -506,11 +506,11 @@ private fun ExtensionItem(
                         } else if (!isActive && onActivate != null) {
                             OutlinedButton(
                                 onClick = {
-                                    if (extension.trustLevel == TrustLevel.TRUSTED) {
-                                        onActivate()
-                                    } else {
+                                    if (extension.needsEnableConfirm(turningOn = true)) {
                                         trustConfirmAction = { onActivate() }
                                         showTrustConfirm = true
+                                    } else {
+                                        onActivate()
                                     }
                                 },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
@@ -537,9 +537,18 @@ private fun ExtensionItem(
 
                         Spacer(modifier = Modifier.weight(1f))
                         Switch(checked = isEnabled && !contactsUnauthorized, enabled = hostCompatible, colors = settingsSwitchColors(), onCheckedChange = { on ->
-                            contactsGate(on) {
-                                isEnabled = on
-                                viewModel.setPluginEnabled(extension.id, on)
+                            val apply = {
+                                contactsGate(on) {
+                                    isEnabled = on
+                                    viewModel.setPluginEnabled(extension.id, on)
+                                }
+                            }
+                            // 非官方插件打开开关先弹确认，确认了才真的打开；关掉不弹。
+                            if (extension.needsEnableConfirm(on)) {
+                                trustConfirmAction = apply
+                                showTrustConfirm = true
+                            } else {
+                                apply()
                             }
                         })
                     }

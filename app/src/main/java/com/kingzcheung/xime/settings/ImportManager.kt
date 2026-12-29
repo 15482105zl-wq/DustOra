@@ -34,7 +34,7 @@ object ImportManager {
             val message: String = if (success) "导入成功" else "导入失败",
         ) : ImportResult()
 
-        /** 插件（.xipk）安装结果。[startedDisabled]：从别的应用分享进来，装好先关着，要用户到插件页打开（#1036）。 */
+        /** 插件（.xipk）安装结果。[startedDisabled]：非官方插件装好先关着，要用户到插件页确认后打开。 */
         data class Plugin(val pluginInfo: PluginInfo?, val startedDisabled: Boolean = false) : ImportResult()
 
         data class Failed(val reason: String) : ImportResult()
@@ -47,8 +47,9 @@ object ImportManager {
 
     /**
      * 从 URI 导入（文件选择器、分享等）。按文件名自动路由；方案、词库装好后自动应用（#340），不用再点「应用方案更改」。
-     * [fromOtherApp]：别的应用分享进来的（MainActivity 分享入口）。插件包装好先关着、正在运行的旧版也停掉，
-     * 不在用户没看过的情况下跑别人给的脚本（#1036）；应用内「安装插件」是用户自己选的，照旧。
+     * [fromOtherApp]：别的应用分享进来的（MainActivity 分享入口）。插件是文件导入的非官方插件，
+     * 无论从分享还是应用内「安装插件」进来，装好都先关着、正在运行的旧版也停掉，
+     * 不在用户没确认的情况下跑新脚本；用户到插件页打开开关时会先弹确认。
      */
     suspend fun import(context: Context, uri: Uri, fromOtherApp: Boolean = false): ImportResult = route(context, uri, fromOtherApp).also { result ->
         if (result is ImportResult.Content && result.success && result.installedDirect)
@@ -67,16 +68,12 @@ object ImportManager {
         }
 
         if (isPluginFile(name)) {
-            when (val r = PluginManager.installerManager.installPluginFromUri(uri, startDisabled = fromOtherApp)) {
+            when (val r = PluginManager.installerManager.installPluginFromUri(uri, startDisabled = true)) {
                 is InstallerManager.InstallResult.Success -> {
-                    if (fromOtherApp) {
-                        // 关掉并卸下正在运行的旧实例：新装的代码等用户打开开关才跑。
-                        PluginManager.setPluginEnabled(r.pluginInfo.id, false)
-                    } else {
-                        // 覆盖安装：正在运行的旧版立刻换成新版
-                        PluginManager.reloadIfRunning(r.pluginInfo.id)
-                    }
-                    ImportResult.Plugin(r.pluginInfo, startedDisabled = fromOtherApp)
+                    // 非官方无论哪里导入默认关闭：关掉并卸下正在运行的旧实例，
+                    // 新装的代码等用户在插件页确认后打开开关才跑。
+                    PluginManager.setPluginEnabled(r.pluginInfo.id, false)
+                    ImportResult.Plugin(r.pluginInfo, startedDisabled = true)
                 }
                 is InstallerManager.InstallResult.Failure -> ImportResult.Failed(r.reason)
             }

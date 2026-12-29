@@ -209,4 +209,14 @@ class SharedAiConnectionTest {
         assertFalse(SharedAiConnection.isShared(rewrite, "targetLang"))
         assertFalse(SharedAiConnection.isShared("com.kingzcheung.xime.plugin.caption", "apiKey"))
     }
+
+    @Test
+    fun `卸载只删插件自己的配置，共用 AI 接口配置保留`() {
+        for (id in SharedAiConnection.PLUGINS + "com.example.other") {
+            val deleting = SharedAiConnection.prefsToDeleteOnUninstall(id)
+            assertEquals(listOf("plugin_cfg_$id"), deleting)
+            assertFalse(SharedAiConnection.PREFS in deleting)
+        }
+        assertEquals("plugin_cfg_$translate", SharedAiConnection.ownPrefsName(translate))
+    }
 }

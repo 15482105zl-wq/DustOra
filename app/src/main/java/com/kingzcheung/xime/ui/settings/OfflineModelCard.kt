@@ -195,20 +195,15 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
                             add(null to "不用")
                             if (language != InputLanguage.JAPANESE) add(SpeechModelCatalog.XASR to "X-ASR（默认）")
                             add(SpeechModelCatalog.SENSEVOICE to "SenseVoice")
-                            if (language != InputLanguage.JAPANESE) add("sensevoice+xasr" to "SenseVoice + X-ASR")
                         }
                         Text("说完整句纠错", style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         finalOptions.forEach { (id, name) ->
-                            val need = when (id) { "sensevoice+xasr" -> listOf(SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.XASR)
-                                null -> emptyList(); else -> listOf(id) }
+                            val need = if (id == null) emptyList() else listOf(id)
                             val miss = need.firstOrNull { it !in ready }
                             val detail = when {
                                 id == null -> "不纠错，没有标点"
                                 miss != null -> speechModelFacts(miss) + " · 未下载，点一下去下载"
-                                // 实话：两个不会先后都跑。整句定稿开着 X-ASR 定稿，关着 SenseVoice 纠错。
-                                id == "sensevoice+xasr" ->
-                                    "两个都要下载；整句定稿开着用 X-ASR 定稿，关着用 SenseVoice 纠错，不会先后都跑 · 已下载"
                                 else -> need.joinToString("、") { speechModelFacts(it) } + " · 已下载"
                             }
                             ChoiceRadio(name, detail, final == id,
@@ -539,7 +534,7 @@ internal fun SpeechPunctuationSettings() {
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("停顿处加空格", style = MaterialTheme.typography.bodyLarge)
-            Text(if (switches.pauseSpace) "说话停顿、没加标点的地方空一格。" else "中文里不加空格；英文单词之间照常空一格。",
+            Text(if (switches.pauseSpace) "说话停顿、没加标点的地方空一格。" else "中文里不加空格；中英文之间和英文单词之间照常空一格。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = switches.pauseSpace, onCheckedChange = null, colors = settingsSwitchColors())

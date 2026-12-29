@@ -81,5 +81,43 @@ internal object CaptionNameAlert {
 internal fun callsName(text: String, names: String): Boolean =
     names.split(' ', ',', '，', '、', ';', '；').map { it.trim() }.filter { it.isNotEmpty() }.any { text.contains(it, ignoreCase = true) }
 
+/** 本应用生成的字幕文件名（[CaptionController] 的 sessionName）：字幕_yyyy-MM-dd_HHmmss.txt，
+ *  同名时系统在扩展名前加「 (1)」也算。下载/DustOra字幕 里用户自己放的其他文件不算。 */
+internal fun isOwnCaptionFileName(name: String): Boolean =
+    Regex("""字幕_\d{4}-\d{2}-\d{2}_\d{6}( \(\d+\))?\.txt""").matches(name)
+
+/** 「只保留 3 天」该不该删这个文件：只删本应用生成的、且超过保留期的；别人的文件再旧也不碰。 */
+internal fun shouldPruneCaption(name: String, modifiedMs: Long, nowMs: Long): Boolean =
+    isOwnCaptionFileName(name) && modifiedMs < nowMs - CaptionAutoSave.KEEP_MS
+
+/** 点「新开一段」时先做什么。 */
+internal enum class NewSegmentAction {
+    /** 自动保存开着：先保存再清掉，可以提示已保存。 */
+    SaveThenClear,
+    /** 自动保存关着且有字幕：清掉就没了，先问用户（保存 / 不保存 / 取消），不许提示已保存。 */
+    ConfirmDiscard,
+    /** 没有字幕：直接新开，什么都不用提示保存。 */
+    ClearOnly,
+}
+
+internal fun newSegmentAction(autoSaveOn: Boolean, hasContent: Boolean): NewSegmentAction = when {
+    !hasContent -> NewSegmentAction.ClearOnly
+    autoSaveOn -> NewSegmentAction.SaveThenClear
+    else -> NewSegmentAction.ConfirmDiscard
+}
+
+/** 新开一段后的提示：只有真保存了才说已保存。 */
+internal fun newSegmentToast(saved: Boolean): String =
+    if (saved) "已开始新的一段，刚才的字幕已保存" else "已开始新的一段"
+
+/** 打开「字幕记录」时只看状态、不写文件；写文件只发生在用户点「保存本次字幕」时。 */
+internal enum class CaptionSaveState { Empty, Unsaved, Saved }
+
+internal fun captionSaveState(hasContent: Boolean, savedWhere: String?): CaptionSaveState = when {
+    !hasContent -> CaptionSaveState.Empty
+    savedWhere != null -> CaptionSaveState.Saved
+    else -> CaptionSaveState.Unsaved
+}
+
 /** One earlier caption file in 下载/DustOra字幕. */
 internal data class SavedCaption(val name: String, val modifiedMs: Long, val sizeBytes: Long, val uri: android.net.Uri?, val file: java.io.File?)

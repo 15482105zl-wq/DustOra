@@ -43,6 +43,13 @@ internal object SharedAiConnection {
 
     fun isShared(pluginId: String, key: String): Boolean = pluginId in PLUGINS && key in KEYS
 
+    /** 插件自己的那份设置文件。卸载时删这个；共用的 [PREFS] 永远不删，卸掉一个 AI 插件另两个照常用。 */
+    fun ownPrefsName(pluginId: String): String = "plugin_cfg_$pluginId"
+
+    /** 卸载这个插件时要删的设置文件：只有它自己的，绝不包含共用 AI 接口配置。 */
+    fun prefsToDeleteOnUninstall(pluginId: String): List<String> =
+        listOf(ownPrefsName(pluginId)).filter { it != PREFS }
+
     /** 一个设置文件里存着的原样字符串（加密的就是密文；搬的时候不解密，原样搬）。 */
     interface RawStore {
         fun raw(key: String): String?

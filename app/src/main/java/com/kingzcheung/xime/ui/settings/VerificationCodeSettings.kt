@@ -29,6 +29,14 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
     var enabled by remember { mutableStateOf(SettingsPreferences.isSmsCodeEnabled(context) && hasPermission()) }
     var denied by rememberSaveable { mutableStateOf(false) }
     var status by remember { mutableStateOf(com.kingzcheung.xime.clipboard.SmsCodeInbox.status(context)) }
+    // 「验证码发到其他设备」：老用户以前打开过、后来入口被拿掉，开关还开着照样发（VerificationCodeRelay
+    // 一直按 sms_code_sync_enabled 发）。这里把开关放回来，老用户能亲手关掉。
+    var sendEnabled by remember { mutableStateOf(SettingsPreferences.isSmsCodeSyncEnabled(context)) }
+    var delivery by remember { mutableStateOf(com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.status(context)) }
+    fun syncOn() = SettingsPreferences.isClipboardSyncEnabled(context) &&
+        SettingsPreferences.getClipboardSyncPluginId(context) ==
+            com.kingzcheung.xime.clipboard.sync.WindowsDevices.ID
+    var syncEnabled by remember { mutableStateOf(syncOn()) }
     fun setEnabled(value: Boolean) {
         SettingsPreferences.setSmsCodeEnabled(context, value)
         enabled = value
@@ -39,6 +47,9 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         status = com.kingzcheung.xime.clipboard.SmsCodeInbox.status(context)
+        sendEnabled = SettingsPreferences.isSmsCodeSyncEnabled(context)
+        syncEnabled = syncOn()
+        delivery = com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.status(context)
         val granted = hasPermission()
         if (denied && granted) {
             // The user requested this feature, then granted access in system settings.
@@ -48,12 +59,24 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
             enabled = granted && SettingsPreferences.isSmsCodeEnabled(context)
         }
     }
-    // 「验证码发到其他设备」随剪贴板同步一起砍掉（2026-12-10 精简改版第三轮）：它只走局域网同步。
-    VerificationCodeSettingsCard(enabled, denied, receiveStatus = verificationCodeReceiveStatus(enabled, status), inSection = inSection, onToggle = { checked ->
-        denied = false
-        if (checked && !hasPermission()) launcher.launch(Manifest.permission.RECEIVE_SMS)
-        else setEnabled(checked)
-    })
+    val sendLock = verificationCodeSendLock(enabled, syncEnabled)
+    val sendStatus = if (sendEnabled && sendLock != null)
+        listOf("开关还开着，但现在没在发：$sendLock。不想发了，把上面这个开关关掉。")
+    else verificationCodeSendStatus(enabled, sendEnabled, syncEnabled, delivery)
+    VerificationCodeSettingsCard(enabled, denied, receiveStatus = verificationCodeReceiveStatus(enabled, status),
+        inSection = inSection,
+        sendEnabled = sendEnabled,
+        sendLock = verificationCodeSendToggleLock(sendEnabled, enabled, syncEnabled),
+        sendStatus = sendStatus,
+        onSendToggle = { checked ->
+            sendEnabled = checked
+            SettingsPreferences.setSmsCodeSyncEnabled(context, checked)
+        },
+        onToggle = { checked ->
+            denied = false
+            if (checked && !hasPermission()) launcher.launch(Manifest.permission.RECEIVE_SMS)
+            else setEnabled(checked)
+        })
 }
 
 /**
@@ -73,6 +96,13 @@ internal fun verificationCodeReceiveStatus(enabled: Boolean, status: com.kingzch
 internal const val SMS_NOT_RECEIVED = "开启后还没收到过新短信。"
 internal const val SMS_BLOCKED_HINT = "收到验证码短信后这里没有变化，就是短信没送到 DustOra：多半是系统的「验证码保护」拦下了" +
     "（小米、华为、荣耀、OPPO、vivo 等默认开着），在系统短信或隐私设置里关掉它。"
+
+/**
+ * 「验证码发到其他设备」开关能不能拨：已经开着的永远能关（老用户就是来关它的，
+ * 哪怕验证码或同步已经关了也不许锁住）；没开的，缺前提时锁住并说明缺哪个。
+ */
+internal fun verificationCodeSendToggleLock(sendOn: Boolean, smsCodeOn: Boolean, syncOn: Boolean): String? =
+    if (sendOn) null else verificationCodeSendLock(smsCodeOn, syncOn)
 
 /** 「验证码发到其他设备」要先有验证码、先连着设备同步；缺哪个就锁住并说明。 */
 internal fun verificationCodeSendLock(smsCodeOn: Boolean, syncOn: Boolean): String? = when {
@@ -97,14 +127,20 @@ internal fun verificationCodeSendStatus(
 @Composable
 internal fun VerificationCodeSettingsCard(enabled: Boolean, denied: Boolean, receiveStatus: List<String> = emptyList(),
     inSection: Boolean = true,
+    sendEnabled: Boolean = false,
+    sendLock: String? = null,
+    sendStatus: List<String> = emptyList(),
+    onSendToggle: (Boolean) -> Unit = {},
     onToggle: (Boolean) -> Unit) {
     if (inSection) SettingsSection(title = "验证码", content = {
-        VerificationCodeRows(enabled, denied, receiveStatus, onToggle)
-    }) else VerificationCodeRows(enabled, denied, receiveStatus, onToggle)
+        VerificationCodeRows(enabled, denied, receiveStatus, sendEnabled, sendLock, sendStatus, onSendToggle, onToggle)
+    }) else VerificationCodeRows(enabled, denied, receiveStatus, sendEnabled, sendLock, sendStatus, onSendToggle, onToggle)
 }
 
 @Composable
-private fun VerificationCodeRows(enabled: Boolean, denied: Boolean, receiveStatus: List<String>, onToggle: (Boolean) -> Unit) {
+private fun VerificationCodeRows(enabled: Boolean, denied: Boolean, receiveStatus: List<String>,
+    sendEnabled: Boolean, sendLock: String?, sendStatus: List<String>,
+    onSendToggle: (Boolean) -> Unit, onToggle: (Boolean) -> Unit) {
         Column {
             SettingsToggleItem(Icons.TwoTone.Sms, "新短信验证码自动复制",
                 "只复制新短信里的验证码，不读历史短信、不进剪贴板历史，10 分钟后删除",
@@ -113,5 +149,10 @@ private fun VerificationCodeRows(enabled: Boolean, denied: Boolean, receiveStatu
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (denied) Text("未获得短信权限。请在系统设置 → 应用 → DustOra → 权限里允许接收短信，再回到这里。",
                 modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+            SettingsToggleItem(Icons.TwoTone.Devices, "验证码发到其他设备",
+                "新短信验证码也发到已配对的电脑、手机、平板，只走同一 Wi-Fi，不经网盘",
+                sendEnabled, onSendToggle, lockMessage = sendLock)
+            for (line in sendStatus) Text(line, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 }

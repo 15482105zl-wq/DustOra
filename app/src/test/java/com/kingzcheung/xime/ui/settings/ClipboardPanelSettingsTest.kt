@@ -106,14 +106,17 @@ class ClipboardPanelSettingsTest {
         assertEquals(true, migrateClipboardDisplayPrefs(prefs))
     }
 
-    /** 用户 11-15：验证码、敏感内容、导出导入从「剪贴板与同步」挪到这一页；剪贴板同步入口已随精简改版砍掉。 */
+    /**
+     * 用户 11-15：验证码、敏感内容、导出导入从「剪贴板与同步」挪到这一页；剪贴板同步入口已随精简改版砍掉。
+     * 2.0.55 第 8 项：验证码两行（自动复制 + 发到其他设备）放回隐私组，老用户能关发到其他设备。
+     */
     @Test fun movedItemsAreHereAndSyncEntryIsGone() {
         rule.setContent {
             XimeTheme(darkTheme = false) {
                 ClipboardPanelSettingsContent(onBack = {})
             }
         }
-        listOf("记录密码等敏感内容", "导出剪贴板", "导入剪贴板").forEach {
+        listOf("新短信验证码自动复制", "验证码发到其他设备", "记录密码等敏感内容", "导出剪贴板", "导入剪贴板").forEach {
             rule.onAllNodesWithText(it).onFirst().performScrollTo()
         }
         rule.onNodeWithText("剪贴板同步").assertDoesNotExist()

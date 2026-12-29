@@ -72,6 +72,8 @@ fun ClipboardSyncSettingsContent(
     val clipboardPlugins = remember(installedPlugins) { installedPlugins.filter { it.category == PluginCategory.CLIPBOARD_SYNC } }
 
     var selecting by remember { mutableStateOf(false) }
+    // 选非官方同步插件等于打开它：先弹确认，确认了才启用。
+    var confirmPlugin by remember { mutableStateOf<com.kingzcheung.xime.plugin.core.model.PluginInfo?>(null) }
     var advanced by remember { mutableStateOf(false) }
     var selectionError by remember { mutableStateOf<String?>(null) }
     val pluginInstances by PluginManager.pluginInstancesFlow.collectAsState()
@@ -145,7 +147,9 @@ fun ClipboardSyncSettingsContent(
                     clipboardPlugins.forEach { plugin ->
                         val isActive = plugin.id == selectedPluginId
                         PluginServiceChoice(plugin.name, plugin.description, isActive, !selecting) {
-                            if (!isActive) {
+                            if (!isActive && plugin.needsEnableConfirm(turningOn = true)) {
+                                confirmPlugin = plugin
+                            } else if (!isActive) {
                                 selecting = true
                                 selectionError = null
                                 scope.launch {
@@ -213,6 +217,43 @@ fun ClipboardSyncSettingsContent(
             }
             // 用户 11-15：验证码、敏感内容、导出导入挪到「剪贴板」页，这页只管同步。
         }
+    }
+    confirmPlugin?.let { plugin ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmPlugin = null },
+            title = { Text("启用非官方插件") },
+            text = { Text("插件「${plugin.name}」不是官方插件。非官方插件可能访问您输入的内容或网络，剪贴板文字会发送到所选服务，请确认来源可信后再启用。") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirmPlugin = null
+                    selecting = true
+                    selectionError = null
+                    scope.launch {
+                        try {
+                            val instance = withContext(Dispatchers.IO) {
+                                clipboardPlugins.filter { it.id != plugin.id }.forEach {
+                                    SettingsPreferences.setPluginEnabled(context, it.id, false)
+                                    PluginManager.unloadPlugin(it.id)
+                                }
+                                SettingsPreferences.setClipboardSyncPluginId(context, plugin.id)
+                                SettingsPreferences.setPluginEnabled(context, plugin.id, true)
+                                PluginManager.launchPlugin(plugin.id)
+                                ExtensionManager.getEnabledClipboardSyncPlugins(context).firstOrNull { it.first == plugin.id }
+                            }
+                            selectedPluginId = plugin.id
+                            activePlugin = instance
+                            if (instance == null) selectionError = "插件没有启动，到已安装的插件里查看。"
+                        } catch (error: Exception) {
+                            activePlugin = null
+                            selectionError = "无法启用服务：${error.message}"
+                        } finally { selecting = false }
+                    }
+                }) { Text("继续启用") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmPlugin = null }) { Text("取消") }
+            },
+        )
     }
 }
 

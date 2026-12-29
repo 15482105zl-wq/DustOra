@@ -591,14 +591,23 @@ object SettingsPreferences {
     }
 
     /**
-     * 卸载插件后把它留下的东西清掉：启用开关、工具栏和菜单里的按钮、「已放过按钮」的记录、语音和剪贴板同步的选用。
-     * 以前只删文件，重新装上时旧的「已启用」又回来了（11-03 平板查到 AI 改写、AI 翻译都是这样）。
+     * 卸载插件后把它留下的东西清掉：启用开关、工具栏和菜单里的按钮、「已放过按钮」的记录、语音和剪贴板同步的选用，
+     * 还有它自己的配置（plugin_cfg_<插件> 整份删掉）和联网授权（已授权、待授权都删）。
+     * 共用 AI 接口配置（翻译、AI 改写、AI 回复共用的那份）保留：卸掉一个，另两个填好的接口照常用。
+     * 以前只删文件，重新装上时旧的「已启用」又回来了（11-03 平板查到 AI 改写、AI 翻译都是这样）；
+     * 配置和授权不删的话，重新装上又会带着旧密钥和旧授权直接联网。
      */
     fun forgetUninstalledPlugin(context: Context, pluginId: String, buttonIds: Collection<String>) {
         if (getClipboardSyncPluginId(context) == pluginId) setClipboardSyncPluginId(context, "")
         val prefs = getPrefs(context)
         val editor = prefs.edit()
         com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.clear(context, pluginId)
+        // 联网授权：这个插件的已授权、待授权域名全删，重装要重新授权。
+        for (key in pluginNetworkAuthKeys(pluginId)) editor.remove(key)
+        // 它自己的配置整份删；共用 AI 接口配置不在删除名单里。
+        for (name in com.kingzcheung.xime.plugin.SharedAiConnection.prefsToDeleteOnUninstall(pluginId)) {
+            context.deleteSharedPreferences(name)
+        }
         // 字幕插件的按钮是内置的 caption：卸载时一起拿掉，再装上时放回菜单「排列」前。
         val caption = pluginId == com.kingzcheung.xime.ui.caption.CaptionPlugin.ID
         val gone = buttonIds.toSet() + listOfNotNull(com.kingzcheung.xime.ui.caption.CaptionPlugin.BUTTON_ID.takeIf { caption })
@@ -1729,6 +1738,10 @@ object SettingsPreferences {
     }
 
     // ---- 插件网络授权（per plugin per host） ----
+
+    /** 这个插件的联网授权记录键（已授权 + 待授权）；卸载时全删。 */
+    internal fun pluginNetworkAuthKeys(pluginId: String): List<String> =
+        listOf("plugin_net_auth_$pluginId", "plugin_net_pending_$pluginId")
 
     /** 插件已获用户授权的域名集合。 */
     fun getPluginAuthorizedHosts(context: Context, pluginId: String): Set<String> {

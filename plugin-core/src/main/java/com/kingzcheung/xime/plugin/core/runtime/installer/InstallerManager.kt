@@ -433,7 +433,9 @@ class InstallerManager(
                 versionName = pluginConfig.version,
                 path = entryFile.absolutePath,
                 type = pluginConfig.type,
-                enabled = if (startDisabled) false else existingPlugin?.enabled ?: (source != PluginSource.REMOTE),
+                // 非官方（文件导入）无论哪里导入、覆盖与否，装好默认关着，用户确认后才打开。
+                enabled = com.kingzcheung.xime.plugin.core.model.pluginStartsEnabled(
+                    source, existingPlugin?.enabled, startDisabled),
                 installTime = existingPlugin?.installTime ?: System.currentTimeMillis(),
                 source = source,
                 minHostVersion = pluginConfig.minHostVersion,
@@ -447,8 +449,10 @@ class InstallerManager(
                 capabilities = pluginConfig.capabilities
             )
 
-            // startDisabled：从别的应用分享进来的包（#1036），装好先关着，用户在插件页看过再打开。
-            if (startDisabled || (source == PluginSource.REMOTE && existingPlugin == null)) {
+            // 装好先关着的（非官方文件导入、分享进来的包、市场首次装）：开关记录也明确写关，
+            // 免得覆盖安装时旧的「已启用」记录把没确认过的新代码带开。
+            if (com.kingzcheung.xime.plugin.core.model.pluginInstallForcesDisabled(
+                    source, existingPlugin != null, startDisabled)) {
                 com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.setEnabled(context, pluginId, false)
             }
             if (existingPlugin != null) {

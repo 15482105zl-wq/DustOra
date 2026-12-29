@@ -185,6 +185,39 @@ class PluginInfoTest {
     }
 
     @Test
+    fun `non-official plugins start disabled wherever they are imported from`() {
+        // 文件导入（应用内选文件、别的应用分享都是 FILE）：首次装、覆盖已启用的旧版，都默认关。
+        assertFalse(pluginStartsEnabled(PluginSource.FILE, existingEnabled = null, startDisabled = false))
+        assertFalse(pluginStartsEnabled(PluginSource.FILE, existingEnabled = true, startDisabled = false))
+        assertFalse(pluginStartsEnabled(PluginSource.FILE, existingEnabled = false, startDisabled = false))
+        assertTrue(pluginInstallForcesDisabled(PluginSource.FILE, existing = false, startDisabled = false))
+        assertTrue(pluginInstallForcesDisabled(PluginSource.FILE, existing = true, startDisabled = false))
+        // 官方照旧：内置首次装开着，市场首次装先关、覆盖保留开关，明确要求关着就关。
+        assertTrue(pluginStartsEnabled(PluginSource.ASSET, existingEnabled = null, startDisabled = false))
+        assertTrue(pluginStartsEnabled(PluginSource.SYSTEM, existingEnabled = null, startDisabled = false))
+        assertFalse(pluginStartsEnabled(PluginSource.REMOTE, existingEnabled = null, startDisabled = false))
+        assertTrue(pluginStartsEnabled(PluginSource.REMOTE, existingEnabled = true, startDisabled = false))
+        assertFalse(pluginStartsEnabled(PluginSource.ASSET, existingEnabled = true, startDisabled = true))
+        assertTrue(pluginInstallForcesDisabled(PluginSource.REMOTE, existing = false, startDisabled = false))
+        assertFalse(pluginInstallForcesDisabled(PluginSource.REMOTE, existing = true, startDisabled = false))
+        assertFalse(pluginInstallForcesDisabled(PluginSource.ASSET, existing = false, startDisabled = false))
+    }
+
+    @Test
+    fun `enabling a non-official plugin needs confirm, disabling and official do not`() {
+        fun info(trust: TrustLevel) = PluginInfo(
+            id = "p", name = "P", iconResId = 0, versionCode = 1, versionName = "1",
+            path = "", description = "", trustLevel = trust,
+        )
+        assertTrue(info(TrustLevel.THIRD_PARTY).needsEnableConfirm(turningOn = true))
+        assertTrue(info(TrustLevel.UNKNOWN).needsEnableConfirm(turningOn = true))
+        assertFalse(info(TrustLevel.THIRD_PARTY).needsEnableConfirm(turningOn = false))
+        assertFalse(info(TrustLevel.TRUSTED).needsEnableConfirm(turningOn = true))
+        assertTrue(info(TrustLevel.TRUSTED).isOfficial)
+        assertFalse(info(TrustLevel.THIRD_PARTY).isOfficial)
+    }
+
+    @Test
     fun `PluginToolbarButton defaults`() {
         val button = PluginToolbarButton(id = "ai_reply")
         assertEquals("", button.label)

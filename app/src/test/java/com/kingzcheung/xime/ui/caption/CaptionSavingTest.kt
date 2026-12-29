@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.caption
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,5 +50,35 @@ class CaptionSavingTest {
 
     @Test fun `records are kept three days`() {
         org.junit.Assert.assertEquals(259_200_000L, CaptionAutoSave.KEEP_MS)
+    }
+
+    @Test fun `only this app's own caption files are pruned after three days`() {
+        val now = 10L * CaptionAutoSave.KEEP_MS
+        val old = now - CaptionAutoSave.KEEP_MS - 1
+        // 本应用生成的：过期删，没过期留；同名时系统加的 (1) 也算本应用的。
+        assertTrue(shouldPruneCaption("字幕_2026-12-20_093015.txt", old, now))
+        assertTrue(shouldPruneCaption("字幕_2026-12-20_093015 (1).txt", old, now))
+        assertFalse(shouldPruneCaption("字幕_2026-12-28_093015.txt", now - 1, now))
+        // 用户自己放在同一文件夹里的文件：再旧也不删。
+        assertFalse(shouldPruneCaption("会议记录.txt", old, now))
+        assertFalse(shouldPruneCaption("字幕_备份.txt", old, now))
+        assertFalse(shouldPruneCaption("字幕_2026-12-20.txt", old, now))
+        assertFalse(shouldPruneCaption("字幕_2026-12-20_093015.docx", old, now))
+        assertFalse(isOwnCaptionFileName("我的字幕_2026-12-20_093015.txt"))
+    }
+
+    @Test fun `new segment with auto-save off asks first and never claims saved`() {
+        assertEquals(NewSegmentAction.ConfirmDiscard, newSegmentAction(autoSaveOn = false, hasContent = true))
+        assertEquals(NewSegmentAction.SaveThenClear, newSegmentAction(autoSaveOn = true, hasContent = true))
+        assertEquals(NewSegmentAction.ClearOnly, newSegmentAction(autoSaveOn = false, hasContent = false))
+        assertEquals(NewSegmentAction.ClearOnly, newSegmentAction(autoSaveOn = true, hasContent = false))
+        assertFalse(newSegmentToast(saved = false).contains("已保存"))
+        assertTrue(newSegmentToast(saved = true).contains("已保存"))
+    }
+
+    @Test fun `opening caption records only reads state, saving is manual`() {
+        assertEquals(CaptionSaveState.Empty, captionSaveState(hasContent = false, savedWhere = null))
+        assertEquals(CaptionSaveState.Unsaved, captionSaveState(hasContent = true, savedWhere = null))
+        assertEquals(CaptionSaveState.Saved, captionSaveState(hasContent = true, savedWhere = "下载/DustOra字幕/字幕_2026-12-29_080000.txt"))
     }
 }

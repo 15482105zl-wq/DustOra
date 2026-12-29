@@ -2,8 +2,6 @@ package com.kingzcheung.xime.ui.settings
 
 import android.content.Context
 import com.kingzcheung.xime.plugin.core.model.PluginInfo
-import com.kingzcheung.xime.plugin.core.model.PluginSource
-import com.kingzcheung.xime.plugin.core.model.TrustLevel
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
 import com.kingzcheung.xime.settings.SettingsPreferences
 import kotlinx.coroutines.Dispatchers
@@ -37,11 +35,11 @@ internal fun pluginEntryHintText(label: String, place: String?): String = when (
 }
 
 /**
- * 插件设置页顶上的「启用」能直接拨的插件：从市场装的和官方的。
- * 文件导入的非官方插件仍到「已安装」拨开关，那里会先确认来源。
+ * 插件设置页顶上的「启用」能直接拨的插件：工具类插件都在这页拨；
+ * 非官方的打开时先弹确认（见 PluginConfigFormScreen），和「已安装」里的开关一样。
  */
-internal fun canEnableFromSettings(info: PluginInfo): Boolean =
-    info.type == "tool" && (info.source == PluginSource.REMOTE || info.trustLevel == TrustLevel.TRUSTED)
+internal fun canEnableFromSettings(info: PluginInfo): Boolean = info.type == "tool"
+
 
 /** 打开：加载插件，按钮放进键盘菜单；关掉：卸载。和「已安装」里的开关做同样的事。 */
 internal suspend fun setToolPluginEnabled(context: Context, pluginId: String, enabled: Boolean) =
@@ -56,7 +54,10 @@ internal suspend fun setToolPluginEnabled(context: Context, pluginId: String, en
         }
     }
 
-/** 卸载插件：停掉、删文件，再清掉它的开关、按钮和选用（「已安装」和插件详情页共用）。 */
+/**
+ * 卸载插件：停掉、删文件，再清掉它的开关、按钮、选用、自己的配置和联网授权
+ * （「已安装」和插件详情页共用）。共用 AI 接口配置保留，见 SettingsPreferences.forgetUninstalledPlugin。
+ */
 internal suspend fun uninstallPluginCompletely(context: Context, pluginId: String) = withContext(Dispatchers.IO) {
     val buttons = PluginManager.getAllInstallPlugins().find { it.id == pluginId }?.toolbarButtons.orEmpty().map { it.id }
     PluginManager.unloadPlugin(pluginId)

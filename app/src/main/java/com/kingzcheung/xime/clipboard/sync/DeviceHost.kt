@@ -64,6 +64,10 @@ data class HostedDevice(val deviceId: String, val clientId: String, val name: St
  *
  * While clipboard sync is on it also listens without announcing itself, so the devices this
  * one registered with (`POST /api/peer`, see [WindowsDevices]) can push their copies here.
+ *
+ * Pausing clipboard sync stops clipboard reads and writes here too (2.0.55 item 10): the socket
+ * may stay open for pairing/status, but `/api/clipboard` and `/api/code` answer 403 sync_paused.
+ * See [deviceHostClipboardAllowed].
  */
 object DeviceHost {
     private const val TAG = "DeviceHost"
@@ -444,15 +448,34 @@ object DeviceHost {
         output.write(head.toByteArray(Charsets.US_ASCII)); output.write(payload); output.flush()
     }
 
+    /**
+     * 本机同步是不是被用户暂停了：同步服务选的是设备互联、同步开关关着。
+     * 只开「允许其他设备连接」、从没开过本机同步的人（pluginId 不是设备互联）不算暂停，
+     * 那是主机模式，照常给配对设备读写，不然手机配平板就废了。
+     */
+    private fun syncPaused(): Boolean =
+        SettingsPreferences.getClipboardSyncPluginId(context) == WindowsDevices.ID &&
+            !SettingsPreferences.isClipboardSyncEnabled(context)
+
+    private fun clipboardAllowed(): Boolean =
+        deviceHostClipboardAllowed(_enabled.value, receiving, syncPaused())
+
     private fun route(method: String, path: String, headers: Map<String, String>, body: ByteArray, remote: String): Response {
         if (method == "POST" && path == "/api/pair") return pair(body)
         val device = authorize(headers["authorization"]) ?: return Response(401)
+        // 暂停即停（第 10 项）：暂停后除 status 外一律 403，对端按 sync_paused 认成暂停、不重试不报错。
+        // 以前这里只认令牌：同步关了、桥停了（receiving=false），只要「允许其他设备连接」还开着，
+        // 配对设备照样能 GET 读走本机剪贴板、PUT 写进来、POST 验证码进来。
+        val allowed = clipboardAllowed()
+        if (!allowed && !(method == "GET" && path == "/api/status")) return Response(403,
+            JSONObject().put("v", 2).put("sync_paused", true)
+                .put("send_enabled", false).put("receive_enabled", false))
         return when {
             method == "GET" && path == "/api/status" -> {
                 // What this device holds for the caller, so it registers again only when that changed.
                 val back = runBlocking(Dispatchers.Main) { WindowsDevices.registeredBy(device.clientId) }
                 Response(200, JSONObject().put("v", 2).put("connected", true)
-                    .put("send_enabled", true).put("receive_enabled", true).put("device_id", device.deviceId)
+                    .put("send_enabled", allowed).put("receive_enabled", allowed).put("device_id", device.deviceId)
                     // This device pushes its copies only while its own clipboard sync is on.
                     .put("push", receiving)
                     .put("push_pin", back?.fingerprint ?: JSONObject.NULL)
@@ -615,6 +638,16 @@ object DeviceHost {
             .put("device_id", device.deviceId).put("access_token", token))
     }
 }
+
+/**
+ * 主机现在能不能给配对设备读写剪贴板（2.0.55 第 10 项）。
+ * - [receiving]（本机同步开着、桥在跑）：能。
+ * - 只开「允许其他设备连接」的主机模式：没暂停就能；用户把本机同步暂停了就不能，
+ *   暂停就是停，不许借主机端口继续读写。
+ * - 两个都没开：不能（这时端口本该已经关了，这里是第二道闸）。
+ */
+internal fun deviceHostClipboardAllowed(hostEnabled: Boolean, receiving: Boolean, syncPaused: Boolean): Boolean =
+    !syncPaused && (receiving || hostEnabled)
 
 /**
  * Accepts connections until the socket closes or [accept] keeps failing. A single failure

@@ -504,6 +504,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("键盘上用笔写字", handwriting, SettingsRoutes.Handwriting, "笔 手写笔 触控笔 s pen spen 键盘 手指打字 笔写字 防误触 手掌 防手掌 stylus"),
         // 系统 › 剪贴板
         SettingsSearchEntry("新短信验证码自动复制", "$clipboardMore › 剪贴板面板", SettingsRoutes.ClipboardPanel, "验证码 短信 自动复制 code"),
+        SettingsSearchEntry("验证码发到其他设备", "$clipboardMore › 剪贴板面板", SettingsRoutes.ClipboardPanel, "验证码 短信 发到 电脑 平板 其他设备 同步 code"),
         SettingsSearchEntry("记录密码等敏感内容", "$clipboardMore › 剪贴板面板", SettingsRoutes.ClipboardPanel, "密码 敏感 银行卡 密码管理器 剪贴板 password"),
         SettingsSearchEntry("上屏后自动关闭剪贴板", "$clipboardMore › 剪贴板面板", SettingsRoutes.ClipboardPanel, "剪贴板 关闭 粘贴 连续贴"),
         SettingsSearchEntry("粘贴后移到最前", "$clipboardMore › 剪贴板面板", SettingsRoutes.ClipboardPanel, "剪贴板 粘贴 排序 最前 置顶 顺序 常用", section = "粘贴"),

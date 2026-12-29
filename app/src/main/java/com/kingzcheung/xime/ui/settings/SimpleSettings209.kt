@@ -65,6 +65,7 @@ import androidx.core.content.ContextCompat
 import com.kingzcheung.xime.model.BuiltinModelCatalog
 import com.kingzcheung.xime.model.ModelDownloadState
 import com.kingzcheung.xime.model.ModelManager
+import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.speech.AsrModelManager
 import com.kingzcheung.xime.speech.SpeechModelCatalog
@@ -276,6 +277,30 @@ internal fun <T> SimpleChoiceDialog(
     )
 }
 
+/** 简版键盘的三个选项：九键、全键（中文26键）、手写。双拼、五笔、注音等其他方案不在里面。 */
+internal val SIMPLE_KEYBOARD_OPTIONS = listOf("t9_pinyin" to "九键", "rime_ice" to "全键", "handwriting" to "手写")
+
+/**
+ * 简版键盘行右边显示什么：只有真在用九键/全键/手写才显示这三个名字；
+ * 用的是双拼、五笔、注音等其他方案时显示那个方案自己的名字（[schemaName]，读不到用 id），
+ * 不许冒充「全键」。
+ */
+internal fun simpleKeyboardLabel(schema: String, schemaName: String?): String =
+    SIMPLE_KEYBOARD_OPTIONS.firstOrNull { it.first == schema }?.second
+        ?: schemaName?.takeIf { it.isNotBlank() } ?: schema
+
+/**
+ * 简版键盘弹框的选项：当前方案不在三个选项里时，把它自己加成选中项排在最前，
+ * 这样点当前项就是点它自己、不会被换成 rime_ice；点九键/全键/手写才是真的换。
+ */
+internal fun simpleKeyboardOptions(schema: String, schemaName: String?): List<Pair<String, String>> =
+    if (SIMPLE_KEYBOARD_OPTIONS.any { it.first == schema }) SIMPLE_KEYBOARD_OPTIONS
+    else listOf(schema to simpleKeyboardLabel(schema, schemaName)) + SIMPLE_KEYBOARD_OPTIONS
+
+/** 点了某个选项要不要真的换方案：点当前项不换（返回 null），点别的才换到那个。 */
+internal fun simpleKeyboardPick(schema: String, picked: String): String? =
+    picked.takeIf { it != schema }
+
 /** 键盘页：九键/全键/手写一个选项，加简繁、模糊音。 */
 @Composable
 fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
@@ -285,11 +310,9 @@ fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Uni
     var schema by remember { mutableStateOf(SettingsPreferences.getCurrentSchema(context)) }
     var pickingLayout by remember { mutableStateOf(false) }
     var pickingScript by remember { mutableStateOf(false) }
-    val layoutLabel = when (schema) {
-        "t9_pinyin" -> "九键"
-        "handwriting" -> "手写"
-        else -> "全键"
-    }
+    // 双拼、五笔、注音等方案显示自己的名字，不冒充全键。
+    val schemaName = remember(schema) { SchemaManager.getSchemaDisplayName(context, schema) }
+    val layoutLabel = simpleKeyboardLabel(schema, schemaName)
     SimpleSettingsScaffold("键盘", onBack) {
         SettingsGlassCard {
             SimpleRow("键盘", subtitle = "九键、全键还是手写，选一种打字方式", status = layoutLabel, anchor = "键盘") { pickingLayout = true }
@@ -329,13 +352,14 @@ fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Uni
     }
     if (pickingLayout) SimpleChoiceDialog(
         title = "键盘",
-        options = listOf("t9_pinyin" to "九键", "rime_ice" to "全键", "handwriting" to "手写"),
-        current = when (schema) { "t9_pinyin" -> "t9_pinyin"; "handwriting" -> "handwriting"; else -> "rime_ice" },
+        options = simpleKeyboardOptions(schema, schemaName),
+        current = schema,
         onPick = { picked ->
             pickingLayout = false
-            if (picked != schema) {
-                schema = picked
-                SettingsPreferences.setCurrentSchema(context, picked)
+            // 点当前项不换：双拼/五笔/注音时点它自己不会变成 rime_ice。
+            simpleKeyboardPick(schema, picked)?.let { target ->
+                schema = target
+                SettingsPreferences.setCurrentSchema(context, target)
             }
         },
         onDismiss = { pickingLayout = false },
@@ -391,6 +415,22 @@ fun SimpleSkinContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
     }
 }
 
+/**
+ * 「记录剪贴板」说明（2.0.55 第 9 项）：关掉只是本机不留历史。同步读的是系统剪贴板本身
+ * （ClipboardSyncBridge.port / DeviceHost.readSystemClip 都不看这个开关），所以开着同步时
+ * 新复制的内容照样发到电脑。功能不改，话说清，免得用户关了记录以为就不发了。
+ */
+internal const val CLIPBOARD_RECORD_SUBTITLE =
+    "复制过的内容留着，之后能翻出来再粘贴。关掉只是不留历史；开着剪贴板同步时，新复制的内容仍会发到电脑"
+
+/**
+ * 「清空记录」说明（2.0.55 第 7 项）：文字和没固定的图片一起清，固定和分组的保留。
+ * 图片走 ClipboardImages.clearUnkept()，和存储空间页「清空剪贴板历史」同一套（StorageStats）。
+ */
+internal const val CLIPBOARD_CLEAR_SUBTITLE = "没固定的文字和图片一起清掉；固定和分组里的保留"
+internal const val CLIPBOARD_CLEAR_CONFIRM =
+    "没固定的文字记录和图片都会清掉，清空后不能恢复。固定和分组里的保留。"
+
 /** 剪贴板页：记录开关、验证码自动复制、清空记录。 */
 @Composable
 fun SimpleClipboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit = {}) {
@@ -399,14 +439,14 @@ fun SimpleClipboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Un
     var confirmingClear by remember { mutableStateOf(false) }
     SimpleSettingsScaffold("剪贴板", onBack) {
         SettingsGlassCard {
-            SimpleToggleRow("记录剪贴板", subtitle = "复制过的内容留着，之后能翻出来再粘贴", checked = record, anchor = "记录剪贴板") {
+            SimpleToggleRow("记录剪贴板", subtitle = CLIPBOARD_RECORD_SUBTITLE, checked = record, anchor = "记录剪贴板") {
                 record = it
                 SettingsPreferences.setClipboardRecordEnabled(context, it)
             }
             SimpleDivider()
             VerificationCodeSimpleRow()
             SimpleDivider()
-            SimpleRow("清空记录", subtitle = "清空后不能恢复", anchor = "清空记录") {
+            SimpleRow("清空记录", subtitle = CLIPBOARD_CLEAR_SUBTITLE, anchor = "清空记录") {
                 confirmingClear = true
             }
         }
@@ -441,11 +481,13 @@ fun SimpleClipboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Un
     if (confirmingClear) AlertDialog(
         onDismissRequest = { confirmingClear = false },
         title = { Text("清空记录") },
-        text = { Text("清空后不能恢复。") },
+        text = { Text(CLIPBOARD_CLEAR_CONFIRM) },
         confirmButton = {
             TextButton(onClick = {
                 confirmingClear = false
                 com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(context).clearAll()
+                // 没固定、没分组的图片一起清（第 7 项）；clearUnkept 自己留固定和分组的图片。
+                com.kingzcheung.xime.clipboard.ClipboardImages.getInstance(context).clearUnkept()
             }) { Text("清空") }
         },
         dismissButton = {

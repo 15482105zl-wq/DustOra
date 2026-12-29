@@ -205,6 +205,26 @@ fun PluginConfigFormScreen(
         onDispose { if (!uninstalled) autoAuthorizeConfiguredHosts() }
     }
     var confirmUninstall by remember { mutableStateOf(false) }
+    // 非官方插件打开开关先弹确认，确认了才真的打开。
+    var confirmEnable by remember { mutableStateOf(false) }
+    if (confirmEnable && installedInfo != null) AlertDialog(
+        onDismissRequest = { confirmEnable = false },
+        title = { Text("启用非官方插件") },
+        text = { Text("插件「${installedInfo.name.ifEmpty { installedInfo.id }}」不是官方插件。非官方插件可能访问您输入的内容或网络，请确认来源可信后再启用。") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmEnable = false
+                contactsGate(true) {
+                    pluginEnabled = true
+                    toggleScope.launch {
+                        setToolPluginEnabled(context, pluginId, true)
+                        placeTick++
+                    }
+                }
+            }) { Text("继续启用") }
+        },
+        dismissButton = { TextButton(onClick = { confirmEnable = false }) { Text("取消") } },
+    )
     if (confirmUninstall && installedInfo != null) AlertDialog(
         onDismissRequest = { confirmUninstall = false },
         title = { Text("卸载插件") },
@@ -286,11 +306,15 @@ fun PluginConfigFormScreen(
                             subtitle = entryHint.orEmpty(),
                             checked = pluginEnabled,
                             onCheckedChange = { on ->
-                                contactsGate(on) {
-                                    pluginEnabled = on
-                                    toggleScope.launch {
-                                        setToolPluginEnabled(context, pluginId, on)
-                                        placeTick++
+                                if (installedInfo.needsEnableConfirm(on)) {
+                                    confirmEnable = true
+                                } else {
+                                    contactsGate(on) {
+                                        pluginEnabled = on
+                                        toggleScope.launch {
+                                            setToolPluginEnabled(context, pluginId, on)
+                                            placeTick++
+                                        }
                                     }
                                 }
                             },

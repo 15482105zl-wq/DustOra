@@ -12,7 +12,7 @@ class PluginConfigStoreImpl(
 ) : PluginConfigStore {
 
     private val prefs: android.content.SharedPreferences =
-        app.getSharedPreferences("plugin_cfg_$pluginId", Context.MODE_PRIVATE)
+        app.getSharedPreferences(SharedAiConnection.ownPrefsName(pluginId), Context.MODE_PRIVATE)
 
     /** 翻译、AI 改写、AI 回复：接口密钥、地址、模型、请求头存在共用的一份里（见 [SharedAiConnection]）。 */
     private val shared: android.content.SharedPreferences? =
@@ -117,7 +117,7 @@ class PluginConfigStoreImpl(
         fun migrateSharedConnection(app: Application, cipher: ValueCipher) = synchronized(SharedAiConnection) {
             fun store(name: String) = rawStore(app.getSharedPreferences(name, Context.MODE_PRIVATE))
             fun plain(raw: String) = (cipher.read(raw) as? ValueCipher.Read.Value)?.text?.trim()
-            val files = SharedAiConnection.PLUGINS.associateWith { store("plugin_cfg_$it") }
+            val files = SharedAiConnection.PLUGINS.associateWith { store(SharedAiConnection.ownPrefsName(it)) }
             val moved = SharedAiConnection.migrate(files, store(SharedAiConnection.PREFS),
                 filled = { raw ->
                     when (val read = cipher.read(raw)) {

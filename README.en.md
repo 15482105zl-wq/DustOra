@@ -8,7 +8,7 @@
 
 ## Highlights
 
-- **Everything works offline**: dictionaries, handwriting, speech recognition, photo text recognition and live captions all run on the phone. The full package works offline right after install.
+- **Everything works offline**: dictionaries, handwriting, speech recognition, photo text recognition and live captions all run on the phone. There is a single ARM64 package; voice, handwriting, prediction and translation models are not bundled — download the ones you need in "Extensions › Models", then they work offline.
 - **Sentence models**: 9-key, 14-key, 26-key and Shuangpin all have sentence models, so you can type a whole sentence and pick words key by key.
 - **One keyboard, many ways to type**: 26-key Pinyin, 9-key, 14-key; six built-in Shuangpin layouts plus your own; Wubi, stroke, Cangjie, Zhuyin; Japanese, English and Spanish.
 - **Write several characters at once**: Chinese, English and Japanese handwriting in one go, math formulas recognized as LaTeX, S Pen support.
@@ -19,11 +19,9 @@
 
 Requires Android 9.0 (API 28) or later. Packages are ARM64 only.
 
-1. Download from [Releases](https://github.com/15482105zl-wq/DustOra/releases). Both packages are built from the same source and differ only in the bundled offline models:
-   - **Lite** `DustOra-<version>-arm64-v8a.apk`: no voice, handwriting or prediction models; download them in "Extensions › Models" when needed.
-   - **Full** `DustOra-<version>-full-arm64-v8a.apk`: bundles the SenseVoice voice model, handwriting, speaker, prediction and 9-key phrase models, so it works offline right away. The streaming Paraformer model is not bundled; download it in the app if you want text while you speak.
+1. Download from [Releases](https://github.com/15482105zl-wq/DustOra/releases). There is a single ARM64 package, `DustOra-<version>-arm64-v8a.apk`, without voice, handwriting or prediction models; download the models you need in "Extensions › Models" and they then work offline.
 2. Enable **DustOra** in the system settings and make it the current keyboard.
-3. Later updates: "Settings › About › Check for updates" downloads the same edition (lite or full) from this repo's Releases and hands it to the system installer.
+3. Later updates: "Settings › About › Check for updates" downloads the package in chunks inside the app — it works on networks in mainland China too — and hands it to the system installer.
 
 **Official packages**: DustOra is only released from this repo's [Releases](https://github.com/15482105zl-wq/DustOra/releases), package name `com.dustan.dustora`.
 Official signing certificate SHA-256: `C9:5A:56:36:C8:09:2F:C4:E5:11:30:E6:D6:CF:9E:90:7E:08:E8:55:90:02:6C:ED:3E:5F:5A:AC:69:1B:B5:63`.
@@ -56,7 +54,10 @@ Features marked "off by default" have to be turned on in the settings.
 **Handwriting, voice, text recognition**
 
 - Handwriting: Chinese, English, Japanese (kana and kanji) and math formulas (recognized as LaTeX). Chinese, English and Japanese accept several characters at once. S Pen is supported.
-- Voice: offline on the device. New installs use SenseVoice (punctuation, whole-sentence results). Download Paraformer to see text while you speak; Zipformer, X-ASR and Japanese models are also available. Hold the space bar to talk.
+- Voice: offline on the device, models downloaded as needed. For Chinese, X-ASR is the recommended default (whole-sentence results with punctuation); download Paraformer to see text while you speak. SenseVoice covers multiple languages and is used for Cantonese and Japanese; Zipformer and other models are also available.
+- Hold the space bar to talk: while speaking, swipe left to undo the last sentence, swipe right to send or start a new line, swipe up to cancel.
+- Voice tidy-up: smart cleanup of spoken text (drops filler words, smooths sentences); words you correct by hand are remembered and applied next time; a space is added between Chinese and English automatically, and sentences are split after a full stop.
+- Filter other voices (experimental, off by default): tries to recognize only your own voice and keep other people talking nearby out of the result.
 - Photo text recognition: take a photo or pick an image from the clipboard panel and get the text, offline.
 
 **Captions**
@@ -68,7 +69,7 @@ Features marked "off by default" have to be turned on in the settings.
 
 - Docked, floating or split. The floating keyboard can be moved, resized and rotated; on tablets, pull the handle on top of the docked keyboard to make it float.
 - Letter layouts: QWERTY, Colemak, QWJRTK, DustOra10, a Typewise-style hexagon layout, or your own.
-- Color themes, glass effect, your own picture as background, rounded / square / sharp key shapes.
+- Six built-in skins: Default black-and-white, iOS, Night Mech （夜光机械）, Liquid Glass （液态玻璃）, Aurora Gradient （极光渐变） and Ink Wash （水墨国风）; plus a glass effect, your own picture as background, and rounded / square / sharp key shapes.
 - Rearrange the toolbar and menu by dragging; key sounds, vibration and swipe gestures are adjustable.
 - Hardware keyboards: floating candidate bar, shortcut to switch languages.
 
@@ -81,7 +82,8 @@ Features marked "off by default" have to be turned on in the settings.
 **Settings**
 
 - Settings search (synonyms, typos, Traditional characters), device-based recommended setup, performance levels.
-- Extensions: download schemes and models. Translation, live captions and contacts plugins ship preinstalled; AI rewrite and more can be installed from the plugin market, or import Lua plugins (`.xipk`).
+- Extensions: download schemes and models. Translation, live captions and contacts plugins ship preinstalled, and Lua plugins (`.xipk`) can be imported from files.
+- The AI rewrite plugin installs from the plugin market: a local Qwen3-0.6B model runs offline with six actions — polish, fix typos, more formal, more casual, shorten, translate.
 
 ## Build
 
@@ -102,7 +104,7 @@ git submodule update --init --recursive
 
 Needs JDK 17 and NDK `29.0.14206865`. The build downloads rime-ice, the Japanese dictionaries, the stroke and Cangjie tables and the sherpa-onnx runtime, checks them against recorded SHA-256 digests and packs them into the APK. Version rules in [docs/packaging.md](docs/packaging.md) (Chinese).
 
-The offline build `assembleOffline` adds `app/src/offline/AndroidManifest.xml` on top of release to remove the `INTERNET` permission, so the OS forbids all network access: model/dictionary downloads, the extension store, update checks and clipboard sync are unavailable. Pair it with the full offline-model package; suited to high-sensitivity environments.
+The offline build `assembleOffline` adds `app/src/offline/AndroidManifest.xml` on top of release to remove the `INTERNET` permission, so the OS forbids all network access: model/dictionary downloads, the extension store, update checks and clipboard sync are unavailable. Prepare the models you need beforehand; suited to high-sensitivity environments.
 
 Tech stack: Kotlin · Jetpack Compose · Material 3 · librime (JNI / C++) · ONNX Runtime · sherpa-onnx · OpenCV
 

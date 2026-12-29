@@ -90,16 +90,26 @@ class VoicePlanTest {
     }
 
     @Test fun stageCombosEitherWorkOrSayWhyNot() {
-        // 以前 :sensevoice,xasr 等组合不在清单里，高级两阶段点下去静默没反应。
-        for (language in listOf("zh", "en"))
-            assertTrue(language, ":sensevoice,xasr" in SpeechModelSelection.dictationChoices(language))
+        // 2.0.55 删「SenseVoice + X-ASR」：中英清单里没有它，高级两阶段也拼不出来、明说用不了。
+        for (language in listOf("zh", "en")) {
+            assertTrue(language, SpeechModelSelection.dictationChoices(language).none { "sensevoice,xasr" in it })
+            assertTrue(language, VoicePlan.comboProblem(language, null, "sensevoice+xasr") != null)
+        }
         assertTrue("zipformer:xasr" in SpeechModelSelection.dictationChoices("zh"))
-        assertTrue("zipformer:sensevoice,xasr" in SpeechModelSelection.dictationChoices("zh"))
+        assertNull(VoicePlan.manualOf(null, "sensevoice+xasr"))
+        assertNull(VoicePlan.manualOf(p, "sensevoice+xasr"))
+        // 老用户存的旧组合解析时自动转 X-ASR：选项归属、纠错阶段、能不能表示都按迁移后的算。
         assertEquals(VoiceSimpleChoice.WHOLE, VoicePlan.choiceOf(":sensevoice,xasr"))
+        assertEquals(VoiceSimpleChoice.STREAMING, VoicePlan.choiceOf("paraformer:sensevoice,xasr"))
+        assertEquals(VoiceSimpleChoice.STREAMING, VoicePlan.choiceOf("zipformer:sensevoice,xasr"))
         assertEquals(VoiceSimpleChoice.STREAMING, VoicePlan.choiceOf("zipformer:xasr"))
+        assertEquals(VoiceSimpleChoice.WHOLE,
+            VoicePlan.simpleChoiceOf(":sensevoice,xasr", ":xasr"))
+        assertEquals(x, VoicePlan.stageFinal(":sensevoice,xasr"))
+        assertEquals(x, VoicePlan.stageFinal("paraformer:sensevoice,xasr"))
+        assertTrue(VoicePlan.representable(":sensevoice,xasr", "zh"))
+        assertTrue(VoicePlan.representable("paraformer:sensevoice,xasr", "en"))
         // 能用的组合不提示
-        assertNull(VoicePlan.comboProblem("zh", null, "sensevoice+xasr"))
-        assertNull(VoicePlan.comboProblem("en", null, "sensevoice+xasr"))
         assertNull(VoicePlan.comboProblem("zh", SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.XASR))
         assertNull(VoicePlan.comboProblem("ja", null, SpeechModelCatalog.SENSEVOICE))
         assertNull(VoicePlan.comboProblem("ja", SpeechModelCatalog.ZIPFORMER_JA_INT8, null))
@@ -127,6 +137,40 @@ class VoicePlanTest {
         // 整句定稿关：X-ASR 不跑，不列
         val wholeOff = VoicePlan.actual(s, x, setOf(s, x), false)
         assertEquals(s, wholeOff.finalizer); assertEquals(listOf(s), wholeOff.models)
+    }
+
+    /** 自动/推荐/傻瓜三项在任何已下载组合下都不生成「SenseVoice + X-ASR」。 */
+    @Test fun autoAndRecommendedNeverGenerateSenseVoicePlusXasr() {
+        val readySets = listOf(emptySet(), setOf(x), setOf(s), setOf(p),
+            setOf(p, x), setOf(p, s), setOf(s, x), setOf(p, s, x))
+        for (ready in readySets) for (choice in VoiceSimpleChoice.entries)
+            for (dialect in listOf(null, "yue")) for (japanese in listOf(false, true)) {
+                val manual = VoicePlan.plan(choice, ready, dialect, japanese).manual
+                assertTrue("ready=$ready choice=$choice manual=$manual",
+                    manual == null || "sensevoice,xasr" !in manual)
+            }
+    }
+
+    /** 调度表自动方案也不生成 SenseVoice→X-ASR 两步，哪怕表里这一对的错字率最低。 */
+    @Test fun plannerAutoNeverGeneratesSenseVoiceThenXasr() {
+        fun model(id: String, streaming: Boolean, cer: Double) = SpeechPolicy.Model(
+            id, streaming, mapOf("zh" to cer), mapOf("phone" to 0.1))
+        val policy = SpeechPolicy(
+            models = mapOf(
+                "paraformer" to model("paraformer", true, 10.0),
+                "sensevoice" to model("sensevoice", false, 8.0),
+                "xasr" to model("xasr", false, 5.0)),
+            pairs = mapOf("zh" to mapOf(
+                "sensevoice>xasr" to SpeechPolicy.Pair(false, 1.0, 5.0),
+                "paraformer>sensevoice" to SpeechPolicy.Pair(true, 7.0, 8.0),
+                "paraformer>xasr" to SpeechPolicy.Pair(false, 5.0, 5.0))),
+            draftOrder = mapOf("zh" to listOf("paraformer")),
+            scenarios = mapOf("dictation" to SpeechPolicy.Scenario(-1.0, 1.0, false)),
+            reference = emptyMap())
+        val plan = SpeechPlanner.plan(policy, SpeechScenario.DICTATION, "zh",
+            DeviceTier.PHONE, setOf("paraformer", "sensevoice", "xasr"))!!
+        assertTrue(plan.steps.map { it.model } != listOf("sensevoice", "xasr"))
+        assertEquals("xasr", plan.finalModel)
     }
 
     @Test fun oldManualRoundTrip() {

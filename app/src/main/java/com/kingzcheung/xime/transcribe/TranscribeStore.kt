@@ -9,6 +9,21 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 
+/**
+ * 现场录音能不能开始：必须有初稿模型（Paraformer / SenseVoice / X-ASR 之一）。
+ * 千问（Qwen3-ASR）只做精修、不出初稿，只下千问时录完没有初稿可精修、文字是空的，
+ * 所以千问不算数，缺初稿模型时不许开始录、先提示下载。
+ */
+internal fun canStartLiveRecording(paraReady: Boolean, senseReady: Boolean, xasrReady: Boolean): Boolean =
+    paraReady || senseReady || xasrReady
+
+/**
+ * 导入音视频能不能开始：初稿模型（SenseVoice / X-ASR）或千问精修有一条路就行。
+ * 导入走的是整段精修路径，只下千问也能转，不要被现场录音的初稿要求误伤。
+ */
+internal fun canImportAudioFile(senseReady: Boolean, xasrReady: Boolean, qwenReady: Boolean): Boolean =
+    senseReady || xasrReady || qwenReady
+
 enum class SegmentStage(val label: String) {
     STREAMING("实时预览"),
     DRAFT("初稿"),

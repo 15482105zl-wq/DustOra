@@ -94,17 +94,28 @@ internal object SpeechModelSelection {
     }
 
     /**
+     * 旧的「SenseVoice + X-ASR」组合（2.0.55 删，中英两栏都不再提供）：两个不会先后都跑，
+     * 留着只让人误会。老用户存的选择在读取/解析处自动转成只用 X-ASR 定稿，初稿阶段不变：
+     * ":sensevoice,xasr" → ":xasr"、"paraformer:sensevoice,xasr" → "paraformer:xasr"、
+     * "zipformer:sensevoice,xasr" → "zipformer:xasr"。其他组合原样返回，null 仍是自动。
+     */
+    fun migrateDictationChoice(stored: String?): String? =
+        if (stored != null && stored.endsWith(":sensevoice,xasr"))
+            stored.removeSuffix("sensevoice,xasr") + "xasr"
+        else stored
+
+    /**
      * 听写手动能选的组合（调度表写法）；中文含 X-ASR 单独与 Paraformer→X-ASR（没 SenseVoice 也能整句定稿）。
-     * 高级两阶段能拼出的组合只要运行时真接得上就都列进来（:sensevoice,xasr、zipformer:xasr、
-     * zipformer:sensevoice,xasr 以前没列，点下去静默没反应）；接不上的由 VoicePlan.comboProblem
-     * 给提示，不静默拒绝。
+     * 高级两阶段能拼出的组合只要运行时真接得上就都列进来（zipformer:xasr 以前没列，点下去静默
+     * 没反应）；接不上的由 VoicePlan.comboProblem 给提示，不静默拒绝。
+     * 「SenseVoice + X-ASR」已删（见 [migrateDictationChoice]），这里不再列、自动/推荐也不生成。
      */
     fun dictationChoices(languageId: String): List<String> = when (languageId) {
-        "zh" -> listOf("paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:xasr", ":xasr",
-            "paraformer:", "zipformer:sensevoice", "zipformer:sensevoice,xasr", "zipformer:xasr",
-            "zipformer:", ":sensevoice", ":sensevoice,xasr")
-        "en" -> listOf("paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:xasr", ":xasr",
-            "paraformer:", ":sensevoice", ":sensevoice,xasr")
+        "zh" -> listOf("paraformer:sensevoice", "paraformer:xasr", ":xasr",
+            "paraformer:", "zipformer:sensevoice", "zipformer:xasr",
+            "zipformer:", ":sensevoice")
+        "en" -> listOf("paraformer:sensevoice", "paraformer:xasr", ":xasr",
+            "paraformer:", ":sensevoice")
         "ja" -> listOf("zipformer-ja-fp32:", "zipformer-ja-int8:", ":sensevoice")
         else -> emptyList()
     }

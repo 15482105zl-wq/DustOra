@@ -9,6 +9,8 @@ import com.kingzcheung.xime.transcribe.TaskPhase
 import com.kingzcheung.xime.transcribe.TranscribeSegment
 import com.kingzcheung.xime.transcribe.TranscribeStore
 import com.kingzcheung.xime.transcribe.TranscribeTask
+import com.kingzcheung.xime.transcribe.canImportAudioFile
+import com.kingzcheung.xime.transcribe.canStartLiveRecording
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -25,6 +27,21 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 class Qwen3AndTranscribeTest {
+
+    @Test
+    fun `live recording needs a draft model and qwen alone cannot start it`() {
+        // 只下千问：千问只精修、不出初稿，录完文字是空的，不能开始录。
+        assertFalse(canStartLiveRecording(paraReady = false, senseReady = false, xasrReady = false))
+        // Paraformer / SenseVoice / X-ASR 有一个就能录。
+        assertTrue(canStartLiveRecording(paraReady = true, senseReady = false, xasrReady = false))
+        assertTrue(canStartLiveRecording(paraReady = false, senseReady = true, xasrReady = false))
+        assertTrue(canStartLiveRecording(paraReady = false, senseReady = false, xasrReady = true))
+        // 导入文件走整段精修路径，只下千问照样能导入，别被录音的初稿要求误伤。
+        assertTrue(canImportAudioFile(senseReady = false, xasrReady = false, qwenReady = true))
+        assertTrue(canImportAudioFile(senseReady = true, xasrReady = false, qwenReady = false))
+        assertTrue(canImportAudioFile(senseReady = false, xasrReady = true, qwenReady = false))
+        assertFalse(canImportAudioFile(senseReady = false, xasrReady = false, qwenReady = false))
+    }
 
     @Test
     fun `qwen3 model catalog uses upstream release first and the domestic modelscope copy as mirror`() {

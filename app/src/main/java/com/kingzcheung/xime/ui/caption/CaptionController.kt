@@ -629,13 +629,15 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     private val autoSave = Runnable { writeTranscript() }
 
     // Like Google Live Transcribe, saved captions are kept for 3 days and then removed (setting
-    // 「字幕只保留 3 天」, on by default). Only this app's own files in 下载/DustOra字幕 are touched.
+    // 「字幕只保留 3 天」, on by default). Only files this app itself generated
+    // (字幕_日期_时间.txt, see isOwnCaptionFileName) are touched: anything else the user put in
+    // 下载/DustOra字幕 stays, however old it is.
     init { if (CaptionAutoSave.keepsThreeDays(app)) io.execute { pruneOldCaptions() } }
 
     private fun pruneOldCaptions() {
-        val cutoff = System.currentTimeMillis() - CaptionAutoSave.KEEP_MS
+        val now = System.currentTimeMillis()
         var removed = 0
-        for (old in savedCaptions().filter { it.modifiedMs < cutoff }) {
+        for (old in savedCaptions().filter { shouldPruneCaption(it.name, it.modifiedMs, now) }) {
             val gone = runCatching {
                 old.file?.delete() ?: (app.contentResolver.delete(checkNotNull(old.uri), null, null) > 0)
             }.getOrDefault(false)
@@ -726,12 +728,17 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
             ?.also { savedWhere = it }
     }
 
+    /** 这次有没有字幕（决定新开一段要不要先确认、字幕记录里能不能保存）。 */
+    fun hasTranscript(): Boolean = transcriptText().isNotEmpty()
+
     /**
-     * 「开始新一段」 (a long pull on the captions): what was said so far is saved and cleared, and a new
-     * file starts; listening goes on and the people stay known. The sentence still being spoken stays.
+     * 「开始新一段」: what was said so far is cleared and a new file starts; listening goes on and the
+     * people stay known. The sentence still being spoken stays. Saved first only when 自动保存 is on,
+     * or when the user picked 保存 in the confirm dialog ([saveFirst]); returns whether it was
+     * actually saved, so the caller never claims 已保存 when it was not.
      */
-    fun newSegment() {
-        if (CaptionAutoSave.isOn(app)) saveTranscript()
+    fun newSegment(saveFirst: Boolean = CaptionAutoSave.isOn(app)): Boolean {
+        val saved = saveFirst && saveTranscript() != null
         for (line in segments.filter { it.confirmed }) { segments.remove(line); transcript.remove(line.id) }
         // Only the sentence of the running session is still being spoken; anything older is left over.
         if (status == Status.Listening) dropUnfinished(before = sessionEpoch)
@@ -739,6 +746,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         savedUri = null
         savedWhere = null
         sessionName = newSessionName()
+        return saved
     }
 
     /** Earlier caption files in 下载/DustOra字幕, newest first. */

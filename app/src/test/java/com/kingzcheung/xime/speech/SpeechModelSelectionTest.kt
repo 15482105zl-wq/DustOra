@@ -34,6 +34,26 @@ class SpeechModelSelectionTest {
         SpeechModelSelection.selectPrimary(SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.TWO_PASS)
     }
 
+    /** 2.0.55 删「SenseVoice + X-ASR」：旧选择自动转 X-ASR，初稿阶段不变；中英清单里不再有它。 */
+    @Test fun senseVoicePlusXasrMigratesToXasrAndIsNoLongerOffered() {
+        assertEquals(":xasr", SpeechModelSelection.migrateDictationChoice(":sensevoice,xasr"))
+        assertEquals("paraformer:xasr", SpeechModelSelection.migrateDictationChoice("paraformer:sensevoice,xasr"))
+        assertEquals("zipformer:xasr", SpeechModelSelection.migrateDictationChoice("zipformer:sensevoice,xasr"))
+        // 其他选择和自动（null）原样不动，千问精修组合也不误伤。
+        assertNull(SpeechModelSelection.migrateDictationChoice(null))
+        listOf(":xasr", ":sensevoice", "paraformer:sensevoice", "paraformer:", "zipformer:sensevoice",
+            "paraformer:sensevoice,qwen3").forEach {
+            assertEquals(it, SpeechModelSelection.migrateDictationChoice(it))
+        }
+        for (language in listOf("zh", "en", "ja")) {
+            val choices = SpeechModelSelection.dictationChoices(language)
+            assertTrue(language, choices.none { "sensevoice,xasr" in it })
+            // 迁移后的落点在中英清单里真能选（老用户转过去不落空）。
+            if (language != "ja") assertTrue(language, ":xasr" in choices && "paraformer:xasr" in choices)
+        }
+        assertTrue("zipformer:xasr" in SpeechModelSelection.dictationChoices("zh"))
+    }
+
     @Test fun removedDialectCorrectionFallsBackToSenseVoice() {
         assertEquals(SpeechModelCatalog.TWO_PASS, SpeechModelSelection.withoutRetiredCorrector("${SpeechModelCatalog.PARAFORMER}+dolphin-base-ctc-int8"))
         assertEquals(SpeechModelCatalog.ZIPFORMER_TWO_PASS, SpeechModelSelection.withoutRetiredCorrector("${SpeechModelCatalog.ZIPFORMER}+telespeech-ctc-int8"))
