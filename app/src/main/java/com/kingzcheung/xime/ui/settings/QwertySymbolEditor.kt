@@ -763,14 +763,17 @@ internal fun UnsavedChangesDialog(onSave: () -> Unit, onDiscard: () -> Unit, onK
 @Composable
 private fun SymbolSwitchRow(title: String, description: String, checked: Boolean, tag: String, enabled: Boolean = true,
     onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).settingsSearchAnchor(title).testTag(tag)
-        .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // 锚点自带 testTag，和开关自己的 tag 放同一层会互相覆盖，外层 Box 挂锚点、内层 Row 保住开关 tag。
+    Box(Modifier.fillMaxWidth().settingsSearchAnchor(title)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled, colors = settingsSwitchColors())
         }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled, colors = settingsSwitchColors())
     }
 }
 
