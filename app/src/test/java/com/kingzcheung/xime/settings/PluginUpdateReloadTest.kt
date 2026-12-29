@@ -61,18 +61,18 @@ class PluginUpdateReloadTest {
 
     @Test fun overwriteInstallFromFileReplacesRunningPlugin() = runBlocking {
         // 2.0.55 第 6 项：文件导入是非官方插件，无论哪里导入装好默认关闭。
-        // 覆盖正在运行的旧版：停掉旧实例、开关关掉，等用户确认再打开；打开后跑新版。
-        assertTrue(ImportManager.import(app, Uri.fromFile(xipk("1.0.0", "old"))) is ImportManager.ImportResult.Plugin)
+        val r1 = ImportManager.import(app, Uri.fromFile(xipk("1.0.0", "old")))
+        assertTrue("first import: $r1", r1 is ImportManager.ImportResult.Plugin)
         SettingsPreferences.setPluginEnabled(app, id, true)
-        assertTrue(PluginManager.launchPlugin(id))
+        assertTrue("launch old", PluginManager.launchPlugin(id))
         assertEquals(listOf("old"), runningKeys())
-
-        assertTrue(ImportManager.import(app, Uri.fromFile(xipk("1.1.0", "new"))) is ImportManager.ImportResult.Plugin)
-        assertEquals(null, PluginManager.getPluginInstance(id))
-        assertEquals(false, SettingsPreferences.isPluginEnabled(app, id))
+        val r2 = ImportManager.import(app, Uri.fromFile(xipk("1.1.0", "new")))
+        assertTrue("overwrite import: $r2", r2 is ImportManager.ImportResult.Plugin)
+        assertEquals("instance after overwrite", null, PluginManager.getPluginInstance(id))
+        assertEquals("enabled after overwrite", false, SettingsPreferences.isPluginEnabled(app, id))
         assertEquals("1.1.0", PluginManager.getAllInstallPlugins().single { it.id == id }.version)
         PluginManager.setPluginEnabled(id, true)
-        assertTrue(PluginManager.launchPlugin(id))
+        assertTrue("launch new", PluginManager.launchPlugin(id))
         assertEquals(listOf("new"), runningKeys())
     }
 
