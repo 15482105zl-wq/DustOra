@@ -1,80 +1,80 @@
 {
-  "version": "2.0.54",
-  "tag": "2.0.54",
-  "notes": "# 2.0.54\n\n- 按住说话面板底部提示与松手结算对齐：中间缺口上滑取消已到位时写红色「松手取消」，不再写「松手结束」；滑到左右时照旧写撤回/发送/换行。\n- 胶囊画出来的地方就是能触发的地方：手指落在撤回输入/换行胶囊形状内（含倾角，含内端和外端下角）就算那一边；胶囊以外保持原来的判定不变。胶囊位置和大小不改。",
+  "version": "2.0.55",
+  "tag": "2.0.55",
+  "notes": "# 2.0.55\n\n- 删掉「SenseVoice + X-ASR」二合一纠错选项（中文、英文两栏），已经选了的自动转成 X-ASR，不用重选。\n- 「停顿处加空格」关掉时的说明改清楚：中文里不加空格，中英文之间和英文单词之间照常空一格。\n- 录音转文字只下了千问时不能再开始录了，缺初稿模型会提示先下载，免得录完是空的；导入录音文件不受影响。\n- 字幕：自动保存关着时新开一段先确认，不再假提示已保存；打开字幕记录不再偷偷写文件，点保存才写；只保留 3 天只删本应用生成的字幕文件。\n- 简版键盘：双拼、五笔、注音等显示方案本名，不再显示成全键；点当前项不会把方案换掉。\n- 插件：非官方插件无论从哪里导入都默认关闭，打开时弹确认；卸载真的删掉它的配置和联网授权，共用的 AI 接口配置保留。\n- 设置清空记录连没固定的图片一起清，固定和分组的保留。\n- 验证码设置入口放回剪贴板隐私组，开过发到其他设备的老用户能关掉。\n- 记录剪贴板说明补清：关掉只是不留历史，开着同步时新复制的内容仍会发到电脑。\n- 同步暂停后主机不再能读写剪贴板，暂停即停。\n- 仓库说明三个语言版本更新到现状：单一 ARM64 安装包，模型按需下载。",
   "assets": [
     {
-      "name": "DustOra-2.0.54-arm64-v8a.apk",
-      "size": 86800541,
-      "sha256": "7cdafcb17d75322c6e2265b51abbb943cbb69911b722d117d1355ffae80c6c4e",
+      "name": "DustOra-2.0.55-arm64-v8a.apk",
+      "size": 86816331,
+      "sha256": "0dd87b04d9b80693013a86302d67b2f6156978dcca5557dc0afb5fdaa86894c9",
       "mirror": {
         "chunkSize": 8388608,
         "chunks": [
           {
-            "name": "2.0.54/part-000.bin",
+            "name": "2.0.55/part-000.bin",
             "size": 8388608,
-            "sha256": "49ca526a4f90e66a477660892c2c801066798dae44aa8ed702b2183a26a27048",
-            "ref": "2877b9abcee6bfdb05bf2b2c5968a2716a8cc920"
+            "sha256": "a3be7faa35b3af7eb4625eaeaa900aaaeef11c5ceca861f40e7221893530f369",
+            "ref": "a668c1681753d496fb94a8ef73cdf8912176f8a5"
           },
           {
-            "name": "2.0.54/part-001.bin",
+            "name": "2.0.55/part-001.bin",
             "size": 8388608,
-            "sha256": "4c5cb8f6bc0c6e08064187592dd8a9d1ebce5a12dfa9868ef6b3c97fb42d0e31",
-            "ref": "2877b9abcee6bfdb05bf2b2c5968a2716a8cc920"
+            "sha256": "27e31d9cbf48c5f7810e21cd6933a56834251c9f274240c1bb1e63672ec04f4b",
+            "ref": "a668c1681753d496fb94a8ef73cdf8912176f8a5"
           },
           {
-            "name": "2.0.54/part-002.bin",
+            "name": "2.0.55/part-002.bin",
             "size": 8388608,
-            "sha256": "22bb04fb97c9f2305523bf30222982c37cbc6e1a46e8acdede592b59cce506b5",
-            "ref": "2877b9abcee6bfdb05bf2b2c5968a2716a8cc920"
+            "sha256": "6ec192c4313f0c755f8e87a2fa39c32a0cbd5ba1bf737b35d023ec73b859eb5d",
+            "ref": "a668c1681753d496fb94a8ef73cdf8912176f8a5"
           },
           {
-            "name": "2.0.54/part-003.bin",
+            "name": "2.0.55/part-003.bin",
             "size": 8388608,
-            "sha256": "e9295e6633b4c2e2ea96df519f305f98db62ce428d0c362c4e88e432633f8f2f",
-            "ref": "2877b9abcee6bfdb05bf2b2c5968a2716a8cc920"
+            "sha256": "347849a5da7fb0d02c35c33a21ba837477d6d647da9fa581637f8d77ae4d5fcc",
+            "ref": "a668c1681753d496fb94a8ef73cdf8912176f8a5"
           },
           {
-            "name": "2.0.54/part-004.bin",
+            "name": "2.0.55/part-004.bin",
             "size": 8388608,
-            "sha256": "61204462ff8e565c643f177bbd9d517b092257f3aaa8a074f4542649beae93ad",
-            "ref": "2877b9abcee6bfdb05bf2b2c5968a2716a8cc920"
+            "sha256": "06bf744be5edb5dd38f8ed2065ab385089639ab61bee4fb784ae492b89fae52b",
+            "ref": "a668c1681753d496fb94a8ef73cdf8912176f8a5"
           },
           {
-            "name": "2.0.54/part-005.bin",
+            "name": "2.0.55/part-005.bin",
             "size": 8388608,
-            "sha256": "402774d0b843f7317e80ea8977b9db4f793303d00541cb5427e478b77676b8de",
-            "ref": "a527d3e803e80cc74dd2908e47634e2955d9a8c7"
+            "sha256": "4a439a998923bf0cf35bbfaa2176de174cbf0983bcb7e40542cd0bc84eed2791",
+            "ref": "9ead85c1c7361ec35491fcdf221c4f50a579b416"
           },
           {
-            "name": "2.0.54/part-006.bin",
+            "name": "2.0.55/part-006.bin",
             "size": 8388608,
-            "sha256": "1a47da0472aa314e4b21198d27135f7a79eecaa43365caf473fa31b9ad3f630e",
-            "ref": "a527d3e803e80cc74dd2908e47634e2955d9a8c7"
+            "sha256": "fececa6f51b618cf79c4c16b241c75a26ec2c45ac9f66a375d1879624bf68924",
+            "ref": "9ead85c1c7361ec35491fcdf221c4f50a579b416"
           },
           {
-            "name": "2.0.54/part-007.bin",
+            "name": "2.0.55/part-007.bin",
             "size": 8388608,
-            "sha256": "8e2cdacbeaa7636a2504250dff6370f66bbbf41bbb2ff5befb17519524d36496",
-            "ref": "a527d3e803e80cc74dd2908e47634e2955d9a8c7"
+            "sha256": "9052b74747d8bd9791d0075e6a83c95d3db7453634f4cb70c919d9941595e989",
+            "ref": "9ead85c1c7361ec35491fcdf221c4f50a579b416"
           },
           {
-            "name": "2.0.54/part-008.bin",
+            "name": "2.0.55/part-008.bin",
             "size": 8388608,
-            "sha256": "6ed64aa13b03f360d4cc146f9db1a278434f7b4dd9ff72b15b72b42a6b2a3a64",
-            "ref": "a527d3e803e80cc74dd2908e47634e2955d9a8c7"
+            "sha256": "b04915e7099a1a63b79494178e74e3fbdf986ae055c1ad7fedefa9418b9db278",
+            "ref": "9ead85c1c7361ec35491fcdf221c4f50a579b416"
           },
           {
-            "name": "2.0.54/part-009.bin",
+            "name": "2.0.55/part-009.bin",
             "size": 8388608,
-            "sha256": "973abd3e09b49f6f309c2a91aae22d748a8750c1061932394c6483eabf7acfb1",
-            "ref": "a527d3e803e80cc74dd2908e47634e2955d9a8c7"
+            "sha256": "1982f429d351805ec269dc38adbeb2151e24d5556978abf6b040ee1f832cbad3",
+            "ref": "9ead85c1c7361ec35491fcdf221c4f50a579b416"
           },
           {
-            "name": "2.0.54/part-010.bin",
-            "size": 2914461,
-            "sha256": "b2ca11ecc39a2e720e481a65a1c435ad189e56b94908dafbcbbecc046a4a48f6",
-            "ref": "8e2c510649b9f023a68f16733d15a64ed8261c82"
+            "name": "2.0.55/part-010.bin",
+            "size": 2930251,
+            "sha256": "5eaaa7c901006a30575728145835971be1e1e9e1f70fc52dd0d1a31836896308",
+            "ref": "92aad58651c28cba37d61b5d49f6d0a4d5773bce"
           }
         ]
       }
