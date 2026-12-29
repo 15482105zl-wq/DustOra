@@ -63,7 +63,7 @@ class PluginUpdateReloadTest {
         // 2.0.55 第 6 项：文件导入是非官方插件，无论哪里导入装好默认关闭。
         val r1 = ImportManager.import(app, Uri.fromFile(xipk("1.0.0", "old")))
         assertTrue("first import: $r1", r1 is ImportManager.ImportResult.Plugin)
-        SettingsPreferences.setPluginEnabled(app, id, true)
+        PluginManager.setPluginEnabled(id, true)
         assertTrue("launch old", PluginManager.launchPlugin(id))
         assertEquals(listOf("old"), runningKeys())
         val r2 = ImportManager.import(app, Uri.fromFile(xipk("1.1.0", "new")))
