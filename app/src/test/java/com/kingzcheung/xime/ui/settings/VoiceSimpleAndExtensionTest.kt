@@ -87,9 +87,9 @@ class VoiceSimpleAndExtensionTest {
             setOf(SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.XASR)))
         assertEquals(listOf(SpeechModelCatalog.XASR), voiceSimpleMissing(
             VoiceSimpleChoice.RECOMMENDED, setOf(SpeechModelCatalog.PARAFORMER)))
-        // 英文手动列表也有 X-ASR 单独与组合。
+        // 英文手动列表也有 X-ASR 单独与组合；2.0.55 删二合一，清单里不再有 sensevoice,xasr。
         val en = SpeechModelSelection.dictationChoices(InputLanguage.ENGLISH.id)
-        assertTrue(":xasr" in en && "paraformer:xasr" in en && "paraformer:sensevoice,xasr" in en)
+        assertTrue(":xasr" in en && "paraformer:xasr" in en && "paraformer:sensevoice,xasr" !in en)
         assertTrue(SpeechModelCatalog.XASR in speechPacks(InputLanguage.ENGLISH))
         // 旧钉组合显示：两个都显示边说边出字。
         assertEquals(VoiceSimpleChoice.STREAMING, voiceSimpleOf("paraformer:sensevoice,xasr"))

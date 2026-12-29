@@ -60,14 +60,20 @@ class PluginUpdateReloadTest {
         (PluginManager.getPluginInstance(id) as IPluginConfigurable).getSettingsSchema().map { it.key }
 
     @Test fun overwriteInstallFromFileReplacesRunningPlugin() = runBlocking {
+        // 2.0.55 第 6 项：文件导入是非官方插件，无论哪里导入装好默认关闭。
+        // 覆盖正在运行的旧版：停掉旧实例、开关关掉，等用户确认再打开；打开后跑新版。
         assertTrue(ImportManager.import(app, Uri.fromFile(xipk("1.0.0", "old"))) is ImportManager.ImportResult.Plugin)
         SettingsPreferences.setPluginEnabled(app, id, true)
         assertTrue(PluginManager.launchPlugin(id))
         assertEquals(listOf("old"), runningKeys())
 
         assertTrue(ImportManager.import(app, Uri.fromFile(xipk("1.1.0", "new"))) is ImportManager.ImportResult.Plugin)
-        assertEquals(listOf("new"), runningKeys())
+        assertEquals(null, PluginManager.getPluginInstance(id))
+        assertEquals(false, SettingsPreferences.isPluginEnabled(app, id))
         assertEquals("1.1.0", PluginManager.getAllInstallPlugins().single { it.id == id }.version)
+        SettingsPreferences.setPluginEnabled(app, id, true)
+        assertTrue(PluginManager.launchPlugin(id))
+        assertEquals(listOf("new"), runningKeys())
     }
 
     @Test fun updatingStoppedPluginDoesNotStartIt() = runBlocking {
