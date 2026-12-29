@@ -71,7 +71,7 @@ class PluginUpdateReloadTest {
         assertEquals(null, PluginManager.getPluginInstance(id))
         assertEquals(false, SettingsPreferences.isPluginEnabled(app, id))
         assertEquals("1.1.0", PluginManager.getAllInstallPlugins().single { it.id == id }.version)
-        SettingsPreferences.setPluginEnabled(app, id, true)
+        PluginManager.setPluginEnabled(id, true)
         assertTrue(PluginManager.launchPlugin(id))
         assertEquals(listOf("new"), runningKeys())
     }
