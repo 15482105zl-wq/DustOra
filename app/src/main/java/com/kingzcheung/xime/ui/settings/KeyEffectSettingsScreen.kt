@@ -411,7 +411,7 @@ private fun KeyGapLightDetailSettings(
         // 每种动效的代价项见 PerformanceCosts.Item.KEY_GAP_LIGHT_*。
         KeyGapLightEventToggle("打字", "按键时光线往四周走。", config.typing, PerformanceCosts.Item.KEY_GAP_LIGHT_TYPING) { onChange(config.copy(typing = it)) }
         KeyGapLightEventToggle("删除", "删除时光线往回收。", config.delete, PerformanceCosts.Item.KEY_GAP_LIGHT_DELETE) { onChange(config.copy(delete = it)) }
-        KeyGapLightEventToggle("上屏和发送", "点空格、回车时的光效", config.commit, PerformanceCosts.Item.KEY_GAP_LIGHT_COMMIT) { onChange(config.copy(commit = it)) }
+        KeyGapLightEventToggle("上屏和发送", "点空格、回车时的上屏光效；关掉后空格和回车仍按普通按键走打字光效，打字也关时才没有", config.commit, PerformanceCosts.Item.KEY_GAP_LIGHT_COMMIT) { onChange(config.copy(commit = it)) }
         KeyGapLightEventToggle("切换大小写", "切换大小写、中英、语言和符号页时整块键盘的光效", config.switch, PerformanceCosts.Item.KEY_GAP_LIGHT_SWITCH) { onChange(config.copy(switch = it)) }
         KeyGapLightEventToggle("长按进度", "按住时沿键边显示进度", config.hold, PerformanceCosts.Item.KEY_GAP_LIGHT_HOLD) { onChange(config.copy(hold = it)) }
         KeyGapLightEventToggle("空格移光标", "滑动空格移动光标时的光效", config.space, PerformanceCosts.Item.KEY_GAP_LIGHT_SPACE) { onChange(config.copy(space = it)) }

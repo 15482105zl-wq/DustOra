@@ -40,6 +40,8 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
     fun setEnabled(value: Boolean) {
         SettingsPreferences.setSmsCodeEnabled(context, value)
         enabled = value
+        // 关开关马上清掉已复制的验证码，不等 10 分钟到期。
+        if (!value) com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(context).clearVerificationCode()
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         denied = !granted
@@ -143,7 +145,7 @@ private fun VerificationCodeRows(enabled: Boolean, denied: Boolean, receiveStatu
     onSendToggle: (Boolean) -> Unit, onToggle: (Boolean) -> Unit) {
         Column {
             SettingsToggleItem(Icons.TwoTone.Sms, "新短信验证码自动复制",
-                "只复制新短信里的验证码，不读历史短信、不进剪贴板历史，10 分钟后删除",
+                "只认新短信里带「验证码」等关键词附近的 4–8 位纯数字（123-456 这类分隔写法会去掉分隔），无关键词的普通数字不认；不读历史短信、不进剪贴板历史，10 分钟后删除，关开关马上清掉已复制的",
                 enabled, onToggle)
             for (line in receiveStatus) Text(line, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -364,13 +364,13 @@ internal fun speechPlanSummary(language: InputLanguage, plan: com.kingzcheung.xi
 
 /** Factual file sizes and output timing; do not invent cross-device latency, RAM or accuracy scores. */
 internal fun speechModelFacts(id: String): String = when (id) {
-    SpeechModelCatalog.PARAFORMER -> "中英 · 边说边出字 · 226 MB"
-    SpeechModelCatalog.SENSEVOICE -> "中英日粤韩 · 停顿后出字 · 228 MB"
+    SpeechModelCatalog.PARAFORMER -> "中英 · 边说边出字 · 下载约 237 MB、占用约 237 MB"
+    SpeechModelCatalog.SENSEVOICE -> "中英日粤韩 · 停顿后出字 · 下载约 240 MB、占用约 240 MB"
     SpeechModelCatalog.ZIPFORMER -> "中文 · 边说边出字 · 133 MB"
     SpeechModelCatalog.ZIPFORMER_JA_INT8 -> "日语 · 说话中先出预览 · 153 MB"
     SpeechModelCatalog.ZIPFORMER_JA -> "日语 · 说话中先出预览 · 586 MB"
-    SpeechModelCatalog.XASR -> "中英 · 说完整句定稿 · 136 MB"
-    SpeechModelCatalog.QWEN3_ASR_06B -> "录音转文字精修 · 838 MB"
+    SpeechModelCatalog.XASR -> "中英 · 说完整句定稿 · 下载约 136 MB、占用约 175 MB"
+    SpeechModelCatalog.QWEN3_ASR_06B -> "录音转文字精修 · 下载约 838 MB、占用约 987 MB"
     else -> ""
 }
 

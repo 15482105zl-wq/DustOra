@@ -176,11 +176,14 @@ object ClipboardRelayChannel {
         clipboard = manager
         sync = if (_enabled.value) createSync() else null
         if (_enabled.value && sync == null) fail("网盘同步的密码或密钥读不出来，请重新填写。")
+        else if (_enabled.value) { _failed.value = false; _status.value = relayStatusAfterAttach(true, true) }
     }
 
     fun detach() {
         clipboard = null; sync = null; visible = false
         loop?.cancel(); loop = null
+        // 剪贴板同步关掉后中转实际停了：状态不能还停在「已连接/已上传」，免得以为还在同步（81）。
+        if (_enabled.value) { _failed.value = false; _status.value = relayStatusAfterDetach(true) }
     }
 
     fun setKeyboardVisible(shown: Boolean) {
@@ -262,4 +265,15 @@ object ClipboardRelayChannel {
     private const val KEY_KEY = "group_key"
     private const val KEY_DEVICE = "device_id"
     private const val KEY_SEEN = "seen"
+}
+
+/** 跨网络同步开着但剪贴板同步关了（桥已 detach）时显示的状态。 */
+internal fun relayStatusAfterDetach(relayEnabled: Boolean): String =
+    if (relayEnabled) "已开启，但剪贴板同步关着，现在没在同步。打开剪贴板同步后恢复" else "未开启"
+
+/** 桥重新 attach 后显示的状态，不沿用 detach 前的旧连接状态。 */
+internal fun relayStatusAfterAttach(relayEnabled: Boolean, syncReady: Boolean): String = when {
+    !relayEnabled -> "未开启"
+    syncReady -> "已开启，等打开键盘时连接网盘"
+    else -> "网盘同步失败：密码或密钥读不出来，请重新填写。"
 }

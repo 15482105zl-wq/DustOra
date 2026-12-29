@@ -99,8 +99,10 @@ fun ClipboardSyncSettingsContent(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         installedPlugins = ExtensionManager.getAllInstalledPlugins()
         val available = ExtensionManager.getEnabledClipboardSyncPlugins(context)
-        selectedPluginId = SettingsPreferences.getClipboardSyncPluginId(context)
-        activePlugin = available.firstOrNull { it.first == selectedPluginId }
+        // 回前台和首次进入用同一套回退：偏好为空或指向不可用插件时用第一个已启用的，
+        // 不然「启用所选服务」「自动拉取」两组会整组消失（83）。
+        activePlugin = effectiveClipboardSyncPlugin(available, SettingsPreferences.getClipboardSyncPluginId(context))
+        selectedPluginId = activePlugin?.first.orEmpty()
         enabled = SettingsPreferences.isClipboardSyncEnabled(context)
     }
 
@@ -263,9 +265,14 @@ internal fun ClipboardPullIntervalSetting() {
     val context = LocalContext.current
     var seconds by remember { mutableStateOf(SettingsPreferences.getClipboardSyncPullIntervalS(context)) }
     var keepPulling by remember { mutableStateOf(SettingsPreferences.isClipboardSyncKeepPulling(context)) }
+    // 回前台重新读：别处改过间隔或一直拉取，这里不显示旧值（83）。
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        seconds = SettingsPreferences.getClipboardSyncPullIntervalS(context)
+        keepPulling = SettingsPreferences.isClipboardSyncKeepPulling(context)
+    }
     SettingsSection(title = "自动拉取", content = {
         // 12-07：四档一档一行的单选改成一条分段按钮。
-        SettingsChoiceRow("拉取间隔", "打开键盘时，离上次同步超过这么久就重新拉取") {
+        SettingsChoiceRow("拉取间隔", "打开键盘时会立即检查，离上次同步超过这么久就重新拉取；所选服务自己声明了拉取间隔时以服务为准，这里选的不生效") {
             SettingsSegmented(com.kingzcheung.xime.clipboard.sync.PULL_INTERVAL_CHOICES_S.toList(), seconds, { "$it 秒" },
                 "clipboard-sync-pull-interval") {
                 seconds = it
@@ -275,7 +282,7 @@ internal fun ClipboardPullIntervalSetting() {
         SettingsToggleItem(
             icon = Icons.TwoTone.Download,
             title = "键盘开着时一直拉取",
-            subtitle = "按上面的间隔反复拉，请求会变多",
+            subtitle = "按上面的间隔反复拉，请求会变多；打开键盘时必拉一次。服务自己声明间隔时以服务为准",
             checked = keepPulling,
             onCheckedChange = {
                 keepPulling = it
@@ -336,7 +343,7 @@ internal fun ClipboardExportSetting() {
     SettingsItem(
         icon = Icons.TwoTone.Upload,
         title = "导出剪贴板",
-        subtitle = message ?: if (busy) "正在导出…" else "存成 TXT、Markdown 或 JSON 文件，不含图片",
+        subtitle = message ?: if (busy) "正在导出…" else "存成 TXT、Markdown 或 JSON 文件。图片、已识别的敏感记录和常用语不导出；Markdown、JSON 带分组名，TXT 只有文字",
         onClick = { if (!busy) choosing = true },
     )
     if (choosing) androidx.compose.material3.AlertDialog(
@@ -353,7 +360,7 @@ internal fun ClipboardExportSetting() {
                     .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(checked = includePinned, onCheckedChange = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("包含固定内容", style = MaterialTheme.typography.bodyLarge)
+                    Text("包含固定内容（取消后，分组里的未固定记录仍会导出）", style = MaterialTheme.typography.bodyLarge)
                 }
             }
         },
@@ -409,7 +416,7 @@ internal fun ClipboardImportSetting() {
     SettingsItem(
         icon = Icons.TwoTone.Download,
         title = "导入剪贴板",
-        subtitle = message ?: if (busy) "正在导入…" else "选导出过的文件，已有的不会重复",
+        subtitle = message ?: if (busy) "正在导入…" else "选导出过的文件，已有的不会重复；文件里标为固定或分组的，已有记录会被固定或加入分组，结果里会写明",
         onClick = { if (!busy) launcher.launch(arrayOf("text/*", "application/json", "application/octet-stream")) },
     )
 }

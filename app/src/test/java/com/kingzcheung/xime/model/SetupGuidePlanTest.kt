@@ -505,4 +505,45 @@ class SetupGuidePlanTest {
         assertTrue(SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED, metered = true), answers).notes
             .any { it.startsWith("当前使用移动数据。未开启移动数据下载时，连接 Wi-Fi 后将自动下载") })
     }
+
+    // 35：要删掉的空间随勾选变，被拦下的最后一档整句模型不算进去。
+    @Test fun selectedFreedBytesFollowsSelectionAndExcludesBlocked() {
+        val installed = setOf(SpeechModelCatalog.SENSEVOICE, BuiltinModelCatalog.SPEAKER_MODEL,
+            CandidateModelCatalog.NGRAM, "ochwpro")
+        val facts = facts(DeviceModelTier.ENHANCED, installed = installed).copy(sentenceModelRequired = true)
+        // 省内存换轻量版：完整版整句模型进待删，但它是唯一一档，这次删不掉。
+        val plan = SetupGuidePlanner.plan(facts,
+            SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false, memorySaver = true))
+        val blocked = SetupGuidePlanner.blockedRemoveIds(facts, plan)
+        assertEquals(setOf(CandidateModelCatalog.NGRAM), blocked)
+        val all = plan.removeIds()
+        assertEquals(plan.freedBytes - sizes.getValue(CandidateModelCatalog.NGRAM),
+            plan.selectedFreedBytes(all, blocked))
+        assertEquals(listOf(CandidateModelCatalog.NGRAM), plan.deferredRemove(all, blocked).map { it.id })
+        // 取消勾选声纹，要删掉的跟着少；一个不勾就是 0。
+        val speaker = BuiltinModelCatalog.SPEAKER_MODEL
+        assertTrue(speaker in all)
+        assertEquals(plan.selectedFreedBytes(all, blocked) - sizes.getValue(speaker),
+            plan.selectedFreedBytes(all - speaker, blocked))
+        assertEquals(0L, plan.selectedFreedBytes(emptySet(), blocked))
+        // 完整版（不拦）没有被拦项。
+        assertTrue(SetupGuidePlanner.blockedRemoveIds(facts.copy(sentenceModelRequired = false), plan).isEmpty())
+    }
+
+    // 36：安装包带着的和自己下载的分开说，自己下载的删了只能重新下载。
+    @Test fun removeNotesDistinguishPackageAndDownloaded() {
+        val bundled = setOf(BuiltinModelCatalog.SPEAKER_MODEL, "ochwpro", CandidateModelCatalog.NGRAM)
+        val installed = bundled + SpeechModelCatalog.PARAFORMER
+        val plan = SetupGuidePlanner.plan(
+            facts(DeviceModelTier.ENHANCED, installed = installed, inPackage = bundled),
+            SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false))
+        // 声纹在安装包里，Paraformer 是自己下载的，两类都在待删里。
+        assertTrue(plan.removeIds().containsAll(
+            setOf(BuiltinModelCatalog.SPEAKER_MODEL, SpeechModelCatalog.PARAFORMER)))
+        assertTrue(plan.remove.single { it.id == BuiltinModelCatalog.SPEAKER_MODEL }.inPackage)
+        assertFalse(plan.remove.single { it.id == SpeechModelCatalog.PARAFORMER }.inPackage)
+        assertTrue(plan.notes.toString(), plan.notes.any { "仍可从安装包恢复" in it })
+        assertTrue(plan.notes.toString(), plan.notes.any { "不能从安装包恢复" in it && "重新下载" in it })
+        assertTrue(plan.notes.none { it == "仅删除已解压的副本，仍可从安装包恢复。" })
+    }
 }

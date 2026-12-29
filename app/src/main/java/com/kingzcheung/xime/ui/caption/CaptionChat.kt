@@ -174,7 +174,7 @@ internal fun CaptionChat(controller: CaptionController, fontSp: Int, continuous:
     }) {
         if (turns.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("等对方说话，字会出现在这里。", fontSize = fontSp.sp, lineHeight = (fontSp * 1.3f).sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(if (controller.source == CaptionSource.Playback) "手机放出说话的声音时，字会出现在这里。" else "等对方说话，字会出现在这里。", fontSize = fontSp.sp, lineHeight = (fontSp * 1.3f).sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp))
             }
         }
@@ -214,7 +214,7 @@ internal fun CaptionChat(controller: CaptionController, fontSp: Int, continuous:
         AnimatedVisibility(visible = !following && !atBottom && !selection.active, enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
             val fresh = if (awayFrom < 0) 0 else (turns.size - awayFrom).coerceAtLeast(0)
-            CaptionButton(if (fresh > 0) "回到最新（新 $fresh 条）" else "回到最新", icon = Icons.Filled.KeyboardArrowDown,
+            CaptionButton(if (fresh > 0) "回到最新（新 $fresh 段）" else "回到最新", icon = Icons.Filled.KeyboardArrowDown,
                 emphasis = CaptionEmphasis.Primary) { returnRequest++ }
         }
     }
@@ -233,7 +233,8 @@ private fun Message(turn: Turn, mine: Boolean, fontSp: Int, picked: Boolean, mul
             .padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(14.dp).clip(CircleShape).background(accent))
             Spacer(Modifier.width(6.dp))
-            Text(speaker?.name ?: "正在说", fontSize = 18.sp, fontWeight = FontWeight.Medium,
+            Text(speaker?.takeIf { it.id != CaptionController.SINGLE_SPEAKER }?.name ?: if (speaker == null) "正在说" else "",
+                fontSize = 18.sp, fontWeight = FontWeight.Medium,
                 color = if (speaker == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(8.dp))
             Text(time + marksOf(turn.segments), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -279,7 +280,7 @@ private fun Paragraph(turn: Turn, showName: Boolean, showClock: Boolean, labelle
     val time = remember(turn.key) { clockFormat.format(Date(turn.segments.first().wallMs)) }
     val shape = RoundedCornerShape(12.dp)
     Column(modifier) {
-        if (showName && speaker != null) Row(Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { onSpeakerTap(speaker) })
+        if (showName && speaker != null && speaker.id != CaptionController.SINGLE_SPEAKER) Row(Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { onSpeakerTap(speaker) })
             .padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).clip(CircleShape).background(accent))
             Spacer(Modifier.width(6.dp))

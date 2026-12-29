@@ -81,4 +81,28 @@ class CaptionSavingTest {
         assertEquals(CaptionSaveState.Unsaved, captionSaveState(hasContent = true, savedWhere = null))
         assertEquals(CaptionSaveState.Saved, captionSaveState(hasContent = true, savedWhere = "下载/DustOra字幕/字幕_2026-12-29_080000.txt"))
     }
+
+    @Test fun `manual save then new captions are not shown as saved`() {
+        val where = "下载/DustOra字幕/字幕_2026-12-29_080000.txt"
+        // 自动保存关着：手动保存后又有新字幕，文件里没有，提示还没保存。
+        assertEquals(CaptionSaveState.SavedThenChanged,
+            captionSaveState(hasContent = true, savedWhere = where, changedSinceSave = true, autoSaveOn = false))
+        // 没有新变化仍是已保存；自动保存开着时排队的写入会更新，仍算已保存。
+        assertEquals(CaptionSaveState.Saved,
+            captionSaveState(hasContent = true, savedWhere = where, changedSinceSave = false, autoSaveOn = false))
+        assertEquals(CaptionSaveState.Saved,
+            captionSaveState(hasContent = true, savedWhere = where, changedSinceSave = true, autoSaveOn = true))
+    }
+
+    @Test fun `japanese captions translate to chinese and read in japanese`() {
+        assertEquals("ja" to "zh", captionTranslateDirection("今日はいい天気ですね", "ja"))
+        assertEquals("ja" to "zh", captionTranslateDirection("ありがとう", "zh"))
+        // 日语字幕里只有汉字的句子也按日语翻。
+        assertEquals("ja" to "zh", captionTranslateDirection("東京", "ja"))
+        assertEquals("zh" to "en", captionTranslateDirection("今天天气不错", "zh"))
+        assertEquals("en" to "zh", captionTranslateDirection("Good morning", "en"))
+        assertEquals(java.util.Locale.JAPANESE, captionSpeechLocale("今日はいい天気ですね"))
+        assertEquals(java.util.Locale.SIMPLIFIED_CHINESE, captionSpeechLocale("今天天气不错"))
+        assertEquals(java.util.Locale.US, captionSpeechLocale("Good morning"))
+    }
 }

@@ -81,7 +81,7 @@ internal fun ColumnScope.BackgroundMotionSettingsItems() {
     val context = LocalContext.current
     val settings = rememberBackgroundMotionSettings()
     SettingsToggleItem(icon = Icons.TwoTone.Animation, title = "动态背景",
-        subtitle = "背景图片缓慢移动，省电时停止",
+        subtitle = "背景图片缓慢移动；游戏应用、省电模式或系统关闭动画时停止，面板盖住键盘时暂停",
         checked = settings.enabled,
         onCheckedChange = { BackgroundMotionPreferences.setEnabled(context, it) },
         costItem = PerformanceCosts.Item.BACKGROUND_MOTION)

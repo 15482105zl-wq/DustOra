@@ -76,12 +76,24 @@ class PluginMarketViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 XimeIndexSource.installMarketPlugin(context, item.plugin.id, version)
                 refreshInstalled()
-                val where = if (item.plugin.pluginType == "tool") "，在键盘菜单里" else ""
-                state.update { it.copy(message = "「${item.plugin.name}」已装好$where") }
+                val where = when {
+                    item.plugin.id == "com.kingzcheung.xime.plugin.contacts" -> "，到「已安装」打开开关并允许通讯录权限"
+                    item.plugin.pluginType == "tool" -> "，在键盘菜单里"
+                    item.plugin.pluginType == "clipboard_sync" -> "，到「剪贴板同步」里选用并配对"
+                    else -> "，到「已安装」里启用和设置"
+                }
+                // 直接弹 Toast，不靠市场页还在不在：切走页面装完也能看到结果（90）。
+                withContext(Dispatchers.Main) {
+                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(context,
+                        "「${item.plugin.name}」已装好$where", android.widget.Toast.LENGTH_LONG).show()
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                state.update { it.copy(message = e.message ?: "安装失败") }
+                withContext(Dispatchers.Main) {
+                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(context,
+                        e.message ?: "安装失败", android.widget.Toast.LENGTH_LONG).show()
+                }
             } finally {
                 state.update { it.copy(installing = null) }
             }

@@ -211,7 +211,7 @@ object StorageStats {
                 Category(
                     id = ID_TRANSCRIPTIONS,
                     title = "录音转文字记录",
-                    description = "本机保存的长录音与音视频转写文本及缓存音轨",
+                    description = "本机长期保存的长录音与音视频转写文本及录音副本（约 115 MB/小时），删除记录时一并删除",
                     sizeBytes = transcriptionsSize,
                     clearable = true,
                 ),

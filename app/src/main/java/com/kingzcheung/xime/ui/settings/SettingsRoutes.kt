@@ -8,6 +8,8 @@ object SettingsRoutes {
     const val EnglishInput = "english_input"
     const val Market = "market"
     const val MarketPlugins = "market?tab=2"
+    /** 直达某个插件的市场更新对话框（93），不只是市场列表。 */
+    fun pluginMarketUpdate(pluginId: String): String = "market?tab=2&plugin=$pluginId"
     const val ModelLocal = "model_local"
     const val SchemaMarketDetail = "schema_market_detail/{schemeId}"
     const val ModelMarketDetail = "model_market_detail/{modelId}"

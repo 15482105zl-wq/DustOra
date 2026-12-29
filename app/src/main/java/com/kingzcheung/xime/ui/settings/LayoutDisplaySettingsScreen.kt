@@ -199,7 +199,7 @@ private fun LayoutDisplayPage(
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     val rightG = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().splitRightG
                     SettingsToggleItem(Icons.TwoTone.Keyboard, "右半边也放 G 键",
-                        "分体时右半边也有一个 G 键",
+                        "仅 26 键分体时生效，14 键、注音和蜂窝布局不生效",
                         checked = rightG, onCheckedChange = { SettingsPreferences.setSplitRightGEnabled(context, it) },
                         lockMessage = if (split) null else "打开上面的「分体键盘」后可用")
                     if (split) SplitRightGLegend(rightG)
@@ -211,12 +211,12 @@ private fun LayoutDisplayPage(
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     val wideKeys = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().wideKeys
                     SettingsToggleItem(Icons.TwoTone.Straighten, "加宽按键",
-                        "缩小边距和键缝，按键更宽",
+                        "缩小边距和键缝，按键更宽；分体时不生效",
                         checked = wideKeys, onCheckedChange = { SettingsPreferences.setWideKeysEnabled(context, it) })
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     val evenMerged = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().evenMergedKeys
                     SettingsToggleItem(Icons.TwoTone.ViewWeek, "合并键均匀排布",
-                        "14 键等合并键布局里，各键宽度更均匀",
+                        "14 键或自建合并键布局且不分体时，各键宽度更均匀；分体时不生效",
                         checked = evenMerged, onCheckedChange = { SettingsPreferences.setEvenMergedKeysEnabled(context, it) })
                     EvenMergedKeysLegend(evenMerged)
                     // 注音键盘两种排法（#271/#272、注音用户 11-26，同 Gboard「交错排列的注音键盘」开关）：只在开了注音时显示。
@@ -363,7 +363,7 @@ private fun LayoutDisplayPage(
                     // 联想常用数字（用户 11-04 要求，默认开）：见 service/NumberHistory.kt。关掉即清空记下的数字。
                     var numberHistory by remember { mutableStateOf(com.kingzcheung.xime.service.NumberHistory.isEnabled(context)) }
                     SettingsToggleItem(Icons.TwoTone.Dialpad, "联想常用数字",
-                        "打过的常用长数字，打开头时直接给出",
+                        "打过至少两次的 4 到 15 位数字，打开头两位时直接给出；关掉会清空已记下的数字",
                         checked = numberHistory, onCheckedChange = {
                             numberHistory = it
                             com.kingzcheung.xime.service.NumberHistory.setEnabled(context, it)
@@ -522,7 +522,7 @@ private fun LayoutDisplayPage(
                     DoublePinyinRawPreeditToggle()
                     var showCorrectionMarks by remember { mutableStateOf(SettingsPreferences.showCorrectionMarks(context)) }
                     SettingsToggleItem(Icons.TwoTone.Spellcheck, "显示纠错标记",
-                        "在纠错候选旁显示改正后的拼音",
+                        "在纠错候选旁显示改正后的拼音；候选注释隐藏时不显示，自动模式下候选栏太窄时也不显示",
                         showCorrectionMarks, { showCorrectionMarks = it; SettingsPreferences.setShowCorrectionMarks(context, it) })
                 })
             }
@@ -852,7 +852,7 @@ private fun LayoutDisplayPage(
                             Text("候选注释内容", style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
                             // 九键「去掉 0 键，回车加高」开着时没有「下一项」，不写九键那半句（用户 11-15）。
-                            Text("释义：中文候选显示英文，英文候选显示中文；辅助码：显示形码表或方案编码提示",
+                            Text("释义：中文候选显示英文，英文候选显示中文；辅助码：显示形码表或方案编码提示。在自动模式下选释义或辅助码，会把候选注释改成显示",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 16.dp))
                             var glossDownloadRequest by remember { mutableStateOf(0) }

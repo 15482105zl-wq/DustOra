@@ -29,14 +29,30 @@ object PluginNetworkAuthHelper {
         info != null && info.allowCustomHosts &&
             (info.source == PluginSource.REMOTE || info.trustLevel == TrustLevel.TRUSTED)
 
-    /** 联网时实际放行的「已授权」域名：用户授权过的，加上 [trustsConfiguredHosts] 时配置里填的。 */
+    /**
+     * 市场装的和内置的插件，manifest 里声明的域名就是它指定的接口地址，不再逐个要用户授权，
+     * 列表不标待授权红标、详情页也不列「未授权」（87）。文件导入的插件声明域名仍要授权。
+     */
+    fun trustsDeclaredHosts(info: PluginInfo?): Boolean =
+        info != null && info.source != PluginSource.FILE
+
+    /** 还有没有待授权域名（列表红标和详情页共用同一口径）。 */
+    fun hasPendingNetwork(info: PluginInfo?, pendingHosts: Set<String>, authorizedHosts: Set<String>): Boolean {
+        if (info == null) return false
+        if (trustsDeclaredHosts(info)) return false
+        if (pendingHosts.isNotEmpty() && !trustsConfiguredHosts(info)) return true
+        return (info.declaredHosts - authorizedHosts).isNotEmpty()
+    }
+
+    /** 联网时实际放行的「已授权」域名：用户授权过的，加上受信任的声明域名和配置里填的地址。 */
     fun runtimeAuthorizedHosts(
         context: Context,
         pluginId: String,
         info: PluginInfo?,
         configuredHosts: Set<String>
     ): Set<String> {
-        val authorized = SettingsPreferences.getPluginAuthorizedHosts(context, pluginId)
+        var authorized = SettingsPreferences.getPluginAuthorizedHosts(context, pluginId)
+        if (trustsDeclaredHosts(info)) authorized = authorized + info!!.declaredHosts
         return if (trustsConfiguredHosts(info)) authorized + configuredHosts else authorized
     }
 
@@ -46,7 +62,7 @@ object PluginNetworkAuthHelper {
         val configured = ExtensionManager.getConfiguredNetworkHosts(context, pluginId)
         val authorized = runtimeAuthorizedHosts(context, pluginId, info, configured.toSet())
         // 放行配置地址的插件不看以前被拦过的旧地址：改了接口地址后，旧地址不该再挡住使用。
-        val pending = if (trustsConfiguredHosts(info)) emptySet()
+        val pending = if (trustsConfiguredHosts(info) || trustsDeclaredHosts(info)) emptySet()
             else SettingsPreferences.getPluginPendingHosts(context, pluginId)
         val candidates = (info.declaredHosts + configured + pending).distinct()
         val unauthorized = candidates.filter { it !in authorized }

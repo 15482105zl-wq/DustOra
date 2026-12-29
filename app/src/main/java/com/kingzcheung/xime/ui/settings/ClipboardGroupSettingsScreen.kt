@@ -126,9 +126,14 @@ fun ClipboardGroupSettingsContent(onBack: () -> Unit) {
                         modifier = dragOrderItem(dragOrder, tab.key).testTag("clipboard-order:${tab.key}")) {
                         when (tab) {
                             is ClipboardTab.Category -> SettingsToggleItem(
-                                icon = tab.filter.icon(), title = tab.label, subtitle = tab.filter.description(),
+                                icon = tab.filter.icon(), title = tab.label,
+                                subtitle = if (tab.filter == ClipboardFilter.UNGROUPED && state.groups.isEmpty())
+                                    "还没有自建分组，这一页暂时不显示；新建分组后才会出现"
+                                else tab.filter.description(),
                                 checked = tab.filter !in state.hidden,
                                 onCheckedChange = { if (dragOrder.dragging == null) store.setHidden(tab.filter, !it) },
+                                lockMessage = if (tab.filter == ClipboardFilter.UNGROUPED && state.groups.isEmpty())
+                                    "新建分组后才能显示这一页" else null,
                             )
                             is ClipboardTab.Group -> ClipboardGroupRow(tab.label, "${state.count(tab.group.id)} 条",
                                 Modifier.testTag("clipboard-group-row:${tab.group.id}"),
@@ -164,7 +169,7 @@ fun ClipboardGroupSettingsContent(onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("删除分组「${group.name}」？") },
-            text = { Text(if (count == 0) "分组里没有记录。" else "里面的 $count 条记录不会删除，仍在「全部」里。") },
+            text = { Text(if (count == 0) "分组里没有记录。" else "里面的 $count 条记录不会马上删除，仍在「全部」里。但删掉分组后，未固定记录失去分组保留保护，之后可能被数量上限、保留时间或容量上限清理；固定记录仍保留。") },
             confirmButton = {
                 TextButton(onClick = { store.delete(group.id); deleting = null }, Modifier.testTag("clipboard-group-delete-confirm")) {
                     Text("删除", color = MaterialTheme.colorScheme.error)
@@ -265,11 +270,12 @@ private fun ClipboardFilter.icon(): ImageVector = when (this) {
 }
 
 private fun ClipboardFilter.description(): String = when (this) {
-    ClipboardFilter.TEXT -> "所有文字记录"
-    ClipboardFilter.LINK -> "含网址的记录"
-    ClipboardFilter.ADDRESS -> "含地址的记录"
-    ClipboardFilter.PHONE -> "含电话号码的记录"
-    ClipboardFilter.EMAIL -> "含邮箱的记录"
+    ClipboardFilter.TEXT -> "所有文字记录；长文里顺带带链接、号码或邮箱的也归这里"
+    ClipboardFilter.LINK -> "主要内容是网址的记录"
+    ClipboardFilter.ADDRESS -> "主要内容是地址的记录"
+    ClipboardFilter.PHONE -> "主要内容是电话号码的记录"
+    ClipboardFilter.EMAIL -> "主要内容是邮箱的记录"
     ClipboardFilter.IMAGE -> "复制的图片和最近截图"
+    ClipboardFilter.UNGROUPED -> "不在任何自建分组里的记录"
     else -> ""
 }

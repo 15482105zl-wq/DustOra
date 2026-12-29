@@ -191,7 +191,32 @@ fun PluginConfigFormScreen(
 
     // 顶上的「启用」和入口：停用着的插件在这页就能打开，打开后告诉他去键盘哪里点。
     val installedInfo = remember(pluginId) { PluginManager.getAllInstallPlugins().firstOrNull { it.id == pluginId } }
-    var pluginEnabled by remember(pluginId) { mutableStateOf(SettingsPreferences.isPluginEnabled(context, pluginId)) }
+    var resumeTick by remember { mutableStateOf(0) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumeTick++ }
+    var pluginEnabled by remember(pluginId, resumeTick) { mutableStateOf(SettingsPreferences.isPluginEnabled(context, pluginId)) }
+    val hostCompatible = remember(installedInfo) {
+        installedInfo?.let { runCatching { PluginManager.isPluginHostCompatible(it) }.getOrDefault(true) } ?: true
+    }
+    val hostRange = remember(installedInfo) {
+        installedInfo?.let { info ->
+            buildString {
+                if (!info.minHostVersion.isNullOrBlank()) append(info.minHostVersion)
+                if (!info.maxHostVersion.isNullOrBlank()) {
+                    if (isNotEmpty()) append(" - ") else append("≤ ")
+                    append(info.maxHostVersion)
+                }
+            }
+        }.orEmpty()
+    }
+    val enableSwitch = pluginEnableSwitchState(
+        enabled = pluginEnabled,
+        hostCompatible = hostCompatible,
+        contactsPlugin = installedInfo?.capabilities?.contacts == true,
+        hasContactsPermission = remember(resumeTick) {
+            com.kingzcheung.xime.contacts.ContactSuggestions.hasPermission(context)
+        },
+        hostRange = hostRange,
+    )
     var placeTick by remember { mutableStateOf(0) }
     val entryHint = remember(installedInfo, pluginEnabled, placeTick) {
         installedInfo?.let { pluginEntryHint(context, it, pluginEnabled) }
@@ -303,8 +328,11 @@ fun PluginConfigFormScreen(
                         SettingsToggleItem(
                             icon = Icons.Default.Extension,
                             title = "启用",
-                            subtitle = entryHint.orEmpty(),
-                            checked = pluginEnabled,
+                            subtitle = listOfNotNull(entryHint?.takeIf { it.isNotEmpty() },
+                                enableSwitch.lockMessage?.takeIf { hostCompatible }).joinToString("\n"),
+                            checked = enableSwitch.checked,
+                            lockMessage = enableSwitch.lockMessage?.takeIf { !hostCompatible },
+                            enabled = hostCompatible,
                             onCheckedChange = { on ->
                                 if (installedInfo.needsEnableConfirm(on)) {
                                     confirmEnable = true
@@ -337,14 +365,16 @@ fun PluginConfigFormScreen(
 
                 if (installedInfo != null) {
                     val trusted = PluginNetworkAuthHelper.trustsConfiguredHosts(installedInfo)
-                    // 市场装的和内置的插件：填的地址直接放行，这里只说一句；要授权的域名照旧列出来。
-                    val hosts = if (trusted) installedInfo.declaredHosts.distinct() else (installedInfo.declaredHosts +
+                    val trustsDeclared = PluginNetworkAuthHelper.trustsDeclaredHosts(installedInfo)
+                    // 市场装的和内置的插件：声明域名就是指定的接口地址，直接放行，这里只说一句，不列「未授权」（87）；
+                    // 文件导入的插件要授权的域名照旧列出来。
+                    val hosts = if (trustsDeclared) emptyList() else (installedInfo.declaredHosts +
                         ExtensionManager.getConfiguredNetworkHosts(context, pluginId) +
                         SettingsPreferences.getPluginPendingHosts(context, pluginId)).distinct()
-                    if (trusted || hosts.isNotEmpty()) item {
+                    if (trusted || trustsDeclared || hosts.isNotEmpty()) item {
                         SettingsSection(title = "联网") {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (trusted) Text("仅连接指定的接口地址",
+                                if (trusted || trustsDeclared) Text("仅连接指定的接口地址",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (hosts.isNotEmpty()) NetworkAccessSection(

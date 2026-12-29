@@ -763,7 +763,7 @@ internal fun UnsavedChangesDialog(onSave: () -> Unit, onDiscard: () -> Unit, onK
 @Composable
 private fun SymbolSwitchRow(title: String, description: String, checked: Boolean, tag: String, enabled: Boolean = true,
     onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).settingsSearchAnchor(title).testTag(tag)
         .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {

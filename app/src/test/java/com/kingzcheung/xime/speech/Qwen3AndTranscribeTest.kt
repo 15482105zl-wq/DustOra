@@ -9,6 +9,7 @@ import com.kingzcheung.xime.transcribe.TaskPhase
 import com.kingzcheung.xime.transcribe.TranscribeSegment
 import com.kingzcheung.xime.transcribe.TranscribeStore
 import com.kingzcheung.xime.transcribe.TranscribeTask
+import com.kingzcheung.xime.transcribe.applyRefineDecision
 import com.kingzcheung.xime.transcribe.canImportAudioFile
 import com.kingzcheung.xime.transcribe.canStartLiveRecording
 import org.junit.Assert.assertEquals
@@ -341,6 +342,57 @@ class Qwen3AndTranscribeTest {
             assertNotNull(reloaded)
             assertEquals("人工校订第一段", reloaded!!.segments[0].text)
             assertEquals(SegmentStage.EDITED, reloaded.segments[0].stage)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `kept drafts are not counted or badged as qwen refined`() {
+        val xasrDraft = TranscribeSegment(
+            index = 0, startMs = 0L, endMs = 5_000L, text = "初稿", draftText = "初稿",
+            stage = SegmentStage.DRAFT, modelBadge = "X-ASR",
+        )
+        // 该语言不送千问：保留初稿，徽标仍是初稿出处，不冒充精修。
+        val planKept = applyRefineDecision(xasrDraft, "初稿", upgraded = false,
+            rejectReason = "plan_keeps_draft", planKeepsDraftReason = "plan_keeps_draft")
+        assertEquals(SegmentStage.REFINED_KEPT, planKept.stage)
+        assertEquals("X-ASR", planKept.modelBadge)
+        // 千问结果被把关器拒收：徽标按初稿实际出处写，不写死 SenseVoice。
+        val gateKept = applyRefineDecision(xasrDraft, "初稿", upgraded = false,
+            rejectReason = "repetition", planKeepsDraftReason = "plan_keeps_draft")
+        assertEquals(SegmentStage.REFINED_KEPT, gateKept.stage)
+        assertEquals("X-ASR+Qwen3校验", gateKept.modelBadge)
+        // 真被千问改写的才算精修段；空白段与保留初稿段都不计入段数。
+        val refined = applyRefineDecision(xasrDraft, "精修后", upgraded = true,
+            rejectReason = null, planKeepsDraftReason = "plan_keeps_draft")
+        assertEquals(SegmentStage.REFINED, refined.stage)
+        assertEquals("Qwen3-ASR 0.6B", refined.modelBadge)
+        assertEquals("X-ASR", refined.draftModelBadge)
+        val blank = TranscribeSegment(index = 3, startMs = 0L, endMs = 1_000L, text = "  ",
+            stage = SegmentStage.REFINED, modelBadge = "Qwen3-ASR 0.6B")
+        val task = TranscribeTask(id = "t", title = "t", sourceKind = "file", createdAt = 0L,
+            segments = listOf(refined, planKept, blank))
+        assertEquals(2, task.visibleSegmentCount)
+        assertEquals(1, task.refinedSegmentCount)
+    }
+
+    @Test
+    fun `deleted task is not resurrected by a late save`() {
+        val dir = Files.createTempDirectory("cyime_transcribe_delete_tomb").toFile()
+        try {
+            val task = TranscribeTask(id = "gone", title = "会议", sourceKind = "file",
+                createdAt = 1_000L, phase = TaskPhase.REFINING)
+            TranscribeStore.saveTaskToDir(dir, task)
+            File(dir, "audio_gone.wav").writeBytes(byteArrayOf(1, 2, 3))
+            assertTrue(TranscribeStore.deleteTaskInDir(dir, "gone"))
+            assertFalse(File(dir, "gone.json").exists())
+            assertFalse(File(dir, "audio_gone.wav").exists())
+            // 转写进程收到取消前迟到落盘：墓碑挡住，记录不复活。
+            TranscribeStore.saveTaskToDir(dir, task.copy(phase = TaskPhase.COMPLETED))
+            TranscribeStore.saveTaskPreservingEditsToDir(dir, task)
+            assertFalse(File(dir, "gone.json").exists())
+            assertTrue(TranscribeStore.listTasksInDir(dir).isEmpty())
         } finally {
             dir.deleteRecursively()
         }

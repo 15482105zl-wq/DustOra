@@ -111,12 +111,18 @@ internal fun newSegmentToast(saved: Boolean): String =
     if (saved) "已开始新的一段，刚才的字幕已保存" else "已开始新的一段"
 
 /** 打开「字幕记录」时只看状态、不写文件；写文件只发生在用户点「保存本次字幕」时。 */
-internal enum class CaptionSaveState { Empty, Unsaved, Saved }
+internal enum class CaptionSaveState { Empty, Unsaved, Saved, SavedThenChanged }
 
-internal fun captionSaveState(hasContent: Boolean, savedWhere: String?): CaptionSaveState = when {
+/**
+ * [changedSinceSave]：上次写文件之后字幕又有变化。自动保存开着时排队的写入会更新文件，仍算已保存；
+ * 自动保存关着时手动保存后又来了新字幕，文件里没有，必须提示还没保存（2.0.56 先修 2）。
+ */
+internal fun captionSaveState(hasContent: Boolean, savedWhere: String?,
+    changedSinceSave: Boolean = false, autoSaveOn: Boolean = true): CaptionSaveState = when {
     !hasContent -> CaptionSaveState.Empty
-    savedWhere != null -> CaptionSaveState.Saved
-    else -> CaptionSaveState.Unsaved
+    savedWhere == null -> CaptionSaveState.Unsaved
+    changedSinceSave && !autoSaveOn -> CaptionSaveState.SavedThenChanged
+    else -> CaptionSaveState.Saved
 }
 
 /** One earlier caption file in 下载/DustOra字幕. */

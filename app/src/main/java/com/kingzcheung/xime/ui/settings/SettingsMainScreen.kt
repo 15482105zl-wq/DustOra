@@ -281,7 +281,7 @@ fun SettingsMainContent(
             }
             item {
                 SettingsGlassCard {
-                    SimpleRow("快速设置", subtitle = "按手机性能推荐设置，常用选项一页看完；改之前先给你看", anchor = "快速设置") { onNavigateToRoute(SettingsRoutes.SetupGuide) }
+                    SimpleRow("快速设置", subtitle = "按手机性能推荐设置，常用选项一页看完；推荐项确认后才改，更多配置点选即生效", anchor = "快速设置") { onNavigateToRoute(SettingsRoutes.SetupGuide) }
                     SimpleDivider()
                     SimpleRow("语音", subtitle = "说话打字、高准确、标点都在里面", anchor = "语音") { onNavigateToRoute(SettingsRoutes.SimpleVoice) }
                     SimpleDivider()
@@ -289,7 +289,7 @@ fun SettingsMainContent(
                     SimpleDivider()
                     SimpleRow("皮肤", subtitle = "键盘颜色、深浅和字号", anchor = "皮肤") { onNavigateToRoute(SettingsRoutes.SimpleSkin) }
                     SimpleDivider()
-                    SimpleRow("剪贴板", subtitle = "复制记录、验证码自动复制", anchor = "剪贴板") {
+                    SimpleRow("剪贴板", subtitle = "复制记录、面板、分组、验证码、同步与导出导入备份", anchor = "剪贴板") {
                         onNavigateToRoute(SettingsRoutes.SimpleClipboard)
                     }
                 }
@@ -318,7 +318,7 @@ fun SettingsMainContent(
                     SimpleDivider()
                     SimpleRow("官方网站", subtitle = "打开 Dustan 数字站", anchor = "官方网站") {
                         context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://dustan.lovable.app"))
+                            Intent(Intent.ACTION_VIEW, Uri.parse(OFFICIAL_SITE_URL))
                         )
                     }
                 }

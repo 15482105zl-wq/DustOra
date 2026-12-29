@@ -194,6 +194,8 @@ data class SetupItem(
     val bytes: Long,
     val source: SetupSource,
     val modelName: String = "",
+    /** 安装包里带着这一份：删掉已解压的副本还能从安装包取回；自己下载的删了只能重新下载（36）。 */
+    val inPackage: Boolean = false,
 )
 
 data class SetupPlan(
@@ -215,6 +217,18 @@ data class SetupPlan(
 ) {
     val downloadBytes: Long get() = keep.filter { it.source == SetupSource.DOWNLOAD }.sumOf { it.bytes }
     val freedBytes: Long get() = remove.filter { it.source == SetupSource.ON_PHONE }.sumOf { it.bytes }
+
+    /**
+     * 勾选了、且这次真能删掉的字节数（35）：顶部「要删掉」和底部汇总都用它，随勾选变；
+     * [blockedIds] 是被拦下、这次删不掉的（轻量版最后一档整句模型，等新档下好才自动替换删除），不算进去。
+     */
+    fun selectedFreedBytes(removeIds: Set<String>, blockedIds: Set<String> = emptySet()): Long =
+        remove.filter { it.id in removeIds && it.id !in blockedIds && it.source == SetupSource.ON_PHONE }
+            .sumOf { it.bytes }
+
+    /** 勾选了但这次删不掉、要等以后自动删的项（35）。 */
+    fun deferredRemove(removeIds: Set<String>, blockedIds: Set<String>): List<SetupItem> =
+        remove.filter { it.id in removeIds && it.id in blockedIds && it.source == SetupSource.ON_PHONE }
 }
 
 /**
@@ -415,7 +429,7 @@ object SetupGuidePlanner {
                 .sortedBy { id -> facts.doublePinyinChoices.indexOfFirst { it.id == id } }
         val hideLine = if (hide.isEmpty()) null else {
             val names = hide.map { id -> facts.doublePinyinChoices.firstOrNull { it.id == id }?.name ?: id }
-            "在方案栏中隐藏未使用的 ${hide.size} 种双拼：${names.joinToString("、")}。可在“设置 → 双拼”中重新启用。"
+            "在方案栏中隐藏未使用的 ${hide.size} 种双拼：${names.joinToString("、")}。可在“设置 › 键盘 › 更多设置 › 语言与方案 › 双拼方案”中重新启用。"
         }
 
         // 只改回答和现在不一样的那几组读音。
@@ -543,7 +557,7 @@ object SetupGuidePlanner {
             val onPhone = id in facts.installed
             SetupItem(id, title(id), saverReason(id, answers, voiceNeeded, t9Model) ?: removeReason(id, facts, answers, streaming, t9Model),
                 if (onPhone) facts.installed.getValue(id) else facts.sizes[id] ?: 0L,
-                if (onPhone) SetupSource.ON_PHONE else SetupSource.IN_PACKAGE, modelName(id))
+                if (onPhone) SetupSource.ON_PHONE else SetupSource.IN_PACKAGE, modelName(id), id in facts.inPackage)
         }
 
         val download = keep.filter { it.source == SetupSource.DOWNLOAD }.sumOf { it.bytes }
@@ -553,8 +567,14 @@ object SetupGuidePlanner {
             !facts.online -> notes += "当前无网络连接。联网后将自动下载 ${mbText(download)}。"
             facts.metered -> notes += "当前使用移动数据。未开启移动数据下载时，连接 Wi-Fi 后将自动下载 ${mbText(download)}。"
         }
-        if (facts.inPackage.isNotEmpty() && remove.isNotEmpty()) {
-            notes += "仅删除已解压的副本，仍可从安装包恢复。"
+        // 36：安装包带着的删了能从安装包取回；自己下载的删了恢复不了，只能重新下载，两类分开说。
+        val recoverable = remove.filter { it.inPackage }
+        val downloadedOnly = remove.filter { !it.inPackage && it.source == SetupSource.ON_PHONE }
+        if (recoverable.isNotEmpty()) {
+            notes += "安装包里带着的模型（${recoverable.joinToString("、") { it.title }}）只删除已解压的副本，仍可从安装包恢复。"
+        }
+        if (downloadedOnly.isNotEmpty()) {
+            notes += "自己下载的模型（${downloadedOnly.joinToString("、") { it.title }}）删掉后不能从安装包恢复，以后要用需重新下载。"
         }
         val voiceMode = when {
             answers.voice == VoiceUse.NEVER -> null
@@ -597,8 +617,8 @@ object SetupGuidePlanner {
     private fun saverReason(id: String, answers: SetupAnswers, voiceNeeded: Boolean, t9Model: String?): String? {
         if (!answers.memorySaver) return null
         return when (id) {
-            SpeechModelCatalog.PARAFORMER -> "优先节省内存：先用「停顿后出字」。以后可在语音设置中再下载边说边出字的模型。".takeIf { voiceNeeded }
-            SpeechModelCatalog.XASR -> "优先节省内存：移除整句定稿模型（136 MB）。可在语音设置中重新下载。"
+            SpeechModelCatalog.PARAFORMER -> "优先节省内存：先用「停顿后出字」。以后可在“设置 › 语音”中再下载边说边出字的模型。".takeIf { voiceNeeded }
+            SpeechModelCatalog.XASR -> "优先节省内存：移除整句定稿模型（136 MB）。可在“设置 › 语音”中重新下载。"
                 .takeIf { answers.voice != VoiceUse.NEVER }
             CandidateModelCatalog.NGRAM, CandidateModelCatalog.NGRAM_SMALL ->
                 "优先节省内存：改用轻量版整句模型（24 MB）。".takeIf { t9Model == CandidateModelCatalog.NGRAM_LITE }
@@ -646,6 +666,17 @@ object SetupGuidePlanner {
         CandidateModelCatalog.GRAMMAR -> "九键语法增强"
         HANDWRITING -> "手写模型"
         else -> ""
+    }
+
+    /**
+     * 这次删不掉的待删项（35）：轻量版最后一档整句模型被 [SentenceModelGuarantee.blocksDelete] 拦下，
+     * 等新档下好装上时自动替换删除。和 apply 里同一判断，纯函数版只看 facts。完整版不拦。
+     */
+    fun blockedRemoveIds(facts: SetupFacts, plan: SetupPlan): Set<String> {
+        if (!facts.sentenceModelRequired) return emptySet()
+        val installedTiers = CandidateModelCatalog.NGRAM_TIERS.filter { it in facts.installed }
+        if (installedTiers.size != 1) return emptySet()
+        return plan.remove.map { it.id }.filter { it == installedTiers.single() }.toSet()
     }
 
     fun mbText(bytes: Long): String = "${(bytes + 524_288) / 1_048_576} MB"

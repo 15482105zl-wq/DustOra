@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 import com.kingzcheung.xime.keyboard.OverlayRoute
+import com.kingzcheung.xime.viewmodel.KeyboardPage
 import com.kingzcheung.xime.rime.T9InputController
 import com.kingzcheung.xime.rime.RimeProcessResult
 import com.kingzcheung.xime.settings.SettingsPreferences
@@ -27,6 +28,10 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 图片上屏后是否关闭剪贴板：成功、开关开着、且当前确实在剪贴板覆盖页时才关，失败或不在剪贴板页不误关别的面板。 */
+internal fun clipboardImagePasteClosesBoard(success: Boolean?, closesAfterPaste: Boolean, onClipboardPage: Boolean): Boolean =
+    success == true && closesAfterPaste && onClipboardPage
 
 /** Keeps sub-dp motion until the next whole offset, without accumulating debt at an edge. */
 internal class FloatingDragAxis {
@@ -609,10 +614,21 @@ internal fun rememberImeKeyboardCallbacks(
                 onClipboardImageSelect = { image ->
                     service.serviceScope.launch {
                         try {
-                            when (service.textCommit.pasteClipboardImage(image)) {
+                            val pasted = service.textCommit.pasteClipboardImage(image)
+                            when (pasted) {
                                 false -> service.keyboardViewModel.showOverlay(OverlayRoute.Clipboard(2))
                                 null -> android.widget.Toast.makeText(service, "请先选中支持图片的输入框", android.widget.Toast.LENGTH_SHORT).show()
-                                true -> service.clipboardManager.images.clearPasteFailure()
+                                true -> {
+                                    service.clipboardManager.images.clearPasteFailure()
+                                    // 「上屏后自动关闭剪贴板」对图片也生效（68），和文字、片段一样。
+                                    val onClipboardPage = (service.keyboardViewModel.page.value as? KeyboardPage.Overlay)
+                                        ?.route is OverlayRoute.Clipboard
+                                    if (clipboardImagePasteClosesBoard(pasted,
+                                            com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste(service),
+                                            onClipboardPage)) {
+                                        service.keyboardViewModel.leaveClipboard()
+                                    }
+                                }
                             }
                         } catch (_: Exception) {
                             android.widget.Toast.makeText(service, "图片无法读取，请重新选择（最大 32 MiB）", android.widget.Toast.LENGTH_SHORT).show()

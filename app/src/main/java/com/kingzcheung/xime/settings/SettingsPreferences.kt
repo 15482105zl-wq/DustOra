@@ -590,6 +590,31 @@ object SettingsPreferences {
         return updated != menu
     }
 
+    /** 明确打开插件开关时要放回菜单的按钮：现在不在工具栏、菜单、底部任何一处的（91）。 */
+    internal fun pluginButtonsToRestore(ids: List<String>, toolbar: List<String>, menu: List<String>,
+        bottom: List<String>): List<String> =
+        ids.filter { it.isNotEmpty() && it !in toolbar && it !in menu && it !in bottom }.distinct()
+
+    /**
+     * 用户明确打开插件开关时，把被移除到「不使用」的按钮放回键盘菜单（91）；
+     * 平时刷新、打开键盘不调用，用户自己移除的按钮不会被塞回来。返回是否改了菜单。
+     */
+    fun restorePluginButtons(context: Context, ids: List<String>): Boolean {
+        val toolbar = getToolbarButtons(context)
+        val menu = getMenuButtons(context)
+        val restore = pluginButtonsToRestore(ids, toolbar, menu, getBottomButtons(context))
+        if (restore.isEmpty()) return false
+        val updated = com.kingzcheung.xime.keyboard.QuickActionLayout.withPluginButtons(toolbar, menu, restore)
+        if (updated == menu) return false
+        val prefs = getPrefs(context)
+        val placed = prefs.getString(KEY_PLUGIN_BUTTONS_PLACED, "").orEmpty().split(",").filter { it.isNotEmpty() }
+        prefs.edit()
+            .putString(KEY_MENU_BUTTONS, updated.joinToString(","))
+            .putString(KEY_PLUGIN_BUTTONS_PLACED, (placed + restore).distinct().joinToString(","))
+            .apply()
+        return true
+    }
+
     /**
      * 卸载插件后把它留下的东西清掉：启用开关、工具栏和菜单里的按钮、「已放过按钮」的记录、语音和剪贴板同步的选用，
      * 还有它自己的配置（plugin_cfg_<插件> 整份删掉）和联网授权（已授权、待授权都删）。

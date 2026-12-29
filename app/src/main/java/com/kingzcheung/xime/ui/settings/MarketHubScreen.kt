@@ -131,6 +131,8 @@ fun MarketHubContent(
     /** 内置方案（全拼、双拼、九键、14 键）在「语言与方案」里选。 */
     onNavigateToLanguages: () -> Unit = {},
     initialTab: Int = 0,
+    /** 直达更新的插件 id：打开插件页时直接弹出它的市场对话框。 */
+    initialPluginId: String? = null,
 ) {
     // 三页可左右滑动切换，标签跟随；分页状态随返回栈保存，进详情再返回仍回到刚才那页。
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(initialPage = initialTab) { 3 }
@@ -197,7 +199,7 @@ fun MarketHubContent(
                     1 -> ModelsMarketTab(
                         onNavigateToDetail = onNavigateToModelDetail,
                     )
-                    else -> PluginsMarketTab(onNavigateToPluginDetail)
+                    else -> PluginsMarketTab(onNavigateToPluginDetail, initialPluginId)
                 }
             }
         }

@@ -87,6 +87,18 @@ class ClipboardManager private constructor(private val context: Context) {
         internal const val INCOGNITO_COPY_NOTICE =
             "无痕模式开着：复制的内容不记进键盘剪贴板，粘贴照常能用。在键盘菜单点「无痕」可以关掉"
 
+        /** 验证码还剩多久清掉；已到期为 0（马上清）。 */
+        internal fun smsCodeExpiryDelayMs(arrivedAt: Long, now: Long): Long =
+            (arrivedAt + SMS_CODE_LIFETIME_MS - now).coerceAtLeast(0L)
+
+        /** 系统剪贴板里这条是不是要清的那条验证码：标签对上且内容对上，用户后来复制的别的内容不清。 */
+        internal fun smsCodeClipMatches(label: String?, text: String?, code: String): Boolean =
+            label == VerificationCodeSmsReceiver.CLIP_LABEL && text?.trim() == code
+
+        /** 关开关时清系统剪贴板的条件：只要还是验证码标签那条就清，不碰用户后来复制的内容。 */
+        internal fun smsCodeClipToClearOnDisable(label: String?): Boolean =
+            label == VerificationCodeSmsReceiver.CLIP_LABEL
+
         /** The candidate-bar pill shows a code only shortly after the SMS arrived. */
         internal fun smsCodeSuggested(timestamp: Long, now: Long, windowMs: Long = SMS_CODE_SUGGESTION_MS): Boolean =
             now - timestamp < windowMs
@@ -140,6 +152,10 @@ class ClipboardManager private constructor(private val context: Context) {
             markedSensitive || passwordField -> if (keepSensitive) ClipPrivacy.SECRET else ClipPrivacy.PRIVATE
             else -> ClipPrivacy.NORMAL
         }
+
+        /** 关敏感记录开关时可删的 id：只删已识别为敏感、未固定、且不在任何分组里的，普通记录不动。 */
+        internal fun sensitiveIdsToDelete(ids: List<Long>, groupedIds: Set<Long>): List<Long> =
+            ids.filter { it !in groupedIds }
 
         /** The code already sits right before the cursor: typed, pasted or filled in some other way. */
         internal fun smsCodeEntered(code: String, textBeforeCursor: CharSequence?): Boolean =
@@ -340,13 +356,38 @@ class ClipboardManager private constructor(private val context: Context) {
 
     /** Drops an expired SMS code; clears the system clipboard only while it still holds that same code. */
     private fun expireSmsCode(timestamp: Long) {
+        val expiring = offeredSmsCode?.takeIf { it.arrivedAt == timestamp }
         if (_verificationCode.value?.timestamp == timestamp) _verificationCode.value = null
+        if (expiring != null) {
+            offeredSmsCode = null
+            if (expiryScheduledFor == expiring) expiryScheduledFor = null
+            SmsCodeInbox.clear(expiring)
+        }
         runCatching {
             val description = androidClipboardManager.primaryClipDescription
-            if (description?.label == VerificationCodeSmsReceiver.CLIP_LABEL && description.timestamp == timestamp) {
+            val clipText = androidClipboardManager.primaryClip?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)?.text?.toString()
+            if (description?.label == VerificationCodeSmsReceiver.CLIP_LABEL &&
+                (description.timestamp == timestamp ||
+                    (expiring != null && smsCodeClipMatches(description.label?.toString(), clipText, expiring.text)))) {
                 androidClipboardManager.clearPrimaryClip()
             }
         }.onFailure { Log.w(TAG, "Could not clear expired SMS code", it) }
+    }
+
+    /**
+     * 关「新短信验证码自动复制」时马上清掉已复制的验证码：候选栏、内存和系统剪贴板里带验证码标签的那条。
+     * 用户后来复制的别的内容（标签不是验证码）不动。
+     */
+    fun clearVerificationCode() {
+        _verificationCode.value = null
+        offeredSmsCode = null
+        expiryScheduledFor = null
+        SmsCodeInbox.clear()
+        runCatching {
+            val label = androidClipboardManager.primaryClipDescription?.label?.toString()
+            if (smsCodeClipToClearOnDisable(label)) androidClipboardManager.clearPrimaryClip()
+        }.onFailure { Log.w(TAG, "Could not clear SMS code on disable", it) }
     }
 
     private val database = ClipboardDatabase.getInstance(context)
@@ -379,9 +420,19 @@ class ClipboardManager private constructor(private val context: Context) {
         scope.launch { SmsCodeInbox.latest.collect { code -> if (code != null) offerSmsCode(code) } }
     }
 
+    private var expiryScheduledFor: SmsCodeInbox.Code? = null
+
     private fun offerSmsCode(code: SmsCodeInbox.Code) {
         val now = System.currentTimeMillis()
-        if (offeredSmsCode == code || !smsCodeSuggested(code.arrivedAt, now, codeSuggestionWindowMs)) return
+        // 短信直达这条路也排 10 分钟清理，不等键盘读到系统剪贴板才排；建议窗口过了也照样清。
+        if (expiryScheduledFor != code) {
+            expiryScheduledFor = code
+            if (offeredSmsCode == null) offeredSmsCode = code
+            Handler(Looper.getMainLooper()).postDelayed(
+                { expireSmsCode(code.arrivedAt) }, smsCodeExpiryDelayMs(code.arrivedAt, now))
+        }
+        if (offeredSmsCode == code && _verificationCode.value?.timestamp == code.arrivedAt) return
+        if (!smsCodeSuggested(code.arrivedAt, now, codeSuggestionWindowMs)) return
         offeredSmsCode = code
         _verificationCode.value = ClipboardItem(text = code.text, timestamp = code.arrivedAt)
         Handler(Looper.getMainLooper()).postDelayed({ dismissVerificationCode(code.arrivedAt) },
@@ -530,8 +581,8 @@ class ClipboardManager private constructor(private val context: Context) {
         val capacity = ClipboardCapacity.capacity(context.filesDir.usableSpace)
         var stored = dao.observeStoredBytes().first()
         val now = System.currentTimeMillis()
-        val joins = linkedMapOf<String, MutableList<String>>()
-        var added = 0; var pinned = 0; var existing = 0; var notSaved = 0
+        val joins = linkedMapOf<String, MutableList<Pair<String, Boolean>>>()
+        var added = 0; var pinned = 0; var existing = 0; var notSaved = 0; var existingPinned = 0
         val ordered = clips.withIndex().sortedByDescending { it.value.pinned || it.value.group != null }
         for ((index, clip) in ordered) {
             if (!ClipboardCapacity.fitsRow(clip.text)) { notSaved++; continue }
@@ -540,25 +591,38 @@ class ClipboardManager private constructor(private val context: Context) {
             val bytes = ClipboardCapacity.recordBytes(clip.text, key)
             val row = dao.importRecord(clip.text, clip.code, clip.timestamp.takeIf { it > 0 } ?: (now - index),
                 fixed, key, ClipboardCapacity.accepts(stored, bytes, capacity))
+            val wasExisting = row.outcome == ClipboardImportRow.EXISTING ||
+                row.outcome == ClipboardImportRow.EXISTING_PINNED
             when (row.outcome) {
                 ClipboardImportRow.ADDED -> { added++; if (fixed) pinned++; stored += bytes }
                 ClipboardImportRow.EXISTING -> existing++
+                ClipboardImportRow.EXISTING_PINNED -> { existing++; existingPinned++ }
                 else -> { notSaved++; continue }
             }
-            clip.group?.let { joins.getOrPut(it) { mutableListOf() }.add("text:${row.id}") }
+            clip.group?.let { joins.getOrPut(it) { mutableListOf() }.add("text:${row.id}" to wasExisting) }
         }
         val groups = ClipboardGroupStore.getInstance(context)
-        for ((name, keys) in joins) {
-            val id = groups.idForName(name) ?: continue
+        var existingGrouped = 0; var invalidGroups = 0; var invalidGroupRecords = 0
+        for ((name, entries) in joins) {
+            val id = groups.idForName(name)
+            if (id == null) {
+                // 分组名不合法（太长、重名等）：记录照常导入，只是不进分组，结果里要说清（85）。
+                invalidGroups++; invalidGroupRecords += entries.size
+                continue
+            }
             // A record already in a group stays where the user put it.
             val members = groups.state.value.members
-            val joining = keys.filter { it !in members }
+            val joiningEntries = entries.filter { it.first !in members }
+            val joining = joiningEntries.map { it.first }
+            existingGrouped += joiningEntries.count { it.second }
             groups.assign(joining, id)
             // Marked at once, so the history limits below leave them alone.
             joining.mapNotNull { it.removePrefix("text:").toLongOrNull() }.takeIf { it.isNotEmpty() }
                 ?.chunked(500)?.forEach { dao.setGrouped(it, true) }
         }
-        return ClipboardImportResult(added, pinned, existing, notSaved, trimmed = trimHistory())
+        return ClipboardImportResult(added, pinned, existing, notSaved, trimmed = trimHistory(),
+            existingPinned = existingPinned, existingGrouped = existingGrouped,
+            invalidGroups = invalidGroups, invalidGroupRecords = invalidGroupRecords)
     }
 
     /** 「数量上限」 and 「保留时间」 as saved; the first time, a limit that keeps all history already here. */
@@ -983,7 +1047,18 @@ class ClipboardManager private constructor(private val context: Context) {
         }
     }
 
-    /** Passwords kept longer than [SENSITIVE_LIFETIME_MS]; fixed ones stay. */
+    /** 用户确认后删除已记的未固定、未分组敏感记录；固定和分组里的保留。 */
+    fun deleteUnkeptSensitiveRecords() {
+        scope.launch {
+            runCatching {
+                val grouped = groupedRecordIds(ClipboardGroupStore.getInstance(context).state.value).toSet()
+                sensitiveIdsToDelete(dao.sensitiveUnkeptIds(), grouped)
+                    .chunked(500).forEach { dao.deleteClipboardByIds(it) }
+            }.onFailure { Log.e(TAG, "Could not delete kept sensitive records", it) }
+        }
+    }
+
+    /** Passwords kept longer than [SENSITIVE_LIFETIME_MS]; fixed or grouped ones stay. */
     private fun deleteExpiredSensitive() {
         scope.launch {
             runCatching { dao.deleteSensitiveBefore(System.currentTimeMillis() - SENSITIVE_LIFETIME_MS) }

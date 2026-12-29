@@ -41,6 +41,14 @@ object ImportManager {
         data class Unsupported(val fileName: String) : ImportResult()
     }
 
+    /**
+     * 插件装好后的提示。非官方插件装好默认关闭，只说「安装成功」会让人以为已经能用，
+     * 必须写明要打开开关才能用；官方插件的提示不变。
+     */
+    fun pluginInstalledMessage(name: String, isOfficial: Boolean, startedDisabled: Boolean): String =
+        if (!isOfficial && startedDisabled) "插件「$name」已装好，默认关闭。在插件列表里打开它的开关后才能使用。"
+        else "插件「$name」安装成功"
+
     /** 判断文件名是否为插件包（仅 .xipk）。 */
     fun isPluginFile(name: String): Boolean =
         name.endsWith(".xipk", ignoreCase = true)

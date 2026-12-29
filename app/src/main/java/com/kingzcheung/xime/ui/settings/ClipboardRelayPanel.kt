@@ -56,7 +56,7 @@ fun ClipboardRelayPanel(onOpenWebDav: () -> Unit = {}) {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("通过网盘同步")
-                    Text("不在同一个 Wi-Fi 时，经你自己的网盘（WebDAV）同步，内容加密后才上传。",
+                    Text("不在同一个 Wi-Fi 时，经你自己的网盘（WebDAV）同步，内容加密后才上传。依赖剪贴板同步开着：关掉剪贴板同步后这里也停，开关还开着不等于正在同步。",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = enabled || editing, modifier = Modifier.testTag("relay-switch"), onCheckedChange = { on ->

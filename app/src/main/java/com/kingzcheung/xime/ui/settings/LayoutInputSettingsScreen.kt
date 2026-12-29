@@ -71,7 +71,7 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                     SettingsToggleItem(Icons.TwoTone.Abc, "中英混输",
                         // 12-04 他：「中英混输就应该控制那些不常用的词 就不能打出来」。关着时中文候选里只出中文里常用的英文和
                         // 中英混合词（candidate_policy.cc UncommonEnglish），开着全都能打。
-                        "全拼和双拼支持中英文整句输入。关闭后，仅保留中文中常用的英文词，如 ok、bug、B站。",
+                        "全拼和双拼支持中英文整句输入。关闭后，仅保留中文中常用的英文词，如 ok、bug、B站。与「九键与 14 键」页共用同一开关，在任一页改动，另一页同步",
                         checked = settings.mixedInput, onCheckedChange = {
                             settings = settings.copy(mixedInput = it); settings.save(context)
                         }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.MIXED_INPUT)
@@ -144,7 +144,7 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                         })
                     HorizontalDivider()
                     SettingsToggleItem(Icons.TwoTone.Gesture, "底排标点固定上滑",
-                        "空格两侧的标点键总是上滑输入角标",
+                        "空格两侧的标点键、数字键盘的点键和九键空格上滑输入 0，总是上滑，不随反转上下滑方向改变",
                         checked = settings.bottomPunctuationSwipeUp, onCheckedChange = {
                             settings = settings.copy(bottomPunctuationSwipeUp = it); settings.save(context)
                         })
@@ -181,7 +181,7 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                     // 和 26 键页是同一个开关（九键还没有中英混输）。
                     SettingsSection(title = "14 键混输", content = {
                         SettingsToggleItem(Icons.TwoTone.Abc, "中英混输",
-                            "14 键支持中英文整句输入，九键不支持。关闭后，九键和 14 键仅保留中文中常用的英文词，如 ok、bug、B站。",
+                            "14 键支持中英文整句输入，九键不支持。关闭后，九键和 14 键仅保留中文中常用的英文词，如 ok、bug、B站。与「26 键」页共用同一开关，在任一页改动，另一页同步",
                             checked = settings.mixedInput, onCheckedChange = {
                                 settings = settings.copy(mixedInput = it); settings.save(context)
                             }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.MIXED_INPUT)
@@ -191,7 +191,8 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                         // 12-07：原来九键、笔画各一个同名开关（笔画那个 11-17 照九键加的），两种键盘用的是同一个 0 键位置，
                         // 合成一个，九键和笔画一起生效（各种布局默认都有，不一个一个加）。存的仍是两个值，键盘读法不变。
                         SettingsToggleItem(Icons.AutoMirrored.TwoTone.KeyboardReturn, "去掉 0 键，回车加高",
-                            "九键和笔画都生效。" + t9MergeZeroSubtitle(settings.cornerSymbolInput, settings.reverseSymbolSwipe),
+                            mergeZeroScopeText(settings.t9MergeZeroIntoEnter, settings.strokeMergeZeroIntoEnter) +
+                                t9MergeZeroSubtitle(settings.cornerSymbolInput, settings.reverseSymbolSwipe),
                             checked = settings.t9MergeZeroIntoEnter || settings.strokeMergeZeroIntoEnter, onCheckedChange = {
                                 settings = settings.copy(t9MergeZeroIntoEnter = it, strokeMergeZeroIntoEnter = it); settings.save(context)
                             })
@@ -613,6 +614,14 @@ private fun QwertyStaggerSettings(
 internal fun strokeMergeZeroSubtitle(cornerSymbolInput: Boolean, reverseSymbolSwipe: Boolean): String {
     val zero = if (cornerSymbolInput) "0 改在回车上${if (reverseSymbolSwipe) "上滑" else "下滑"}输入" else "0 到数字键盘里打"
     return "没有「下一项」键，$zero"
+}
+
+/** 去掉 0 键的开关是九键、笔画两个存值合一：只有一个开着时照实说哪边还没生效，不用「都生效」掩盖。 */
+internal fun mergeZeroScopeText(t9: Boolean, stroke: Boolean): String = when {
+    t9 && stroke -> "九键和笔画都生效。"
+    t9 -> "目前只有九键已去掉 0 键，笔画还没有；关掉再打开后两边一起生效。"
+    stroke -> "目前只有笔画已去掉 0 键，九键还没有；关掉再打开后两边一起生效。"
+    else -> "九键和笔画一起生效。"
 }
 
 internal fun t9MergeZeroSubtitle(cornerSymbolInput: Boolean, reverseSymbolSwipe: Boolean): String {

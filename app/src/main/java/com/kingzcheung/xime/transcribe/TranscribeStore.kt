@@ -28,6 +28,8 @@ enum class SegmentStage(val label: String) {
     STREAMING("实时预览"),
     DRAFT("初稿"),
     REFINED("深度精修"),
+    /** 精修环节处理过、但结果保留初稿（该语言不送千问，或千问结果被把关器拒收）。不算精修段数。 */
+    REFINED_KEPT("保留初稿"),
     EDITED("已编辑"),
 }
 
@@ -39,6 +41,30 @@ data class TranscribeSegment(
     val draftText: String = text,
     val stage: SegmentStage = SegmentStage.DRAFT,
     val modelBadge: String = "SenseVoice",
+    /** 初稿是哪个模型出的（精修后 modelBadge 换成千问，初稿出处单独留着显示）。 */
+    val draftModelBadge: String = modelBadge,
+)
+
+/**
+ * 把一次精修决定落到段上：只有千问结果被采纳（upgraded）才标「深度精修」；
+ * 该语言不送千问、或千问结果被把关器拒收而留初稿的，标「保留初稿」，
+ * 不冒充精修过、也不计入精修段数。徽标按初稿实际出处写，不写死某个模型。
+ */
+internal fun applyRefineDecision(
+    seg: TranscribeSegment,
+    text: String,
+    upgraded: Boolean,
+    rejectReason: String?,
+    planKeepsDraftReason: String,
+): TranscribeSegment = seg.copy(
+    text = text,
+    stage = if (upgraded) SegmentStage.REFINED else SegmentStage.REFINED_KEPT,
+    modelBadge = when {
+        upgraded -> "Qwen3-ASR 0.6B"
+        rejectReason == planKeepsDraftReason -> seg.draftModelBadge
+        seg.draftModelBadge == "等待精修" -> "Qwen3-ASR 0.6B"
+        else -> seg.draftModelBadge + "+Qwen3校验"
+    },
 )
 
 enum class TaskPhase(val label: String) {
@@ -69,6 +95,19 @@ data class TranscribeTask(
 ) {
     val fullText: String
         get() = segments.map { it.text.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+
+    /** 界面上数得见的段数：空白段（噪声被清空、还没出字的占位）不算。 */
+    val visibleSegmentCount: Int
+        get() = segments.count { it.text.isNotBlank() }
+
+    /** 真被千问改写过的段数：保留初稿的段不算。 */
+    val refinedSegmentCount: Int
+        get() = segments.count { it.stage == SegmentStage.REFINED && it.text.isNotBlank() }
+
+    val isUnfinished: Boolean
+        get() = phase == TaskPhase.RECORDING || phase == TaskPhase.DECODING ||
+            phase == TaskPhase.DRAFTING || phase == TaskPhase.REFINING ||
+            phase == TaskPhase.PAUSED_BY_KEYBOARD
 }
 
 /**
@@ -93,6 +132,25 @@ object TranscribeStore {
 
     private val writeLock = Any()
 
+    // 界面进程与转写进程（:asr）共用同一目录：进程内锁不够，落盘与删除还要跨进程互斥，
+    // 否则删除与迟到落盘谁先谁后全靠运气。用目录里的锁文件做文件锁，同线程重入直接放行。
+    private val dirLockDepth = ThreadLocal.withInitial { 0 }
+
+    private fun <T> withDirLock(directory: File, block: () -> T): T {
+        if ((dirLockDepth.get() ?: 0) > 0) return block()
+        directory.mkdirs()
+        return RandomAccessFile(File(directory, ".store.lock"), "rw").use { raf ->
+            raf.channel.lock().use {
+                dirLockDepth.set(1)
+                try {
+                    block()
+                } finally {
+                    dirLockDepth.set(0)
+                }
+            }
+        }
+    }
+
     fun saveTask(context: Context, task: TranscribeTask) = saveTaskToDir(dir(context), task)
 
     internal fun preserveEditedSegments(disk: TranscribeTask?, incoming: List<TranscribeSegment>): List<TranscribeSegment> {
@@ -108,15 +166,20 @@ object TranscribeStore {
     fun saveTaskPreservingEdits(context: Context, task: TranscribeTask): TranscribeTask =
         saveTaskPreservingEditsToDir(dir(context), task)
 
-    internal fun saveTaskPreservingEditsToDir(directory: File, task: TranscribeTask): TranscribeTask = synchronized(writeLock) {
+    internal fun saveTaskPreservingEditsToDir(directory: File, task: TranscribeTask): TranscribeTask =
+        withDirLock(directory) { synchronized(writeLock) {
         val target = File(directory, "${sanitizeId(task.id)}.json")
         val disk = loadTaskFromFile(target)
         val merged = task.copy(segments = preserveEditedSegments(disk, task.segments))
         saveTaskToDir(directory, merged)
         merged
-    }
+        } }
 
-    internal fun saveTaskToDir(directory: File, task: TranscribeTask) = synchronized(writeLock) {
+    internal fun saveTaskToDir(directory: File, task: TranscribeTask) =
+        withDirLock(directory) { synchronized(writeLock) {
+        // 已删除的任务不许再写回来：删除是界面进程做的，取消是异步通知转写进程的，
+        // 转写进程在收到取消前落的盘会把刚删的记录复活。墓碑文件跨进程可见，挡住这类迟到写入。
+        if (tombstoneFile(directory, task.id).isFile) return@synchronized
         directory.mkdirs()
         val target = File(directory, "${sanitizeId(task.id)}.json")
         val tmp = File(directory, ".${sanitizeId(task.id)}.${System.nanoTime()}.tmp")
@@ -126,7 +189,7 @@ object TranscribeStore {
             tmp.copyTo(target, overwrite = true)
             tmp.delete()
         }
-    }
+        } }
 
     fun loadTask(context: Context, id: String): TranscribeTask? =
         loadTaskFromFile(taskFile(context, id))
@@ -150,8 +213,12 @@ object TranscribeStore {
     fun updateSegmentText(context: Context, taskId: String, segmentIndex: Int, newText: String): TranscribeTask? =
         updateSegmentTextInDir(dir(context), taskId, segmentIndex, newText)
 
-    internal fun updateSegmentTextInDir(directory: File, taskId: String, segmentIndex: Int, newText: String): TranscribeTask? = synchronized(writeLock) {
-        val current = loadTaskFromFile(File(directory, "${sanitizeId(taskId)}.json")) ?: return null
+    internal fun updateSegmentTextInDir(directory: File, taskId: String, segmentIndex: Int, newText: String): TranscribeTask? =
+        withDirLock(directory) { synchronized(writeLock) {
+        val current = loadTaskFromFile(File(directory, "${sanitizeId(taskId)}.json"))
+        if (current == null) {
+            null
+        } else {
         val updated = current.copy(
             updatedAt = System.currentTimeMillis(),
             segments = current.segments.map { seg ->
@@ -162,25 +229,51 @@ object TranscribeStore {
         )
         saveTaskToDir(directory, updated)
         updated
+        }
+        } }
+
+    private fun tombstoneFile(directory: File, id: String): File =
+        File(directory, ".deleted_${sanitizeId(id)}.tomb")
+
+    /** 墓碑只为挡删除后几分钟内的迟到写入；过期的顺手清掉，不长期堆积。 */
+    private fun pruneTombstones(directory: File) {
+        val cutoff = System.currentTimeMillis() - 24 * 60 * 60_000L
+        directory.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".tomb") && it.lastModified() < cutoff }
+            .forEach { runCatching { it.delete() } }
     }
 
-    fun deleteTask(context: Context, id: String): Boolean {
-        val jf = taskFile(context, id)
-        val af = audioFile(context, id)
+    fun deleteTask(context: Context, id: String): Boolean = deleteTaskInDir(dir(context), id)
+
+    internal fun deleteTaskInDir(directory: File, id: String): Boolean = withDirLock(directory) {
+        directory.mkdirs()
+        // 先立墓碑再删文件：顺序反了，中间窗口里转写进程的落盘就能把记录写回来。
+        runCatching { tombstoneFile(directory, id).writeText("") }
+        pruneTombstones(directory)
+        val jf = File(directory, "${sanitizeId(id)}.json")
+        val af = File(directory, "audio_${sanitizeId(id)}.wav")
         var ok = true
         if (jf.exists() && !jf.delete()) ok = false
         if (af.exists() && !af.delete()) ok = false
-        return ok
+        ok
     }
 
     fun clearAll(context: Context): Boolean {
         val d = File(context.filesDir, DIR_NAME)
         if (!d.isDirectory) return true
+        return withDirLock(d) {
+        pruneTombstones(d)
         var ok = true
         d.listFiles().orEmpty().forEach { f ->
-            if (f.isFile && !f.delete()) ok = false
+            if (!f.isFile || f.name.endsWith(".tomb") || f.name == ".store.lock") return@forEach
+            // 清空同样先给每条记录立墓碑，挡转写进程迟到落盘复活。
+            if (f.name.endsWith(".json") && !f.name.startsWith(".")) {
+                runCatching { tombstoneFile(d, f.name.removeSuffix(".json")).writeText("") }
+            }
+            if (!f.delete()) ok = false
         }
-        return ok
+        ok
+        }
     }
 
     fun formatTimestamp(ms: Long): String {
@@ -331,6 +424,7 @@ object TranscribeStore {
                     put("draftText", s.draftText)
                     put("stage", s.stage.name)
                     put("modelBadge", s.modelBadge)
+                    put("draftModelBadge", s.draftModelBadge)
                 },
             )
         }
@@ -352,6 +446,8 @@ object TranscribeStore {
                 stage = runCatching { SegmentStage.valueOf(s.optString("stage", SegmentStage.DRAFT.name)) }
                     .getOrDefault(SegmentStage.DRAFT),
                 modelBadge = s.optString("modelBadge", "SenseVoice"),
+                draftModelBadge = s.optString("draftModelBadge", "")
+                    .ifEmpty { s.optString("modelBadge", "SenseVoice") },
             )
         }
         return TranscribeTask(

@@ -30,16 +30,30 @@ fun DeviceHostPanel() {
     val devices by DeviceHost.devices.collectAsState()
     val offer by DeviceHost.offer.collectAsState()
     val status by DeviceHost.status.collectAsState()
+    // 暂停状态随已配对设备和同步开关变：设备列表变化或偏好变化时重新读一次。
+    val saved by com.kingzcheung.xime.clipboard.sync.WindowsDevices.saved.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var syncPaused by remember { mutableStateOf(DeviceHost.syncPausedNow()) }
+    DisposableEffect(context, saved) {
+        syncPaused = DeviceHost.syncPausedNow()
+        val prefs = com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            syncPaused = DeviceHost.syncPausedNow()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     DisposableEffect(Unit) { onDispose { DeviceHost.closeOffer() } }
     DeviceHostPanelContent(enabled, devices, offer, status, DeviceHost.deviceName(),
         onEnabled = DeviceHost::setEnabled, onShowCode = { DeviceHost.openOffer() },
-        onCloseCode = DeviceHost::closeOffer, onRemove = DeviceHost::remove)
+        onCloseCode = DeviceHost::closeOffer, onRemove = DeviceHost::remove, syncPaused = syncPaused)
 }
 
 @Composable
 internal fun DeviceHostPanelContent(
     enabled: Boolean, devices: List<HostedDevice>, offer: String?, status: String, name: String,
     onEnabled: (Boolean) -> Unit, onShowCode: () -> Unit, onCloseCode: () -> Unit, onRemove: (HostedDevice) -> Unit,
+    syncPaused: Boolean = false,
 ) {
     SettingsSection(title = "让其他手机或平板连接本机", content = {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -51,6 +65,11 @@ internal fun DeviceHostPanelContent(
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = enabled, onCheckedChange = onEnabled, modifier = Modifier.testTag("device-host-switch"))
+            }
+            if (enabled && syncPaused) {
+                Text("同步已暂停：本机同步关着，已配对设备现在不能读写本机剪贴板。在上方「我的设备」里打开「同步剪贴板」后恢复。",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("device-host-sync-paused"))
             }
             if (enabled) {
                 if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodyMedium)

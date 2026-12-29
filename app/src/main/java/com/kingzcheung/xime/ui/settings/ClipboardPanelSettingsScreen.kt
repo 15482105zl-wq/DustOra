@@ -24,7 +24,6 @@ import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,25 +124,25 @@ private fun ClipboardLookSettings() {
     var textPercent by remember { mutableStateOf(clipboardCardTextPercent(prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))) }
     val images = remember(context) { ClipboardImages.getInstance(context) }
     // 和剪贴板 ⋯ 菜单里的「启用/关闭最近截图」是同一个值；去系统里给了权限回来时在 resume 里刷新。
-    val screenshotsOn by images.photoAccess.collectAsState()
+    var screenshotsWanted by remember { mutableStateOf(images.recentScreenshotsWanted()) }
     var photosWanted by remember { mutableStateOf(images.recentPhotosWanted()) }
+    var photoAccess by remember { mutableStateOf(images.hasPhotoAccess()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         images.refresh()
         list = prefs.getBoolean(CLIPBOARD_LIST_LAYOUT_KEY, false)
         listPreviewLines = clipboardListPreviewLines(prefs.getInt(CLIPBOARD_LIST_PREVIEW_LINES_KEY, 1))
         textPercent = clipboardCardTextPercent(prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))
+        screenshotsWanted = images.recentScreenshotsWanted()
         photosWanted = images.recentPhotosWanted()
+        photoAccess = images.hasPhotoAccess()
     }
-    val recent = when {
-        !screenshotsOn -> ClipboardRecentImages.OFF
-        photosWanted -> ClipboardRecentImages.WITH_PHOTOS
-        else -> ClipboardRecentImages.SCREENSHOTS
-    }
+    // 三档按用户选的显示；没相册权限时档位不变，只在说明里写清暂时看不到（65）。
+    val recent = clipboardRecentImagesChoice(screenshotsWanted, photosWanted)
     SettingsSection(title = "外观", searchKey = "剪贴板外观", content = {
         Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
             ClipboardLivePreview(textPercent, list, recent, listPreviewLines)
         }
-        SettingsChoiceRow("排列", if (list) "一条一行，图片排成一排左右滑" else "按宽度分几列，长文字多露几行") {
+        SettingsChoiceRow("排列", if (list) "一条一行，未固定图片排成一排左右滑；纯图片分类仍平铺，固定图片不进横排，「全部」里横排只放最新几张" else "按宽度分几列，长文字多露几行") {
             SettingsSegmented(listOf(false, true), list, { if (it) "列表" else "平铺" }, "clipboard-layout-choice",
                 key = { if (it) "list" else "grid" }) {
                 list = it
@@ -151,8 +150,8 @@ private fun ClipboardLookSettings() {
             }
         }
         if (list) {
-            val detail = if (listPreviewLines == 8) "按当前卡片高度和字号自动多行显示"
-            else "每条记录最多显示 $listPreviewLines 行，短内容仍只占一行"
+            val detail = if (listPreviewLines == 8) "按剪贴板面板高度和字号自动多行显示"
+            else "每条记录最多显示 $listPreviewLines 行，实际行数还受剪贴板面板高度和字号限制，面板矮时可能少于所选行数；短内容仍只占一行"
             SettingsChoiceRow("列表文字预览", detail) {
                 SettingsSegmented(
                     CLIPBOARD_LIST_PREVIEW_CHOICES,
@@ -166,7 +165,7 @@ private fun ClipboardLookSettings() {
             }
         }
         // #497：给老人用时卡片的字太小。只放大卡片里的字，候选、按键的字不变。
-        SettingsChoiceRow("文字大小", "只改剪贴板里的字，候选和按键不变") {
+        SettingsChoiceRow("文字大小", "只改记录卡片里的字（含卡片下的片段小块），顶栏、分类、候选和按键不变") {
             SettingsStepSlider(CLIPBOARD_CARD_TEXT_SIZE_CHOICES, textPercent,
                 label = { when (it) { 100 -> "标准"; 115 -> "较大"; 130 -> "大"; else -> "特大" } }, default = 100,
                 tag = "clipboard-card-text", onChange = {
@@ -180,11 +179,7 @@ private fun ClipboardLookSettings() {
                 end = { Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { Text("A", fontSize = 22.sp) } })
         }
         // 用户 11-14：不只截图，相册最近几张也要。照片默认不放：别人用键盘时不突然露出自己的照片。
-        SettingsChoiceRow("最近图片", when (recent) {
-            ClipboardRecentImages.OFF -> "只显示复制过的图片"
-            ClipboardRecentImages.SCREENSHOTS -> "刚截的图不用复制，直接能贴"
-            ClipboardRecentImages.WITH_PHOTOS -> "截图和相册里最新的照片都直接能贴"
-        }) {
+        SettingsChoiceRow("最近图片", clipboardRecentImagesSubtitle(recent, photoAccess)) {
             Column {
                 SettingsSegmented(ClipboardRecentImages.entries, recent, {
                     when (it) {
@@ -193,14 +188,18 @@ private fun ClipboardLookSettings() {
                         ClipboardRecentImages.WITH_PHOTOS -> "截图和照片"
                     }
                 }, "clipboard-recent-images", key = { it.name.lowercase() }) { choice ->
-                    if (choice == ClipboardRecentImages.OFF) images.enableRecentScreenshots(false)
-                    else {
+                    if (choice == ClipboardRecentImages.OFF) {
+                        screenshotsWanted = false
+                        images.enableRecentScreenshots(false)
+                    } else {
                         val photos = choice == ClipboardRecentImages.WITH_PHOTOS
+                        screenshotsWanted = true
                         photosWanted = photos
                         images.includeRecentPhotos(photos)
-                        if (images.hasPhotoAccess()) images.enableRecentScreenshots(true)
-                        // 和菜单同一个权限页；给了权限它会把最近截图打开。
-                        else context.startActivity(Intent(context, ImageAccessActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        // 先记下选的档位再要权限：没权限时也显示选了哪档，说明里写暂时看不到。
+                        images.enableRecentScreenshots(true)
+                        if (!images.hasPhotoAccess())
+                            context.startActivity(Intent(context, ImageAccessActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 }
                 if (recent != ClipboardRecentImages.OFF) PerformanceCostNote(PerformanceCosts.Item.RECENT_SCREENSHOTS,
@@ -226,7 +225,7 @@ private fun ClipboardPasteSettings() {
         SettingsToggleItem(
             icon = Icons.TwoTone.ContentPaste,
             title = "退格不删建议条",
-            subtitle = "打开后：框里有字时退格只删字，同音字优先，框空了才收起建议条；验证码建议条改常驻 10 秒",
+            subtitle = "打开后：框里有字时退格只删字，框空了才收起建议条；验证码建议条改常驻 10 秒。同音字优先还要另开「删字后给同音字」（在输入体验里，默认关），没开就不会出同音字",
             checked = keepBarOnDelete,
             onCheckedChange = {
                 keepBarOnDelete = it
@@ -237,7 +236,7 @@ private fun ClipboardPasteSettings() {
         SettingsToggleItem(
             icon = Icons.TwoTone.ContentPaste,
             title = "候选栏显示刚复制的内容",
-            subtitle = "复制后打开键盘，候选栏先给出这条",
+            subtitle = "复制后 30 秒内打开键盘，候选栏先给出这条；短信验证码有自己的开关和显示时间，不受这个开关影响",
             checked = showInBar,
             onCheckedChange = {
                 showInBar = it
@@ -247,7 +246,7 @@ private fun ClipboardPasteSettings() {
         SettingsToggleItem(
             icon = Icons.TwoTone.ContentPaste,
             title = "上屏后自动关闭剪贴板",
-            subtitle = "关掉后可以连续粘贴多条",
+            subtitle = "文字、片段和图片上屏后都关闭；关掉后可以连续粘贴多条",
             checked = closeAfterPaste,
             onCheckedChange = {
                 closeAfterPaste = it
@@ -258,7 +257,7 @@ private fun ClipboardPasteSettings() {
         SettingsToggleItem(
             icon = Icons.TwoTone.ContentPaste,
             title = "粘贴后移到最前",
-            subtitle = "点一条记录上屏后，这条排到最前面",
+            subtitle = "未固定文字上屏后移到未固定记录最前；固定记录的顺序和图片位置不变",
             checked = pasteToTop,
             onCheckedChange = {
                 pasteToTop = it
@@ -269,7 +268,7 @@ private fun ClipboardPasteSettings() {
         SettingsToggleItem(
             icon = Icons.TwoTone.ContentPaste,
             title = "记录下显示可点的片段",
-            subtitle = "网址、号码、邮箱、短语、英文词组拆成小块，点一下只上屏那一段",
+            subtitle = "网址、号码、邮箱、短语、英文词组拆成小块，点一下只上屏那一段。网址会去掉跟踪参数，长号码会去掉空格和横线等分隔；只看记录前 1000 字，最多给 12 块",
             checked = snippets,
             onCheckedChange = {
                 snippets = it

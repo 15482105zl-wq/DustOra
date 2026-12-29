@@ -156,11 +156,15 @@ fun SettingsScreen(
             )
         }
         composable(
-            "${SettingsRoutes.Market}?tab={tab}",
-            arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = 0 }),
+            "${SettingsRoutes.Market}?tab={tab}&plugin={plugin}",
+            arguments = listOf(
+                navArgument("tab") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("plugin") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
         ) { entry ->
             MarketHubContent(
                 initialTab = entry.arguments?.getInt("tab")?.coerceIn(0, 2) ?: 0,
+                initialPluginId = entry.arguments?.getString("plugin"),
                 onBack = { navController.popBackStack() },
                 onNavigateToDetail = { schemeId ->
                     navController.navigate("schema_market_detail/$schemeId")
@@ -226,9 +230,12 @@ fun SettingsScreen(
             PluginsSettingsContent(
                 onBack = { navController.popBackStack() },
                 onNavigateToPluginMarket = {
-                    if (navController.previousBackStackEntry?.destination?.route == "${SettingsRoutes.Market}?tab={tab}")
+                    if (navController.previousBackStackEntry?.destination?.route == "${SettingsRoutes.Market}?tab={tab}&plugin={plugin}")
                         navController.popBackStack()
                     else navController.navigate(SettingsRoutes.MarketPlugins)
+                },
+                onNavigateToPluginUpdate = { pluginId ->
+                    navController.navigate(SettingsRoutes.pluginMarketUpdate(pluginId))
                 },
                 onNavigateToPluginSettings = { pluginId ->
                     navController.navigate("${SettingsRoutes.PluginSettings}/$pluginId")

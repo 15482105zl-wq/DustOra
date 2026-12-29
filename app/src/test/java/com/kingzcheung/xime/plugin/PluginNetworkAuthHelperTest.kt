@@ -14,6 +14,7 @@ class PluginNetworkAuthHelperTest {
         id = "p", name = "p", iconResId = 0, versionCode = 1, versionName = "1",
         path = "", description = "", type = "tool",
         source = source, trustLevel = trust, allowCustomHosts = allowCustom,
+        declaredHosts = listOf("api.example.com"),
     )
 
     @Test
@@ -28,5 +29,18 @@ class PluginNetworkAuthHelperTest {
         assertFalse(PluginNetworkAuthHelper.trustsConfiguredHosts(info(PluginSource.FILE, TrustLevel.THIRD_PARTY)))
         assertFalse(PluginNetworkAuthHelper.trustsConfiguredHosts(info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = false)))
         assertFalse(PluginNetworkAuthHelper.trustsConfiguredHosts(null))
+    }
+
+    /** 87：市场/内置插件声明域名不标待授权；文件导入的仍标。 */
+    @Test
+    fun `市场和内置插件不标待授权红标`() {
+        assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
+            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = false), setOf("old.example.com"), emptySet()))
+        assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
+            info(PluginSource.ASSET, TrustLevel.TRUSTED, allowCustom = false), emptySet(), emptySet()))
+        assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(
+            info(PluginSource.FILE, TrustLevel.THIRD_PARTY), emptySet(), emptySet()))
+        assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
+            info(PluginSource.FILE, TrustLevel.THIRD_PARTY), emptySet(), setOf("api.example.com")))
     }
 }

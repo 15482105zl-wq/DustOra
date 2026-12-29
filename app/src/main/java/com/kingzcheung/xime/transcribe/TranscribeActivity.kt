@@ -130,9 +130,13 @@ class TranscribeActivity : ComponentActivity() {
         intent.getStringExtra(EXTRA_TASK_ID)?.takeIf { it.isNotBlank() }?.let {
             initialSelectedTaskId = it
         }
+        // 正在录音时不导入：事前拦下并说明，不建一条注定失败的记录。
+        val recordingNow = TranscribeStore.listTasks(this).any { it.phase == TaskPhase.RECORDING }
         intent.getStringExtra(EXTRA_IMPORT_FILE_PATH)?.takeIf { it.isNotBlank() }?.let { rawPath ->
             val f = File(rawPath)
-            if (f.isFile) {
+            if (f.isFile && recordingNow) {
+                UiToast.makeText(this, "正在录音，录完再导入文件", Toast.LENGTH_LONG).show()
+            } else if (f.isFile) {
                 initialSelectedTaskId = TranscribeEngineService.startFileImport(this, Uri.fromFile(f), f.name)
             }
             intent.removeExtra(EXTRA_IMPORT_FILE_PATH)
@@ -141,8 +145,12 @@ class TranscribeActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             val sharedUri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
             if (sharedUri != null) {
-                val name = resolveDisplayName(this, sharedUri)
-                initialSelectedTaskId = TranscribeEngineService.startFileImport(this, sharedUri, name)
+                if (recordingNow) {
+                    UiToast.makeText(this, "正在录音，录完再分享文件进来转写", Toast.LENGTH_LONG).show()
+                } else {
+                    val name = resolveDisplayName(this, sharedUri)
+                    initialSelectedTaskId = TranscribeEngineService.startFileImport(this, sharedUri, name)
+                }
                 intent.action = Intent.ACTION_MAIN
             }
         }

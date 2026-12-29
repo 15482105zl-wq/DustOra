@@ -31,12 +31,25 @@ internal fun CaptionSettingsSection() {
     SettingsSection(title = "字幕") {
         // CaptionController.chineseMode：字幕自己挑模型，和语音输入的选择分开，这里写明，免得两处看起来矛盾。
         Text(
-            text = "自动使用已下载的模型。",
+            text = "字幕使用已下载的模型：手动选过的模型优先使用；没有可用的已下载模型时，开始字幕会提示先下载，不会自动下载。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
         )
         var captionIcon by remember { mutableStateOf(CaptionLauncherIcon.isEnabled(context)) }
+        // 请求钉快捷方式只是发出请求，桌面弹框里拒绝了图标并不会出现：回到本页时回读真实状态。
+        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+            captionIcon = CaptionLauncherIcon.isEnabled(context)
+        }
+        // 弹框不一定让本页暂停：打开后等一会儿再回读，拒绝了开关自己回到关闭。
+        LaunchedEffect(captionIcon) {
+            if (!captionIcon) return@LaunchedEffect
+            repeat(30) {
+                if (CaptionLauncherIcon.isEnabled(context)) return@LaunchedEffect
+                kotlinx.coroutines.delay(500)
+            }
+            captionIcon = CaptionLauncherIcon.isEnabled(context)
+        }
         Column(Modifier.settingsSearchAnchor("桌面显示“字幕”图标").fillMaxWidth().padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -54,7 +67,7 @@ internal fun CaptionSettingsSection() {
                 )
             }
             Text(
-                text = "在桌面添加字幕快捷方式",
+                text = "在桌面添加字幕快捷方式。打开后请在桌面弹出的确认框里确认添加；关闭后已添加的图标只会变灰，可在桌面长按移除。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -77,7 +90,7 @@ internal fun CaptionSettingsSection() {
                 )
             }
             Text(
-                text = "每次的字幕自动存到“下载/DustOra字幕”",
+                text = "每次的字幕（包括通话字幕）自动存到“下载/DustOra字幕”，Android 9 存到应用自己的下载目录。回复、改名、合并和标为电视后也会更新保存。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -128,6 +141,12 @@ internal fun CaptionSettingsSection() {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (nameAlert && alertNames.isBlank()) Text(
+                text = "还没有填名字，填了之后有人叫到才会振动提醒。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 4.dp)
+            )
             if (nameAlert) androidx.compose.material3.OutlinedTextField(
                 value = alertNames,
                 onValueChange = {
@@ -141,7 +160,7 @@ internal fun CaptionSettingsSection() {
         }
         // 悬浮和通话时字幕条显示几行（他 12-14）：一行 / 两行，字幕页本身不受影响。
         var barLines by remember { mutableStateOf(com.kingzcheung.xime.ui.caption.CaptionBarLines.get(context)) }
-        SettingsChoiceRow("悬浮和通话字幕显示几行", "离开字幕页后的浮窗和通话字幕条只显示最新的一行或两行") {
+        SettingsChoiceRow("悬浮和通话字幕显示几行", "离开字幕页后的浮窗和通话字幕条显示过滤后最新的字幕，高度约一行或两行；提示文字会另外占高度，手机声音长时间没声音时浮窗会缩成小胶囊") {
             SettingsSegmented(com.kingzcheung.xime.ui.caption.CaptionBarLines.CHOICES, barLines,
                 com.kingzcheung.xime.ui.caption.CaptionBarLines::label, "caption-bar-lines") {
                 barLines = it
@@ -172,8 +191,8 @@ internal fun CaptionSettingsSection() {
                 )
             }
             Text(
-                text = "离开字幕页后，字幕继续在屏幕底部显示。" +
-                    if (callCaptionOn) "" else "需先在系统无障碍里打开“通话字幕”。",
+                text = "正在听时离开字幕页，字幕才会在屏幕底部浮窗继续显示；听手机声音时无论此开关开不开都会浮窗。通话字幕与此开关无关，无障碍服务开着时通话开免提就会自动显示。" +
+                    if (callCaptionOn) "" else "需先在系统无障碍里打开“DustOra 通话字幕”。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

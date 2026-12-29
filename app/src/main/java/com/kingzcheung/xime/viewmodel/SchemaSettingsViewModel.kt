@@ -197,7 +197,8 @@ class SchemaSettingsViewModel(application: Application) : AndroidViewModel(appli
                     withContext(Dispatchers.IO) { PluginManager.loadEnabledPlugins() }
                     refresh()
                     _importCompleted.emit(null)
-                    showToast("插件「${result.pluginInfo?.name}」安装成功")
+                    showToast(ImportManager.pluginInstalledMessage(
+                        result.pluginInfo?.name ?: "", result.pluginInfo?.isOfficial == true, result.startedDisabled))
                 }
                 is ImportManager.ImportResult.Failed -> reportImport("导入失败：${result.reason}")
                 is ImportManager.ImportResult.Unsupported -> showToast("不支持的文件类型")

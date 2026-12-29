@@ -49,7 +49,7 @@ class XmlManager(private val context: Application) {
                     ?: emptyList()
                 val allowCustomHosts = extractTag(pluginContent, "allowCustomHosts")?.toBoolean() ?: false
                 val toolbarButtons = parseToolbarButtons(pluginContent)
-                val trustLevel = com.kingzcheung.xime.plugin.core.util.PluginSignatureUtil.classifyLuaPlugin(source)
+                val trustLevel = com.kingzcheung.xime.plugin.core.util.PluginSignatureUtil.classifyLuaPlugin(source, id.orEmpty())
                 val manifestIcon = extractTag(pluginContent, "manifestIcon")?.takeIf { it.isNotBlank() }
                 val capabilities = extractTag(pluginContent, "capabilities")
                     ?.takeIf { it.isNotBlank() }

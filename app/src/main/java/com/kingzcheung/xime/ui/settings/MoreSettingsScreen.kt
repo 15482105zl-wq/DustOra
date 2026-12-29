@@ -91,7 +91,7 @@ fun ExtensionManagementContent(onBack: () -> Unit, onNavigateToRoute: (String) -
                 ) {
                     // 有新版本点了直接去插件市场更新；没有照旧进它自己的设置页。
                     onNavigateToRoute(
-                        if (hasUpdate) SettingsRoutes.MarketPlugins else pluginPageRoute(row.pluginId)
+                        if (hasUpdate) SettingsRoutes.pluginMarketUpdate(row.pluginId) else pluginPageRoute(row.pluginId)
                     )
                 }
             }

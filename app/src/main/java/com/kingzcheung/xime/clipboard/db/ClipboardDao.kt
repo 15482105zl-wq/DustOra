@@ -220,6 +220,10 @@ interface ClipboardDao {
     @Query("DELETE FROM clipboard_entries WHERE sensitive = 1 AND isPinned = 0 AND grouped = 0 AND isQuickSend = 0 AND timestamp < :cutoff")
     suspend fun deleteSensitiveBefore(cutoff: Long): Int
 
+    /** 已记敏感记录里没固定、没分组的 id（关「记录密码等敏感内容」时用户确认删除用）。 */
+    @Query("SELECT id FROM clipboard_entries WHERE sensitive = 1 AND isPinned = 0 AND grouped = 0 AND isQuickSend = 0")
+    suspend fun sensitiveUnkeptIds(): List<Long>
+
     @Query("SELECT COUNT(*) FROM clipboard_entries WHERE fromDevice = 1 AND isPinned = 0 AND grouped = 0 AND isQuickSend = 0")
     suspend fun countReceived(): Int
 
@@ -356,7 +360,7 @@ interface ClipboardDao {
             findSameText(text)?.takeIf { !it.isPinned }?.let {
                 pinWithCode(it.id, code)
                 deleteHistoryCopies(text, it.id)
-                return ClipboardImportRow(it.id, ClipboardImportRow.EXISTING)
+                return ClipboardImportRow(it.id, ClipboardImportRow.EXISTING_PINNED)
             }
         } else {
             findSameText(text)?.let { return ClipboardImportRow(it.id, ClipboardImportRow.EXISTING) }
@@ -374,6 +378,8 @@ data class ClipboardImportRow(val id: Long, val outcome: Int) {
         const val ADDED = 0
         const val EXISTING = 1
         const val NO_ROOM = 2
+        /** 已有记录这次被就地固定（状态变了，不只是「已经有了」）。 */
+        const val EXISTING_PINNED = 3
     }
 }
 

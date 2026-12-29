@@ -194,6 +194,8 @@ object SetupGuide {
     data class Result(val removed: Int, val freedBytes: Long, val downloading: Long, val waitingForWifi: Boolean, val failed: List<String>,
         /** 打字方式这一块改好的、没改成的，白话一句一行。 */
         val inputDone: List<String> = emptyList(), val inputFailed: List<String> = emptyList(),
+        /** 被拦下、这次没删的模型（最后一档整句模型，等新档下好自动替换删除，35/39）。 */
+        val deferred: List<String> = emptyList(),
         /** 在下载的、从安装包取出的模型，完成页写「语音、手写模型正在下载」。 */
         val downloadingIds: List<String> = emptyList(), val unpackingIds: List<String> = emptyList())
 
@@ -245,6 +247,8 @@ object SetupGuide {
         val removing = plan.remove.filter { it.id in removeIds }
         BundledModelInstaller.skip(app, removing.map { it.id }.filter { it in BundledModelInstaller.modelIds }.toSet())
         val failed = mutableListOf<String>()
+        val deferred = mutableListOf<String>()
+        var removedCount = 0
         var freed = 0L
         for (item in removing) {
             // 安装包带的九键词组模型还没放进词库目录：关掉它，启动时就不会再放进去。
@@ -253,8 +257,8 @@ object SetupGuide {
                 continue
             }
             // 换档（如能省就省换小模型）：手机上这一档先留着，新的一档下好装上时自动替换、删掉它，中间不会一档都没有。
-            if (SentenceModelGuarantee.blocksDelete(app, item.id)) continue
-            if (ModelManager.deleteModel(app, item.id)) freed += item.bytes
+            if (SentenceModelGuarantee.blocksDelete(app, item.id)) { deferred += item.title; continue }
+            if (ModelManager.deleteModel(app, item.id)) { freed += item.bytes; removedCount++ }
             else failed += item.title
         }
 
@@ -293,8 +297,9 @@ object SetupGuide {
         FileLogger.i("SetupGuide", "按推荐设置：语音=${plan.voiceMode} 九键=${plan.t9Model} " +
             "删除=${removing.map { it.id }} 取回=${fromPackage.map { it.id }} 下载=${fromNetwork.map { it.id }} 打字=${plan.input} " +
             "省内存=${plan.answers.memorySaver} 语音卸载=${plan.voiceIdleMinutes} 关掉=${plan.turnOff.map { it.id }}")
-        return Result(removing.count { it.source == SetupSource.ON_PHONE } - failed.size, freed, fromNetwork.sumOf { it.bytes }, waiting, failed,
-            inputDone, inputFailed, fromNetwork.map { it.id }, fromPackage.map { it.id })
+        // removed 只数真删掉的：被拦下的（deferred）和删失败的都不算（35/39）。
+        return Result(removedCount, freed, fromNetwork.sumOf { it.bytes }, waiting, failed,
+            inputDone, inputFailed, deferred, fromNetwork.map { it.id }, fromPackage.map { it.id })
     }
 
     /**
@@ -433,8 +438,8 @@ object SetupGuide {
                     wubiReady = true
                     redeploy = true
                 } else failed += when {
-                    !online -> "${wubiName}方案没下载：现在没联网。可以连上网后再来这页，或在 扩展 → 方案 里获取。"
-                    else -> "${wubiName}方案没装上(${install?.failureReason ?: download?.failureReason ?: "下载失败"})，可以在 扩展 → 方案 里再获取。"
+                    !online -> "${wubiName}方案没下载：现在没联网。可以连上网后再来这页，或在“设置 › 扩展管理 › 扩展 › 方案”里获取。"
+                    else -> "${wubiName}方案没装上(${install?.failureReason ?: download?.failureReason ?: "下载失败"})，可以在“设置 › 扩展管理 › 扩展 › 方案”里再获取。"
                 }
             } else wubiReady = true
             // 装过但从方案栏关掉了：打开它。
@@ -482,7 +487,7 @@ object SetupGuide {
                 com.kingzcheung.xime.ui.theme.KeyboardThemes.reload(app)
                 com.kingzcheung.xime.rime.RimeConfigHelper.redeploy(app)
             }.getOrDefault(false)
-            if (!deployed) failed += "方案没部署成功；到 设置 → 已安装的方案 点「重新部署(修复)」。"
+            if (!deployed) failed += "方案没部署成功；到“设置 › 键盘 › 更多设置 › 语言与方案 › 已安装的方案”点「重新部署(修复)」。"
         }
         // 方案已经部署好时直接切过去；还没部署的，输入法部署完按当前方案切。
         if (switchTo != null && com.kingzcheung.xime.rime.RimeEngine.isInitialized()) runCatching {
@@ -493,11 +498,11 @@ object SetupGuide {
         input.captionIcon?.let { on ->
             // 字幕是插件（11-05）：要用就先从随包目录装上（不联网），入口才出现；不用只关图标，插件不动。
             if (on && !com.kingzcheung.xime.ui.caption.CaptionPlugin.install(app)) {
-                failed += "「字幕」插件安装失败。请前往“设置 → 扩展 → 插件”重新安装。"
+                failed += "「字幕」插件安装失败。请前往“设置 › 扩展管理 › 扩展 › 插件”重新安装。"
                 return@let
             }
             runCatching { withContext(Dispatchers.Main) { com.kingzcheung.xime.ui.caption.CaptionLauncherIcon.setEnabled(app, on) } }
-                .onFailure { failed += "桌面「字幕」图标没改成，可以在 设置 → 扩展 → 插件 → 字幕 里开关。" }
+                .onFailure { failed += "桌面「字幕」图标没改成，可以在“设置 › 扩展管理 › 字幕”里开关。" }
         }
         return failed
     }

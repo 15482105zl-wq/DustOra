@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -122,6 +124,11 @@ internal const val SEARCH_TARGET_CUSTOM_LAYOUT = "activity:custom_layout"
 /** 「自定义按键」页（原「按键符号」，在布局编辑那个 Activity 里）；12-04 角标的输入方式和显示也搬进这一页。 */
 internal const val SEARCH_TARGET_KEY_EDITOR = "activity:key_editor"
 internal const val SEARCH_TARGET_KEY_EDITOR_T9 = "${SEARCH_TARGET_KEY_EDITOR_PREFIX}t9"
+/** 官方网站地址：设置首页「官方网站」行和搜索结果共用这一处（40），不各写一份。 */
+internal const val OFFICIAL_SITE_URL = "https://dustan.lovable.app"
+/** 搜索结果点开是外链、不是设置内路由时的 target 前缀（40）。 */
+internal const val SEARCH_TARGET_EXTERNAL_PREFIX = "external:"
+internal const val SEARCH_TARGET_OFFICIAL_SITE = SEARCH_TARGET_EXTERNAL_PREFIX + OFFICIAL_SITE_URL
 
 private fun layoutPage(page: String) = "${SettingsRoutes.LayoutDisplay}?page=$page"
 
@@ -175,10 +182,10 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("深浅色", "$main › 皮肤", SettingsRoutes.Theme, "深色 浅色 夜间 跟随系统 显示模式 暗色 黑色 白色 明暗 日间 深色模式 浅色模式 暗黑模式 夜间模式 dark mode light mode"),
         SettingsSearchEntry("候选字号", "$main › 皮肤", SettingsRoutes.SimpleSkin, "候选 字号 大小 候选字大小"),
         SettingsSearchEntry("语音怎么出字", speech, SettingsRoutes.SimpleVoice, "语音怎么出字 推荐 边说边出字 说完再出字 出字方式"),
-        SettingsSearchEntry("推荐", speech, SettingsRoutes.SimpleVoice, "推荐 语音怎么出字 自动选模型"),
-        SettingsSearchEntry("边说边出字", speech, SettingsRoutes.SimpleVoice, "边说边出字 实时出字 最快 Paraformer"),
-        SettingsSearchEntry("说完再出字", speech, SettingsRoutes.SimpleVoice, "说完再出字 整句出字 带标点 X-ASR SenseVoice"),
-        SettingsSearchEntry("高级：自己选模型组合", speechText, SettingsRoutes.SpeechToText, "高级 自己选模型组合 模型组合 错字率 手动组合"),
+        SettingsSearchEntry("推荐", speech, SettingsRoutes.SimpleVoice, "推荐 语音怎么出字 自动选模型", anchor = "语音怎么出字"),
+        SettingsSearchEntry("边说边出字", speech, SettingsRoutes.SimpleVoice, "边说边出字 实时出字 最快 Paraformer", anchor = "语音怎么出字"),
+        SettingsSearchEntry("说完再出字", speech, SettingsRoutes.SimpleVoice, "说完再出字 整句出字 带标点 X-ASR SenseVoice", anchor = "语音怎么出字"),
+        SettingsSearchEntry("高级：自己选模型组合", speechText, SettingsRoutes.SpeechToText, "高级 自己选模型组合 模型组合 错字率 手动组合", anchor = null, section = "中文语音"),
         SettingsSearchEntry("高准确模式", speech, SettingsRoutes.SimpleVoice, "高准确 准确 识别 X-ASR 下载 136MB 推荐 边说边出字 说完再出字", anchor = "语音怎么出字"),
         SettingsSearchEntry("过滤旁人声音（实验）", voiceMore, SettingsRoutes.SimpleVoice, "过滤旁人声音 实验 声纹 旁边人 电影 串字 CAM++ 下载 27MB", anchor = "过滤旁人声音"),
         SettingsSearchEntry("近场降噪（实验）", voiceMore, SettingsRoutes.SimpleVoice, "近场 降噪 录音源 通话 回声消除 旁人 实验", anchor = "近场降噪"),
@@ -194,7 +201,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("验证码自动复制", clipboard, SettingsRoutes.SimpleClipboard, "验证码 短信 自动复制 权限"),
         SettingsSearchEntry("清空记录", clipboard, SettingsRoutes.SimpleClipboard, "清空 删除 剪贴板记录"),
         SettingsSearchEntry("版本更新", main, SettingsRoutes.About, "版本 更新 检查更新", anchor = null),
-        SettingsSearchEntry("官方网站", main, SettingsRoutes.Main, "官网 网站 官方网站", anchor = null),
+        SettingsSearchEntry("官方网站", main, SEARCH_TARGET_OFFICIAL_SITE, "官网 网站 官方网站 Dustan 数字站", anchor = null),
         SettingsSearchEntry("本地模型", "$voiceMore › 本地模型", SettingsRoutes.ModelLocal, "本地模型 模型下载 语音模型 模型管理", anchor = null),
         SettingsSearchEntry("键盘大小", keyboardMore, SettingsRoutes.KeyboardResize, "键盘大小 尺寸 悬浮 位置", anchor = null),
         SettingsSearchEntry("工具栏", keyboardMore, SettingsRoutes.ToolbarArrange, "工具栏 菜单 排列", anchor = null),
@@ -205,8 +212,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("Windows 剪贴板同步", clipboardMore, SettingsRoutes.SimpleClipboard, "Windows 同步 电脑 剪贴板同步 windows pc", anchor = "Windows 剪贴板同步"),
         SettingsSearchEntry("备份与同步", main, SettingsRoutes.BackupSync, "备份与同步 备份 同步 网盘 恢复 高级设置 词库与同步", anchor = null),
         SettingsSearchEntry("备份与恢复", "$main › 备份与同步", SettingsRoutes.Backup, "备份 恢复 导出 导入 高级设置", anchor = null),
-        SettingsSearchEntry("导出备份", "$main › 备份与同步 › 备份与恢复", SettingsRoutes.Backup, "导出备份 备份 导出 打字统计 统计 卸载重装 换手机"),
-        SettingsSearchEntry("从备份恢复", "$main › 备份与同步 › 备份与恢复", SettingsRoutes.Backup, "从备份恢复 恢复 备份 导入 打字统计 统计 统计丢了 丢了"),
+        SettingsSearchEntry("导出备份", "$main › 备份与同步 › 备份与恢复", SettingsRoutes.Backup, "导出备份 备份 导出 打字统计 统计 卸载重装 换手机", anchor = "备份（ZIP）"),
+        SettingsSearchEntry("从备份恢复", "$main › 备份与同步 › 备份与恢复", SettingsRoutes.Backup, "从备份恢复 恢复 备份 导入 打字统计 统计 统计丢了 丢了", anchor = "备份（ZIP）"),
         SettingsSearchEntry("跨端备份（JSON）", "$main › 备份与同步 › 备份与恢复", SettingsRoutes.Backup, "跨端备份 跨端 JSON json 选词记忆 输入偏好 配色 候选显示 词库 学习记录"),
         SettingsSearchEntry("网盘同步", "$main › 备份与同步", SettingsRoutes.WebDav, "网盘 同步 WebDAV 高级设置", anchor = null),
         SettingsSearchEntry("性能与省电", main, SettingsRoutes.Performance, "性能 省电 电池 高级设置", anchor = null),
@@ -447,7 +454,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("键缝动效", effect, SettingsRoutes.KeyEffect, "键缝 动效 动画 光线 线路 流光 扩散 特效"),
         SettingsSearchEntry("候选出现动效", effect, SettingsRoutes.KeyEffect, "候选 晃动 抖动 跳动 弹出 动画 动效 滑上来 淡入 候选栏 候选条 实体键盘"),
         // 智能 › 词库
-        SettingsSearchEntry("我的短语", dictionary, "${SettingsRoutes.Dictionary}?tab=0", "自定义短语 短语 快捷短语 常用语 编码", anchor = null),
+        SettingsSearchEntry("我的短语", dictionary, "${SettingsRoutes.Dictionary}?tab=0", "自定义短语 短语 快捷短语 编码", anchor = null),
         SettingsSearchEntry("导入词库", dictionary, "${SettingsRoutes.Dictionary}?tab=1", "导入词库 下载词库 分类词库 词库管理", anchor = null),
         SettingsSearchEntry("查词", dictionary, "${SettingsRoutes.Dictionary}?tab=3", "方案词库 词库 词条 编码 查找 查编码 固定在第一 删除列表 已删除", anchor = null),
         SettingsSearchEntry("删掉的候选", dictionary, "${SettingsRoutes.Dictionary}?tab=2", "删除列表 已删除 已删除的字词 删除的字 删除的词 删掉的字 屏蔽的候选 屏蔽 恢复 候选 九键 删词 忘记", anchor = null),
@@ -538,8 +545,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
             "剪贴板 清空 删除 一类 分类 类型 单独删除 电话 号码 手机号 邮箱 链接 网址 地址 只删",
             anchor = "按类型清空", section = "历史记录"),
         SettingsSearchEntry("导出剪贴板", "$clipboardMore › 剪贴板面板", SettingsRoutes.ClipboardPanel, "导出 剪贴板 记录 固定内容 备份"),
-        SettingsSearchEntry("常用语", "$clipboardMore › 剪贴板面板", SettingsRoutes.ClipboardPanel,
-            "常用语 短语 收藏短语 快捷短语 存为常用语 新增常用语", anchor = null),
+        // 94：常用语在键盘剪贴板面板的「常用语」页签里管理，设置页没有入口，不在这里索引；
+        // 搜「常用语」靠「键盘底部按钮」那条（把常用语按钮加到键盘下方）找到实际入口。
         SettingsSearchEntry("导入剪贴板", "$clipboardMore › 剪贴板面板", SettingsRoutes.ClipboardPanel, "导入 剪贴板 记录 固定内容 分组 恢复 换机"),
         page("已安装的模型", "$voiceMore › 本地模型", SettingsRoutes.ModelLocal, "模型 识字 语音 手写 本地 下载 模型管理"),
         page("离线语音", "$voiceMore › 本地模型", SettingsRoutes.ModelLocal, "离线语音 语音包 离线语音包 语音模型 SenseVoice 本地语音 下载 Wi-Fi 断网"),
@@ -782,6 +789,16 @@ internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit,
     }
 }
 
+/** 搜索结果先显示多少条（41）；超出的在底部写明并可展开，不静默截断。 */
+internal const val SEARCH_RESULT_PAGE = 30
+
+/** 结果底部那一行：没截断返回 null；截断了写明共多少、还有多少，展开后可收起。纯函数，可单测。 */
+internal fun searchResultsFooter(total: Int, shown: Int): String? = when {
+    total <= SEARCH_RESULT_PAGE -> null
+    shown < total -> "共 $total 条，还有 ${total - shown} 条未显示，点这里显示全部"
+    else -> "共 $total 条，点这里收起"
+}
+
 @Composable
 internal fun SettingsSearchResults(query: String, onOpen: (SettingsSearchEntry) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -802,15 +819,32 @@ internal fun SettingsSearchResults(query: String, onOpen: (SettingsSearchEntry) 
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         return
     }
+    // 41：先显示前 30 条，其余的不静默截断，底部写明还有多少条、点开全部。
+    var expanded by remember(query) { mutableStateOf(false) }
+    val shownCount = if (expanded) results.size else minOf(SEARCH_RESULT_PAGE, results.size)
     SettingsSection(title = "搜索结果", content = {
-        results.take(30).forEachIndexed { index, entry ->
+        results.take(shownCount).forEachIndexed { index, entry ->
             if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            Column(Modifier.fillMaxWidth().clickable { SettingsSearchFocus.open(entry); onOpen(entry) }.testTag("settings-search-result:${entry.title}")
+            Column(Modifier.fillMaxWidth().clickable {
+                    // 40：外链结果直接打开浏览器，不进设置导航（以前 target 是首页、点了没反应）。
+                    if (entry.target.startsWith(SEARCH_TARGET_EXTERNAL_PREFIX)) {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW,
+                                Uri.parse(entry.target.removePrefix(SEARCH_TARGET_EXTERNAL_PREFIX))))
+                        }
+                    } else { SettingsSearchFocus.open(entry); onOpen(entry) }
+                }.testTag("settings-search-result:${entry.title}")
                 .padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(entry.title, style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface)
                 Text(entry.path, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        searchResultsFooter(results.size, shownCount)?.let { footer ->
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            Text(footer, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
+                    .testTag("settings-search-more").padding(horizontal = 16.dp, vertical = 12.dp))
         }
     })
 }
@@ -822,6 +856,13 @@ private const val SEARCH_SETTLE_MS = 360L
 
 /** 超过这个时间还没找到就放弃，免得以后进别的页面时突然亮起来。 */
 private const val SEARCH_EXPIRE_MS = 8_000L
+
+/**
+ * 分组（section）兜底高亮最早什么时候能认领（42）：懒加载页里分组先组合出来、具体行还在下面没翻到时，
+ * 分组抢先认领会清掉请求，具体行翻出来也等不到定位。先等这段时间给自动翻页找具体行，
+ * 具体行真不显示（条件隐藏）时分组再亮。
+ */
+internal const val SEARCH_SECTION_FALLBACK_MS = 3_000L
 
 /**
  * 点开搜索结果后要定位的那一项。目标页上标了 [settingsSearchAnchor] 的项出现时，
@@ -847,16 +888,23 @@ internal object SettingsSearchFocus {
         if (n > 0) shown[key] = n else shown.remove(key)
     }
 
-    internal fun isLive(r: Request) = request === r && nowMs() - r.at < SEARCH_EXPIRE_MS
+    internal fun isLive(r: Request, now: Long = nowMs()) = request === r && now - r.at < SEARCH_EXPIRE_MS
 
-    /** 请求里有一项已经出现在页面上（懒加载列表据此停止往下翻）。 */
-    internal fun anyShown(r: Request) = r.keys.any { it in shown }
+    /**
+     * 请求里排第一的那项（具体行；没有具体行时是分组）已经出现在页面上，懒加载列表据此停止往下翻（42）。
+     * 只看分组在不在就停，具体行在分组下面还没组合出来，永远翻不到。
+     */
+    internal fun primaryShown(r: Request) = r.keys.firstOrNull()?.let { it in shown } ?: false
 
-    /** [key] 是不是该亮的那一项：排在它前面的项已在页面上就让给那一项。认领后清掉请求，只亮一次。 */
-    internal fun claim(key: String, r: Request): Boolean {
-        if (!isLive(r)) return false
+    /**
+     * [key] 是不是该亮的那一项：排在它前面的项已在页面上就让给那一项；分组兜底还要等
+     * [SEARCH_SECTION_FALLBACK_MS]，给懒加载页翻出具体行留时间（42）。认领后清掉请求，只亮一次。
+     */
+    internal fun claim(key: String, r: Request, now: Long = nowMs()): Boolean {
+        if (!isLive(r, now)) return false
         val rank = r.keys.indexOf(key)
         if (rank < 0 || r.keys.take(rank).any { it in shown }) return false
+        if (rank > 0 && now - r.at < SEARCH_SECTION_FALLBACK_MS) return false
         request = null
         return true
     }
@@ -885,7 +933,9 @@ internal fun Modifier.settingsSearchAnchor(key: String, bleed: Dp = 0.dp, bleedV
     LaunchedEffect(request, key) {
         val r = request ?: return@LaunchedEffect
         if (key !in r.keys) return@LaunchedEffect
-        val wait = r.at + SEARCH_SETTLE_MS - nowMs()
+        // 分组兜底等到 SEARCH_SECTION_FALLBACK_MS 再认领（42），具体行照常在切页动画后认领。
+        val claimAt = r.at + if (r.keys.indexOf(key) > 0) SEARCH_SECTION_FALLBACK_MS else SEARCH_SETTLE_MS
+        val wait = claimAt - nowMs()
         if (wait > 0) delay(wait)
         withFrameNanos { }
         if (!SettingsSearchFocus.claim(key, r)) return@LaunchedEffect
@@ -931,7 +981,7 @@ internal fun SettingsSearchAutoScroll(state: LazyListState) {
     LaunchedEffect(request) {
         val r = request ?: return@LaunchedEffect
         withFrameNanos { }
-        while (SettingsSearchFocus.isLive(r) && !SettingsSearchFocus.anyShown(r) && state.canScrollForward) {
+        while (SettingsSearchFocus.isLive(r) && !SettingsSearchFocus.primaryShown(r) && state.canScrollForward) {
             state.scrollBy(state.layoutInfo.viewportSize.height * 0.8f)
             withFrameNanos { }
         }

@@ -78,6 +78,19 @@ class ClipboardSensitiveTest {
         assertEquals(setOf("新密码", "普通旧记录", "固定的密码"), all().map { it.text }.toSet())
     }
 
+    /** 76：关开关确认删除时，只删未固定、未分组的已识别敏感记录，普通记录和固定/分组敏感记录不动。 */
+    @Test fun turningOffDeletesOnlyUnkeptSensitiveRecords() = runBlocking {
+        dao.upsert("未固定敏感", 1_000L, "", sensitive = true)
+        dao.upsert("普通记录", 2_000L, "ptjl")
+        val fixed = dao.insertPinnedText("固定敏感", "", 3_000L)
+        dao.setSensitive(fixed, true)
+        val grouped = dao.addToGroup("分组敏感", "", 4_000L)
+        dao.setSensitive(grouped, true)
+        val ids = ClipboardManager.sensitiveIdsToDelete(dao.sensitiveUnkeptIds(), setOf(grouped))
+        ids.forEach { dao.deleteClipboardById(it) }
+        assertEquals(setOf("普通记录", "固定敏感", "分组敏感"), all().map { it.text }.toSet())
+    }
+
     @Test fun latestCopyDecidesWhetherAnUnfixedRecordIsHidden() = runBlocking {
         dao.upsert("同一段文字", 1_000L, "tydwz")
         dao.upsert("同一段文字", 2_000L, "", sensitive = true)

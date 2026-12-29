@@ -46,6 +46,18 @@ internal data class SetupStatus(
 }
 
 /**
+ * 两项都完成时那条横幅的说法（34）：完成只看启用加切换，词库还在准备或准备失败时不能说「设置成功，
+ * 可以开始输入了」，要把词库的实际状态说清。没完成时返回 null，不显示横幅。纯函数，可单测。
+ */
+internal fun setupCompletionText(status: SetupStatus): String? = when {
+    !status.complete -> null
+    status.preparing -> "✓ 已启用并切换到 DustOra，词库还在准备，准备好后即可开始输入"
+    status.error != null -> "✓ 已启用并切换到 DustOra，但词库准备失败，请重试准备后再开始输入"
+    status.ready -> "✓ 设置成功，可以开始输入了"
+    else -> "✓ 已启用并切换到 DustOra，词库还没准备好，准备好后即可开始输入"
+}
+
+/**
  * 准备词库太久没有动静时向导显示的提示（11-20 小米 HyperOS 4 用户卡在「正在准备词库」，不知道在干什么、卡在哪）：
  * 停了多久、停在哪一步、日志里最近几行，以及用户能做什么。
  */
@@ -300,7 +312,7 @@ internal fun SetupWizardContent(
         Column(Modifier.fillMaxSize().padding(padding).settingsVerticalScroll()
             .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("按顺序完成下面两项，即可开始输入。", style = MaterialTheme.typography.bodyLarge)
+            Text("按顺序完成下面两项；词库在后台准备，准备好后即可开始输入。", style = MaterialTheme.typography.bodyLarge)
             SetupCard(1, "启用 DustOra", status.imeEnabled,
                 if (status.imeEnabled) "已启用" else "待启用") {
                 if (!status.imeEnabled) {
@@ -340,9 +352,9 @@ internal fun SetupWizardContent(
                     }
                 }
             }
-            if (status.complete) {
+            setupCompletionText(status)?.let { completion ->
                 Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Text("✓ 设置成功，可以开始输入了", Modifier.fillMaxWidth().padding(16.dp),
+                    Text(completion, Modifier.fillMaxWidth().padding(16.dp),
                         color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
                 }
             }

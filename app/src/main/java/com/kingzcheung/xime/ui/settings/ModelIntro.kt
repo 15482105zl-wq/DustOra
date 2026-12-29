@@ -12,10 +12,10 @@ internal fun modelIntro(model: ModelInfo): String = MODEL_INTROS[model.id]
 
 private val MODEL_INTROS: Map<String, String> = mapOf(
     // 语音
-    "paraformer-zh-en-int8" to "边说边出字（中英）。想说话时文字立刻出来的人下载，约 226 MB",
-    "sensevoice-multilingual-int8" to "停顿后整句出字带标点，中英日粤韩都能认。用日语、粤语、韩语语音的人下载，约 228 MB",
-    "xasr-zh-en-punct-int8" to "说完整句再认一遍带标点（中英），没 SenseVoice 也能整句定稿。中文语音想更准、或录音转文字的人下载，约 136 MB",
-    "qwen3-asr-0.6b-int8" to "录音转文字和字幕精修：再听一遍改错字。常转录音、会议的人下载，约 838 MB，平时语音输入不用",
+    "paraformer-zh-en-int8" to "边说边出字（中英）。想说话时文字立刻出来的人下载，下载约 237 MB、占用约 237 MB",
+    "sensevoice-multilingual-int8" to "停顿后整句出字带标点，中英日粤韩都能认。用日语、粤语、韩语语音的人下载，下载约 240 MB、占用约 240 MB",
+    "xasr-zh-en-punct-int8" to "说完整句再认一遍带标点（中英），没 SenseVoice 也能整句定稿。中文语音想更准、或录音转文字的人下载，下载约 136 MB、占用约 175 MB",
+    "qwen3-asr-0.6b-int8" to "录音转文字和字幕精修：再听一遍改错字。常转录音、会议的人下载，下载约 838 MB、占用约 987 MB，平时语音输入不用",
     "zipformer-zh-int8" to "旧版中文边说边出字。已经有 Paraformer 的不用下载",
     "zipformer-ja-reazonspeech-int8" to "日语语音识别轻量版，边说边预览。用日语语音的人下载，约 153 MB",
     "zipformer-ja-reazonspeech-fp32" to "日语语音识别原版，更准但大。用日语语音又在乎准确率的人下载，约 586 MB",

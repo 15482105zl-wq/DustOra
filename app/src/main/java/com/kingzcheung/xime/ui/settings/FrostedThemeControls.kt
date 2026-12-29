@@ -16,7 +16,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.settings.FrostedGlassConfig
+import com.kingzcheung.xime.ui.keyboard.whiteGlassPanel
 import com.kingzcheung.xime.ui.theme.SamsungWindowBlur
+import com.kingzcheung.xime.ui.theme.resolveKeyboardPalette
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.roundToInt
 import com.kingzcheung.xime.platform.AndroidPlatform
 
@@ -47,18 +50,36 @@ internal fun FrostedThemeControls(config: FrostedGlassConfig, isDark: Boolean,
         }
         if (blurOff != null && !ownImage) Text(blurOff, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        GlassSlider("背景不透明度", "${(config.backgroundOpacity * 100).roundToInt()}%",
-            config.backgroundOpacity) {
+        // 滑条显示实际生效值：浅色白色玻璃未手动调整时底色最低补厚到 88%（存的默认 20% 直接用，
+        // 后面是深色应用时整块透成近黑、看不清），显示 20% 却用 88% 是骗人。滑条停在 88%，
+        // 一拖就记为手动调整，之后设多少用多少。我的图片背景固定 100%（forBackground），滑条禁用，
+        // 存的值保留给其他主题。
+        val whiteGlass = themeId?.let { resolveKeyboardPalette(it, isDark).background.luminance() >= 0.5f } ?: false
+        val shownOpacity = frostedBackgroundOpacityShown(config, isDark, whiteGlass, ownImage)
+        val boosted = !ownImage && shownOpacity > config.backgroundOpacity
+        GlassSlider("背景不透明度", "${(shownOpacity * 100).roundToInt()}%" + when {
+            ownImage -> " · 我的图片固定"
+            boosted -> " · 浅色最低补厚"
+            else -> ""
+        }, shownOpacity, enabled = !ownImage) {
             onChange(config.copy(backgroundOpacity = (it * 100).roundToInt() / 100f,
                 lightPanelCustom = config.lightPanelCustom || !isDark))
         }
         GlassSlider("按键不透明度", "${(config.keyOpacity * 100).roundToInt()}%", config.keyOpacity) {
             onChange(config.copy(keyOpacity = (it * 100).roundToInt() / 100f))
         }
-        if (!compact) Text("浅色、深色分别保存。设多少用多少，不合适再调或点重置默认。",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!compact) Text(when {
+            ownImage -> "我的图片背景固定不透明，背景不透明度的值保留给其他主题；按键不透明度照常生效。浅色、深色分别保存。"
+            boosted -> "浅色未手动调整时底色最低补厚到 88%，拖动后按设定值用。浅色、深色分别保存，不合适再调或点重置默认。"
+            else -> "浅色、深色分别保存。设多少用多少，不合适再调或点重置默认。"
+        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** 背景不透明度滑条显示的值，就是实际生效值：我的图片固定 100%，浅色白色玻璃未手动调整时补厚到 88%。 */
+internal fun frostedBackgroundOpacityShown(
+    config: FrostedGlassConfig, isDark: Boolean, whiteGlass: Boolean, ownImage: Boolean,
+): Float = if (ownImage) 1f else config.whiteGlassPanel(whiteGlass && !isDark).backgroundOpacity
 
 @Composable
 private fun GlassSlider(label: String, valueLabel: String, value: Float,

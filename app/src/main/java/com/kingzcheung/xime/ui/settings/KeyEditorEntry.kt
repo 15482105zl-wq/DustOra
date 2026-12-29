@@ -83,6 +83,12 @@ internal fun CornerHintOpacitySetting(modifier: Modifier = Modifier) {
     var cornerOpacity by remember(keyPrefs.cornerHintOpacity) { mutableStateOf(keyPrefs.cornerHintOpacity) }
     Column(modifier.settingsSearchAnchor("角标不透明度").fillMaxWidth()) {
         Text("角标不透明度：${kotlin.math.round(cornerOpacity * 100).toInt()}%", style = MaterialTheme.typography.titleSmall)
+        // 上下角标都不显示（或上下滑输入符号关着）时拖了也看不见变化：写明，不禁用，
+        // 双拼键位提示等其他键面提示仍按这个不透明度画。
+        cornerHintOpacityNote(keyPrefs.swipeUpHints, keyPrefs.swipeDownHints, keyPrefs.cornerSymbolInput)?.let { note ->
+            Text(note, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Slider(value = cornerOpacity,
             onValueChange = { cornerOpacity = com.kingzcheung.xime.ui.keyboard.normalizeCornerHintOpacity(it) },
             onValueChangeFinished = {
@@ -91,4 +97,11 @@ internal fun CornerHintOpacitySetting(modifier: Modifier = Modifier) {
             },
             valueRange = 0.1f..1f, steps = 17, modifier = Modifier.testTag("corner-hint-opacity"))
     }
+}
+
+/** 角标现在看不见时给不透明度滑条的说明；看得见时为 null。 */
+internal fun cornerHintOpacityNote(upShown: Boolean, downShown: Boolean, symbolsOn: Boolean): String? = when {
+    !symbolsOn -> "「上下滑输入符号」关着，上下角标现在不显示，调了要等打开后才看得出"
+    !upShown && !downShown -> "上下角标现在都不显示，调了要等显示角标后才看得出；其他键面提示仍按这个不透明度"
+    else -> null
 }

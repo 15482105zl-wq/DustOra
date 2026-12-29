@@ -119,7 +119,9 @@ private fun FullBar(controller: CaptionController, route: CallRoute, onDrag: (Fl
                 }
             }
             if (hint != null) Text(hint, color = Color.White, fontSize = 20.sp, lineHeight = 26.sp)
-            else CallLines(controller, floating, onSpeakerTap = { if (it.id !in notSelf) setChoosing(it) })
+            else CallLines(controller, floating, onSpeakerTap = {
+                if (it.id > CaptionController.SINGLE_SPEAKER && it.id !in notSelf) setChoosing(it)
+            })
             choosing?.let { speaker ->
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

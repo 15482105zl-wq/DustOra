@@ -45,6 +45,21 @@ import com.kingzcheung.xime.clipboard.clipboardAutoCardLines
 /** 设置页顶上的剪贴板样子里放什么图：不放、只放截图、截图和相册照片。 */
 internal enum class ClipboardRecentImages { OFF, SCREENSHOTS, WITH_PHOTOS }
 
+/** 「最近图片」三档按用户选的显示，不因没相册权限就跳回「不显示」。 */
+internal fun clipboardRecentImagesChoice(screenshotsWanted: Boolean, photosWanted: Boolean): ClipboardRecentImages = when {
+    !screenshotsWanted -> ClipboardRecentImages.OFF
+    photosWanted -> ClipboardRecentImages.WITH_PHOTOS
+    else -> ClipboardRecentImages.SCREENSHOTS
+}
+
+/** 「最近图片」说明：没权限时写清暂时看不到；「不显示」时固定和分组图片仍显示。 */
+internal fun clipboardRecentImagesSubtitle(choice: ClipboardRecentImages, hasPhotoAccess: Boolean): String = when {
+    choice == ClipboardRecentImages.OFF -> "只显示复制过的图片；固定和分组里的图片仍显示"
+    !hasPhotoAccess -> "已选这一档，但还没有相册权限，暂时看不到；允许相册权限后才会显示"
+    choice == ClipboardRecentImages.WITH_PHOTOS -> "截图和相册里最新的照片都直接能贴"
+    else -> "刚截的图不用复制，直接能贴"
+}
+
 /**
  * 设置 › 剪贴板顶上的实时样子（用户 12-07：「1 行 2 行 4 行 8 行」这种数字档位不像产品，要所见即所得）。
  * 照键盘里剪贴板面板的样子画一个缩小的面板：顶栏、一条固定内容、几张文字卡、一张最近截图。

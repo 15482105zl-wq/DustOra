@@ -372,7 +372,7 @@ internal fun InputExperienceSettings(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("键盘面板滑动光标", style = MaterialTheme.typography.titleSmall)
-                            Text("所有键盘的「键上滑动」都选「移动光标」：在键盘上左右滑移光标，按住 Shift 滑是选中；关掉时这些键盘回到角标。只想某个键盘移光标，在上面那一行单独选", style = MaterialTheme.typography.bodySmall)
+                            Text("任一键盘的「键上滑动」选了「移动光标」时这里显示开启：在键盘上左右滑移光标，按住 Shift 滑是选中。打开会给所有键盘选上，关掉会让这些键盘回到角标；只想某个键盘移光标，在上面那一行单独选", style = MaterialTheme.typography.bodySmall)
                             if (lock != null) SettingsLockNote(lock)
                         }
                         Switch(checked = on, enabled = lock == null, colors = settingsSwitchColors(),
@@ -482,7 +482,7 @@ internal fun InputExperienceSettings(
             Row(Modifier.settingsSearchAnchor("手写边写边识别", bleed = 16.dp, bleedVertical = 6.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("手写边写边识别", style = MaterialTheme.typography.titleSmall)
-                    Text("每写一笔就识别，不用等停顿",
+                    Text("仅中文、日语手写每写一笔就识别，不用等停顿；英文和公式手写仍按停顿识别",
                         style = MaterialTheme.typography.bodySmall)
                     PerformanceCostNote(com.kingzcheung.xime.settings.PerformanceCosts.Item.HANDWRITING_LIVE)
                 }

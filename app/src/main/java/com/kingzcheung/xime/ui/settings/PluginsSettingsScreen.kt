@@ -100,6 +100,7 @@ import kotlinx.coroutines.withContext
 fun PluginsSettingsContent(
     onBack: () -> Unit,
     onNavigateToPluginMarket: () -> Unit = {},
+    onNavigateToPluginUpdate: (String) -> Unit = {},
     onNavigateToPluginSettings: (String) -> Unit = {},
     onNavigateToPluginDetail: (String) -> Unit = {},
     onNavigateToSpeechToText: () -> Unit = {},
@@ -133,6 +134,7 @@ fun PluginsSettingsContent(
         InstalledPluginsList(
             modifier = Modifier.padding(padding),
             onNavigateToPluginMarket = onNavigateToPluginMarket,
+            onNavigateToPluginUpdate = onNavigateToPluginUpdate,
             onNavigateToPluginSettings = onNavigateToPluginSettings,
             onNavigateToPluginDetail = onNavigateToPluginDetail,
             onNavigateToSpeechToText = onNavigateToSpeechToText,
@@ -166,6 +168,7 @@ internal fun InstalledPluginActions() {
 internal fun InstalledPluginsList(
     modifier: Modifier = Modifier,
     onNavigateToPluginMarket: () -> Unit = {},
+    onNavigateToPluginUpdate: (String) -> Unit = {},
     onNavigateToPluginSettings: (String) -> Unit = {},
     onNavigateToPluginDetail: (String) -> Unit = {},
     onNavigateToSpeechToText: () -> Unit = {},
@@ -247,7 +250,7 @@ internal fun InstalledPluginsList(
                         icon = uiState.icons[extension.id],
                         viewModel = viewModel,
                         hasUpdate = extension.id in uiState.pluginUpdateIds,
-                        onOpenUpdate = onNavigateToPluginMarket,
+                        onOpenUpdate = { onNavigateToPluginUpdate(extension.id) },
                         onOpenMarketDetail = { onNavigateToPluginDetail(extension.id) },
                         isActive = when (extension.category) {
                             PluginCategory.ASR ->
@@ -282,6 +285,7 @@ private fun ExtensionItem(
     var resumeTick by remember { mutableStateOf(0) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumeTick++ }
     var isEnabled by remember(extension.id, resumeTick) { mutableStateOf(viewModel.isPluginEnabled(extension.id)) }
+    val clipboardSyncOn = remember(extension.id, resumeTick) { SettingsPreferences.isClipboardSyncEnabled(context) }
     val contactsGate = rememberContactsPermissionGate(extension.id)
     // 通讯录插件没授权时开关显示关着，拨一下就要权限（非官方的先弹来源确认，再要权限）。
     val contactsUnauthorized = remember(extension.id, resumeTick, isEnabled) {
@@ -298,9 +302,9 @@ private fun ExtensionItem(
     val pendingHosts = remember(extension.id) {
         SettingsPreferences.getPluginPendingHosts(context, extension.id)
     }
-    // 市场装的和内置的插件，填的地址直接放行：以前被拦过的旧地址不再标红。
-    val hasPendingNetwork = (pendingHosts.isNotEmpty() && !com.kingzcheung.xime.plugin.PluginNetworkAuthHelper.trustsConfiguredHosts(extension)) ||
-        (extension.declaredHosts - SettingsPreferences.getPluginAuthorizedHosts(context, extension.id)).isNotEmpty()
+    // 市场装的和内置的插件，声明域名和填的地址都直接放行，不标待授权红标（87，和详情页同一口径）。
+    val hasPendingNetwork = com.kingzcheung.xime.plugin.PluginNetworkAuthHelper.hasPendingNetwork(
+        extension, pendingHosts, SettingsPreferences.getPluginAuthorizedHosts(context, extension.id))
 
     val hostCompatible = remember(extension.id) { viewModel.isHostCompatible(extension) }
     val hostRange = remember(extension) {
@@ -478,8 +482,10 @@ private fun ExtensionItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (extension.category.activation == Activation.SINGLE) {
-                        // 单选分类：激活在对应功能设置页完成，插件中心不显示启用开关
+                    if (extension.category.activation == Activation.SINGLE &&
+                        extension.category != PluginCategory.BACKUP) {
+                        // 单选分类（语音、剪贴板同步）：选用在对应功能设置页完成，这里只写真实状态；
+                        // 备份类没有别处可启用，走下面多选类的开关（86）。
                         if (!hostCompatible) {
                             Text(
                                 text = "与主应用版本不兼容",
@@ -487,10 +493,12 @@ private fun ExtensionItem(
                                 color = MaterialTheme.colorScheme.error
                             )
                         } else {
+                            val statusText = pluginListStatusText(extension.category, isActive, isEnabled,
+                                clipboardSyncOn, hostCompatible, contactsUnauthorized)
                             Text(
-                                text = if (isActive) "当前使用中" else "未使用",
+                                text = statusText,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (isActive) MaterialTheme.colorScheme.primary
+                                color = if (statusText == "当前使用中") MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -519,13 +527,10 @@ private fun ExtensionItem(
                             }
                         }
                     } else {
-                        // 多选分类（表情、工具等）：使用处没有开关，就在这里启用/停用。
+                        // 多选分类（表情、工具等）和备份类：使用处没有开关，就在这里启用/停用。
                         Text(
-                            text = when {
-                                !hostCompatible -> "不兼容"
-                                isEnabled && !contactsUnauthorized -> "已启用"
-                                else -> "未启用"
-                            },
+                            text = pluginListStatusText(extension.category, isActive, isEnabled,
+                                clipboardSyncOn, hostCompatible, contactsUnauthorized),
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (!hostCompatible)
                                 MaterialTheme.colorScheme.error
@@ -861,7 +866,7 @@ private fun PluginErrorDialog(
                             if (stackTraceText != null && stackTraceText.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = stackTraceText.take(200) + "...",
+                                    text = pluginErrorStackText(stackTraceText),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 )
@@ -883,3 +888,25 @@ private fun PluginErrorDialog(
         }
     )
 }
+
+/**
+ * 插件列表状态（86）：单选类不永远写「未使用」——语音已移除就明说，剪贴板同步看选用、启用和同步总开关；
+ * 备份和多选类看启用开关；通讯录没权限算未启用。
+ */
+internal fun pluginListStatusText(category: PluginCategory, selected: Boolean, enabled: Boolean,
+    clipboardSyncOn: Boolean, hostCompatible: Boolean, contactsUnauthorized: Boolean): String = when {
+    !hostCompatible -> "与主应用版本不兼容"
+    category == PluginCategory.ASR -> "在线语音已移除，未使用"
+    category == PluginCategory.CLIPBOARD_SYNC -> when {
+        !selected -> "未使用"
+        !enabled -> "已选用但未启用"
+        !clipboardSyncOn -> "已选用，剪贴板同步关着"
+        else -> "当前使用中"
+    }
+    enabled && !contactsUnauthorized -> "已启用"
+    else -> "未启用"
+}
+
+/** 错误日志堆栈：只在真截断时加省略号，短堆栈原样显示（93）。 */
+internal fun pluginErrorStackText(stackTrace: String, limit: Int = 200): String =
+    if (stackTrace.length > limit) stackTrace.take(limit) + "..." else stackTrace

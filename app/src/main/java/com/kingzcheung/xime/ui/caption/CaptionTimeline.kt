@@ -158,7 +158,7 @@ internal fun CaptionTimeline(controller: CaptionController, fontSp: Int, selecti
 
     if (speakers.isEmpty() && live.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("等对方说话，字会出现在这里。", fontSize = fontSp.sp, lineHeight = (fontSp * 1.3f).sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(if (controller.source == CaptionSource.Playback) "手机放出说话的声音时，字会出现在这里。" else "等对方说话，字会出现在这里。", fontSize = fontSp.sp, lineHeight = (fontSp * 1.3f).sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp))
         }
         return

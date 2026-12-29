@@ -449,16 +449,23 @@ object DeviceHost {
     }
 
     /**
-     * 本机同步是不是被用户暂停了：同步服务选的是设备互联、同步开关关着。
+     * 本机同步是不是被用户暂停了：同步服务选的是设备互联、同步开关关着、而且还存着已配对设备。
      * 只开「允许其他设备连接」、从没开过本机同步的人（pluginId 不是设备互联）不算暂停，
      * 那是主机模式，照常给配对设备读写，不然手机配平板就废了。
+     * 断开全部设备时 forget() 只关同步开关、pluginId 还留着设备互联：没有已配对设备就不算暂停，
+     * 不然之后开主机模式对方读写全是 403 还没提示；已经处在这个状态的老用户升级后也直接恢复。
      */
-    private fun syncPaused(): Boolean =
-        SettingsPreferences.getClipboardSyncPluginId(context) == WindowsDevices.ID &&
-            !SettingsPreferences.isClipboardSyncEnabled(context)
+    private fun syncPaused(): Boolean = deviceHostSyncPaused(
+        pluginIsDeviceLink = SettingsPreferences.getClipboardSyncPluginId(context) == WindowsDevices.ID,
+        syncEnabled = SettingsPreferences.isClipboardSyncEnabled(context),
+        hasSavedDevices = WindowsDevices.saved.value.isNotEmpty(),
+    )
 
     private fun clipboardAllowed(): Boolean =
         deviceHostClipboardAllowed(_enabled.value, receiving, syncPaused())
+
+    /** 主机面板用：现在是不是暂停状态（暂停时面板要写明，免得对方连不上还不知道为什么）。 */
+    internal fun syncPausedNow(): Boolean = ::context.isInitialized && syncPaused()
 
     private fun route(method: String, path: String, headers: Map<String, String>, body: ByteArray, remote: String): Response {
         if (method == "POST" && path == "/api/pair") return pair(body)
@@ -648,6 +655,13 @@ object DeviceHost {
  */
 internal fun deviceHostClipboardAllowed(hostEnabled: Boolean, receiving: Boolean, syncPaused: Boolean): Boolean =
     !syncPaused && (receiving || hostEnabled)
+
+/**
+ * 算不算「用户暂停了本机同步」：选的是设备互联、同步关着、还存着已配对设备，三条齐了才算。
+ * 断开全部设备后 pluginId 还留着、同步也关着，但没有已配对设备，不算暂停（2.0.56 先修 1）。
+ */
+internal fun deviceHostSyncPaused(pluginIsDeviceLink: Boolean, syncEnabled: Boolean, hasSavedDevices: Boolean): Boolean =
+    pluginIsDeviceLink && !syncEnabled && hasSavedDevices
 
 /**
  * Accepts connections until the socket closes or [accept] keeps failing. A single failure

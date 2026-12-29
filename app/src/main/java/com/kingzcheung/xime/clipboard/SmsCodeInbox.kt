@@ -28,6 +28,11 @@ object SmsCodeInbox {
         _latest.value = Code(code, arrivedAt)
     }
 
+    /** 关开关或到期时清掉内存里的验证码；给了 [code] 时只清同一条，新的不误清。 */
+    fun clear(code: Code? = null) {
+        if (code == null || _latest.value == code) _latest.value = null
+    }
+
     // —— 收到情况：只记时间，不记短信和验证码 ——
 
     private const val PREFS = "sms_code_status"

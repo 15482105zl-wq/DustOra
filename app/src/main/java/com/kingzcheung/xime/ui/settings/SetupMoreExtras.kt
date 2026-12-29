@@ -20,8 +20,8 @@ internal fun SetupSmartTidyQuestion() {
     GuideQuestion(
         "智能整理",
         listOf(
-            Triple(true, "开", "规则整理不用下载；想要更准的本地模型，需另外下载约 397 MB"),
-            Triple(false, "关", "规则整理不用下载；想要更准的本地模型，需另外下载约 397 MB"),
+            Triple(true, "开", "删口水词、补标点。规则整理不用下载；想要更准的本地模型，需另外下载约 397 MB"),
+            Triple(false, "关", "不整理，保留识别原文"),
         ),
         tidy, "setup-more-tidy",
     ) {

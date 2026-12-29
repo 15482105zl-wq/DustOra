@@ -287,7 +287,7 @@ private fun ActionSheet(actions: CaptionActions, ids: List<Long>, onDismiss: () 
                     Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(speaker?.name ?: "正在说", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                            Text(speaker?.takeIf { it.id != CaptionController.SINGLE_SPEAKER }?.name ?: if (speaker == null) "正在说" else "字幕", fontSize = 18.sp, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.width(8.dp))
                             Text(time + marksOf(lines),
                                 fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -351,7 +351,7 @@ private fun EditDialog(actions: CaptionActions, request: EditRequest, onDismiss:
             contentColor = MaterialTheme.colorScheme.onSurface) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (request.split) "从哪里拆开？" else "改字", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text(if (request.split) "把光标放到要拆开的地方，点「从光标处拆开」" else "改好点「保存」；也可以选一段字复制",
+                Text(if (request.split) "把光标放到要拆开的地方，点「从光标处拆开」" else "改好点「保存」；也可以选一段字复制。把字全部删掉再保存，等于删除这句。",
                     fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth().focusRequester(focus), minLines = 3,
                     textStyle = TextStyle(fontSize = 22.sp, lineHeight = 30.sp))

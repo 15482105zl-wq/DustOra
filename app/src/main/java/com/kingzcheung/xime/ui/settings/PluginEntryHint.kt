@@ -27,7 +27,7 @@ internal fun pluginEntryHint(context: Context, info: PluginInfo?, enabled: Boole
 
 /** [place]：toolbar / menu / bottom / unused；null = 插件没启用。 */
 internal fun pluginEntryHintText(label: String, place: String?): String = when (place) {
-    null -> "入口：打开开关后，键盘菜单 › $label"
+    null -> "入口：打开开关后，按钮回到键盘菜单 › $label"
     "toolbar" -> "入口：键盘工具栏 › $label"
     "menu" -> "入口：键盘菜单 › $label"
     "bottom" -> "入口：键盘底部按钮 › $label"
@@ -38,7 +38,24 @@ internal fun pluginEntryHintText(label: String, place: String?): String = when (
  * 插件设置页顶上的「启用」能直接拨的插件：工具类插件都在这页拨；
  * 非官方的打开时先弹确认（见 PluginConfigFormScreen），和「已安装」里的开关一样。
  */
-internal fun canEnableFromSettings(info: PluginInfo): Boolean = info.type == "tool"
+internal fun canEnableFromSettings(info: PluginInfo): Boolean =
+    info.type == "tool" || info.category == com.kingzcheung.xime.plugin.core.model.PluginCategory.BACKUP
+
+/** 插件详情页「启用」开关的显示状态（88、89）：和列表页同一口径。 */
+internal data class PluginEnableSwitchState(val checked: Boolean, val lockMessage: String?)
+
+/**
+ * 不兼容的插件开关置灰并说明（88）；通讯录插件权限被回收后显示关着，和列表页一致（89），
+ * 拨开时走权限申请。兼容且有权限时照常显示启用记录。
+ */
+internal fun pluginEnableSwitchState(enabled: Boolean, hostCompatible: Boolean,
+    contactsPlugin: Boolean, hasContactsPermission: Boolean, hostRange: String = ""): PluginEnableSwitchState = when {
+    !hostCompatible -> PluginEnableSwitchState(false,
+        "插件和当前版本不兼容，没有加载，不能启用" + if (hostRange.isNotEmpty()) "（要求 $hostRange）" else "。请更新 DustOra。")
+    contactsPlugin && enabled && !hasContactsPermission -> PluginEnableSwitchState(false,
+        "通讯录权限已被收回，插件现在没在工作。拨开开关重新允许权限")
+    else -> PluginEnableSwitchState(enabled, null)
+}
 
 
 /** 打开：加载插件，按钮放进键盘菜单；关掉：卸载。和「已安装」里的开关做同样的事。 */
@@ -48,7 +65,7 @@ internal suspend fun setToolPluginEnabled(context: Context, pluginId: String, en
         if (enabled) {
             PluginManager.launchPlugin(pluginId)
             PluginManager.getAllInstallPlugins().find { it.id == pluginId }?.toolbarButtons
-                ?.let { buttons -> SettingsPreferences.placeNewPluginButtons(context, buttons.map { it.id }) }
+                ?.let { buttons -> SettingsPreferences.restorePluginButtons(context, buttons.map { it.id }) }
         } else {
             PluginManager.unloadPlugin(pluginId)
         }

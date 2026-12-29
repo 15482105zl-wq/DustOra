@@ -40,6 +40,8 @@ class SettingsRouteDestinationTest {
 
     private fun hasDestination(target: String): Boolean {
         if (target.startsWith("activity:")) return true
+        // 外链结果（如官方网站，40）打开浏览器，不进 NavHost。
+        if (target.startsWith(SEARCH_TARGET_EXTERNAL_PREFIX)) return true
         return target.substringBefore('?').substringBefore('/') in destinations
     }
 

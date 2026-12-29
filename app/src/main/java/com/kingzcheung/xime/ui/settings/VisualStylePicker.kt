@@ -103,7 +103,7 @@ internal fun KeyShapePicker(selected: KeyShape, onSelect: (KeyShape) -> Unit) {
     Column(Modifier.settingsSearchAnchor("按键形状", bleed = 6.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("按键形状：${shown.title}", style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary)
-        Text("所有布局的按键一起改。",
+        Text("除蜂窝布局的六边形键外，所有布局的按键一起改。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val palette = MaterialTheme.colorScheme
         val surface = keyboard?.background ?: palette.surface

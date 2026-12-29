@@ -287,8 +287,14 @@ internal fun SetupGuideContent(
                 GuideCard {
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         plan.input.lines.forEach { Text(it, style = GuideText.body()) }
-                        Text("要下载 ${SetupGuidePlanner.mbText(plan.downloadBytes)}，要删掉 ${SetupGuidePlanner.mbText(plan.freedBytes)}。",
+                        // 35：要删掉按勾选算，被拦下这次删不掉的不算，和下面汇总同一口径。
+                        val blockedIds = SetupGuidePlanner.blockedRemoveIds(facts, plan)
+                        Text("要下载 ${SetupGuidePlanner.mbText(plan.downloadBytes)}，要删掉 ${SetupGuidePlanner.mbText(plan.selectedFreedBytes(removeIds, blockedIds))}。",
                             style = GuideText.body())
+                        plan.deferredRemove(removeIds, blockedIds).takeIf { it.isNotEmpty() }?.let { deferred ->
+                            Text("${deferred.joinToString("、") { it.title }}这次先不删：它是现在唯一一档整句模型，新的一档下好后会自动替换删除，不计入上面要删掉的空间。",
+                                style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         plan.notes.forEach { Text(it, style = GuideText.body(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
@@ -305,7 +311,7 @@ internal fun SetupGuideContent(
                 InputSection(plan.input, hideDoublePinyin, onHideDoublePinyin)
                 DeviceSection(facts, onOpenPerformance)
                 KeepSection(plan.keep, facts.device)
-                if (plan.remove.isNotEmpty()) RemoveSection(plan.remove, removeIds, onToggleRemove)
+                if (plan.remove.isNotEmpty()) RemoveSection(plan.remove, removeIds, SetupGuidePlanner.blockedRemoveIds(facts, plan), onToggleRemove)
                 SummarySection(facts, plan, removeIds)
                 }
                 if (facts.metered && facts.online && plan.downloadBytes > 0) GuideCard {
@@ -321,7 +327,9 @@ internal fun SetupGuideContent(
                         Text("正在整理…", style = GuideText.optionTitle())
                     } else Text("按推荐设置", style = GuideText.optionTitle())
                 }
-                Text("以后可以随时重新设置。",
+                Text(if (firstRun) "点「以后再说」后，本页不再自动弹出，可随时在设置首页「快速设置」重新打开；" +
+                    "同时将开始下载默认模型（手写和语音等），使用移动数据时等连上 Wi-Fi 再下载。"
+                    else "以后可以随时重新设置。",
                     style = GuideText.note(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 onOpenMore?.let { MoreEntry(it) }
                 Spacer(Modifier.height(24.dp))
@@ -526,7 +534,7 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
         true -> "${facts.device}使用手势导航，建议选择「经典」或「右侧收起」，方便收起键盘。"
         false -> "${facts.device}使用三键导航，可通过返回键收起键盘，建议保留「默认」。"
         null -> "三键导航建议使用「默认」。手势导航建议使用「经典」或「右侧收起」。"
-    } + "可在“设置 → 候选词”中更改。", style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } + "可在“设置 › 皮肤 › 更多设置 › 键盘布局 › 候选词”中更改。", style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         listOf(com.kingzcheung.xime.settings.CandidateRightKey.EXPAND, com.kingzcheung.xime.settings.CandidateRightKey.CLOSE,
             com.kingzcheung.xime.settings.CandidateRightKey.HIDE).forEach { mode ->
@@ -568,7 +576,7 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
     GuideQuestion("是否启用字幕？", listOf(
         Triple(true, "用字幕", "$icon。也可从键盘菜单打开字幕。将保留说话人识别模型$speaker"),
         Triple(false, "不用字幕", (if (facts.captionIconChangeable) "不添加桌面快捷方式，已有图标将变灰，可长按移除。" else "") +
-            "将删除说话人识别模型。可在“设置 → 扩展 → 插件”重新安装「字幕」。"),
+            "将删除说话人识别模型。可在“设置 › 扩展管理 › 扩展 › 插件”重新安装「字幕」。"),
     ), answers.caption, "setup-caption",
         note = "「字幕」把身边的人说的话实时变成大字，适合开会、上课或和听力不好的人交流。") {
         onAnswers(answers.copy(caption = it))
@@ -586,7 +594,7 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
             facts.memoryExtras.forEach { extra ->
                 val selected = extra.id in answers.memoryOff
                 GuideOption(selected, "关掉${extra.title}",
-                    extra.loss + (extra.memoryMb?.let { "；内存 +${it.roundToInt()} MB" } ?: ""),
+                    extra.loss + (extra.memoryMb?.let { "；关掉约省 ${it.roundToInt()} MB 内存" } ?: ""),
                     "setup-memory-off:${extra.id}", multi = true) {
                     onAnswers(answers.copy(memoryOff = if (selected) answers.memoryOff - extra.id else answers.memoryOff + extra.id))
                 }
@@ -664,7 +672,7 @@ private fun GuideSwitchRow(title: String, subtitle: String, checked: Boolean, ta
 }
 
 @Composable
-private fun RemoveSection(items: List<SetupItem>, removeIds: Set<String>, onToggle: (String, Boolean) -> Unit) {
+private fun RemoveSection(items: List<SetupItem>, removeIds: Set<String>, blockedIds: Set<String>, onToggle: (String, Boolean) -> Unit) {
     GuideHeading("可以删掉的")
     GuideCard {
         items.forEachIndexed { index, item ->
@@ -673,7 +681,15 @@ private fun RemoveSection(items: List<SetupItem>, removeIds: Set<String>, onTogg
             GuideSwitchRow(title = item.title,
                 subtitle = buildString {
                     append(item.reason)
-                    append(if (item.source == SetupSource.ON_PHONE) "删掉省 $saving。" else "不从安装包解压，省 $saving。")
+                    append(when {
+                        item.id in blockedIds -> "这次先不删：新的一档整句模型下好后自动替换删除，届时省 $saving。"
+                        item.source == SetupSource.ON_PHONE -> "删掉省 $saving。"
+                        else -> "不从安装包解压，省 $saving。"
+                    })
+                    // 36：能不能从安装包恢复逐项说清，自己下载的删了只能重新下载。
+                    if (item.source == SetupSource.ON_PHONE) append(
+                        if (item.inPackage) "安装包里带着，删掉的副本可从安装包恢复。"
+                        else "自己下载的，删掉后不能从安装包恢复，以后要用需重新下载。")
                     if (item.modelName.isNotEmpty()) append("设置里叫「${item.modelName}」。")
                 },
                 checked = item.id in removeIds, tag = "setup-remove:${item.id}", onCheckedChange = { onToggle(item.id, it) })
@@ -684,7 +700,7 @@ private fun RemoveSection(items: List<SetupItem>, removeIds: Set<String>, onTogg
 @Composable
 private fun SummarySection(facts: SetupFacts, plan: SetupPlan, removeIds: Set<String>) {
     val now = facts.allInstalledBytes.takeIf { it > 0 } ?: facts.installed.values.sum()
-    val removed = plan.remove.filter { it.id in removeIds && it.source == SetupSource.ON_PHONE }.sumOf { it.bytes }
+    val removed = plan.selectedFreedBytes(removeIds, SetupGuidePlanner.blockedRemoveIds(facts, plan))
     val download = plan.keep.filter { it.source == SetupSource.DOWNLOAD }.sumOf { it.bytes }
     val unpack = plan.keep.filter { it.source == SetupSource.IN_PACKAGE }.sumOf { it.bytes }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -695,24 +711,32 @@ private fun SummarySection(facts: SetupFacts, plan: SetupPlan, removeIds: Set<St
     }
 }
 
+/** 完成页标题（39）：有失败项就不能还写「已按推荐设置好」。纯函数，可单测。 */
+internal fun setupResultTitle(result: SetupGuide.Result): String =
+    if (result.failed.isEmpty() && result.inputFailed.isEmpty()) "✓ 已按推荐设置好"
+    else "已按推荐设置，部分未完成"
+
+/** 完成页每一行（39）：失败、被拦下没删的都单独写明，不混在完成口吻里。纯函数，可单测。 */
+internal fun setupResultLines(result: SetupGuide.Result): List<String> = buildList {
+    if (result.removed > 0) add("已删除 ${result.removed} 个不需要的模型，释放 ${SetupGuidePlanner.mbText(result.freedBytes)}。")
+    if (result.deferred.isNotEmpty()) add("${result.deferred.joinToString("、")}这次没有删除：它是现在唯一一档整句模型，新的一档下好后会自动替换删除。")
+    // 写明是哪些模型在下载（语音、联想…），不只写多少 MB。
+    if (result.downloading > 0) add(if (result.waitingForWifi)
+        "${SetupGuidePlanner.kindsText(result.downloadingIds)}还需下载 ${SetupGuidePlanner.mbText(result.downloading)}，连接 Wi-Fi 后将自动下载。"
+        else "正在后台下载${SetupGuidePlanner.kindsText(result.downloadingIds)}（${SetupGuidePlanner.mbText(result.downloading)}），完成后即可使用。")
+    if (result.unpackingIds.isNotEmpty())
+        add("正在从安装包提取${SetupGuidePlanner.kindsText(result.unpackingIds)}，完成后即可使用。")
+    if (result.failed.isNotEmpty()) add("以下模型删除失败：${result.failed.joinToString("、")}。请在“设置 › 语音 › 更多语音设置 › 本地模型 › 已安装的模型”中重试。")
+    addAll(result.inputDone)
+    addAll(result.inputFailed)
+}
+
 @Composable
 private fun ResultSection(result: SetupGuide.Result, onDone: () -> Unit, onOpenMore: (() -> Unit)? = null) {
     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("✓ 已按推荐设置好", style = GuideText.heading(), color = MaterialTheme.colorScheme.onPrimaryContainer)
-            val lines = buildList {
-                if (result.removed > 0) add("已删除 ${result.removed} 个不需要的模型，释放 ${SetupGuidePlanner.mbText(result.freedBytes)}。")
-                // 写明是哪些模型在下载（语音、联想…），不只写多少 MB。
-                if (result.downloading > 0) add(if (result.waitingForWifi)
-                    "${SetupGuidePlanner.kindsText(result.downloadingIds)}还需下载 ${SetupGuidePlanner.mbText(result.downloading)}，连接 Wi-Fi 后将自动下载。"
-                    else "正在后台下载${SetupGuidePlanner.kindsText(result.downloadingIds)}（${SetupGuidePlanner.mbText(result.downloading)}），完成后即可使用。")
-                if (result.unpackingIds.isNotEmpty())
-                    add("正在从安装包提取${SetupGuidePlanner.kindsText(result.unpackingIds)}，完成后即可使用。")
-                if (result.failed.isNotEmpty()) add("以下模型删除失败：${result.failed.joinToString("、")}。请在“扩展 → 已安装的模型”中重试。")
-                addAll(result.inputDone)
-                addAll(result.inputFailed)
-            }
-            lines.forEach { Text(it, color = MaterialTheme.colorScheme.onPrimaryContainer, style = GuideText.body()) }
+            Text(setupResultTitle(result), style = GuideText.heading(), color = MaterialTheme.colorScheme.onPrimaryContainer)
+            setupResultLines(result).forEach { Text(it, color = MaterialTheme.colorScheme.onPrimaryContainer, style = GuideText.body()) }
         }
     }
     onOpenMore?.let { MoreEntry(it) }
@@ -854,7 +878,7 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
     val shown = SetupMore.shown(facts, answers)
     if (MoreQuestion.GLIDE !in shown) {
         GuideHeading("滑行输入")
-        Text("${facts.glideLock}：拖动手势已用于移动光标。请将「长按空格」设为「移动光标」，或在“设置 → 输入 → 按键与手势”中关闭拖动光标，再开启滑行输入。",
+        Text("${facts.glideLock}：拖动手势已用于移动光标。请将「长按空格」设为「移动光标」，或在“设置 › 皮肤 › 更多设置 › 键盘布局 › 按键与手势”中关闭拖动光标，再开启滑行输入。",
             style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else GuideQuestion("滑行输入", SetupMore.glideChoices(facts.current.glide).map { choice ->
         Triple(choice, choice.title, when (choice) {
@@ -873,7 +897,7 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
             style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else if (MoreQuestion.CORNER !in shown) {
         GuideHeading("按键角标的符号和数字")
-        Text("每种键盘的「键上滑动」都选了别的功能（如滑行、键盘手写），角标都改为长按输入。可在“设置 → 输入 → 按键与手势 → 键上滑动”中把某种键盘改回「角标」。",
+        Text("每种键盘的「键上滑动」都选了别的功能（如滑行、键盘手写），角标都改为长按输入。可在“设置 › 皮肤 › 更多设置 › 键盘布局 › 按键与手势 › 键上滑动”中把某种键盘改回「角标」。",
             Modifier.testTag("setup-more-corner-long-press"),
             style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else GuideQuestion("角标输入方式", com.kingzcheung.xime.ui.keyboard.CornerInputChoice.entries.map { choice ->
@@ -898,7 +922,7 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
     else {
         GuideHeading("候选栏的取消键")
         Text("候选栏右侧按键是「${candidateRightKeyName(facts.candidateRightKey)}」：打字时点右侧的 × 取消输入，左侧不放取消键。" +
-            "可在“设置 → 候选词”中改成「默认」或「右侧收起」，再选择是否显示左侧取消键。",
+            "可在“设置 › 皮肤 › 更多设置 › 键盘布局 › 候选词”中改成「默认」或「右侧收起」，再选择是否显示左侧取消键。",
             Modifier.testTag("setup-more-cancel-classic"),
             style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

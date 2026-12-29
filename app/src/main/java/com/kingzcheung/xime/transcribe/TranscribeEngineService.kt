@@ -82,6 +82,7 @@ class TranscribeEngineService : Service() {
         const val ACTION_STOP_RECORDING = "com.kingzcheung.xime.transcribe.STOP_RECORDING"
         const val ACTION_CANCEL_TASK = "com.kingzcheung.xime.transcribe.CANCEL_TASK"
         const val ACTION_RESUME = "com.kingzcheung.xime.transcribe.RESUME"
+        const val ACTION_REFINE_TASK = "com.kingzcheung.xime.transcribe.REFINE_TASK"
 
         private const val CHANNEL = "transcribe"
         private const val NOTIFICATION_ID = 0x7c1b
@@ -190,6 +191,15 @@ class TranscribeEngineService : Service() {
             startEngine(context, intent, foreground = false)
         }
 
+        /** 已完成的记录再用千问精修一遍（比如精修模型是事后才下载的）。手改过的段不动。 */
+        fun refineTask(context: Context, taskId: String) {
+            val intent = Intent(context, TranscribeEngineService::class.java).apply {
+                action = ACTION_REFINE_TASK
+                putExtra(EXTRA_TASK_ID, taskId)
+            }
+            startEngine(context, intent, foreground = true)
+        }
+
         fun cancelTask(context: Context, taskId: String) {
             val intent = Intent(context, TranscribeEngineService::class.java).apply {
                 action = ACTION_CANCEL_TASK
@@ -277,6 +287,12 @@ class TranscribeEngineService : Service() {
                 } else if (ctl == null) {
                     onIdle()
                 }
+            }
+            ACTION_REFINE_TASK -> {
+                goForeground(recording = active?.recording == true)
+                val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: return idleIfNothing()
+                if (active?.recording == true) return START_NOT_STICKY
+                enqueueJob(taskId, recording = false) { ctl -> runRefineAgain(ctl) }
             }
             ACTION_RESUME -> {
                 goForeground(recording = active?.recording == true)
@@ -417,8 +433,8 @@ class TranscribeEngineService : Service() {
         val seconds = (task.durationMs / 1_000L) % 60L
         val length = String.format(Locale.ROOT, "%d:%02d", minutes, seconds)
         return when (task.phase) {
-            TaskPhase.RECORDING -> "正在录音 $length" to "已转写 ${task.completedDrafts} 段，锁屏也会继续录"
-            TaskPhase.DECODING -> "正在读取音频" to task.title
+            TaskPhase.RECORDING -> "正在录音 $length" to "已转写 ${task.completedDrafts} 段；锁屏后继续录，最长约 6 小时，系统超时可能停录，已录部分会保留"
+            TaskPhase.DECODING -> "正在解析音轨" to task.title
             TaskPhase.DRAFTING -> "正在生成初稿" to "${task.completedDrafts}/${task.totalSegments} 段 · ${task.title}"
             TaskPhase.REFINING -> "正在深度精修" to "${task.refinedCount}/${task.totalSegments} 段 · ${task.title}"
             TaskPhase.PAUSED_BY_KEYBOARD -> "精修暂停" to "键盘语音输入优先，用完自动继续"
@@ -458,7 +474,7 @@ class TranscribeEngineService : Service() {
     private suspend fun resumeTask(ctl: JobControl, task: TranscribeTask) {
         val wavFile = TranscribeStore.audioFile(this, task.id)
         if (task.phase == TaskPhase.DECODING || !wavFile.isFile) {
-            markFailed(task.id, "读取音频时被打断，请重新导入这个文件")
+            markFailed(task.id, "解析音轨时被打断，请重新导入这个文件")
             return
         }
         val totalSamples = ((wavFile.length() - 44L) / 2L).coerceAtLeast(0L)
@@ -498,7 +514,7 @@ class TranscribeEngineService : Service() {
             segments = segments.sortedBy { it.index },
             updatedAt = System.currentTimeMillis(),
         )
-        TranscribeStore.saveTask(this, started)
+        TranscribeStore.saveTaskPreservingEdits(this, started)
         if (missing.isNotEmpty()) {
             val senseDir = manager.senseVoiceDir()
             val xasrDir = if (senseDir == null) manager.xasrDir() else null
@@ -521,7 +537,8 @@ class TranscribeEngineService : Service() {
                         },
                     )
                     val latest = TranscribeStore.loadTask(this, task.id) ?: return
-                    TranscribeStore.saveTask(
+                    // 续跑期间用户手改的段以磁盘为准，不被这份内存里的整表冲掉。
+                    TranscribeStore.saveTaskPreservingEdits(
                         this,
                         latest.copy(
                             completedDrafts = segments.size,
@@ -566,7 +583,7 @@ class TranscribeEngineService : Service() {
         val xasrDir = if (senseDir == null) manager.xasrDir() else null
         val qwenDir = manager.qwen3Dir()
         require(senseDir != null || xasrDir != null || qwenDir != null) {
-            "还缺初稿模型：推荐下载 X-ASR（约 136 MB，中英带标点），或 SenseVoice（约 228 MB，中英日粤韩）；" +
+            "还缺初稿模型：推荐下载 X-ASR（下载约 136 MB、占用约 175 MB，中英带标点），或 SenseVoice（下载约 240 MB、占用约 240 MB，中英日粤韩）；" +
                 "在录音转文字页点「下载」，下完就能用"
         }
 
@@ -685,8 +702,9 @@ class TranscribeEngineService : Service() {
         val senseDir = manager.senseVoiceDir()
         val xasrDir = if (senseDir == null) manager.xasrDir() else null
         val qwenDir = manager.qwen3Dir()
-        require(paraDir != null || senseDir != null || xasrDir != null || qwenDir != null) {
-            "还缺语音模型：推荐下载 X-ASR（约 136 MB，中英带标点），或 SenseVoice（约 228 MB，中英日粤韩）；" +
+        // 千问只精修、不出初稿：只下千问不能开始录（与界面 canStartLiveRecording 同一口径）。
+        require(paraDir != null || senseDir != null || xasrDir != null) {
+            "还缺初稿模型：推荐下载 X-ASR（下载约 136 MB、占用约 175 MB，中英带标点），或 SenseVoice（下载约 240 MB、占用约 240 MB，中英日粤韩）；" +
                 "在录音转文字页点「下载」，下完就能用"
         }
 
@@ -1017,7 +1035,7 @@ class TranscribeEngineService : Service() {
             while (pos < chunks.size) {
                 if (ctl.cancel.get()) return
 
-                // 若键盘听写正忙，立即释放 838 MB 的 Qwen3-ASR 权重并挂起等待
+                // 若键盘听写正忙，立即释放 Qwen3-ASR 权重（占用约 987 MB）并挂起等待
                 if (TranscribeArbiter.keyboardBusy.value) {
                     qwen?.close()
                     qwen = null
@@ -1040,7 +1058,9 @@ class TranscribeEngineService : Service() {
                 val currentTask = TranscribeStore.loadTask(this, taskId) ?: return
                 val byIndex = currentTask.segments.associateBy { it.index }
                 // 用户改过的段不动；续跑时（或录音中已经精修过的）段也不重跑。
-                fun done(c: AudioChunk) = byIndex[c.index]?.stage.let { it == SegmentStage.EDITED || it == SegmentStage.REFINED }
+                fun done(c: AudioChunk) = byIndex[c.index]?.stage.let {
+                    it == SegmentStage.EDITED || it == SegmentStage.REFINED || it == SegmentStage.REFINED_KEPT
+                }
                 while (pos < chunks.size && done(chunks[pos])) {
                     refinedDone++
                     pos++
@@ -1069,7 +1089,7 @@ class TranscribeEngineService : Service() {
                     val k = window.indexOfFirst { it.index == seg.index }
                     if (k >= 0 && seg.stage != SegmentStage.EDITED) applyDecision(seg, decisions[k]) else seg
                 }
-                TranscribeStore.saveTask(
+                TranscribeStore.saveTaskPreservingEdits(
                     this,
                     latestTask.copy(
                         phase = TaskPhase.REFINING,
@@ -1143,15 +1163,35 @@ class TranscribeEngineService : Service() {
     }
 
     private fun applyDecision(seg: TranscribeSegment, decision: ThirdPassGate.Decision): TranscribeSegment =
-        seg.copy(
-            text = decision.text,
-            stage = SegmentStage.REFINED,
-            modelBadge = when {
-                decision.upgraded -> "Qwen3-ASR 0.6B"
-                decision.rejectReason == PLAN_KEEPS_DRAFT -> seg.modelBadge
-                else -> "SenseVoice+Qwen3校验"
-            },
+        applyRefineDecision(seg, decision.text, decision.upgraded, decision.rejectReason, PLAN_KEEPS_DRAFT)
+
+    /** 已完成记录重新精修：非手改段退回初稿再送千问；没有千问模型或音频已不在时什么也不动。 */
+    private suspend fun runRefineAgain(ctl: JobControl) {
+        val task = TranscribeStore.loadTask(this, ctl.taskId) ?: return
+        if (task.phase == TaskPhase.RECORDING || task.phase == TaskPhase.DECODING) return
+        val qwenDir = AsrModelManager(this).qwen3Dir() ?: return
+        val wavFile = TranscribeStore.audioFile(this, task.id)
+        if (!wavFile.isFile) return
+        val kept = task.segments.filter { it.endMs > it.startMs && it.stage != SegmentStage.STREAMING }
+        if (kept.isEmpty()) return
+        val reset = kept.map { seg ->
+            if (seg.stage == SegmentStage.EDITED) seg
+            else seg.copy(text = seg.draftText, stage = SegmentStage.DRAFT, modelBadge = seg.draftModelBadge)
+        }
+        TranscribeStore.saveTaskPreservingEdits(
+            this,
+            task.copy(
+                phase = TaskPhase.REFINING,
+                refinedCount = 0,
+                totalSegments = reset.size,
+                segments = reset,
+                errorMessage = null,
+                updatedAt = System.currentTimeMillis(),
+            ),
         )
+        val chunks = reset.map { AudioChunk(it.index, it.startMs * 16L, it.endMs * 16L) }
+        refineTaskWithQwen3(ctl, wavFile, chunks, qwenDir)
+    }
 
     private fun createSenseVoice(dir: File): OfflineRecognizer = OfflineRecognizer(
         config = OfflineRecognizerConfig(
@@ -1167,7 +1207,7 @@ class TranscribeEngineService : Service() {
         ),
     )
 
-    /** X-ASR 初稿（没 SenseVoice 时）：中英整句带标点，136 MB，比 SenseVoice 小。 */
+    /** X-ASR 初稿（没 SenseVoice 时）：中英整句带标点，下载约 136 MB、占用约 175 MB，比 SenseVoice 小。 */
     private fun createXasr(dir: File): OfflineRecognizer = OfflineRecognizer(
         config = OfflineRecognizerConfig(
             modelConfig = OfflineModelConfig(

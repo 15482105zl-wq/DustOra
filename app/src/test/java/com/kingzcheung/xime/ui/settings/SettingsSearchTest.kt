@@ -298,27 +298,41 @@ class SettingsSearchTest {
         assertEquals(other, withPluginInstallState(other, installedIds = emptySet()))
     }
 
-    /** 定位的锚点必须真在页面源码里，改了行标题而没改索引会在这里失败。 */
-    @Test fun everyAnchorExistsOnItsPage() {
+    /**
+     * 定位的锚点必须真被页面注册（43）：以前只验字符串在源码里出现过，标题写在说明文字里、
+     * 行本身没挂 settingsSearchAnchor 也能过，点开就定位不到。现在三路对：
+     * 扫描器认出的行（SettingsRowScanner，含包装组件）、SettingsSection 的分组标题/searchKey、
+     * 动态标题表（纠错、标点等拼出来的行名）和语音页按语言拼的分组名。
+     */
+    @Test fun everyAnchorIsReallyRegistered() {
         val dir = java.io.File("src/main/java/com/kingzcheung/xime/ui/settings")
-        // 「拼音纠错」里每种纠错一行，标题来自 SpellingPatches.Typo，页面上按它循环画出来。
-        val typoTitles = java.io.File("src/main/java/com/kingzcheung/xime/settings/SpellingPatches.kt")
-        // 语音转文本页每种语言一组，标题按 "${language.displayName}语音" 拼出来（中文语音、英文语音…）。
-        val speechSections = com.kingzcheung.xime.settings.InputLanguage.speech.joinToString("\n") { "\"${it.displayName}语音\"" }
-        val source = (dir.listFiles { f -> f.extension == "kt" && f.name != "SettingsSearch.kt" }!! + typoTitles)
-            .joinToString("\n") { it.readText() } + "\n" + speechSections
+        val files = dir.listFiles { f -> f.extension == "kt" }!!.associate { it.name to it.readText() }
+        val registered = SettingsRowScanner.scan(files).mapNotNull { it.key }.toMutableSet()
+        // 分组：SettingsSection(title = "…") / SettingsSection("…") / searchKey = "…" 注册的是整组。
+        val sectionCall = Regex("SettingsSection\\(\\s*(?:title\\s*=\\s*)?\"([^\"]+)\"")
+        val sectionKey = Regex("SettingsSection\\([^)]*?searchKey\\s*=\\s*\"([^\"]+)\"", RegexOption.DOT_MATCHES_ALL)
+        files.values.forEach { text ->
+            sectionCall.findAll(text).forEach { registered += it.groupValues[1] }
+            sectionKey.findAll(text).forEach { registered += it.groupValues[1] }
+        }
+        registered += SettingsSearchExempt.dynamicTitles.values.flatMap { it() }
+        // 语音转文本页每种语言一组，标题按语言名拼出来（中文语音、英文语音…）。
+        registered += com.kingzcheung.xime.settings.InputLanguage.speech.map { "${it.displayName}语音" }
         val missing = SettingsSearchIndex.flatMap { listOfNotNull(it.anchor, it.section) }.distinct()
-            .filter { "\"$it\"" !in source }
-        assertTrue("页面上找不到：$missing", missing.isEmpty())
+            .filter { it !in registered }
+        assertTrue("这些锚点没有行或分组真注册，点开定位不到：$missing", missing.isEmpty())
     }
 
     @Test fun focusPrefersTheRowAndFallsBackToItsGroup() {
         val entry = SettingsSearchIndex.first { it.title == "移动光标时振动" }
-        // 行此刻不显示（不能移动光标时）：只有组在页面上，组亮。
+        // 行此刻不显示（不能移动光标时）：只有组在页面上。组不能抢先认领（42：懒加载页里
+        // 具体行可能还在下面没翻出来），等兜底时间过了组才亮。
         SettingsSearchFocus.open(entry)
         val first = SettingsSearchFocus.request!!
         SettingsSearchFocus.register("光标与空格")
-        assertTrue(SettingsSearchFocus.claim("光标与空格", first))
+        assertFalse(SettingsSearchFocus.claim("光标与空格", first))
+        assertFalse("只看到组时懒加载页还要继续往下翻找具体行", SettingsSearchFocus.primaryShown(first))
+        assertTrue(SettingsSearchFocus.claim("光标与空格", first, first.at + SEARCH_SECTION_FALLBACK_MS))
         assertNull(SettingsSearchFocus.request)
         // 行和组都在：组让给行，行亮一次后请求清空。
         SettingsSearchFocus.open(entry)
@@ -397,5 +411,52 @@ class SettingsSearchTest {
         assertEquals("设置 › 皮肤 › 更多设置 › 键盘布局", pathOf("底部留白校准"))
         assertEquals("设置 › 键盘 › 更多设置", pathOf("键盘尺寸与位置"))
         assertEquals(SettingsRoutes.SetupGuide, SettingsSearchIndex.first { it.title == "快速设置" }.target)
+    }
+
+    /** 40：搜官方网站点开是外链，不再跳回设置首页没反应。 */
+    @Test fun officialSiteSearchOpensExternalLink() {
+        val entry = searchSettings("官方网站").first { it.title == "官方网站" }
+        assertEquals(SEARCH_TARGET_OFFICIAL_SITE, entry.target)
+        assertEquals("external:https://dustan.lovable.app", entry.target)
+        assertNull(entry.anchor)
+        assertTrue(searchSettings("官网").any { it.title == "官方网站" })
+    }
+
+    /** 41：结果超过一页不静默截断，底部写明总数和未显示条数。 */
+    @Test fun searchResultsFooterSaysWhatIsHidden() {
+        assertNull(searchResultsFooter(30, 30))
+        assertNull(searchResultsFooter(5, 5))
+        assertEquals("共 50 条，还有 20 条未显示，点这里显示全部", searchResultsFooter(50, 30))
+        assertEquals("共 50 条，点这里收起", searchResultsFooter(50, 50))
+        assertTrue("搜键盘结果应超过一页", searchSettings("键盘").size > SEARCH_RESULT_PAGE)
+    }
+
+    /** 94：常用语在键盘面板管理，设置搜索不再指到剪贴板面板设置页。 */
+    @Test fun commonPhrasesNotIndexedToClipboardPanelSettings() {
+        assertTrue(SettingsSearchIndex.none { it.title == "常用语" })
+        assertTrue(searchSettings("常用语").none { it.target == SettingsRoutes.ClipboardPanel })
+    }
+
+    /**
+     * 43：每条索引点开后定位请求里的键就是它的 anchor、section（先具体行后分组），
+     * 具体行能认领且只认领一次；整页条目不带定位。不是只验字符串在源码里出现过。
+     */
+    @Test fun everyEntryFocusKeysMatchItsAnchorAndSection() {
+        for (entry in SettingsSearchIndex) {
+            SettingsSearchFocus.open(entry)
+            val keys = listOfNotNull(entry.anchor, entry.section)
+            if (keys.isEmpty()) {
+                assertNull(entry.title, SettingsSearchFocus.request)
+                continue
+            }
+            val request = SettingsSearchFocus.request!!
+            assertEquals(entry.title, keys, request.keys)
+            SettingsSearchFocus.register(keys.first())
+            assertTrue(entry.title, SettingsSearchFocus.primaryShown(request))
+            assertTrue(entry.title, SettingsSearchFocus.claim(keys.first(), request))
+            assertFalse(entry.title, SettingsSearchFocus.claim(keys.first(), request))
+            SettingsSearchFocus.unregister(keys.first())
+            assertNull(entry.title, SettingsSearchFocus.request)
+        }
     }
 }

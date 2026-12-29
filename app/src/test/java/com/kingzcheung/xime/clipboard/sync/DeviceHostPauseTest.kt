@@ -29,6 +29,24 @@ class DeviceHostPauseTest {
         assertTrue(deviceHostClipboardAllowed(hostEnabled = true, receiving = true, syncPaused = false))
     }
 
+    @Test fun afterForgettingEveryDeviceHostModeReadsAndWritesAgain() {
+        // 2.0.56 先修 1：配过电脑又断开全部设备，forget 只关同步开关、pluginId 还留着设备互联。
+        // 没有已配对设备就不算暂停，之后开「允许其他设备连接」对方能正常读写，不再 403。
+        val paused = deviceHostSyncPaused(pluginIsDeviceLink = true, syncEnabled = false, hasSavedDevices = false)
+        assertFalse(paused)
+        assertTrue(deviceHostClipboardAllowed(hostEnabled = true, receiving = false, syncPaused = paused))
+    }
+
+    @Test fun withSavedDevicesTurningSyncOffStillPauses() {
+        // 还存着已配对设备时关同步就是暂停：主机开着也 403，暂停即停不变。
+        val paused = deviceHostSyncPaused(pluginIsDeviceLink = true, syncEnabled = false, hasSavedDevices = true)
+        assertTrue(paused)
+        assertFalse(deviceHostClipboardAllowed(hostEnabled = true, receiving = false, syncPaused = paused))
+        // 同步开着、或选的不是设备互联，都不算暂停。
+        assertFalse(deviceHostSyncPaused(pluginIsDeviceLink = true, syncEnabled = true, hasSavedDevices = true))
+        assertFalse(deviceHostSyncPaused(pluginIsDeviceLink = false, syncEnabled = false, hasSavedDevices = true))
+    }
+
     @Test fun everythingOffServesNothing() {
         assertFalse(deviceHostClipboardAllowed(hostEnabled = false, receiving = false, syncPaused = false))
         assertFalse(deviceHostClipboardAllowed(hostEnabled = false, receiving = false, syncPaused = true))

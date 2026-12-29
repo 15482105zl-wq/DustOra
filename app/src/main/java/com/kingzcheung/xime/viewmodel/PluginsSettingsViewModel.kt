@@ -58,7 +58,8 @@ class PluginsSettingsViewModel(application: Application) : AndroidViewModel(appl
                 is ImportManager.ImportResult.Plugin -> {
                     PluginManager.loadEnabledPlugins()
                     refreshPlugins()
-                    _importMessage.value = "插件「${result.pluginInfo?.name ?: ""}」安装成功"
+                    _importMessage.value = ImportManager.pluginInstalledMessage(
+                        result.pluginInfo?.name ?: "", result.pluginInfo?.isOfficial == true, result.startedDisabled)
                 }
                 is ImportManager.ImportResult.Failed -> {
                     _importMessage.value = "安装失败：${result.reason}"
@@ -160,7 +161,7 @@ class PluginsSettingsViewModel(application: Application) : AndroidViewModel(appl
                     PluginManager.launchPlugin(pluginId)
                     // 按钮放进键盘菜单，打开开关后键盘上就能找到
                     PluginManager.getAllInstallPlugins().find { it.id == pluginId }?.toolbarButtons
-                        ?.let { buttons -> SettingsPreferences.placeNewPluginButtons(context, buttons.map { it.id }) }
+                        ?.let { buttons -> SettingsPreferences.restorePluginButtons(context, buttons.map { it.id }) }
                 } else {
                     PluginManager.unloadPlugin(pluginId)
                 }

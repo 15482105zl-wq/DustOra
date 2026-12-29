@@ -71,21 +71,21 @@ internal fun ClipboardHistoryLimitsSetting() {
         Text(clipboardUsageLine(textCount, imageBytes), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp).testTag("clipboard-usage"))
-        SettingsChoiceRow("数量上限", "超出时删最早的，固定和分组的不算") {
+        SettingsChoiceRow("数量上限", "超出时删最早的，固定和分组的不算。文字总量另有 2 MB 硬上限（手机剩余空间很少时更低），选「不限」也会为腾地方删最早的未固定、未分组记录；单条超过约 1.94 MB 不保存") {
             SettingsSegmented(ClipboardRetention.COUNT_OPTIONS, shown.maxCount, ::shortCountLabel, "clipboard-max-count",
                 enabled = limits != null) { choose(shown.copy(maxCount = it)) }
         }
-        SettingsChoiceRow("保留时间", "到期自动删，固定和分组的保留") {
+        SettingsChoiceRow("保留时间", "到期后在下次打开键盘、复制或改设置时清理，没有后台定时；固定和分组的保留") {
             SettingsSegmented(ClipboardRetention.DAY_OPTIONS, shown.keepDays, ClipboardRetention::daysLabel, "clipboard-keep-days",
                 enabled = limits != null) { choose(shown.copy(keepDays = it)) }
         }
-        SettingsChoiceRow("图片占用上限", "超出时删最早的图片，固定的保留") {
+        SettingsChoiceRow("图片占用上限", "超出时删最早的图片，固定和分组的图片保留。未固定、未分组图片最多留 50 张，单张超过 32 MB 不保存") {
             SettingsSegmented(CLIPBOARD_IMAGE_CACHE_MB_OPTIONS, imageMb, ::clipboardImageCacheMbLabel, "clipboard-image-cache") {
                 imageMb = it
                 images.setCacheLimitMb(it)
             }
         }
-        SettingsChoiceRow("按类型清空", "只删这一类里没固定、没分组的；键盘上剪贴板在这一类时，⋯ 菜单里也能清空") {
+        SettingsChoiceRow("按类型清空", "这里只列链接、地址、电话、邮箱四类，按主要内容归类，长文里顺带带的链接或号码不算这一类；删整个历史里没固定、没分组的。键盘面板菜单还能清「文本」和「图片」，图片只删面板已读到的未固定图片") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CLIPBOARD_CLEARABLE_KINDS.forEach { kind ->
                     val count = categoryCounts?.get(kind)
@@ -104,7 +104,7 @@ internal fun ClipboardHistoryLimitsSetting() {
         AlertDialog(
             onDismissRequest = { clearing = null },
             title = { Text("删除「${kind.label}」里 $count 条记录？") },
-            text = { Text("固定的和分组里的保留，其余删除后无法恢复。") },
+            text = { Text("按主要内容归到这一类的才删，长文里顺带带的链接或号码不算。固定的和分组里的保留，其余删除后无法恢复。") },
             confirmButton = {
                 Button(onClick = { clearing = null; manager.clearCategory(kind) },
                     modifier = Modifier.testTag("clipboard-clear-kind-confirm")) { Text("删除") }
@@ -125,7 +125,7 @@ internal fun ClipboardHistoryLimitsSetting() {
 
 /** 「保存」顶上那句：现在存了几条文字、图片占多大（还没读到就只说文字）。 */
 internal fun clipboardUsageLine(textCount: Int, imageBytes: Long?): String {
-    val text = "现在存着 ${textCount.coerceAtLeast(0)} 条未固定的文字"
+    val text = "现在存着 ${textCount.coerceAtLeast(0)} 条未固定、未分组的文字（固定和分组的不计入）"
     val mb = imageBytes ?: return text
     val size = if (mb >= 1024L * 1024 * 1024) "%.1f GB".format(mb / (1024.0 * 1024 * 1024))
         else "${(mb + 512 * 1024) / (1024 * 1024)} MB"

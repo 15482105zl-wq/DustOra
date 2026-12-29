@@ -440,7 +440,7 @@ class InstallerManager(
                 source = source,
                 minHostVersion = pluginConfig.minHostVersion,
                 maxHostVersion = pluginConfig.maxHostVersion,
-                trustLevel = com.kingzcheung.xime.plugin.core.util.PluginSignatureUtil.classifyLuaPlugin(source),
+                trustLevel = com.kingzcheung.xime.plugin.core.util.PluginSignatureUtil.classifyLuaPlugin(source, pluginConfig.id),
                 entryScript = entryScript,
                 declaredHosts = pluginConfig.declaredHosts,
                 allowCustomHosts = pluginConfig.allowCustomHosts,

@@ -531,6 +531,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
                     if (confident && into != null && into.id in 1 until SELF_SPEAKER && !into.named && gone.ordinal < into.ordinal) into.renumber(gone.ordinal)
                 }
             }
+            if (before != speakerId && ui.confirmed) scheduleSave()
             FileLogger.i(TAG, "seg=$id speaker=$speakerId confident=$confident")
         }
     }
@@ -592,12 +593,13 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         speaker.name = name
         speaker.named = true
         speaker.ignored = false
+        scheduleSave()
         io.execute {
             client.setSpeakerNamed(speakerId, true); client.setSpeakerIgnored(speakerId, false)
             if (!remember) return@execute
             val id = client.rememberSpeaker(speakerId, name)
             main.post {
-                if (id <= 0) { message = "语音样本不足，请在对方继续说话后重试"; return@post }
+                if (id <= 0) { notice = "名字已改，但声音没有记住：语音样本不足，请在对方继续说话后再试"; return@post }
                 knownNames[id] = name
                 if (id != speakerId) {
                     transcript.mergeSpeakers(speakerId, id)
@@ -605,6 +607,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
                     speakers.removeAll { it.id == speakerId }
                 }
                 ensureSpeaker(id).let { it.name = name; it.named = true }
+                scheduleSave()
             }
         }
     }
@@ -626,7 +629,12 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     private var savedUri: android.net.Uri? = null
     /** Where the file is, once written ("下载/DustOra字幕/…"). */
     var savedWhere by mutableStateOf<String?>(null); private set
-    private val autoSave = Runnable { writeTranscript() }
+    /** 上次写文件之后字幕又有变化（新句、回复、改名、合并、标电视等都算）。 */
+    var hasUnsavedChanges by mutableStateOf(false); private set
+    private var contentVersion = 0L
+    private var savedVersion = -1L
+    // 排队等着写的那一次：写之前再看开关，用户已经关掉自动保存就不写了。
+    private val autoSave = Runnable { if (CaptionAutoSave.isOn(app)) writeTranscript() }
 
     // Like Google Live Transcribe, saved captions are kept for 3 days and then removed (setting
     // 「字幕只保留 3 天」, on by default). Only files this app itself generated
@@ -654,7 +662,10 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
         val hits = ArrayList<Pair<SavedCaption?, String>>()
-        for (line in transcriptText().lineSequence()) if (line.contains(q, ignoreCase = true)) hits += null to line
+        for (line in transcriptText().lineSequence()) {
+            if (line.contains(q, ignoreCase = true)) hits += null to line
+            if (hits.size >= limit) return hits
+        }
         for (saved in savedCaptions()) {
             if (saved.name == sessionName) continue
             for (line in readSaved(saved).lineSequence()) {
@@ -689,7 +700,10 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     /** The whole session as text, oldest first: 「名字  时间  话」 per line, or only the words without 区分说话人. */
     fun transcriptText(): String = textOfLines(segments, archived.copy())
 
+    /** 字幕内容变了：记下还没写进文件，自动保存开着时排队写入。 */
     private fun scheduleSave() {
+        contentVersion++
+        hasUnsavedChanges = contentVersion != savedVersion
         if (!CaptionAutoSave.isOn(app)) return
         main.removeCallbacks(autoSave)
         main.postDelayed(autoSave, AUTO_SAVE_DELAY_MS)
@@ -725,7 +739,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
             // Deleted by the user meanwhile: start the file again under the same name.
             .recoverCatching { savedUri = null; write() }
             .onFailure { FileLogger.e(TAG, "save transcript failed", it) }.getOrNull()
-            ?.also { savedWhere = it }
+            ?.also { savedWhere = it; savedVersion = contentVersion; hasUnsavedChanges = false }
     }
 
     /** 这次有没有字幕（决定新开一段要不要先确认、字幕记录里能不能保存）。 */
@@ -745,6 +759,8 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         archived.clear()
         savedUri = null
         savedWhere = null
+        savedVersion = -1L
+        hasUnsavedChanges = false
         sessionName = newSessionName()
         return saved
     }
@@ -810,17 +826,23 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         val kept = speakers.firstOrNull { it.id == into }
         if (gone != null && kept != null && kept.id in 1 until SELF_SPEAKER && !kept.named && gone.ordinal in 1 until kept.ordinal) kept.renumber(gone.ordinal)
         if (onlySpeaker == from) onlySpeaker = into
+        scheduleSave()
         io.execute { client.mergeSpeakers(from, into) }
     }
 
     /** "这是我": the holder's voice. Remembered on this phone; call captions leave it out from now on. */
     fun markSelf(speakerId: Int) {
+        if (speakerId == SINGLE_SPEAKER) {
+            notice = "先打开「区分说话人」，才能把这个声音标记为本人"
+            return
+        }
         if (speakerId != SELF_SPEAKER) {
             transcript.mergeSpeakers(speakerId, SELF_SPEAKER)
             for (segment in segments) if (segment.speakerId == speakerId) { segment.speakerId = SELF_SPEAKER; segment.confident = true }
             speakers.removeAll { it.id == speakerId }
         }
         ensureSpeaker(SELF_SPEAKER)
+        scheduleSave()
         io.execute { client.markSelf(speakerId) }
     }
 
@@ -830,9 +852,14 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     }
 
     fun markTelevision(speakerId: Int) {
+        if (speakerId == SINGLE_SPEAKER) {
+            notice = "先打开「区分说话人」，才能把电视声单独标出来"
+            return
+        }
         val speaker = ensureSpeaker(speakerId)
         speaker.ignored = true
         speaker.name = "电视"
+        scheduleSave()
         io.execute { client.setSpeakerIgnored(speakerId, true) }
     }
 
@@ -840,6 +867,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         if (!transcript.reassign(segmentId, speakerId)) return
         segments.firstOrNull { it.id == segmentId }?.let { it.speakerId = speakerId; it.confident = true }
         ensureSpeaker(speakerId)
+        scheduleSave()
         // Only the running session's labeler knows this sentence's voiceprint.
         val raw = segmentId - sessionEpoch * SESSION_STRIDE
         if (raw in 1 until SESSION_STRIDE) io.execute { client.reassignSegment(raw, speakerId) }
@@ -853,6 +881,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         line.text = text.trim(); line.confirmed = true; line.speakerId = REPLY_SPEAKER
         line.reveal.showAll()
         segments.add(line)
+        scheduleSave()
         trimHistory()
     }
 
@@ -1014,8 +1043,13 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
 
     private fun say(engine: android.speech.tts.TextToSpeech, text: String) {
         spokenText = text
-        val chinese = text.any { it in '\u4e00'..'\u9fff' }
-        runCatching { engine.setLanguage(if (chinese) java.util.Locale.SIMPLIFIED_CHINESE else java.util.Locale.US) }
+        val locale = captionSpeechLocale(text)
+        val set = runCatching { engine.setLanguage(locale) }.getOrDefault(android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED)
+        if (set < android.speech.tts.TextToSpeech.LANG_AVAILABLE) {
+            notice = if (locale == java.util.Locale.JAPANESE) "这部${deviceWord(app)}没有日语朗读语音，无法朗读这句"
+                else "这部${deviceWord(app)}没有可用的朗读语音，无法朗读这句"
+            return
+        }
         engine.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "caption")
     }
 
@@ -1028,8 +1062,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         val lines = linesOf(ids)
         val first = lines.firstOrNull() ?: return null
         val text = lines.joinToString("") { it.text }
-        val chinese = text.any { it in '\u4e00'..'\u9fff' }
-        val (from, to) = if (chinese) "zh" to "en" else "en" to "zh"
+        val (from, to) = captionTranslateDirection(text, language.id)
         val translation = com.kingzcheung.xime.translate.OfflineTranslation
         val status = translation.status(app, from, to)
         when (status.state) {
@@ -1068,7 +1101,8 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
      */
     fun missingModel(language: CaptionLanguage): Pair<String, String>? = when (language) {
         CaptionLanguage.CHINESE -> if (ready(SpeechModelCatalog.TWO_PASS) || ready(SpeechModelCatalog.SENSEVOICE) ||
-            ready(SpeechModelCatalog.PARAFORMER) || AsrModelManager(app).isXasrReady()) null
+            ready(SpeechModelCatalog.PARAFORMER) || ready(SpeechModelCatalog.ZIPFORMER) ||
+            AsrModelManager(app).isXasrReady()) null
             else SpeechModelCatalog.XASR to "136 MB"
         CaptionLanguage.JAPANESE -> if (ready(SpeechModelCatalog.ZIPFORMER_JA_INT8) || ready(SpeechModelCatalog.ZIPFORMER_JA)) null
             else SpeechModelCatalog.ZIPFORMER_JA_INT8 to "153 MB"
@@ -1107,7 +1141,10 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
             ModelChoice(SpeechModelCatalog.TWO_PASS, "边说边出字，停顿后纠错", "Paraformer 先出字，SenseVoice 再改错字、加标点", 454),
             ModelChoice(SpeechModelCatalog.SENSEVOICE, "说完一句整句出字", "只用 SenseVoice：错字少，要等一句说完", 228),
             ModelChoice(SpeechModelCatalog.XASR, "说完一句整句出字（X-ASR）", "只用 X-ASR：中英整句定稿带标点，没 SenseVoice 也能用", 136),
-            ModelChoice(SpeechModelCatalog.PARAFORMER, "只边说边出字", "只用 Paraformer：最快，不改错字、没有标点", 226))
+            if (AsrModelManager(app).isXasrReady())
+                ModelChoice(SpeechModelCatalog.PARAFORMER, "边说边出字，停顿后纠错（Paraformer + X-ASR）",
+                    "Paraformer 先出字，X-ASR 再改错字、加标点", 226)
+            else ModelChoice(SpeechModelCatalog.PARAFORMER, "只边说边出字", "只用 Paraformer：最快，不改错字、没有标点", 226))
         CaptionLanguage.JAPANESE -> listOf(
             ModelChoice(SpeechModelCatalog.ZIPFORMER_JA, "ReazonSpeech 原版", "日语专用，最准，加载慢一点", 586),
             ModelChoice(SpeechModelCatalog.ZIPFORMER_JA_INT8, "ReazonSpeech 轻量", "日语专用，压缩版，长句偶尔漏词", 153),
@@ -1119,6 +1156,14 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
 
     /** The recognizer [language] would be read with now, or null when it has none on the phone. */
     fun modelInUse(language: CaptionLanguage): String? = runCatching { captionMode(language) }.getOrNull()
+
+    /** 实际在用模型的显示名，包括不在选择列表里的旧 Zipformer。 */
+    fun modelLabel(language: CaptionLanguage, id: String?): String? = when (id) {
+        null -> null
+        SpeechModelCatalog.ZIPFORMER -> "边说边出字（旧 Zipformer）"
+        SpeechModelCatalog.ZIPFORMER_TWO_PASS -> "边说边出字，停顿后纠错（旧 Zipformer + SenseVoice）"
+        else -> modelChoices(language).firstOrNull { it.id == id }?.label
+    }
 
     /** 小字：表里的实测数（错字率、速度），给他比较（他 12-14 22:47：「我必须自己试过 测试过才知道」）。 */
     fun modelNumbers(language: CaptionLanguage, id: String): String {
@@ -1190,6 +1235,8 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         if (ready(SpeechModelCatalog.PARAFORMER) && manager.isXasrReady()) return SpeechModelCatalog.PARAFORMER
         if (ready(SpeechModelCatalog.SENSEVOICE)) return SpeechModelCatalog.SENSEVOICE
         if (manager.isXasrReady()) return SpeechModelCatalog.XASR
+        // 只有旧 Zipformer 时也能跑，不再标成先下载。
+        if (ready(SpeechModelCatalog.ZIPFORMER)) return SpeechModelCatalog.ZIPFORMER
         val keyboard = runCatching { manager.getSelectedModelId(InputLanguage.CHINESE) }.getOrNull()
         return listOfNotNull(keyboard, SpeechModelCatalog.PARAFORMER).firstOrNull { ready(it) }
             ?: error("还没有中文语音模型，请在 设置 → 语音转文本 里下载")
@@ -1340,4 +1387,26 @@ internal fun startUnlessStale(current: () -> Boolean, start: () -> Boolean, stop
     val started = start()
     if (started && !current()) { stop(); return false }
     return started
+}
+
+/** 有假名就是日语；只有汉字时看字幕语言（日语字幕的汉字句也是日语）。 */
+internal fun captionTextIsJapanese(text: String, languageId: String): Boolean =
+    text.any { it in '぀'..'ヿ' } ||
+        (languageId == "ja" && text.any { it in '一'..'鿿' })
+
+/**
+ * 「翻译」的方向：日语译成中文（经英语串联，见 OfflineTranslation.route），
+ * 中文译成英语，英语译成中文。以前只看有没有汉字，日语句子会被当中文或英语翻错方向。
+ */
+internal fun captionTranslateDirection(text: String, languageId: String): Pair<String, String> = when {
+    captionTextIsJapanese(text, languageId) -> "ja" to "zh"
+    text.any { it in '一'..'鿿' } -> "zh" to "en"
+    else -> "en" to "zh"
+}
+
+/** 「朗读」用哪种语音：日语句子用日语语音，不再被中文或英语语音念。 */
+internal fun captionSpeechLocale(text: String): java.util.Locale = when {
+    text.any { it in '぀'..'ヿ' } -> java.util.Locale.JAPANESE
+    text.any { it in '一'..'鿿' } -> java.util.Locale.SIMPLIFIED_CHINESE
+    else -> java.util.Locale.US
 }

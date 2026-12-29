@@ -116,12 +116,22 @@ internal object ClipboardImport {
 /** What an import did: records added (of them fixed), already there, and not saved for lack of room. */
 internal data class ClipboardImportResult(val added: Int, val pinned: Int, val existing: Int, val notSaved: Int,
     /** History removed afterwards by 「数量上限」 or 「保留时间」. */
-    val trimmed: Int = 0) {
+    val trimmed: Int = 0,
+    /** 已有记录这次被就地固定的条数。 */
+    val existingPinned: Int = 0,
+    /** 已有记录这次被加入分组的条数。 */
+    val existingGrouped: Int = 0,
+    /** 分组名不合法、没能建起来的分组个数和受影响记录条数。 */
+    val invalidGroups: Int = 0,
+    val invalidGroupRecords: Int = 0) {
     val message: String get() = buildString {
         if (added == 0 && existing == 0 && notSaved == 0) { append("文件里没有能导入的记录"); return@buildString }
         append("已导入 $added 条")
         if (pinned > 0) append("（其中固定 $pinned 条）")
         if (existing > 0) append("，$existing 条已经有了，没再加")
+        if (existingPinned > 0) append("，其中 $existingPinned 条已有记录这次被固定")
+        if (existingGrouped > 0) append("，$existingGrouped 条已有记录这次加入了分组")
+        if (invalidGroups > 0) append("，$invalidGroups 个分组名不合法，$invalidGroupRecords 条记录没能进分组")
         if (notSaved > 0) append("，还有 $notSaved 条剪贴板放不下，没有导入")
         if (trimmed > 0) append("，按数量上限和保留时间删掉了较早的 $trimmed 条")
     }

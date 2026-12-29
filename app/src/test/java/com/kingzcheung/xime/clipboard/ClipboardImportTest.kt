@@ -80,6 +80,10 @@ class ClipboardImportTest {
         assertEquals("已导入 0 条，还有 4 条剪贴板放不下，没有导入", ClipboardImportResult(0, 0, 0, 4).message)
         assertEquals("文件里没有能导入的记录", ClipboardImportResult(0, 0, 0, 0).message)
         assertEquals("已导入 5 条，按数量上限和保留时间删掉了较早的 2 条", ClipboardImportResult(5, 0, 0, 0, trimmed = 2).message)
+        // 85：已有记录被固定、加入分组、分组名不合法都要在结果里说清。
+        assertEquals("已导入 1 条，2 条已经有了，没再加，其中 1 条已有记录这次被固定，1 条已有记录这次加入了分组，1 个分组名不合法，3 条记录没能进分组",
+            ClipboardImportResult(1, 0, 2, 0, existingPinned = 1, existingGrouped = 1,
+                invalidGroups = 1, invalidGroupRecords = 3).message)
     }
 }
 
@@ -120,7 +124,7 @@ class ClipboardImportRecordTest {
         dao.upsert("会议室 302", 900)
         val id = all().single().id
         val row = dao.importRecord("会议室 302", "hys", 100, true, "", true)
-        assertEquals(ClipboardImportRow.EXISTING, row.outcome)
+        assertEquals(ClipboardImportRow.EXISTING_PINNED, row.outcome)
         assertEquals(id, row.id)
         val record = all().single()
         assertTrue(record.isPinned)

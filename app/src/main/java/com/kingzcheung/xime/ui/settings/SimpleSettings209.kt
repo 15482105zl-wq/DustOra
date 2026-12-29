@@ -431,6 +431,33 @@ internal const val CLIPBOARD_CLEAR_SUBTITLE = "没固定的文字和图片一起
 internal const val CLIPBOARD_CLEAR_CONFIRM =
     "没固定的文字记录和图片都会清掉，清空后不能恢复。固定和分组里的保留。"
 
+internal const val WINDOWS_CLIPBOARD_PLUGIN_ID = "com.cyime.plugin.windows_clipboard"
+
+internal data class WindowsClipboardSyncRow(val subtitle: String, val status: String, val openSyncPage: Boolean)
+
+/**
+ * 「Windows 剪贴板同步插件」一行（60、98）：和内置扫码连接分开写；装了按启用、选用和同步开关写状态，
+ * 点击进同步页；没装才去市场。
+ */
+internal fun windowsClipboardSyncRow(installed: Boolean, pluginEnabled: Boolean, selected: Boolean,
+    syncEnabled: Boolean): WindowsClipboardSyncRow = when {
+    !installed -> WindowsClipboardSyncRow(
+        "这是可选插件，要填电脑地址和配对码。内置的扫码连接在上面的「剪贴板同步」里，不装插件也能连电脑；点击去市场安装",
+        "去安装", openSyncPage = false)
+    !pluginEnabled -> WindowsClipboardSyncRow(
+        "插件已安装但没启用，还没在同步。点进去在同步页启用和配对；内置扫码连接也在那一页",
+        "未启用", openSyncPage = true)
+    !selected -> WindowsClipboardSyncRow(
+        "插件已安装、已启用，但当前同步用的不是它。点进去在同步页选用它并配对",
+        "未选用", openSyncPage = true)
+    !syncEnabled -> WindowsClipboardSyncRow(
+        "插件已安装、已选用，但剪贴板同步关着，现在没在同步。点进去打开同步并看配对状态",
+        "同步关着", openSyncPage = true)
+    else -> WindowsClipboardSyncRow(
+        "插件已安装、已选用，剪贴板同步开着。点进去看配对和连接状态",
+        "同步中", openSyncPage = true)
+}
+
 /** 剪贴板页：记录开关、验证码自动复制、清空记录。 */
 @Composable
 fun SimpleClipboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit = {}) {
@@ -459,23 +486,31 @@ fun SimpleClipboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Un
                 onNavigateToRoute(SettingsRoutes.ClipboardGroups)
             }
             SimpleDivider()
-            SimpleRow("剪贴板同步", subtitle = "复制内容在设备之间同步", anchor = "剪贴板同步") {
+            SimpleRow("剪贴板同步", subtitle = "只同步当前一条文字，不同步全部历史；图片、敏感内容、无痕内容和通讯录联系人文本不发，验证码只在单独开关开着时发给已配对设备；单条超过 64 KB 不发", anchor = "剪贴板同步") {
                 onNavigateToRoute(SettingsRoutes.ClipboardSync)
             }
             SimpleDivider()
-            val windowsSyncInstalled = remember {
-                runCatching {
+            val windowsSync = remember {
+                val installed = runCatching {
                     com.kingzcheung.xime.plugin.ExtensionManager.getAllInstalledPlugins()
-                        .any { it.id == "com.cyime.plugin.windows_clipboard" }
+                        .any { it.id == WINDOWS_CLIPBOARD_PLUGIN_ID }
                 }.getOrDefault(false)
+                windowsClipboardSyncRow(
+                    installed = installed,
+                    pluginEnabled = installed && SettingsPreferences.isPluginEnabled(context, WINDOWS_CLIPBOARD_PLUGIN_ID),
+                    selected = SettingsPreferences.getClipboardSyncPluginId(context) == WINDOWS_CLIPBOARD_PLUGIN_ID,
+                    syncEnabled = SettingsPreferences.isClipboardSyncEnabled(context),
+                )
             }
             SimpleRow(
-                "Windows 剪贴板同步",
-                subtitle = if (windowsSyncInstalled) "已安装，和电脑双向同步复制内容"
-                    else "未安装，点击安装，和电脑双向同步复制内容",
-                status = if (windowsSyncInstalled) "已安装" else "去安装",
+                "Windows 剪贴板同步插件",
+                subtitle = windowsSync.subtitle,
+                status = windowsSync.status,
                 anchor = "Windows 剪贴板同步",
-            ) { onNavigateToRoute(SettingsRoutes.MarketPlugins) }
+            ) {
+                // 装了就进剪贴板同步页看启用、配对和连接状态；没装才去市场。内置扫码连接也在同步页里，不用这个插件。
+                onNavigateToRoute(if (windowsSync.openSyncPage) SettingsRoutes.ClipboardSync else SettingsRoutes.MarketPlugins)
+            }
         }
     }
     if (confirmingClear) AlertDialog(
@@ -516,13 +551,15 @@ private fun VerificationCodeSimpleRow() {
     }
     Column {
         SimpleToggleRow(
-            "验证码自动复制", subtitle = "收到验证码短信自动复制，粘贴时直接用。需要短信权限", checked = enabled, anchor = "验证码自动复制",
+            "验证码自动复制", subtitle = "只认带「验证码」等关键词附近的 4–8 位纯数字，自动复制后粘贴时直接用，10 分钟后删除，关开关马上清掉。需要短信权限", checked = enabled, anchor = "验证码自动复制",
         ) { checked ->
             denied = false
             if (checked && !hasPermission()) launcher.launch(Manifest.permission.RECEIVE_SMS)
             else {
                 enabled = checked
                 SettingsPreferences.setSmsCodeEnabled(context, checked)
+                if (!checked) com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(context)
+                    .clearVerificationCode()
             }
         }
         if (denied) Text(

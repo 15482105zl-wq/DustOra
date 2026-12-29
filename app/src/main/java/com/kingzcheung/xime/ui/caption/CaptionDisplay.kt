@@ -7,11 +7,11 @@ package com.kingzcheung.xime.ui.caption
  */
 enum class CaptionDisplay(val key: String, val label: String, val hint: String) {
     /** Full-width running text; a name appears only when the speaker changes. */
-    CONTINUOUS("continuous", "连续字幕", "整屏大字，换人时标名字"),
+    CONTINUOUS("continuous", "连续字幕", "大字连续显示，换人时标名字"),
     /** One bubble per message, like a chat. */
-    CHAT("chat", "分人对话", "像聊天记录，一人一条"),
+    CHAT("chat", "分人对话", "像聊天记录按消息分条，同一人连着说会合并成一条"),
     /** One single-line lane per speaker on a time axis (who talked over whom). */
-    TIMELINE("timeline", "时间轴", "每人一行，看谁同时说话");
+    TIMELINE("timeline", "时间轴", "每人一行按时间排，同时说话只能大致对齐");
 
     companion object {
         val DEFAULT = CONTINUOUS
