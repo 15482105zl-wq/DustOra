@@ -878,7 +878,7 @@ fun CandidateBar(
                             text = candidate,
                             index = index,
                             onClick = { callbacks.onCandidateSelect(index) },
-                            onPressDown = callbacks.onCandidatePressDown?.let { down -> { down(index) } },
+                            onPressDown = callbacks.onCandidatePressDown,
                             onLongClick = if (callbacks.onCandidateLongPress != null) {
                                 { callbacks.onCandidateLongPress(index) }
                             } else null,
@@ -1661,12 +1661,17 @@ internal fun correctionAnnotatedString(marks: String, plain: Color,
  * 只观察手指落下（Initial pass，不消费事件）：点击、长按、横滑照常走 combinedClickable 和滚动，
  * 这里只把落指时刻报上去定版捕获（见 CandidatePressCapture），抬手选词照捕获的版解析。
  */
-private fun Modifier.candidatePressDown(onPressDown: (() -> Unit)?): Modifier =
-    if (onPressDown == null) this else pointerInput(onPressDown) {
+private fun Modifier.candidatePressDown(
+    index: Int,
+    enabled: Boolean,
+    onPressDown: androidx.compose.runtime.State<((Int) -> Unit)?>,
+): Modifier =
+    // enabled 单独传：组合期读 onPressDown.value 会订阅这个 State，回调换实例时又多重组一遍。
+    if (!enabled) this else pointerInput(index) {
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.changes.any { it.changedToDownIgnoreConsumed() }) onPressDown()
+                if (event.changes.any { it.changedToDownIgnoreConsumed() }) onPressDown.value?.invoke(index)
             }
         }
     }
@@ -1708,14 +1713,17 @@ fun CandidateItem(
     /** 比整条还宽的长候选缩小后的字号／两行，见 [CandidateFit]；平常为空。 */
     fit: CandidateFit? = null,
     allowSingleCharacterEdit: Boolean = false,
-    /** 手指落下（down）通知：落指时刻定版捕获，见 [candidatePressDown]。 */
-    onPressDown: (() -> Unit)? = null,
+    /** 手指落下（down）通知（参数是栏内位置）：落指时刻定版捕获，见 [candidatePressDown]。
+     *  直接传带位置的回调、不在调用处包一层 { down(index) }：包出来的新 lambda 每次重组都换实例，
+     *  CandidateItem 没法跳过重组，候选会多组合一遍（CandidatesComposeOnceTest）。 */
+    onPressDown: ((Int) -> Unit)? = null,
 ) {
     // 登记位置给 Shift 拖动：从 Shift 拖到这里松手，按住 Shift 选它（释义模式上屏英文）。
     val dragSpace = LocalKeyDragSpace.current
     val dropBounds = remember(dragSpace) { CandidateHitBounds(dragSpace::bounds) }
     val currentClick by rememberUpdatedState(onClick)
     val currentLongClick by rememberUpdatedState(onLongClick)
+    val currentPressDown = rememberUpdatedState(onPressDown)
     DisposableEffect(dropBounds, interactive) {
         if (interactive) CandidateDropTargets.shared.register(dropBounds, dropBounds::read) { currentClick() }
         onDispose {
@@ -1741,7 +1749,7 @@ fun CandidateItem(
             .semantics { selected = isSelected }
             // 鼠标右键 = 长按（出固定 / 删除卡片），见 secondaryClick。
             .then(if (interactive && onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
-            .then(if (interactive) Modifier.candidatePressDown(onPressDown) else Modifier)
+            .then(if (interactive) Modifier.candidatePressDown(index, onPressDown != null, currentPressDown) else Modifier)
             .then(if (interactive) Modifier.combinedClickable(
                 onClick = onClick,
                 onLongClick = if (onSentenceSelection == null) onLongClick else null
@@ -3066,8 +3074,7 @@ internal fun FixedCandidateStrip(
                     learned = index < candidates.size && all[index] in learnedCandidates,
                     correction = if (index < candidates.size) correctedCandidates[all[index]].orEmpty() else "",
                     selectionFill = itemDrawsFill, horizontalPadding = itemPadding, fit = window.fits[index],
-                    onPressDown = if (index < candidates.size)
-                        callbacks.onCandidatePressDown?.let { down -> { down(index) } } else null)
+                    onPressDown = if (index < candidates.size) callbacks.onCandidatePressDown else null)
                 }
             }
         }
@@ -3239,8 +3246,7 @@ private fun ScrollableCandidateRow(
                 correction = if (numbered) corrections[all[index]].orEmpty() else "",
                 selectionFill = selectionFill,
                 interactive = !hidden, horizontalPadding = itemPadding, fit = fits[index],
-                onPressDown = if (numbered)
-                    callbacks.onCandidatePressDown?.let { down -> { down(index) } } else null)
+                onPressDown = if (numbered) callbacks.onCandidatePressDown else null)
         }
     }
 }
