@@ -164,8 +164,8 @@ class OurOpenSourceAppsTest {
                 "另支持小米两个厂商数据组件。部分机型未实机验证，华为、荣耀专属组件暂不支持。" in text)
         // Dust 岛已进正式版，介绍里写清。
         assertTrue("Dust 岛" in text && "岛形卡片" in text)
-        assertTrue("安卓 8.0" in text && "无障碍" in text && "Shizuku" in text)
-        assertTrue("开源说明" in text && "15482105zl-wq/DustSkip" in text)
+        assertTrue("安卓 8.0" in text && "无障碍" in text && "Shizuku" in text && "安卓 13" in text && "二选一" in text)
+        assertTrue("开源免费，无广告、无内购" in text && "15482105zl-wq/DustSkip" in text)
     }
 
     @Test fun dustGoIntroCoversFrameworkDetectionAndBrands() {
@@ -176,14 +176,14 @@ class OurOpenSourceAppsTest {
         }
         assertTrue("vivo、iQOO" in text && "华为" in text && "GBox" in text)
         assertTrue("安卓 12" in text)
-        assertTrue("开源说明" in text && "Apache-2.0" in text && "15482105zl-wq/DustGo" in text)
+        assertTrue("开源免费，无广告、无内购" in text && "Apache-2.0" in text && "15482105zl-wq/DustGo" in text && "GSpace" in text)
     }
 
     @Test fun dustSpeakIntroCoversNotificationReading() {
         val text = OurOpenSourceApps[2].paragraphs.joinToString("\n")
         assertTrue("通知朗读" in text && "只念勾选的应用" in text)
         assertTrue("通知读取权限" in text && "安卓 8.0" in text)
-        assertTrue("开源说明" in text && "15482105zl-wq/DustSpeak" in text)
+        assertTrue("开源免费，无广告、无内购" in text && "15482105zl-wq/DustSpeak" in text && "二选一" in text)
     }
 
     @Test fun introHasNoSalesWording() {
