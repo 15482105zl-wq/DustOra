@@ -54,7 +54,8 @@ internal fun Modifier.candidateGapTaps(): Modifier {
                     while (released == null) {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
                             ?: return@awaitEachGesture
-                        if (change.isConsumed || change.isCanceled ||
+                        // 系统取消手势时协程被取消，finally 里清捕获。
+                        if (change.isConsumed ||
                             (change.position - down.position).getDistance() > viewConfiguration.touchSlop)
                             return@awaitEachGesture
                         if (!change.pressed) released = change

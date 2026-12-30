@@ -2177,7 +2177,7 @@ fun KeyboardView(
                 { index: Int -> if (pressDownGate) pressDownCallback?.invoke(index) }
             }
             val pressCancelCallback by rememberUpdatedState(callbacks.candidateMenu.onCandidatePressCancel)
-            val stableCandidatePressCancel = remember {
+            val stableCandidatePressCancel: () -> Unit = remember {
                 { pressCancelCallback?.invoke() }
             }
             ScaledCandidateBar(candidateBarScaleState.floatValue) {

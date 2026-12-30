@@ -1689,6 +1689,7 @@ private fun Modifier.candidatePressDown(
                     onPressCancel.value?.invoke()
                 }
             }
+            try {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 for (change in event.changes) {
@@ -1702,8 +1703,8 @@ private fun Modifier.candidatePressDown(
                         }
                         change.id == downId -> {
                             when {
-                                // 取消、滑出触摸门槛、抬手在候选外面：这次没选成，清捕获。
-                                change.isCanceled -> { cancelCapture(); downId = null }
+                                // 滑出触摸门槛、抬手在候选外面：这次没选成，清捕获。
+                                // 系统取消手势时协程被取消，走外层 finally 清。
                                 !change.pressed -> {
                                     val p = change.position
                                     if (p.x < 0f || p.y < 0f || p.x > size.width || p.y > size.height) {
@@ -1721,6 +1722,10 @@ private fun Modifier.candidatePressDown(
                         }
                     }
                 }
+            }
+            } finally {
+                // 手势被系统取消（或组件离开）：落指捕获没被选词取走就清掉，不留旧快照。
+                if (downId != null) cancelCapture()
             }
         }
     }
