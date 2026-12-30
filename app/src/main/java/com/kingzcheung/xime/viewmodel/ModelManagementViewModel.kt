@@ -55,8 +55,10 @@ data class ModelItemState(
             if (installed != null && !ModelAutoUpdater.isNewer(model, latest, installed)) return false
             // 同代小更新按不看锁定算：锁定+忽略叠加时还有小更新可手动换，仍算有更新；
             // 只剩被忽略的那一版才不再提示。
+            // 装着的版本目录里认不出时 pendingUpdate 算不出，用更新按钮真正要装的目标判断：
+            // 还有同代小更新够得到就保留「更新」入口，只剩被忽略版才不再提示。
             if (ignoredVersion == latest.version &&
-                ModelAutoUpdater.pendingUpdate(model, installed, null, ignoredVersion) == null) return false
+                ModelAutoUpdater.manualUpdateTarget(model, installedVersion, ignoredVersion) == null) return false
             return true
         }
 }
@@ -435,7 +437,10 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     withContext(Dispatchers.IO) {
                         val model = _uiState.value.models[index].model
                         ModelAutoUpdater.onUserInstalled(context, model,
-                            model.versions.firstOrNull { it.version == actualVersion })
+                            model.versions.firstOrNull { it.version == actualVersion },
+                            installedBefore = item.installedVersion,
+                            // version 带值是详情页手动指定；没带且有更新是点「更新」按钮。
+                            viaUpdateButton = version == null && item.hasUpdate)
                     }
                     updateModelState(index) {
                         it.copy(

@@ -288,4 +288,21 @@ class PluginNetworkAuthHelperTest {
             )
         }
     }
+
+    /** 官方不收自定义地址：运行时只认声明域名，以前授权过的选填地址也不放行。 */
+    @Test
+    fun `官方不收自定义地址运行时过滤旧授权`() {
+        val officialNoCustom = info(PluginSource.ASSET, TrustLevel.TRUSTED, allowCustom = false)
+        assertEquals(setOf("api.example.com"), PluginNetworkAuthHelper.runtimeAuthorizedHosts(
+            officialNoCustom, setOf("preset.example.com", "api.example.com"), setOf("mine.example.com")))
+        // 收自定义地址的官方：声明域名加亲手填放行，选的预设授权过才放行。
+        val officialCustom = info(PluginSource.ASSET, TrustLevel.TRUSTED, allowCustom = true)
+        assertEquals(setOf("api.example.com", "mine.example.com", "preset.example.com"),
+            PluginNetworkAuthHelper.runtimeAuthorizedHosts(
+                officialCustom, setOf("preset.example.com"), setOf("mine.example.com")))
+        // 文件导入：亲手填不豁免，授权过才放行。
+        val file = info(PluginSource.FILE, TrustLevel.THIRD_PARTY)
+        assertEquals(setOf("preset.example.com"), PluginNetworkAuthHelper.runtimeAuthorizedHosts(
+            file, setOf("preset.example.com"), setOf("mine.example.com")))
+    }
 }

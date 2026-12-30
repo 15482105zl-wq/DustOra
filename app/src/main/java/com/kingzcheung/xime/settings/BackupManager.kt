@@ -417,7 +417,14 @@ object BackupManager {
         val snapshot = File(keepDir, "$RESIDUAL_PREFIX${System.currentTimeMillis()}.bak")
         var settled = false
         try {
-            snapshotOldExport(context, uri, snapshot)
+            // 留底阶段失败时原文件还没动过，半截留底直接删，不留残留误报「导出被中断」；
+            // 字幕自动保存反复失败也不会越积越多。
+            try {
+                snapshotOldExport(context, uri, snapshot)
+            } catch (failure: Exception) {
+                snapshot.delete()
+                throw failure
+            }
             replaceExportedFile(source, snapshot,
                 openOutput = { context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入所选位置") },
                 openInput = { context.contentResolver.openInputStream(uri) },
@@ -432,9 +439,14 @@ object BackupManager {
     /** 导出中途留底的文件名前缀：残留说明上次导出可能被中断。 */
     internal const val RESIDUAL_PREFIX = "导出中途留底-"
 
+    /** 恢复失败时另存的旧文件前缀：同样要在残留清单里看得见、删得掉。 */
+    internal const val KEPT_PREFIX = "导出失败保留的旧文件-"
+
     /** [dir] 里的导出中途留底（纯逻辑，便于单测）。 */
     internal fun residualSnapshotsIn(dir: File): List<File> =
-        dir.listFiles { f -> f.isFile && f.name.startsWith(RESIDUAL_PREFIX) }
+        dir.listFiles { f ->
+            f.isFile && (f.name.startsWith(RESIDUAL_PREFIX) || f.name.startsWith(KEPT_PREFIX))
+        }
             ?.sortedBy { it.lastModified() } ?: emptyList()
 
     /** 上次导出中途被中断留下的旧内容留底；有就该提示用户，别静默删。 */
@@ -529,7 +541,7 @@ object BackupManager {
                 writeAndVerify(snapshot)
             } catch (restoreFailure: Exception) {
                 keepDir.mkdirs()
-                val kept = File(keepDir, "导出失败保留的旧文件-${System.currentTimeMillis()}.bak")
+                val kept = File(keepDir, "$KEPT_PREFIX${System.currentTimeMillis()}.bak")
                 val keptOk = runCatching { snapshot.copyTo(kept, overwrite = true) }.isSuccess
                 if (keptOk) onSettled()
                 Log.e(TAG, "export restore failed, old content kept=${kept.absolutePath} ok=$keptOk", restoreFailure)

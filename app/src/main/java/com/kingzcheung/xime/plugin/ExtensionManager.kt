@@ -321,7 +321,7 @@ object ExtensionManager {
                 pluginId
             )
             markedKeys(store)
-                .mapNotNull { key -> store.get(key)?.let { NetworkPolicy.extractHttpHost(it) } }
+                .flatMap { key -> store.get(key)?.let { NetworkPolicy.extractHttpHosts(it) } ?: emptyList() }
                 .distinct()
         } catch (e: Exception) {
             Log.e(TAG, "markedNetworkHosts failed for $pluginId", e)

@@ -738,7 +738,11 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         }
         return runCatching { write() }
             // Deleted by the user meanwhile: start the file again under the same name.
-            .recoverCatching { savedUri = null; write() }
+            // 只对文件被删（找不到）重试重建；其它失败重试只会再失败一遍、还多留残留。
+            .recoverCatching { failure ->
+                if (generateSequence(failure) { it.cause }.none { it is java.io.FileNotFoundException }) throw failure
+                savedUri = null; write()
+            }
             .onFailure { FileLogger.e(TAG, "save transcript failed", it) }.getOrNull()
             ?.also { savedWhere = it; savedVersion = contentVersion; hasUnsavedChanges = false }
     }

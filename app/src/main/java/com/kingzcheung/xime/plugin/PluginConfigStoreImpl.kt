@@ -50,20 +50,26 @@ class PluginConfigStoreImpl(
     private fun selectedPrefsFor(key: String): android.content.SharedPreferences =
         if (sharedSelected != null && key in SharedAiConnection.KEYS) sharedSelected else selected
 
+    // 标记存全部域名（逗号拼）：多选预设一个值里多个地址，每个都要记，
+    // 只记第一个其余会变成未声明且无授权入口。单域名与旧标记格式相同。
     private fun markSelected(key: String, value: String) {
-        val host = NetworkPolicy.extractHttpHost(value)
+        val hosts = NetworkPolicy.extractHttpHosts(value)
         val editor = selectedPrefsFor(key).edit()
-        if (host == null) editor.remove(key) else editor.putString(key, host)
+        if (hosts.isEmpty()) editor.remove(key) else editor.putString(key, hosts.joinToString(","))
         editor.apply()
     }
 
     private fun markUserFilled(key: String, value: String) {
-        val host = NetworkPolicy.extractHttpHost(value)
+        val hosts = NetworkPolicy.extractHttpHosts(value)
         val editor = userFilledPrefsFor(key).edit()
         // 只记域名：非网址的值（密钥、模型名）不留标记，清空输入框也把标记清掉。
-        if (host == null) editor.remove(key) else editor.putString(key, host)
+        if (hosts.isEmpty()) editor.remove(key) else editor.putString(key, hosts.joinToString(","))
         editor.apply()
     }
+
+    private fun markedHosts(prefs: android.content.SharedPreferences, key: String): Set<String> =
+        prefs.getString(key, null)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+            ?: emptySet()
 
     override fun get(key: String): String? {
         val stored = prefsFor(key).getString(key, null) ?: return null
@@ -110,14 +116,16 @@ class PluginConfigStoreImpl(
     fun isUserSelectedKeys(): List<String> = keys().filter { isUserSelected(it) }
 
     override fun isUserSelected(key: String): Boolean {
-        val markedHost = selectedPrefsFor(key).getString(key, null) ?: return false
-        return get(key)?.let { NetworkPolicy.extractHttpHost(it) } == markedHost
+        val marked = markedHosts(selectedPrefsFor(key), key)
+        if (marked.isEmpty()) return false
+        return get(key)?.let { NetworkPolicy.extractHttpHosts(it).toSet() } == marked
     }
 
     override fun isUserFilled(key: String): Boolean {
-        val markedHost = userFilledPrefsFor(key).getString(key, null) ?: return false
+        val marked = markedHosts(userFilledPrefsFor(key), key)
+        if (marked.isEmpty()) return false
         // 存量配置没标记不算；插件把值改成别的域名后标记对不上，也不算。
-        return get(key)?.let { NetworkPolicy.extractHttpHost(it) } == markedHost
+        return get(key)?.let { NetworkPolicy.extractHttpHosts(it).toSet() } == marked
     }
 
     override fun remove(key: String) {
@@ -165,9 +173,21 @@ class PluginConfigStoreImpl(
     /** 换上留着的那一份，现在用的那份留在它的位置。 */
     fun useKeptConnection(slot: String) {
         val prefs = shared ?: return
+        val before = get("baseUrl")?.trim()
         synchronized(SharedAiConnection) { SharedAiConnection.use(rawStore(prefs), slot) }
-        // 用户在配置界面亲手换上的这一份，接口地址按用户填的记标记；没换过的存量不记。
-        get("baseUrl")?.let { markUserFilled("baseUrl", it) }
+        val after = get("baseUrl")?.trim()
+        // 只在确实换了接口地址时才按亲手填记标记：没换地址组不许把存量地址洗成亲手填；
+        // 换上的那份没有地址（地址被删）时旧标记一并清掉，同域名写回来也不生效。
+        when {
+            after.isNullOrEmpty() -> {
+                userFilledPrefsFor("baseUrl").edit().remove("baseUrl").apply()
+                selectedPrefsFor("baseUrl").edit().remove("baseUrl").apply()
+            }
+            after != before -> {
+                markUserFilled("baseUrl", after)
+                selectedPrefsFor("baseUrl").edit().remove("baseUrl").apply()
+            }
+        }
         FileLogger.i(TAG, "AI 插件换上了留着的一份接口设置")
     }
 
@@ -208,7 +228,13 @@ class PluginConfigStoreImpl(
                 // 读不出的不算同一个：宁可多留一份
                 same = { a, b -> a == b || plain(a)?.let { it == plain(b) } == true },
             )
-            val changed = SharedAiConnection.KEYS.filter { before[it] != sharedStore.raw(it) }
+            // 按解密后的值比：同一明文重新加密密文也不同，比密文会误判变了、清掉来源标记。
+            // 读不出的按变了处理（宁可清标记，不凭旧标记放行）。
+            fun plainOrNull(raw: String?) = raw?.let { plain(it) }
+            val changed = SharedAiConnection.KEYS.filter { key ->
+                val a = before[key]; val b = sharedStore.raw(key)
+                a != b && !(a != null && b != null && plainOrNull(a) != null && plainOrNull(a) == plainOrNull(b))
+            }
             if (changed.isNotEmpty()) {
                 val filledPrefs = app.getSharedPreferences(SharedAiConnection.USER_FILLED_PREFS, Context.MODE_PRIVATE)
                 val selectedPrefs = app.getSharedPreferences(SharedAiConnection.SELECTED_PREFS, Context.MODE_PRIVATE)

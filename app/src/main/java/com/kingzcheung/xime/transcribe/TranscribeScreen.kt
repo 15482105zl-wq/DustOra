@@ -184,13 +184,18 @@ fun TranscribeScreen(
         pendingExportContent = null
         if (uri != null && content != null) {
             scope.launch(Dispatchers.IO) {
-                val ok = runCatching {
+                val result = runCatching {
                     com.kingzcheung.xime.settings.BackupManager.writeExportedBytes(
                         context, uri, content.toByteArray(Charsets.UTF_8))
-                    true
-                }.getOrDefault(false)
+                }
                 withContext(Dispatchers.Main) {
-                    UiToast.makeText(context, if (ok) "导出成功" else "导出失败", Toast.LENGTH_SHORT).show()
+                    // 失败把完整错误说出来：旧内容恢复了没有、另存在哪里都在里面。
+                    val message = result.fold(
+                        onSuccess = { "导出成功" },
+                        onFailure = { "导出失败：${it.message ?: it.javaClass.simpleName}" },
+                    )
+                    UiToast.makeText(context, message,
+                        if (result.isSuccess) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
                 }
             }
         }

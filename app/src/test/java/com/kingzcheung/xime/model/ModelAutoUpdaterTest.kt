@@ -268,6 +268,32 @@ class ModelAutoUpdaterTest {
             m, "v10x-custom", ignored = "v11b-67m-r7pro")?.version)
     }
 
+    /** 多个跨代版：更新按钮装同代小更新不误锁；详情页手动指定同一版要锁。 */
+    @Test fun pinDecisionDistinguishesUpdateButtonAndManualSpecify() {
+        val m = tier("v12a-67m-r7pro", "v11b-67m-r7pro", "v10e-34m-dr5pro", "v10d-dr5pro")
+        val small = m.versions.first { it.version == "v10e-34m-dr5pro" }
+        // 最新版 v12 被忽略，目录里还有 v11 跨代版：更新按钮目标是 v10e，装好不锁定。
+        assertEquals("v10e-34m-dr5pro", ModelAutoUpdater.manualUpdateTarget(
+            m, "v10d-dr5pro", ignored = "v12a-67m-r7pro")?.version)
+        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, small, installedBefore = "v10d-dr5pro",
+            ignored = "v12a-67m-r7pro", viaUpdateButton = true))
+        // 详情页手动指定 v10e：特意装旧版，锁定，不误清。
+        assertTrue(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, small, installedBefore = "v10d-dr5pro",
+            ignored = "v12a-67m-r7pro", viaUpdateButton = false))
+        // 装最新版不锁；手动指定被忽略版也锁（忽略另行作废）。
+        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, m.versions.first(), installedBefore = "v10d-dr5pro",
+            ignored = "v12a-67m-r7pro", viaUpdateButton = false))
+        // 装着的版本认不出：更新按钮同代小更新不锁，全部更新也够得到。
+        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, small, installedBefore = "v10x-custom",
+            ignored = "v12a-67m-r7pro", viaUpdateButton = true))
+        assertEquals("v10e-34m-dr5pro", ModelAutoUpdater.bulkUpdateTarget(
+            m, "v10x-custom", null, ignored = "v12a-67m-r7pro")?.version)
+    }
+
     @Test fun scansAtMostEverySixHoursAcrossRestarts() {
         val hour = 60 * 60 * 1000L
         val last = 1_000_000_000_000L

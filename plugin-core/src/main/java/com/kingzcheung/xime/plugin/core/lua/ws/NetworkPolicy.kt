@@ -55,4 +55,13 @@ object NetworkPolicy {
         if (!trimmed.startsWith("http://", true) && !trimmed.startsWith("https://", true)) return null
         return extractHost(trimmed)
     }
+
+    /**
+     * 从配置值提取全部 HTTP(S) 域名：多选预设把多个地址用逗号拼在一个值里，
+     * 每个域名都要记来源标记，只记第一个其余会变成未声明且无授权入口。
+     */
+    fun extractHttpHosts(value: String): List<String> =
+        value.split(',', ';', ' ', '\t', '\n', '\r')
+            .mapNotNull { extractHttpHost(it) }
+            .distinct()
 }

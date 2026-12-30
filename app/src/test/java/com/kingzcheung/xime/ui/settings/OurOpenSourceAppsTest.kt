@@ -19,22 +19,22 @@ class OurOpenSourceAppsTest {
         val go = OurOpenSourceApps[1]
         assertEquals("com.dustan.skipread", skip.packageName)
         assertEquals("com.dustan.go", go.packageName)
-        assertEquals("1.7.19", skip.fallbackVersion)
-        assertEquals("1.0.26", go.fallbackVersion)
+        assertEquals("1.7.20", skip.fallbackVersion)
+        assertEquals("1.0.28", go.fallbackVersion)
         assertEquals("https://github.com/15482105zl-wq/DustSkip", skip.repoUrl)
         assertEquals("https://github.com/15482105zl-wq/DustGo", go.repoUrl)
         assertEquals(
-            "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.19/dustskip-v1.7.19.apk",
+            "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.20/dustskip-v1.7.20.apk",
             skip.fallbackDownloadUrl)
         assertEquals(
-            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.26/DustGo-v1.0.26.apk",
+            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.28/DustGo-v1.0.28.apk",
             go.fallbackDownloadUrl)
-        assertEquals(5_350_298L, skip.fallbackSizeBytes)
-        assertEquals(1_718_536L, go.fallbackSizeBytes)
+        assertEquals(5_350_262L, skip.fallbackSizeBytes)
+        assertEquals(1_734_920L, go.fallbackSizeBytes)
         assertTrue(isSha256Hex(skip.fallbackSha256) && isSha256Hex(go.fallbackSha256))
         assertTrue(skip.certSha256.isNotEmpty() && go.certSha256.isNotEmpty())
-        assertEquals("dustskip-v1.7.19.apk", fallbackResolved(skip).apkFileName)
-        assertEquals("DustGo-v1.0.26.apk", fallbackResolved(go).apkFileName)
+        assertEquals("dustskip-v1.7.20.apk", fallbackResolved(skip).apkFileName)
+        assertEquals("DustGo-v1.0.28.apk", fallbackResolved(go).apkFileName)
         assertFalse(fallbackResolved(skip).fromLatest)
     }
 
@@ -65,20 +65,20 @@ class OurOpenSourceAppsTest {
         val skip = OurOpenSourceApps[0]
         val resolved = fallbackResolved(skip)
         val cert = skip.certSha256.single()
-        assertTrue(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.19", listOf(cert)))
+        assertTrue(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.20", listOf(cert)))
         assertFalse(verifyOurAppArchive(resolved, "com.evil", "1.7.19", listOf(cert)))
         assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.18", listOf(cert)))
-        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.19", listOf("b".repeat(64))))
-        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.19", emptyList()))
+        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.20", listOf("b".repeat(64))))
+        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.20", emptyList()))
 
         val dir = java.nio.file.Files.createTempDirectory("our-apps").toFile()
         try {
-            java.io.File(dir, "dustskip-v1.7.19.apk").writeText("keep")
+            java.io.File(dir, "dustskip-v1.7.20.apk").writeText("keep")
             java.io.File(dir, "dustskip-v1.7.14.apk").writeText("old")
-            java.io.File(dir, "DustGo-v1.0.26.apk.part").writeText("part")
+            java.io.File(dir, "DustGo-v1.0.28.apk.part").writeText("part")
             java.io.File(dir, "note.txt").writeText("keep")
-            cleanupOurAppDir(dir, setOf("dustskip-v1.7.19.apk"))
-            assertEquals(setOf("dustskip-v1.7.19.apk", "note.txt"),
+            cleanupOurAppDir(dir, setOf("dustskip-v1.7.20.apk"))
+            assertEquals(setOf("dustskip-v1.7.20.apk", "note.txt"),
                 dir.listFiles().orEmpty().map { it.name }.toSet())
         } finally {
             dir.deleteRecursively()
@@ -89,6 +89,50 @@ class OurOpenSourceAppsTest {
         releaseOurAppDownload("dustskip")
         assertTrue(tryClaimOurAppDownload("dustskip"))
         releaseOurAppDownload("dustskip")
+    }
+
+    @Test fun versionSegmentAndArchVariantSelection() {
+        // 版本整段匹配：1.7.2 不能认成 1.7.20 的包。
+        assertTrue(ourAppNameHasVersion("dustskip-v1.7.20.apk", "1.7.20"))
+        assertFalse(ourAppNameHasVersion("dustskip-v1.7.20.apk", "1.7.2"))
+        assertFalse(ourAppNameHasVersion("dustskip-v11.7.20.apk", "1.7.20"))
+        assertEquals("arm64-v8a", ourAppNameArch("dustskip-v1.7.21-arm64-v8a.apk"))
+        assertEquals("x86_64", ourAppNameArch("dustskip-v1.7.21-x86_64.apk"))
+        assertNull(ourAppNameArch("dustskip-v1.7.21.apk"))
+
+        val skip = OurOpenSourceApps[0]
+        val sha = "a".repeat(64)
+        fun asset(name: String) =
+            """{"name":"$name","size":12345,"digest":"sha256:$sha",""" +
+            """"browser_download_url":"https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.21/$name"}"""
+        fun json(vararg names: String) =
+            """{"tag_name":"v1.7.21","draft":false,"prerelease":false,"assets":[${names.joinToString(",") { asset(it) }}]}"""
+        // 多变体选本机架构；只有不对的架构、或同档多个选不出，退回内置版（null）。
+        assertEquals("dustskip-v1.7.21-arm64-v8a.apk",
+            parseOurAppLatest(skip, json(
+                "dustskip-v1.7.21-x86_64.apk", "dustskip-v1.7.21-arm64-v8a.apk"))?.apkFileName)
+        assertNull(parseOurAppLatest(skip, json("dustskip-v1.7.21-x86_64.apk"),
+            preferredAbis = listOf("arm64-v8a")))
+        assertNull(parseOurAppLatest(skip, json(
+            "dustskip-v1.7.21.apk", "dustskip-1.7.21.apk")))
+        // 子串版本不认：标签 1.7.2 的包名里是 1.7.20。
+        val substringJson = """{"tag_name":"v1.7.2","draft":false,"prerelease":false,"assets":[""" +
+            """{"name":"dustskip-v1.7.20.apk","size":12345,"digest":"sha256:$sha",""" +
+            """"browser_download_url":"https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.2/dustskip-v1.7.20.apk"}]}"""
+        assertNull(parseOurAppLatest(skip.copy(fallbackVersion = "1.7.1"), substringJson))
+    }
+
+    @Test fun cleanupSkipsDownloadingPart() {
+        val dir = java.nio.file.Files.createTempDirectory("our-apps-active").toFile()
+        try {
+            java.io.File(dir, "dustskip-v1.7.21.apk.part").writeText("downloading")
+            java.io.File(dir, "DustGo-v1.0.29.apk.part").writeText("stale")
+            cleanupOurAppDir(dir, emptySet(), activeIds = setOf("dustskip"))
+            assertEquals(setOf("dustskip-v1.7.21.apk.part"),
+                dir.listFiles().orEmpty().map { it.name }.toSet())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun dustSkipIntroCoversFourFunctionsAndIslandTesting() {

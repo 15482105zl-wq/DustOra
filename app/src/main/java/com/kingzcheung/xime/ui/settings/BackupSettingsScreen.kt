@@ -340,7 +340,7 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                         }
                         if (residuals.isNotEmpty()) {
                             Text(
-                                text = "上次导出可能被中断，有 ${residuals.size} 份旧内容留底在应用里" +
+                                text = "上次导出被中断或失败，有 ${residuals.size} 份旧内容留底在应用里" +
                                     "（${residuals.joinToString("、") { it.name }}）。" +
                                     "确认所选文件没问题、或重新导出成功后，再删除留底。",
                                 style = MaterialTheme.typography.bodySmall,

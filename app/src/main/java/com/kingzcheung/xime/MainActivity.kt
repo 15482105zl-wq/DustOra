@@ -179,14 +179,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         com.kingzcheung.xime.ui.settings.SettingsRefreshRate.apply(this)
         
-        // 上次导出中途被中断会留下旧内容留底：提示用户去备份页处理，不静默删。
-        if (com.kingzcheung.xime.settings.BackupManager.residualExportSnapshots(this).isNotEmpty()) {
-            com.kingzcheung.xime.ui.i18n.UiToast.makeText(
-                this,
-                "上次导出可能被中断，旧内容已留在应用里。请到「备份与恢复」里查看处理，先别卸载应用",
-                Toast.LENGTH_LONG
-            ).show()
-        }
+        // 上次导出中断/失败留下的旧内容在 setContent 里弹窗提示（提示条一闪而过看不清），不静默删。
 
         // The Application owns engine preparation, including installation and deployment.
         prewarmKeyboardConfig()
@@ -311,6 +304,45 @@ class MainActivity : ComponentActivity() {
 
                     // 装的不是作者签名的包就提示（每次打开设置一次）。
                     com.kingzcheung.xime.security.InstallIntegrityWarning()
+
+                    // 导出中断/失败留下的旧内容：弹窗说清并能直达备份页，不用一闪而过的提示条。
+                    var residualDismissed by androidx.compose.runtime.saveable.rememberSaveable {
+                        mutableStateOf(false)
+                    }
+                    val residualCount = remember {
+                        com.kingzcheung.xime.settings.BackupManager
+                            .residualExportSnapshots(context).size
+                    }
+                    if (residualCount > 0 && !residualDismissed) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { residualDismissed = true },
+                            properties = androidx.compose.ui.window.DialogProperties(
+                                dismissOnClickOutside = false),
+                            title = { com.kingzcheung.xime.ui.i18n.Text("有导出留下的旧内容") },
+                            text = {
+                                com.kingzcheung.xime.ui.i18n.Text(
+                                    "上次导出被中断或失败，有 $residualCount 份旧内容留底在应用里。" +
+                                        "请到「备份与恢复」里查看处理，处理完之前先别卸载应用。")
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    residualDismissed = true
+                                    showWizard = false
+                                    showGuide = false
+                                    settingsNavigationRequest = SettingsNavigationRequest(
+                                        com.kingzcheung.xime.ui.settings.SettingsRoutes.Backup,
+                                        (settingsNavigationRequest?.id ?: 0) + 1,
+                                    )
+                                }) { com.kingzcheung.xime.ui.i18n.Text("去备份与恢复") }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(
+                                    onClick = { residualDismissed = true }) {
+                                    com.kingzcheung.xime.ui.i18n.Text("知道了")
+                                }
+                            },
+                        )
+                    }
 
                     Box(
                         modifier = Modifier

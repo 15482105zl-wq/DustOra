@@ -172,7 +172,10 @@ object ModelAutoUpdater {
         if (installed != null) return pendingUpdate(model, installed, null, ignored)
         val synthetic = ModelVersion(version = installedVersion ?: return null)
         return model.downloadableVersions.firstOrNull {
-            it.version != ignored && !autoUpdateBlocked(model, it, synthetic)
+            it.version != ignored && !autoUpdateBlocked(model, it, synthetic) &&
+                // 装着的版本目录里认不出时只认同代小更新，不把更老一代当更新装回去。
+                (model.id !in CandidateModelCatalog.NGRAM_TIERS ||
+                    sentenceGeneration(it.version) == sentenceGeneration(synthetic.version))
         }
     }
 
@@ -198,9 +201,11 @@ object ModelAutoUpdater {
         if (pinned != null && pinned == installedVersion) return null
         val installed = model.versions.firstOrNull { it.version == installedVersion }
         if (installed != null) return pendingUpdate(model, installed, pinned, ignored)
-        // 装着的版本目录里认不出：最新版不是跨代、代际认得出、没被忽略才批量换。
+        // 装着的版本目录里认不出：最新版被忽略时同代小更新照常批量换（和更新按钮同一目标）；
+        // 最新版没被忽略时不是跨代、代际认得出才批量换。
         val latest = latestVersion(model) ?: return null
-        if (latest.version == installedVersion || latest.version == ignored) return null
+        if (latest.version == installedVersion) return null
+        if (latest.version == ignored) return manualUpdateTarget(model, installedVersion, ignored)
         if (autoUpdateBlocked(model, latest, ModelVersion(version = installedVersion))) return null
         return latest
     }
@@ -218,9 +223,7 @@ object ModelAutoUpdater {
         // 最新版被忽略、又没有同代小更新可换：用户自己定的，不报跳过（哪怕同时锁定着）。
         // 还有同代小更新时锁定照常报——那一版是被锁定挡下的。
         if (latest.version == ignored) {
-            val known = model.versions.firstOrNull { it.version == installedVersion }
-            val pending = known?.let { pendingUpdate(model, it, null, ignored) }
-            if (pending == null) return emptyList()
+            if (manualUpdateTarget(model, installedVersion, ignored) == null) return emptyList()
         }
         if (pinned != null && pinned == installedVersion) return listOf(BulkUpdateSkip.PINNED)
         if (latest.version == ignored) return emptyList()
@@ -259,20 +262,43 @@ object ModelAutoUpdater {
         prefs(context).edit().putString(IGNORED_PREFIX + id, version).apply()
     }
 
+    /**
+     * 装好后要不要锁定这一版（纯逻辑）：装最新版不锁；点「更新」按钮装的是
+     * [manualUpdateTarget] 算出的同代小更新（最新版被忽略时）不锁，以后同代小更新照常自动换，
+     * 目录里有多个跨代版也不误锁；详情页手动指定旧版一律锁（哪怕正好是那一版同代小更新），
+     * 不误清锁定。更新按钮装的不是目标版（对不上）按特意装旧版锁，宁可锁住。
+     */
+    internal fun shouldPinOnUserInstalled(
+        model: ModelInfo,
+        version: ModelVersion?,
+        installedBefore: String?,
+        ignored: String?,
+        viaUpdateButton: Boolean,
+    ): Boolean {
+        val latest = latestVersion(model) ?: return false
+        if (version == null || version.version == latest.version) return false
+        if (viaUpdateButton && ignored != null && version.version != ignored &&
+            version.version == manualUpdateTarget(model, installedBefore, ignored)?.version) return false
+        return true
+    }
+
     /** 用户在模型中心装好了 [version]：不是最新版就固定在这个版本、不自动换；装的是最新版就解除。 */
-    fun onUserInstalled(context: Context, model: ModelInfo, version: ModelVersion?) {
+    fun onUserInstalled(
+        context: Context,
+        model: ModelInfo,
+        version: ModelVersion?,
+        installedBefore: String? = null,
+        viaUpdateButton: Boolean = false,
+    ) {
         val editor = prefs(context).edit().remove(ATTEMPT_PREFIX + model.id)
-        val latest = latestVersion(model)
-        // 最新版被忽略时点「更新」装的是同代小更新：不是用户特意锁定旧版，不固定，
-        // 以后同代再出小更新照常自动换；对最新版的忽略也保留（下面只清装了被忽略版的情况）。
-        val smallUpdateWhileIgnored = version != null && latest != null &&
-            latest.version == ignoredVersion(context, model.id) &&
-            version.version == model.downloadableVersions.firstOrNull { it.version != latest.version }?.version
-        if (version == null || latest == null || version.version == latest.version || smallUpdateWhileIgnored) {
+        val ignored = ignoredVersion(context, model.id)
+        if (shouldPinOnUserInstalled(model, version, installedBefore, ignored, viaUpdateButton)) {
+            editor.putString(PIN_PREFIX + model.id, version!!.version)
+        } else {
             editor.remove(PIN_PREFIX + model.id)
-        } else editor.putString(PIN_PREFIX + model.id, version.version)
+        }
         // 手动装了被忽略的那一版，忽略就作废；装别的版本不影响对那一版的忽略。
-        if (version != null && version.version == ignoredVersion(context, model.id)) {
+        if (version != null && version.version == ignored) {
             editor.remove(IGNORED_PREFIX + model.id)
         }
         editor.apply()

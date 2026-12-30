@@ -107,17 +107,31 @@ object PluginNetworkAuthHelper {
             .any { it !in authorizedHosts }
     }
 
-    /** 联网时实际放行的「已授权」域名：用户授权过的，加上受信任的声明域名和用户亲手填的地址。 */
+    /**
+     * 联网时实际放行的「已授权」域名（纯逻辑）：用户授权过的，加上受信任的声明域名和亲手填地址。
+     * 官方不接受自定义地址时与 [isUndeclaredHost]/[authorizableHosts] 同口径：
+     * 以前授权过的选填地址也不放行，只认声明域名。
+     */
+    fun runtimeAuthorizedHosts(
+        info: PluginInfo?,
+        authorizedHosts: Set<String>,
+        userFilledHosts: Set<String>
+    ): Set<String> {
+        if (trustsDeclaredHosts(info) && info?.allowCustomHosts != true) {
+            return info!!.declaredHosts.toSet()
+        }
+        var authorized = authorizedHosts
+        if (trustsDeclaredHosts(info)) authorized = authorized + info!!.declaredHosts
+        return if (trustsUserFilledHosts(info)) authorized + userFilledHosts else authorized
+    }
+
     fun runtimeAuthorizedHosts(
         context: Context,
         pluginId: String,
         info: PluginInfo?,
         userFilledHosts: Set<String>
-    ): Set<String> {
-        var authorized = SettingsPreferences.getPluginAuthorizedHosts(context, pluginId)
-        if (trustsDeclaredHosts(info)) authorized = authorized + info!!.declaredHosts
-        return if (trustsUserFilledHosts(info)) authorized + userFilledHosts else authorized
-    }
+    ): Set<String> = runtimeAuthorizedHosts(
+        info, SettingsPreferences.getPluginAuthorizedHosts(context, pluginId), userFilledHosts)
 
     /** 使用前检测：返回 true 放行；false 表示存在未授权域名，已引导用户授权。 */
     fun ensureAuthorized(context: Context, pluginId: String): Boolean {

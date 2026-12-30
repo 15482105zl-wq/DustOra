@@ -859,9 +859,12 @@ class BackupManagerTest {
         val dir = tempDir.newFolder("export-residual")
         val keep = File(dir, "exports").apply { mkdirs() }
         File(keep, BackupManager.RESIDUAL_PREFIX + "1.bak").writeText("旧")
-        File(keep, "导出失败保留的旧文件-1.bak").writeText("旧")
-        assertEquals(listOf(BackupManager.RESIDUAL_PREFIX + "1.bak"),
-            BackupManager.residualSnapshotsIn(keep).map { it.name })
+        File(keep, BackupManager.KEPT_PREFIX + "1.bak").writeText("旧")
+        File(keep, "无关文件.bak").writeText("旧")
+        // 两种留底都要在清单里看得见、删得掉（恢复失败另存的以前不在清单里）。
+        assertEquals(
+            setOf(BackupManager.RESIDUAL_PREFIX + "1.bak", BackupManager.KEPT_PREFIX + "1.bak"),
+            BackupManager.residualSnapshotsIn(keep).map { it.name }.toSet())
         assertTrue(BackupManager.residualSnapshotsIn(File(dir, "missing")).isEmpty())
 
         // 本机安全替换：成功换新，来源读不了时旧文件原样不动、不留临时文件。

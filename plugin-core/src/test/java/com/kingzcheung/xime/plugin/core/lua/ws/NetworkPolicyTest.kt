@@ -46,6 +46,17 @@ class NetworkPolicyTest {
     }
 
     @Test
+    fun `extractHttpHosts extracts every host from multi select value`() {
+        assertEquals(
+            listOf("a.example.com", "b.example.com"),
+            NetworkPolicy.extractHttpHosts("https://a.example.com/v1,https://b.example.com/v1"))
+        assertEquals(
+            listOf("a.example.com"),
+            NetworkPolicy.extractHttpHosts("https://a.example.com/v1, https://a.example.com/other"))
+        assertEquals(emptyList<String>(), NetworkPolicy.extractHttpHosts("不是网址"))
+    }
+
+    @Test
     fun `trusted host passes silently`() {
         assertNull(
             NetworkPolicy.check(

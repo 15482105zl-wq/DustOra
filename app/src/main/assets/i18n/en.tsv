@@ -5594,3 +5594,9 @@ DustGo 是谷歌框架助手，用于检测手机上谷歌服务框架、Google 
 下载的安装包不完整，请重试	The downloaded package is incomplete. Please try again.
 下载失败：{0}，请重试	Download failed: {0}. Please try again.
 下载失败，请重试	Download failed. Please try again.
+有导出留下的旧内容	Leftover data from an export
+上次导出被中断或失败，有 {0} 份旧内容留底在应用里。请到「备份与恢复」里查看处理，处理完之前先别卸载应用。	The last export was interrupted or failed, and {0} copies of the old data are kept in the app. Review them in Backup & restore, and do not uninstall the app before handling them.
+去备份与恢复	Go to Backup & restore
+上次导出被中断或失败，有 {0} 份旧内容留底在应用里（{1}）。确认所选文件没问题、或重新导出成功后，再删除留底。	The last export was interrupted or failed, and {0} copies of the old data are kept in the app ({1}). Delete them after confirming the selected file is fine or exporting again successfully.
+导出失败：{0}	Export failed: {0}
+下载内容超过应有大小，已中止	The download exceeded the expected size and was stopped

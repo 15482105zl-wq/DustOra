@@ -1707,7 +1707,11 @@ private fun Modifier.candidatePressDown(
                                 // 系统取消手势时协程被取消，走外层 finally 清。
                                 !change.pressed -> {
                                     val p = change.position
-                                    if (p.x < 0f || p.y < 0f || p.x > size.width || p.y > size.height) {
+                                    // 手指完全不动的长按没有中间事件，抬手时也要按时长判断清捕获；
+                                    // 没长按动作时按住再抬手仍是点击，不清。
+                                    if (p.x < 0f || p.y < 0f || p.x > size.width || p.y > size.height ||
+                                        (hasLongClick &&
+                                            change.uptimeMillis - downAt >= viewConfiguration.longPressTimeoutMillis)) {
                                         cancelCapture()
                                     }
                                     downId = null

@@ -218,17 +218,21 @@ class CustomPhraseViewModel(application: Application) : AndroidViewModel(applica
             loadPins()
             val entries = _uiState.value.entries
             val pinned = entries.count { placeOf(it) != null }
-            val ok = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 val text = com.kingzcheung.xime.settings.PhraseImport.export(entries, ::placeOf)
                 runCatching {
                     com.kingzcheung.xime.settings.BackupManager.writeExportedBytes(
                         context, uri, text.toByteArray(Charsets.UTF_8))
-                    true
-                }.getOrDefault(false)
+                }
             }
             _uiState.update {
-                it.copy(importMessage = if (!ok) "无法写入文件"
-                    else "已导出 ${entries.size} 条短语" + if (pinned > 0) "，其中 $pinned 条固定了位置" else "")
+                // 失败把完整错误说出来：旧内容恢复了没有、另存在哪里都在里面。
+                it.copy(importMessage = result.fold(
+                    onSuccess = {
+                        "已导出 ${entries.size} 条短语" + if (pinned > 0) "，其中 $pinned 条固定了位置" else ""
+                    },
+                    onFailure = { failure -> "导出失败：${failure.message ?: failure.javaClass.simpleName}" },
+                ))
             }
         }
     }
