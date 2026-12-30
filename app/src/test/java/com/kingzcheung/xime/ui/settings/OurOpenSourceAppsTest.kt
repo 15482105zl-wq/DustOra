@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * 设置首页「我们的开源应用」弹窗（2.0.59）：两款应用的版本、仓库与下载地址
  * 写对，介绍只写功能与开源说明、不带销售用语；Dust 岛如实写测试中、
- * 未进正式版，不把测试功能写成 1.7.12 已有。
+ * 正式版已包含 Dust 岛。
  */
 class OurOpenSourceAppsTest {
 
@@ -15,23 +15,23 @@ class OurOpenSourceAppsTest {
         assertEquals(listOf("DustSkip", "DustGo"), OurOpenSourceApps.map { it.name })
         val skip = OurOpenSourceApps[0]
         val go = OurOpenSourceApps[1]
-        assertEquals("1.7.12", skip.version)
-        assertEquals("1.0.13", go.version)
+        assertEquals("1.7.14", skip.version)
+        assertEquals("1.0.17", go.version)
         assertEquals("https://github.com/15482105zl-wq/DustSkip", skip.repoUrl)
         assertEquals("https://github.com/15482105zl-wq/DustGo", go.repoUrl)
         // 下载在应用内直连最新正式包，不跳浏览器、不跳发布页（boss 2026-12-30 令）。
         assertEquals(
-            "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.12/dustskip-v1.7.12.apk",
+            "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.14/dustskip-v1.7.14.apk",
             skip.downloadUrl)
         assertEquals(
-            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.13/DustGo-v1.0.13.apk",
+            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.17/DustGo-v1.0.17.apk",
             go.downloadUrl)
         assertTrue(skip.downloadUrl.endsWith(".apk") && go.downloadUrl.endsWith(".apk"))
         // 包大小写死核对：下载完逐字节对不上算不完整。
-        assertEquals(5_216_163L, skip.sizeBytes)
+        assertEquals(5_346_246L, skip.sizeBytes)
         assertEquals(1_653_000L, go.sizeBytes)
-        assertEquals("dustskip-v1.7.12.apk", skip.apkFileName)
-        assertEquals("DustGo-v1.0.13.apk", go.apkFileName)
+        assertEquals("dustskip-v1.7.14.apk", skip.apkFileName)
+        assertEquals("DustGo-v1.0.17.apk", go.apkFileName)
     }
 
     @Test fun dustSkipIntroCoversFourFunctionsAndIslandTesting() {
@@ -43,8 +43,8 @@ class OurOpenSourceAppsTest {
         assertTrue(
             "支持部分品牌的运营商组件静默：vivo、OPPO、一加、realme、魅族，以及联通 SystemHelper；" +
                 "另支持小米两个厂商数据组件。部分机型未实机验证，华为、荣耀专属组件暂不支持。" in text)
-        // Dust 岛是测试功能，正式版 1.7.12 不包含，介绍里必须写清。
-        assertTrue("Dust 岛" in text && "正在测试中" in text && "正式版 1.7.12 不包含此功能" in text)
+        // Dust 岛已进正式版，介绍里写清。
+        assertTrue("Dust 岛" in text && "岛形卡片" in text)
         assertTrue("开源说明" in text && "15482105zl-wq/DustSkip" in text)
     }
 

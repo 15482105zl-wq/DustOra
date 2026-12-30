@@ -64,23 +64,23 @@ internal data class OurOpenSourceApp(
 internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
     OurOpenSourceApp(
         name = "DustSkip",
-        version = "1.7.12",
+        version = "1.7.14",
         paragraphs = listOf(
             "DustSkip 是一款安卓辅助工具，包含四项功能：自动跳过开屏广告、通知朗读、来电免打扰、运营商组件静默。四项功能各自独立开关，可按需要分别启用。",
             "自动跳过开屏广告：应用启动出现开屏广告时，自动点击跳过按钮，规则持续维护。",
             "通知朗读：收到通知时朗读通知内容，只朗读用户勾选的应用，可随时停止。",
             "来电免打扰：来电时按设定处理，减少来电打扰。",
             "运营商组件静默：支持部分品牌的运营商组件静默：vivo、OPPO、一加、realme、魅族，以及联通 SystemHelper；另支持小米两个厂商数据组件。部分机型未实机验证，华为、荣耀专属组件暂不支持。",
-            "Dust 岛：通知以岛形卡片呈现的效果正在测试中，尚未进入正式版，正式版 1.7.12 不包含此功能。",
+            "Dust 岛：通知、音乐与充电状态以岛形卡片呈现，常驻形象可选。",
             "开源说明：源码公开于 GitHub 仓库 15482105zl-wq/DustSkip，发布版本与更新说明在仓库的 Releases 页面。",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSkip",
-        downloadUrl = "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.12/dustskip-v1.7.12.apk",
-        sizeBytes = 5_216_163,
+        downloadUrl = "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.14/dustskip-v1.7.14.apk",
+        sizeBytes = 5_346_246,
     ),
     OurOpenSourceApp(
         name = "DustGo",
-        version = "1.0.13",
+        version = "1.0.17",
         paragraphs = listOf(
             "DustGo 是谷歌框架助手，用于检测手机上谷歌服务框架、Google Play 服务与 Google Play 商店的安装情况：缺少哪一项、安装是否可用，逐项显示，并按顺序引导安装，安装完成后重新检测确认。",
             "不同品牌处理方式不同：vivo、iQOO 机型先检查系统设置中的 Google 入口，有入口时只需安装 Google Play 商店；华为机型提供 GBox 方案；其他机型按服务框架、Google Play 服务、Google Play 商店的顺序安装。",
@@ -88,7 +88,7 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
             "开源说明：源码公开于 GitHub 仓库 15482105zl-wq/DustGo，采用 Apache-2.0 许可证，发布版本与更新说明在仓库的 Releases 页面。",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustGo",
-        downloadUrl = "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.13/DustGo-v1.0.13.apk",
+        downloadUrl = "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.17/DustGo-v1.0.17.apk",
         sizeBytes = 1_653_000,
     ),
 )
