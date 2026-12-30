@@ -93,19 +93,20 @@ class ShownFrameTest {
             on { uiState } doReturn androidx.compose.runtime.mutableStateOf(InputUIState())
         }
         val controller = ImeSessionController(service)
-        controller.scheduleOmission(ascii = true)
-        Thread.sleep(300) // 看清首选（>=250 ms）
-        // 停顿整理完成：omissionRevision = 旧版+1，新帧发布。
+        // 注入确定时刻：保护窗口只有 250 ms，靠 Thread.sleep + 真实时钟在 CI 上偶发超窗。
+        controller.scheduleOmission(ascii = true, nowMs = 1_000L)
+        // 看清首选（显示 >=250 ms）后停顿整理完成：omissionRevision = 旧版+1，新帧发布。
         ImeSessionController::class.java.getDeclaredField("omissionRevision")
             .apply { isAccessible = true }.setLong(controller, 8L)
         candidateState.value = refined
-        controller.scheduleOmission(ascii = true)
+        controller.scheduleOmission(ascii = true, nowMs = 1_400L)
         // 刚顶替就伸手点：按看清的那一版解析。
-        assertEquals(seen, controller.candidateSnapshotAtPress(global = false, index = 0, current = refined))
-        // 落指捕获后长按：捕获的是看清的那版，抬手取捕获不过期。
-        controller.onCandidatePressDown(0, current = refined)
         assertEquals(seen, controller.candidateSnapshotAtPress(global = false, index = 0, current = refined,
-            nowMs = android.os.SystemClock.uptimeMillis() + 60_000L))
+            nowMs = 1_500L))
+        // 落指捕获后长按：捕获的是看清的那版，抬手取捕获不过期。
+        controller.onCandidatePressDown(0, current = refined, nowMs = 1_500L)
+        assertEquals(seen, controller.candidateSnapshotAtPress(global = false, index = 0, current = refined,
+            nowMs = 61_500L))
     }
 
     /** 上一版还没看清就被换掉（打字途中）：不保护，照当前版解析。 */

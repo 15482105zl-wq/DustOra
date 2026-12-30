@@ -77,10 +77,11 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
     private val pressCapture = CandidatePressCapture()
     private var spaceDownAt = 0L
 
-    /** internal 供集成测试驱动保护帧喂数据；生产只在 applyComposition/updateUIWithResult 里调。 */
-    internal fun scheduleOmission(ascii: Boolean) {
+    /** internal 供集成测试驱动保护帧喂数据；生产只在 applyComposition/updateUIWithResult 里调。
+     *  [nowMs] 只供测试注入确定时刻（保护窗口只有 250 ms，靠真实时钟在 CI 上会偶发超窗）。 */
+    internal fun scheduleOmission(ascii: Boolean, nowMs: Long = android.os.SystemClock.uptimeMillis()) {
         val state = service.candidateState.value
-        val now = android.os.SystemClock.uptimeMillis()
+        val now = nowMs
         // 保护帧喂数据必须在下面早退之前：停顿整理完 launchOmission 把 omissionRevision 设成
         // 旧版+1，新帧的 engineRevision 正好等于它，以前在这里直接 return，新帧从没记进
         // shownFrame——上一版（看清的那版）和替换时刻全丢，点击保护在 26 键停顿整理这条路上是断的。
