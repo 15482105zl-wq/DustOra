@@ -12,7 +12,7 @@ class XasrCatalogAndFinalizerTest {
         assertEquals("2026-06-03", version.version)
         assertEquals(
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" +
-                "models/speech/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
+                "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
             version.archiveUrl)
         assertEquals("5d02c36d7b44e886b7c8f0d8e051f8713acab96c264bb6ef9e718be39a6a2224", version.sha256)
         assertEquals(

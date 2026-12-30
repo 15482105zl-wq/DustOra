@@ -82,6 +82,8 @@ class P0SafetyAuditTest {
             "com/kingzcheung/xime/rime/RimeConfigHelper.kt" to listOf("buildDir.deleteRecursively()"),
             "com/kingzcheung/xime/service/DevLearningReceiver.kt" to listOf("dir.deleteRecursively()"),
             "com/kingzcheung/xime/settings/BackupRestoreTransaction.kt" to listOf("staging.deleteRecursively()"),
+            // 备份导出暂存：cacheDir 下 UUID 临时目录，拷选词记录核对后整份清掉，不碰用户文件
+            "com/kingzcheung/xime/settings/BackupManager.kt" to listOf("target.deleteRecursively()", "temp.deleteRecursively()"),
             "com/kingzcheung/xime/settings/BundledRimeSync.kt" to listOf("it.deleteRecursively()"),
             "com/kingzcheung/xime/settings/ImportManager.kt" to listOf("SchemaManager.getMarketDir(context, packageId).deleteRecursively()"),
             "com/kingzcheung/xime/settings/JapanesePack.kt" to listOf("\"azookey/dictionary\").deleteRecursively()"),
