@@ -69,7 +69,7 @@ class HttpHostApiImpl(
         val pluginInfo = PluginManager.getAllInstallPlugins()
             .firstOrNull { it.id == pluginId }
         val declaredHosts = pluginInfo?.declaredHosts ?: emptyList()
-        val customHosts = ExtensionManager.getConfiguredNetworkHosts(context, pluginId).toSet()
+        val customHosts = ExtensionManager.getUserFilledNetworkHosts(context, pluginId).toSet()
         val authorizedHosts = com.kingzcheung.xime.plugin.PluginNetworkAuthHelper
             .runtimeAuthorizedHosts(context, pluginId, pluginInfo, customHosts)
 

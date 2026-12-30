@@ -23,7 +23,7 @@ interface LuaHostApi {
     /** 读取插件配置（不存在返回 null）。 */
     fun configGet(key: String): String?
 
-    /** 写入插件配置。 */
+    /** 写入插件配置。插件自写不算用户亲手填，写进去的接口地址不豁免联网授权。 */
     fun configSet(key: String, value: String)
 
     /** 删除插件配置。 */

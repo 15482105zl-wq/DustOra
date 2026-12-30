@@ -214,8 +214,10 @@ class SharedAiConnectionTest {
     fun `卸载只删插件自己的配置，共用 AI 接口配置保留`() {
         for (id in SharedAiConnection.PLUGINS + "com.example.other") {
             val deleting = SharedAiConnection.prefsToDeleteOnUninstall(id)
-            assertEquals(listOf("plugin_cfg_$id"), deleting)
+            // 自己的配置和「用户亲手填」标记一起删，重装后插件自写同域名也不豁免；共用的两份保留。
+            assertEquals(listOf("plugin_cfg_$id", "plugin_cfg_user_filled_$id"), deleting)
             assertFalse(SharedAiConnection.PREFS in deleting)
+            assertFalse(SharedAiConnection.USER_FILLED_PREFS in deleting)
         }
         assertEquals("plugin_cfg_$translate", SharedAiConnection.ownPrefsName(translate))
     }

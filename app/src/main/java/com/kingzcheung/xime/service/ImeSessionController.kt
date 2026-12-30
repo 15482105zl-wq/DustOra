@@ -74,16 +74,21 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
     private class Unrefined(val state: CandidateState, val session: Long)
     private var unrefined: Unrefined? = null
     private val shownFrame = ShownFrame()
+    private val pressCapture = CandidatePressCapture()
     private var spaceDownAt = 0L
 
-    private fun scheduleOmission(ascii: Boolean) {
+    /** internal 供集成测试驱动保护帧喂数据；生产只在 applyComposition/updateUIWithResult 里调。 */
+    internal fun scheduleOmission(ascii: Boolean) {
         val state = service.candidateState.value
+        val now = android.os.SystemClock.uptimeMillis()
+        // 保护帧喂数据必须在下面早退之前：停顿整理完 launchOmission 把 omissionRevision 设成
+        // 旧版+1，新帧的 engineRevision 正好等于它，以前在这里直接 return，新帧从没记进
+        // shownFrame——上一版（看清的那版）和替换时刻全丢，点击保护在 26 键停顿整理这条路上是断的。
+        shownFrame.onShown(state, now)
         if (state.engineRevision == omissionRevision) return
         omissionRevision = state.engineRevision
         omissionJob?.cancel()
         unrefined = null
-        val now = android.os.SystemClock.uptimeMillis()
-        shownFrame.onShown(state, now)
         omissionPause.onComposition(state.inputText.length, now)
         val ui = service.uiState.value
         val profile = ui.inputProfile
@@ -162,12 +167,29 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         return if (now - down in 0..SPACE_HOLD_MS) down else now
     }
 
-    /** 候选栏点击按下的那一刻，若刚在 <250 ms 内被停顿整理顶替了已看清（>=250 ms）的首选，取换掉前看见的那一版。 */
-    internal fun candidateSnapshotAtPress(
-        global: Boolean,
+    /**
+     * 候选栏手指落下（down）那一刻定版：若刚在 <250 ms 内被停顿整理顶替了已看清（>=250 ms）的首选，
+     * 捕获换掉前看见的那一版；落指时还没顶替的，捕获落指时看见的当前版。
+     * 判定在落指不在抬手：按住多久都不过期，抬手照捕获的版选（见 [CandidatePressCapture]）。
+     */
+    internal fun onCandidatePressDown(
+        index: Int,
         current: CandidateState = service.candidateState.value,
         nowMs: Long = android.os.SystemClock.uptimeMillis(),
-    ): CandidateState = resolveTappedCandidateSnapshot(current, shownFrame, global, nowMs)
+    ) {
+        pressCapture.onDown(index, resolveTappedCandidateSnapshot(current, shownFrame, global = false, nowMs))
+    }
+
+    /** 抬手选词时取落指捕获的那一版；没有捕获（无障碍点击、手柄等没落指的入口）才按现在判定。 */
+    internal fun candidateSnapshotAtPress(
+        global: Boolean,
+        index: Int? = null,
+        current: CandidateState = service.candidateState.value,
+        nowMs: Long = android.os.SystemClock.uptimeMillis(),
+    ): CandidateState {
+        if (!global && index != null) pressCapture.take(index, current)?.let { return it }
+        return resolveTappedCandidateSnapshot(current, shownFrame, global, nowMs)
+    }
 
     /**
      * 空格要上屏的那一版候选（[index] 是空格指着的位置）。在按键线程上调用，后面的键都排在它后面。

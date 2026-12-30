@@ -128,6 +128,130 @@ class ModelAutoUpdaterTest {
             ModelAutoUpdater.updateNoteText("v3", pinnedMatches = false, enabled = true))
     }
 
+    private fun tier(vararg versions: String) = ModelInfo(
+        CandidateModelCatalog.NGRAM, "整句", "", ModelCategory.CANDIDATE,
+        versions = versions.map { ModelVersion(version = it) })
+
+    /** 代际解析大小写不敏感、v 可有可无；认不出代际不自动换（手动仍可选）。 */
+    @Test fun generationParsingAndUnknownGeneration() {
+        assertEquals(11, ModelAutoUpdater.sentenceGeneration("V11b-67m-r7pro"))
+        assertEquals(11, ModelAutoUpdater.sentenceGeneration("11b"))
+        assertEquals(10, ModelAutoUpdater.sentenceGeneration("v10d-dr5pro"))
+        assertNull(ModelAutoUpdater.sentenceGeneration("beta"))
+        assertNull(ModelAutoUpdater.sentenceGeneration("vX"))
+        // 大写/无 v 的跨代照样挡。
+        for (next in listOf("V11b-67m-r7pro", "11b-67m-r7pro")) {
+            val m = tier(next, "v10d-dr5pro")
+            assertNull(next, ModelAutoUpdater.pendingUpdate(m, m.versions[1], null))
+            assertTrue(ModelAutoUpdater.isCrossGeneration(m, m.versions[0], m.versions[1]))
+        }
+        // 装着的大写版本同样认代际：跨代挡、同代小更新照常。
+        val upperInstalled = tier("v11b-67m-r7pro", "V10D-dr5pro")
+        assertNull(ModelAutoUpdater.pendingUpdate(upperInstalled, upperInstalled.versions[1], null))
+        val upperSameGen = tier("V10E-34m-dr5pro", "v10d-dr5pro")
+        assertEquals("V10E-34m-dr5pro",
+            ModelAutoUpdater.pendingUpdate(upperSameGen, upperSameGen.versions[1], null)?.version)
+        // 候选或装着的认不出代际：不自动换。
+        val unknownNext = tier("beta", "v10d-dr5pro")
+        assertNull(ModelAutoUpdater.pendingUpdate(unknownNext, unknownNext.versions[1], null))
+        val unknownInstalled = tier("v10e-34m-dr5pro", "custom")
+        assertNull(ModelAutoUpdater.pendingUpdate(unknownInstalled, unknownInstalled.versions[1], null))
+        assertEquals("有新版 beta，代际认不出，不自动更新，点「更新」手动更新",
+            ModelAutoUpdater.updateNoteText("beta", pinnedMatches = false, enabled = true,
+                unknownGeneration = true))
+    }
+
+    /** 目录里 v11 排前时，同代小更新 v10e 仍可自动换、提示里两个都说清。 */
+    @Test fun sameGenerationUpdateBehindCrossGeneration() {
+        val m = tier("v11b-67m-r7pro", "v10e-34m-dr5pro", "v10d-dr5pro")
+        assertEquals("v10e-34m-dr5pro",
+            ModelAutoUpdater.pendingUpdate(m, m.versions[2], null)?.version)
+        assertEquals(
+            "有新版 v10e-34m-dr5pro，连上 Wi-Fi 后自动更新；另有跨代新版 v11b-67m-r7pro，不自动更新，点「更新」手动更新",
+            ModelAutoUpdater.updateNoteText("v11b-67m-r7pro", pinnedMatches = false, enabled = true,
+                crossGeneration = true, pendingVersion = "v10e-34m-dr5pro"))
+    }
+
+    /** 忽略此版：只忽略这一版，同代小更新照常，更新的一版出来照常提示。 */
+    @Test fun ignoredCrossGenerationVersion() {
+        val m = tier("v11b-67m-r7pro", "v10e-34m-dr5pro", "v10d-dr5pro")
+        assertEquals("v10e-34m-dr5pro",
+            ModelAutoUpdater.pendingUpdate(m, m.versions[2], null, ignored = "v11b-67m-r7pro")?.version)
+        assertNull(ModelAutoUpdater.crossGenerationVersion(m, "v10d-dr5pro", ignored = "v11b-67m-r7pro"))
+        val onlyCross = tier("v11b-67m-r7pro", "v10d-dr5pro")
+        assertNull(ModelAutoUpdater.pendingUpdate(onlyCross, onlyCross.versions[1], null,
+            ignored = "v11b-67m-r7pro"))
+        assertNull(ModelAutoUpdater.updateNoteText("v11b-67m-r7pro", pinnedMatches = false, enabled = true,
+            crossGeneration = true, ignoredMatches = true))
+        // 更新的跨代版出来：旧的忽略不挡新提示。
+        val newer = tier("v11c-67m-r7pro", "v10d-dr5pro")
+        assertEquals("v11c-67m-r7pro",
+            ModelAutoUpdater.crossGenerationVersion(newer, "v10d-dr5pro", ignored = "v11b-67m-r7pro")?.version)
+        // 装着的版本目录里认不出、代际认得出：跨代提示和忽略入口照常给；代际认不出或装着更新一代则不给。
+        assertEquals("v11b-67m-r7pro",
+            ModelAutoUpdater.crossGenerationVersion(onlyCross, "v10x-custom")?.version)
+        assertNull(ModelAutoUpdater.crossGenerationVersion(onlyCross, "v10x-custom",
+            ignored = "v11b-67m-r7pro"))
+        assertNull(ModelAutoUpdater.crossGenerationVersion(onlyCross, "custom"))
+        assertNull(ModelAutoUpdater.crossGenerationVersion(onlyCross, "v12-custom"))
+        assertNull(ModelAutoUpdater.crossGenerationVersion(onlyCross, null))
+        // 锁定+忽略叠加：只剩被忽略的那一版不再提；还有同代小更新只提小更新并说清锁定。
+        assertNull(ModelAutoUpdater.updateNoteText("v11b-67m-r7pro", pinnedMatches = true, enabled = true,
+            crossGeneration = true, ignoredMatches = true))
+        assertEquals("有新版 v10e-34m-dr5pro，已锁定当前版本，不自动更新",
+            ModelAutoUpdater.updateNoteText("v11b-67m-r7pro", pinnedMatches = true, enabled = true,
+                crossGeneration = true, ignoredMatches = true, pendingVersion = "v10e-34m-dr5pro"))
+    }
+
+    /** 全部更新：跨代与锁定排除并报跳过原因，同代小更新照常换，其他模型照常换最新版。 */
+    @Test fun bulkUpdateExcludesCrossGenerationAndPinned() {
+        val cross = tier("v11b-67m-r7pro", "v10d-dr5pro")
+        assertNull(ModelAutoUpdater.bulkUpdateTarget(cross, "v10d-dr5pro", null))
+        assertEquals(listOf(ModelAutoUpdater.BulkUpdateSkip.CROSS_GENERATION),
+            ModelAutoUpdater.bulkUpdateSkips(cross, "v10d-dr5pro", null))
+        // 同代小更新在跨代后面：照常换同代，跨代那一版报跳过。
+        val sameGen = tier("v11b-67m-r7pro", "v10e-34m-dr5pro", "v10d-dr5pro")
+        assertEquals("v10e-34m-dr5pro",
+            ModelAutoUpdater.bulkUpdateTarget(sameGen, "v10d-dr5pro", null)?.version)
+        assertEquals(listOf(ModelAutoUpdater.BulkUpdateSkip.CROSS_GENERATION),
+            ModelAutoUpdater.bulkUpdateSkips(sameGen, "v10d-dr5pro", null))
+        // 已锁定整项排除。
+        val other = model(v3, v2, v1)
+        assertNull(ModelAutoUpdater.bulkUpdateTarget(other, "v1", pinned = "v1"))
+        assertEquals(listOf(ModelAutoUpdater.BulkUpdateSkip.PINNED),
+            ModelAutoUpdater.bulkUpdateSkips(other, "v1", pinned = "v1"))
+        // 其他模型照常换最新版；装着的版本目录里认不出、最新版跨代时也排除。
+        assertEquals("v3", ModelAutoUpdater.bulkUpdateTarget(other, "v1", null)?.version)
+        assertEquals("v3", ModelAutoUpdater.bulkUpdateTarget(other, "dev", null)?.version)
+        assertNull(ModelAutoUpdater.bulkUpdateTarget(cross, "v10x-custom", null))
+        assertEquals(listOf(ModelAutoUpdater.BulkUpdateSkip.CROSS_GENERATION),
+            ModelAutoUpdater.bulkUpdateSkips(cross, "v10x-custom", null))
+        // 被忽略的跨代版不进全部更新，也不再报跳过（用户自己定的）。
+        assertNull(ModelAutoUpdater.bulkUpdateTarget(cross, "v10d-dr5pro", null,
+            ignored = "v11b-67m-r7pro"))
+        assertTrue(ModelAutoUpdater.bulkUpdateSkips(cross, "v10d-dr5pro", null,
+            ignored = "v11b-67m-r7pro").isEmpty())
+        // 已是最新版：不换、不报跳过。
+        assertNull(ModelAutoUpdater.bulkUpdateTarget(other, "v3", null))
+        assertTrue(ModelAutoUpdater.bulkUpdateSkips(other, "v3", null).isEmpty())
+        // 锁定+忽略叠加：只剩被忽略的跨代版不报跳过；还有同代小更新时报锁定挡下。
+        assertTrue(ModelAutoUpdater.bulkUpdateSkips(cross, "v10d-dr5pro", pinned = "v10d-dr5pro",
+            ignored = "v11b-67m-r7pro").isEmpty())
+        assertEquals(listOf(ModelAutoUpdater.BulkUpdateSkip.PINNED),
+            ModelAutoUpdater.bulkUpdateSkips(sameGen, "v10d-dr5pro", pinned = "v10d-dr5pro",
+                ignored = "v11b-67m-r7pro"))
+        assertNull(ModelAutoUpdater.bulkUpdateTarget(sameGen, "v10d-dr5pro", pinned = "v10d-dr5pro",
+            ignored = "v11b-67m-r7pro"))
+    }
+
+    /** 释义词典等后台升级的门：开关、Wi-Fi（不计流量）、锁定缺一不换。 */
+    @Test fun autoUpgradeGate() {
+        assertTrue(ModelAutoUpdater.autoUpgradeAllowed(enabled = true, unmetered = true, pinned = null))
+        assertFalse(ModelAutoUpdater.autoUpgradeAllowed(enabled = false, unmetered = true, pinned = null))
+        assertFalse(ModelAutoUpdater.autoUpgradeAllowed(enabled = true, unmetered = false, pinned = null))
+        assertFalse(ModelAutoUpdater.autoUpgradeAllowed(enabled = true, unmetered = true, pinned = "v11"))
+    }
+
     @Test fun scansAtMostEverySixHoursAcrossRestarts() {
         val hour = 60 * 60 * 1000L
         val last = 1_000_000_000_000L

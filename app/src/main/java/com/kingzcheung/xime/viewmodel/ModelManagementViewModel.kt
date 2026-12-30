@@ -6,9 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kingzcheung.xime.model.DownloadMirrors
 import com.kingzcheung.xime.model.DownloadRegion
+import com.kingzcheung.xime.model.ModelAutoUpdater
 import com.kingzcheung.xime.model.ModelCategory
-import com.kingzcheung.xime.model.ModelImporter
 import com.kingzcheung.xime.model.ModelDownloadState
+import com.kingzcheung.xime.model.ModelImporter
 import com.kingzcheung.xime.model.ModelInfo
 import com.kingzcheung.xime.model.ModelManager
 import com.kingzcheung.xime.model.ModelVersion
@@ -36,15 +37,70 @@ data class ModelItemState(
     val unknownFiles: List<String> = emptyList(),
     /** 安装日期（模型目录修改时间，毫秒）；发布日期没有时显示它。 */
     val installedAtMs: Long = 0,
+    /** 用户特意装的版本（锁定，不被自动/批量更新换掉）；没锁定为 null。 */
+    val pinnedVersion: String? = null,
+    /** 用户忽略掉的版本（跨代提示上点「忽略此版」）；没忽略为 null。 */
+    val ignoredVersion: String? = null,
 ) {
-    /** 是否已有更新：已下载且本地版本 != 索引默认版本。 */
+    /**
+     * 是否已有更新：已下载且目录里有比装着的更新的可下载版本。装着的比最新版还新（回退前装的跨代版）不算；
+     * 最新版被忽略且没有同代小更新可换时不再提示。已锁定/跨代仍算有更新，手动入口保留。
+     */
     val hasUpdate: Boolean
         get() {
             if (!isDownloaded || installedVersion == null) return false
-            val latest = model.resolvedVersion()?.version ?: return false
-            return installedVersion != latest
+            val latest = ModelAutoUpdater.latestVersion(model) ?: return false
+            if (installedVersion == latest.version) return false
+            val installed = model.versions.firstOrNull { it.version == installedVersion }
+            if (installed != null && !ModelAutoUpdater.isNewer(model, latest, installed)) return false
+            // 同代小更新按不看锁定算：锁定+忽略叠加时还有小更新可手动换，仍算有更新；
+            // 只剩被忽略的那一版才不再提示。
+            if (ignoredVersion == latest.version &&
+                ModelAutoUpdater.pendingUpdate(model, installed, null, ignoredVersion) == null) return false
+            return true
         }
 }
+
+/**
+ * 「全部更新」跳过了跨代/锁定/认不出代际、或有整句模型等确认移动数据下载时的提示；
+ * 都没有返回 null（下载进度本身就是反馈）。[waitingMetered] 是排队等确认的个数，还没开始下，不算已开始。
+ */
+internal fun updateAllToast(
+    started: Int, crossGeneration: Int, pinned: Int, unknownGeneration: Int, waitingMetered: Int = 0,
+): String? {
+    val skipped = buildList {
+        if (crossGeneration > 0) add("$crossGeneration 个跨代新版未更新，可在模型详情页手动更新")
+        if (unknownGeneration > 0) add("$unknownGeneration 个新版代际认不出，未更新，可在模型详情页手动更新")
+        if (pinned > 0) add("$pinned 个已锁定当前版本，未更新")
+    }
+    if (skipped.isEmpty() && waitingMetered == 0) return null
+    val head = buildList {
+        if (started > 0) add("已开始更新 $started 个模型")
+        if (waitingMetered > 0) add("$waitingMetered 个模型等确认移动数据下载")
+        if (isEmpty()) add("没有可批量更新的模型")
+    }
+    return (head + skipped).joinToString("；")
+}
+
+/**
+ * 移动数据确认排队：「全部更新」一次带上几档整句模型时逐个确认，不互相覆盖丢掉。
+ * 返回（现在该显示的确认，排队等着的）；同一个模型重复排只留一份。
+ */
+internal fun enqueueMetered(
+    current: PendingMeteredDownload?,
+    queued: List<PendingMeteredDownload>,
+    next: PendingMeteredDownload,
+): Pair<PendingMeteredDownload?, List<PendingMeteredDownload>> = when {
+    current == null -> next to queued
+    current.modelId == next.modelId || queued.any { it.modelId == next.modelId } -> current to queued
+    else -> current to queued + next
+}
+
+/** 当前确认处理完（确认或取消）后，取出排队的下一个显示。 */
+internal fun dequeueMetered(
+    queued: List<PendingMeteredDownload>,
+): Pair<PendingMeteredDownload?, List<PendingMeteredDownload>> =
+    queued.firstOrNull() to queued.drop(1)
 
 sealed interface ModelCheckState {
     data object Idle : ModelCheckState
@@ -103,6 +159,9 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             .getLong("last_check_ms", 0),
     ))
     val uiState: StateFlow<ModelManagementUiState> = _uiState.asStateFlow()
+
+    /** 移动数据确认排队等着的（当前显示的在 uiState.pendingMetered）。 */
+    private var meteredQueue: List<PendingMeteredDownload> = emptyList()
 
     init {
         viewModelScope.launch {
@@ -163,6 +222,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 } else 0L,
                 downloadState = ModelManager.downloadStates.value[model.id]
                     ?.takeUnless { it is ModelDownloadState.Complete } ?: ModelDownloadState.Idle,
+                pinnedVersion = ModelAutoUpdater.pinnedVersion(context, model.id),
+                ignoredVersion = ModelAutoUpdater.ignoredVersion(context, model.id),
             )
         }
         _uiState.update { it.copy(models = items, isLoading = false) }
@@ -215,9 +276,48 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch { refreshFromRemote(force = true) }
     }
 
-    /** 全部更新：有新版本的已装模型逐个下载最新版。 */
+    /**
+     * 全部更新：有新版本的已装模型逐个下载。跨代新版、已锁定的、代际认不出的不进批量更新
+     * （同代小更新照常换），跳过的在提示里说清，手动逐个更新不受影响。
+     */
     fun updateAll() {
-        _uiState.value.models.filter { it.hasUpdate }.forEach { downloadModel(it.model.id) }
+        var started = 0
+        var waitingMetered = 0
+        var crossGeneration = 0
+        var pinned = 0
+        var unknownGeneration = 0
+        _uiState.value.models.filter { it.hasUpdate }.forEach { item ->
+            ModelAutoUpdater.bulkUpdateSkips(
+                item.model, item.installedVersion, item.pinnedVersion, item.ignoredVersion,
+            ).forEach { skip ->
+                when (skip) {
+                    ModelAutoUpdater.BulkUpdateSkip.CROSS_GENERATION -> crossGeneration++
+                    ModelAutoUpdater.BulkUpdateSkip.PINNED -> pinned++
+                    ModelAutoUpdater.BulkUpdateSkip.UNKNOWN_GENERATION -> unknownGeneration++
+                }
+            }
+            val target = ModelAutoUpdater.bulkUpdateTarget(
+                item.model, item.installedVersion, item.pinnedVersion, item.ignoredVersion)
+            if (target != null) {
+                // 移动数据下整句模型先排队等确认，还没开始下，提示里分开说。
+                if (downloadModel(item.model.id, target)) started++ else waitingMetered++
+            }
+        }
+        updateAllToast(started, crossGeneration, pinned, unknownGeneration, waitingMetered)?.let { message ->
+            _uiState.update { it.copy(toastMessage = message) }
+        }
+    }
+
+    /** 跨代提示上点「忽略此版」：这一版不再提示、不进全部更新；更新的一版出来照常提示。 */
+    fun ignoreCrossGeneration(modelId: String) {
+        val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
+        if (index < 0) return
+        val item = _uiState.value.models[index]
+        val cross = ModelAutoUpdater.crossGenerationVersion(item.model, item.installedVersion, item.ignoredVersion)
+            ?: return
+        ModelAutoUpdater.ignoreVersion(context, modelId, cross.version)
+        updateModelState(index) { it.copy(ignoredVersion = cross.version) }
+        _uiState.update { it.copy(toastMessage = "已忽略 ${cross.version}，不再提示这一版") }
     }
 
     /** 仅重新检查本地下载状态（不重新拉取远程 index），用于从本地管理页返回后同步。 */
@@ -238,25 +338,36 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
     /**
      * [replaceUnknown]：用户在提示框里确认替换认不出版本的同名文件。没确认过、目录里又有这样的文件时，
      * 先弹提示（[pendingReplace]），不直接下载：以前下载完装不上，按钮又回到「获取」，用户看不出原因。
+     * 返回是否已开始下载；等确认（移动数据/替换）时返回 false，「全部更新」靠它分开计数。
      */
     fun downloadModel(modelId: String, version: ModelVersion? = null, replaceUnknown: Boolean = false,
-                      meteredConfirmed: Boolean = false) {
+                      meteredConfirmed: Boolean = false): Boolean {
         val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
-        if (index < 0) return
+        if (index < 0) return false
         // 整句模型自动下载只走 Wi-Fi；用户手动点下载不受此限，但移动数据下先确认流量。
         if (!meteredConfirmed && modelId in com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS &&
             com.kingzcheung.xime.update.AppUpdater.isMeteredNetwork(context)) {
             val item = _uiState.value.models[index]
-            val bytes = (version ?: item.model.resolvedVersion())?.files?.sumOf { it.sizeBytes } ?: 0L
-            _uiState.update { it.copy(pendingMetered = PendingMeteredDownload(
-                modelId, item.model.name, bytes, version, replaceUnknown)) }
-            return
+            // 确认框里的大小按真正要下的那一版算（手动更新是最新可下载版、获取是选择器选的版），
+            // 不按目录第一版算，第一版退役时大小会对不上。
+            val target = version
+                ?: if (item.hasUpdate) ModelAutoUpdater.latestVersion(item.model)
+                else _uiState.value.selectedVersions[modelId]?.let { versionStr ->
+                    item.model.versions.firstOrNull { it.version == versionStr }
+                } ?: ModelAutoUpdater.latestVersion(item.model)
+            val bytes = target?.files?.sumOf { it.sizeBytes } ?: 0L
+            // 几档一起等确认时排队逐个弹，不互相覆盖。
+            val (shown, queued) = enqueueMetered(_uiState.value.pendingMetered, meteredQueue,
+                PendingMeteredDownload(modelId, item.model.name, bytes, version, replaceUnknown))
+            meteredQueue = queued
+            _uiState.update { it.copy(pendingMetered = shown) }
+            return false
         }
         val unknown = _uiState.value.models[index].unknownFiles
         if (!replaceUnknown && unknown.isNotEmpty()) {
             _uiState.update { it.copy(pendingReplace = PendingReplace(modelId,
                 it.models[index].model.name, unknown, version)) }
-            return
+            return false
         }
 
         viewModelScope.launch {
@@ -265,10 +376,14 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             }
 
             var downloadError: String? = null
+            val item = _uiState.value.models[index]
             val selectedVersion = version
-                ?: _uiState.value.selectedVersions[modelId]?.let { versionStr ->
+                // 手动点「更新」（有新版时）直达最新可下载版，手动跨代也走这里，不被版本选择器里残留的旧选择带偏；
+                // 没装时「获取」才按选择器选的版本下。都不落到目录第一版，免得第一版退役时装退役版。
+                ?: if (item.hasUpdate) ModelAutoUpdater.latestVersion(item.model)
+                else _uiState.value.selectedVersions[modelId]?.let { versionStr ->
                     ModelManager.getModel(modelId)?.versions?.firstOrNull { it.version == versionStr }
-                }
+                } ?: ModelAutoUpdater.latestVersion(item.model)
             ModelManager.downloadModel(context, _uiState.value.models[index].model, { state ->
                 when (state) {
                     is ModelDownloadState.Downloading -> {
@@ -316,8 +431,14 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     // 特意装了旧版本就固定在这一版，不被自动更新换掉；装最新版时解除。
                     withContext(Dispatchers.IO) {
                         val model = _uiState.value.models[index].model
-                        com.kingzcheung.xime.model.ModelAutoUpdater.onUserInstalled(context, model,
+                        ModelAutoUpdater.onUserInstalled(context, model,
                             model.versions.firstOrNull { it.version == actualVersion })
+                    }
+                    updateModelState(index) {
+                        it.copy(
+                            pinnedVersion = ModelAutoUpdater.pinnedVersion(context, modelId),
+                            ignoredVersion = ModelAutoUpdater.ignoredVersion(context, modelId),
+                        )
                     }
                     // 词组模型键盘马上换上（RimeEngine.reloadT9ModelIfChanged），其他候选模型仍要重启输入法。
                     val ngram = modelId in com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS
@@ -331,6 +452,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 }
             }
         }
+        return true
     }
 
     fun deleteModel(modelId: String) {
@@ -347,7 +469,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 if (index >= 0) {
                     updateModelState(index) {
                         it.copy(isDownloaded = false, hasLocalFiles = false, diskSize = 0,
-                            installedVersion = null, downloadState = ModelDownloadState.Idle)
+                            installedVersion = null, downloadState = ModelDownloadState.Idle,
+                            pinnedVersion = null, ignoredVersion = null)
                     }
                 }
                 _uiState.update { s -> s.copy(toastMessage = "模型已删除") }
@@ -371,12 +494,18 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
 
     fun confirmMeteredDownload() {
         val pending = _uiState.value.pendingMetered ?: return
-        _uiState.update { it.copy(pendingMetered = null) }
+        // 排队的下一个接着弹确认，不丢。
+        val (next, queued) = dequeueMetered(meteredQueue)
+        meteredQueue = queued
+        _uiState.update { it.copy(pendingMetered = next) }
         downloadModel(pending.modelId, pending.version, pending.replaceUnknown, meteredConfirmed = true)
     }
 
     fun dismissMeteredDownload() {
-        _uiState.update { it.copy(pendingMetered = null) }
+        // 取消这一档，排队的下一档照常弹出来问。
+        val (next, queued) = dequeueMetered(meteredQueue)
+        meteredQueue = queued
+        _uiState.update { it.copy(pendingMetered = next) }
     }
 
     /** 模型管理里删掉认不出版本的同名文件（用户已确认）。 */

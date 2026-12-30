@@ -114,23 +114,35 @@ object CandidateGlossary {
         }
     }
 
-    /** 用户已选释义、装的是旧版词典：后台换成新版（只下载一次），下完删掉旧文件并重新加载。 */
+    /**
+     * 用户已选释义、装的是旧版词典：后台换成新版（只下载一次），下完删掉旧文件并重新加载。
+     * 和其他模型自动更新同一道门：自动更新开关开着、连着不计流量的网络（Wi-Fi）、旧版没被锁定才换；
+     * 下载中切到移动网络/关开关/锁定也停下。被门挡住时不占用「只试一次」，连上 Wi-Fi 后下次 prepare 再试。
+     */
     private fun upgradeFromLegacy(context: Context) {
         val dir = ModelStorage.getModelDir(context, MODEL_ID)
         val legacy = LEGACY_FILE_NAMES.map { File(dir, it) }.filter { it.isFile }
-        if (legacy.isEmpty() || !upgradeStarted.compareAndSet(false, true)) return
-        val model = com.kingzcheung.xime.model.ModelManager.getModel(MODEL_ID) ?: return
+        if (legacy.isEmpty()) return
         val app = context.applicationContext
-        com.kingzcheung.xime.model.ModelManager.downloadModelInBackground(app, model, onProgress = { state ->
+        if (!com.kingzcheung.xime.model.ModelAutoUpdater.canAutoUpdateNow(app, MODEL_ID)) return
+        val model = com.kingzcheung.xime.model.ModelManager.getModel(MODEL_ID) ?: return
+        if (!upgradeStarted.compareAndSet(false, true)) return
+        val deferred = com.kingzcheung.xime.model.ModelManager.downloadModelInBackground(app, model, onProgress = { state ->
             when (state) {
                 is com.kingzcheung.xime.model.ModelDownloadState.Complete -> {
                     legacy.forEach { it.delete() }
                     prepare(app)
                 }
                 is com.kingzcheung.xime.model.ModelDownloadState.Error -> upgradeStarted.set(false)
+                // 被门叫停（切移动/关开关/锁定）：这次不算试过，连上 Wi-Fi 后还能再换。
+                is com.kingzcheung.xime.model.ModelDownloadState.Idle -> upgradeStarted.set(false)
                 else -> Unit
             }
+        }, stillWanted = {
+            com.kingzcheung.xime.model.ModelAutoUpdater.canAutoUpdateNow(app, MODEL_ID)
         })
+        // 下载中被叫停走取消、不发 Idle：同样放开「只试一次」，连上 Wi-Fi 后下次 prepare 再换。
+        deferred.invokeOnCompletion { cause -> if (cause != null) upgradeStarted.set(false) }
     }
 
     /** 词典已加载（释义模式且注释未隐藏）。 */

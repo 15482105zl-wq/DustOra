@@ -562,8 +562,11 @@ internal fun rememberImeKeyboardCallbacks(
                     snapshot.updatedTapIndex(service.candidateState.value, index, global,
                         service.rimeEngine.refinedRevision(snapshot.engineRevision))
                 },
-                candidateSnapshotAtPress = { global ->
-                    service.sessionController.candidateSnapshotAtPress(global)
+                candidateSnapshotAtPress = { global, index ->
+                    service.sessionController.candidateSnapshotAtPress(global, index)
+                },
+                onCandidatePressDown = { index ->
+                    service.sessionController.onCandidatePressDown(index)
                 },
                 onCandidateDelete = { index ->
                     service.keyRouter.deleteCandidate(index)

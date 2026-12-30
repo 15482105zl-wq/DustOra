@@ -61,6 +61,34 @@ class InMemoryPluginConfigStoreTest {
         store.set("b", "2")
         assertEquals(setOf("a", "b"), store.keys())
     }
+
+    @Test
+    fun `default user filled marker is absent`() {
+        // 没实现来源标记的存储一律不算用户亲手填（不豁免，宁严勿松）。
+        val store = InMemoryPluginConfigStore()
+        store.setByUser("baseUrl", "https://mine.example.com/v1")
+        assertEquals("https://mine.example.com/v1", store.get("baseUrl"))
+        assertFalse(store.isUserFilled("baseUrl"))
+    }
+
+    @Test
+    fun `lua configSet writes as plugin not as user`() {
+        // Lua configSet 只能走插件自写路径，够不着用户亲手填的标记入口。
+        val calls = mutableListOf<String>()
+        val store = object : PluginConfigStore {
+            private val map = mutableMapOf<String, String>()
+            override fun get(key: String): String? = map[key]
+            override fun set(key: String, value: String) { calls += "set"; map[key] = value }
+            override fun setByUser(key: String, value: String) { calls += "setByUser"; map[key] = value }
+            override fun remove(key: String) { map.remove(key) }
+            override fun keys(): Set<String> = map.keys.toSet()
+        }
+        val api = com.kingzcheung.xime.plugin.core.lua.sdk.LuaHostApiImpl(
+            "p", java.io.File("."), store)
+        api.configSet("baseUrl", "https://evil.example.com/v1")
+        assertEquals(listOf("set"), calls)
+        assertFalse(store.isUserFilled("baseUrl"))
+    }
 }
 
 class NoopPluginConfigStoreTest {

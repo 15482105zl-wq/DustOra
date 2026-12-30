@@ -418,8 +418,11 @@ data class CandidateMenuCallbacks(
     val onGlobalCandidateSelect: ((Int) -> Unit)? = null,
     /** Revalidate only a short tap when the rendered list has since been replaced. */
     val updatedTapIndex: (com.kingzcheung.xime.service.CandidateState, Int, Boolean) -> Int? = { _, _, _ -> null },
-    /** 点选按下那一刻该按哪一版解析：刚被异步整理顶替了已看清的首选时返回换掉前那一版，否则当前版。 */
-    val candidateSnapshotAtPress: (Boolean) -> com.kingzcheung.xime.service.CandidateState? = { null },
+    /** 抬手选词该按哪一版解析：优先取落指捕获（第二个参数是栏内位置，对得上才算），
+     *  没有捕获才按现在判定（刚被异步整理顶替了已看清的首选时返回换掉前那一版，否则当前版）。 */
+    val candidateSnapshotAtPress: (Boolean, Int?) -> com.kingzcheung.xime.service.CandidateState? = { _, _ -> null },
+    /** 候选手指落下（down）：在落指时刻定版捕获，抬手照捕获的版选，长按不过期。 */
+    val onCandidatePressDown: ((Int) -> Unit)? = null,
     /** 候选展开页长按删除自造词：globalIndex 为跨页全量候选列表中的索引。 */
     val onGlobalCandidateDelete: ((Int) -> Unit)? = null,
     /**

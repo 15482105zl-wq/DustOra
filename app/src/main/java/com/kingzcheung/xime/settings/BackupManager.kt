@@ -389,16 +389,139 @@ object BackupManager {
         val clipboard = clipboardBackupJson(context, includeClipboardHistory)
         val typingStats = typingStatsBackupText(context)
         // 先在本机写完整，再动用户选的文件：选的常是上一份备份，边做边写时中途失败，旧的那份也毁了。（上游 6a2dec8d）
+        // 最后拷贝这一步 openOutputStream(uri, "wt") 一打开就截断旧文件，拷贝中途失败照样毁旧备份，
+        // 所以写之前先把旧内容留底、写完回读校验，失败把旧内容写回去（见 writeExportedFile）。
         val archive = File.createTempFile("backup-", ".zip", context.cacheDir)
         try {
             val count = archive.outputStream().buffered().use { writeLocalBackup(context, it, includePersonal, clipboard, typingStats) }
-            val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入所选位置")
-            output.use { out -> archive.inputStream().use { it.copyTo(out) } }
+            writeExportedFile(context, uri, archive)
             count
         } finally {
             archive.delete()
         }
     }.onFailure { Log.e(TAG, "exportTo failed", it) }
+
+    /**
+     * 把本机已写完整的 [source] 写进用户选的文件，不毁掉它原来的内容。
+     * 系统文件选择器给的 Uri 没法原子替换：openOutputStream(uri, "wt") 一打开就先截断，
+     * 拷贝中途失败（存储满、云盘断线）旧备份就成了半截。所以顺序是：
+     * 1. 先把旧内容整份留底到本机（读不到、或大过备份上限就停下，旧文件原样不动，请另选新文件）；
+     * 2. 写新内容，写完回读逐字节校验；
+     * 3. 任何一步失败，把留底的旧内容写回去再校验，报错里明说已恢复；
+     *    连写回都失败时把旧内容留在应用 filesDir/exports/ 里，报错里写清文件名，不许假装没事。
+     */
+    internal fun writeExportedFile(context: Context, uri: Uri, source: File) {
+        val snapshot = File.createTempFile("export-old-", ".bak", context.cacheDir)
+        try {
+            snapshotOldExport(context, uri, snapshot)
+            replaceExportedFile(source, snapshot,
+                openOutput = { context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入所选位置") },
+                openInput = { context.contentResolver.openInputStream(uri) },
+                keepDir = File(context.filesDir, "exports"))
+        } finally {
+            snapshot.delete()
+        }
+    }
+
+    /** [writeExportedFile] 的字节版（按键备份、跨端备份）：先落本机临时文件再走同一条路。 */
+    internal fun writeExportedBytes(context: Context, uri: Uri, bytes: ByteArray) {
+        val source = File.createTempFile("export-", ".tmp", context.cacheDir)
+        try {
+            source.writeBytes(bytes)
+            writeExportedFile(context, uri, source)
+        } finally {
+            source.delete()
+        }
+    }
+
+    /** 旧内容留底：读不到或超过备份上限就抛错，此时还没动过所选文件。 */
+    private fun snapshotOldExport(context: Context, uri: Uri, snapshot: File) {
+        val input = context.contentResolver.openInputStream(uri)
+            ?: error("无法读取所选文件原来的内容，为免毁掉旧备份已停止导出，请另选一个新文件")
+        input.use { from ->
+            snapshot.outputStream().buffered().use { to ->
+                val chunk = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = from.read(chunk)
+                    if (read < 0) break
+                    total += read
+                    require(total <= MAX_ARCHIVE_BYTES) {
+                        "所选文件原来的内容超过 ${MAX_ARCHIVE_BYTES / 1024 / 1024} MB，无法留底，" +
+                            "为免毁掉它已停止导出，请另选一个新文件"
+                    }
+                    to.write(chunk, 0, read)
+                }
+            }
+        }
+    }
+
+    /**
+     * [writeExportedFile] 的纯逻辑部分（便于单测）：[snapshot] 是旧内容留底，
+     * 写 [source] 失败或回读对不上就把 [snapshot] 写回去；写回也失败时把旧内容
+     * 留在 [keepDir] 并在异常里明说。成功返回，失败抛 [java.io.IOException]。
+     */
+    internal fun replaceExportedFile(
+        source: File,
+        snapshot: File,
+        openOutput: () -> OutputStream,
+        openInput: () -> java.io.InputStream?,
+        keepDir: File,
+    ) {
+        fun writeAndVerify(file: File) {
+            openOutput().use { out -> file.inputStream().use { it.copyTo(out) } }
+            val back = openInput() ?: error("写完无法回读所选文件校验")
+            back.use { input ->
+                if (!sameBytes(input, file)) error("写完回读与要写的内容不一致")
+            }
+        }
+        try {
+            writeAndVerify(source)
+        } catch (failure: Exception) {
+            Log.e(TAG, "export write failed, restoring previous content", failure)
+            try {
+                writeAndVerify(snapshot)
+            } catch (restoreFailure: Exception) {
+                keepDir.mkdirs()
+                val kept = File(keepDir, "导出失败保留的旧文件-${System.currentTimeMillis()}.bak")
+                val keptOk = runCatching { snapshot.copyTo(kept, overwrite = true) }.isSuccess
+                Log.e(TAG, "export restore failed, old content kept=${kept.absolutePath} ok=$keptOk", restoreFailure)
+                throw java.io.IOException(
+                    "导出失败（${failure.message ?: failure.javaClass.simpleName}），" +
+                        "把所选文件恢复成导出前的内容也失败了（${restoreFailure.message ?: restoreFailure.javaClass.simpleName}）。" +
+                        if (keptOk) "旧内容已留在应用里：exports/${kept.name}，请先别卸载应用，换个位置重新导出后再处理它。"
+                        else "旧内容也没能留在应用里，所选文件可能已经损坏。", failure)
+            }
+            throw java.io.IOException(
+                "导出失败（${failure.message ?: failure.javaClass.simpleName}），" +
+                    "所选文件已恢复为导出前的内容，旧备份还在。", failure)
+        }
+    }
+
+    /** 流与文件逐字节相同（回读校验用）。 */
+    private fun sameBytes(input: java.io.InputStream, file: File): Boolean =
+        file.inputStream().buffered().use { expected ->
+            val a = ByteArray(64 * 1024)
+            val b = ByteArray(64 * 1024)
+            while (true) {
+                val readA = readFully(input, a)
+                val readB = readFully(expected, b)
+                if (readA != readB) return false
+                if (readA == 0) return true
+                if (!a.copyOf(readA).contentEquals(b.copyOf(readB))) return false
+            }
+            @Suppress("UNREACHABLE_CODE") true
+        }
+
+    private fun readFully(input: java.io.InputStream, buffer: ByteArray): Int {
+        var total = 0
+        while (total < buffer.size) {
+            val read = input.read(buffer, total, buffer.size - total)
+            if (read < 0) break
+            total += read
+        }
+        return total
+    }
 
     /** 备份包字节，内容和「导出备份」一样（WebDAV 上传用）。 */
     fun archiveBytes(context: Context, includePersonal: Boolean, includeClipboardHistory: Boolean): ByteArray {

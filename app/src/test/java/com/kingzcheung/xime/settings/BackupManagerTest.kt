@@ -791,4 +791,66 @@ class BackupManagerTest {
         val randomBytes = "plain text".toByteArray(Charsets.UTF_8)
         assertEquals("所选文件不是 DustOra 备份", BackupManager.unrecognizedBackupMessage(randomBytes))
     }
+
+    // ---- 导出最后拷贝不毁旧备份（openOutputStream "wt" 一打开就截断） ----
+
+    /** 模拟所选文件：openOutput 一打开就截断，写到 [failAfter] 字节后抛错（-1 不失败）。 */
+    private class FakeDocument(initial: ByteArray, var failAfter: Int = -1) {
+        var content: ByteArray = initial
+        fun openOutput(): java.io.OutputStream {
+            content = ByteArray(0) // "wt" 截断
+            return object : java.io.ByteArrayOutputStream() {
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    if (failAfter >= 0 && size() + len > failAfter) {
+                        super.write(b, off, (failAfter - size()).coerceAtLeast(0))
+                        content = toByteArray()
+                        throw java.io.IOException("存储已满")
+                    }
+                    super.write(b, off, len)
+                }
+                override fun close() { content = toByteArray(); super.close() }
+            }
+        }
+        fun openInput(): java.io.InputStream = content.inputStream()
+    }
+
+    @Test
+    fun `export copy failure restores the previous backup`() {
+        val dir = tempDir.newFolder("export-restore")
+        val source = File(dir, "new.zip").apply { writeBytes(ByteArray(1000) { 7 }) }
+        val snapshot = File(dir, "old.bak").apply { writeBytes("旧备份".toByteArray()) }
+        val doc = FakeDocument("旧备份".toByteArray(), failAfter = 10)
+        val error = org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            BackupManager.replaceExportedFile(source, snapshot, doc::openOutput, doc::openInput, File(dir, "exports"))
+        }
+        // 截断后写一半失败：旧内容写回去了，报错明说。
+        assertEquals("旧备份", doc.content.toString(Charsets.UTF_8))
+        assertTrue(error.message!!.contains("已恢复为导出前的内容"))
+    }
+
+    @Test
+    fun `export success replaces and verifies content`() {
+        val dir = tempDir.newFolder("export-ok")
+        val source = File(dir, "new.zip").apply { writeBytes(ByteArray(1000) { 7 }) }
+        val snapshot = File(dir, "old.bak").apply { writeBytes("旧备份".toByteArray()) }
+        val doc = FakeDocument("旧备份".toByteArray())
+        BackupManager.replaceExportedFile(source, snapshot, doc::openOutput, doc::openInput, File(dir, "exports"))
+        assertTrue(doc.content.contentEquals(source.readBytes()))
+    }
+
+    @Test
+    fun `export restore failure keeps old content in the app and says so`() {
+        val dir = tempDir.newFolder("export-restore-fails")
+        val source = File(dir, "new.zip").apply { writeBytes(ByteArray(1000) { 7 }) }
+        val snapshot = File(dir, "old.bak").apply { writeBytes("旧备份".toByteArray()) }
+        val doc = FakeDocument("旧备份".toByteArray(), failAfter = 0) // 新的、旧的都写不进去
+        val keepDir = File(dir, "exports")
+        val error = org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            BackupManager.replaceExportedFile(source, snapshot, doc::openOutput, doc::openInput, keepDir)
+        }
+        assertTrue(error.message!!.contains("恢复成导出前的内容也失败"))
+        val kept = keepDir.listFiles().orEmpty().single()
+        assertEquals("旧备份", kept.readText())
+        assertTrue(error.message!!.contains(kept.name))
+    }
 }

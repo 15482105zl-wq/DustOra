@@ -9,13 +9,20 @@
   py -3 -B scripts\\store\\sync_modelscope.py mirror           # 商店里引用的 GitHub 文件 → 魔搭 store/mirror/<主机>/<路径>
   py -3 -B scripts\\store\\sync_modelscope.py models <文件>...  # 模型文件（Release models 里的同名文件）→ 魔搭 models/<分类>/
       上传名和本地文件名不同时写成 本地路径=上传名，例如 ch_PP-OCRv5_det_mobile.onnx=ocr-ppocr-v5-det-mobile.onnx
+      显式路径只认 models/<分类>/<文件名>（分类：sentence/speech/handwriting/ocr/translate/words），
+      store/ 树和 .. 一律拒绝，不许借 models 覆盖上游索引。
   py -3 -B scripts\\store\\sync_modelscope.py app [版本]        # 已公开的 GitHub Release 安装包 → 魔搭 app/<版本>/，再写 app/releases.json
       版本默认取 app/build.gradle.kts；优先用本机 app/build/outputs 里哈希相同的包，没有再从 GitHub 下载。打包器发布后自动运行。
   py -3 -B scripts\\store\\sync_modelscope.py check            # 逐个下载副本核对 sha256：商店镜像 + 代码目录
                                                               # （Builtin/Candidate/SpeechModelCatalog）每个模型
-                                                              # 非退役第一版的 mirrors/archiveMirrors（约 3.8GB，
-                                                              # 手动跑，不进 CI）；报解析几条、核对几条防漏检
+                                                              # 非退役第一版的 mirrors/archiveMirrors，外加所有
+                                                              # 非退役版本里指向魔搭本仓库的地址（主地址/镜像/
+                                                              # 辅助函数里的 ModelFile，约 3.8GB，手动跑，不进 CI）；
+                                                              # 报解析几条、核对几条防漏检
   加 --dry-run 只列出要传的文件，不上传。
+  mirror/models/app 写的是上游仓库 Cyletix/cyime-model，不是咱们自己的：真上传必须再加
+  --confirm-upstream-write Cyletix/cyime-model 强确认（原样写全仓库名），不加或写错直接停，
+  免得在 fork 里顺手一跑就往上游写。--dry-run 和 check（只读）不用确认。
 
 规则和 App 一样（StoreMirrors.kt）：只有写了 sha256 的文件才转存，App 下载后照样校验。
 """
@@ -94,19 +101,24 @@ def external_files() -> list[tuple[str, str]]:
 
 def catalog_hash(name: str) -> str | None:
     """模型目录里登记过的 Release 文件名 → sha256（防止传错文件）。
-    按每个 ModelFile( 到下一个 ModelFile( 之间找：参数可以分好几行写，Release 上的名字也可以只出现在备用地址里。"""
-    text = "\n".join(p.read_text(encoding="utf-8") for p in CATALOG_FILES if p.is_file())
+    只认 ModelFile(...) 本体里的登记：注释先剥掉、范围按括号配对收口、哈希取参数里那串 64 位。
+    以前按「到下一个 ModelFile 为止」找，声纹文件名出现在 gloss 条目后面的注释里，
+    取到的是 gloss 的哈希（46ad175c…），声纹自己的 e6af4d4c… 反而对不上。"""
+    text = _strip_comments("\n".join(p.read_text(encoding="utf-8") for p in CATALOG_FILES if p.is_file()))
     # 压缩包（按需下载的原生库）登记在 ModelVersion 里：archiveUrl = RELEASE + "<名字>", sha256 = "<哈希>"。
     archive = re.search(re.escape(name) + r'",\s*sha256\s*=\s*"([0-9a-fA-F]{64})"', text)
     if archive:
         return archive.group(1).lower()
-    starts = [m.start() for m in re.finditer(r"ModelFile\(", text)]
-    for i, start in enumerate(starts):
-        chunk = text[start:starts[i + 1] if i + 1 < len(starts) else len(text)]
-        if f'{name}"' in chunk or f"/{name}" in chunk:
-            m = SHA.search(chunk)
-            if m:
-                return m.group(0).lower()
+    for m in re.finditer(r"ModelFile\(", text):
+        body = text[m.end():_span(text, m.end() - 1) - 1]
+        args = _split_top(body)
+        # Release 上的名字可以只出现在备用地址里；认「<名字>"」或「/<名字>"」收尾的字符串参数。
+        if not any(f'{name}"' in arg or f'/{name}"' in arg for arg in args):
+            continue
+        sha = next((a.strip().strip('"').lower() for a in args
+                    if re.fullmatch(r'"[0-9a-fA-F]{64}"', a.strip())), None)
+        if sha:
+            return sha
     return None
 
 
@@ -202,13 +214,27 @@ def place(src: Path, target: Path) -> None:
         shutil.copy2(src, target)
 
 
-def upload(staging: Path, message: str, dry_run: bool) -> None:
+def require_upstream_write_confirmation(args) -> None:
+    """mirror/models/app 写的是上游仓库 REPO_ID，不是咱们自己的。
+    真上传必须带 --confirm-upstream-write 并原样写全仓库名；--dry-run 只列文件，不用确认。"""
+    if getattr(args, "dry_run", False):
+        return
+    if getattr(args, "confirm_upstream_write", None) != REPO_ID:
+        sys.exit(f"拒绝上传：这条命令写的是上游仓库 {REPO_ID}，不是咱们自己的。"
+                 f"确实要写上游时加 --confirm-upstream-write {REPO_ID}（原样写全）；"
+                 "只想看要传什么加 --dry-run")
+
+
+def upload(staging: Path, message: str, dry_run: bool, confirm_upstream_write: str | None = None) -> None:
     files = [p for p in staging.rglob("*") if p.is_file()]
     for p in files:
         print("  ", p.relative_to(staging).as_posix(), f"{p.stat().st_size:,} B")
     if dry_run:
         print(f"--dry-run：{len(files)} 个文件未上传")
         return
+    # 最后一道闸：调用方忘了先确认，这里也拦住，不许真往上游写。
+    if confirm_upstream_write != REPO_ID:
+        sys.exit(f"拒绝上传：写上游仓库 {REPO_ID} 必须带 --confirm-upstream-write {REPO_ID}")
     token = os.environ.get("MODELSCOPE_API_TOKEN", "").strip()
     if not token:
         sys.exit("缺少环境变量 MODELSCOPE_API_TOKEN（魔搭 → 账号设置 → 访问令牌）")
@@ -227,6 +253,7 @@ def cmd_store(args) -> None:
 
 
 def cmd_mirror(args) -> None:
+    require_upstream_write_confirmation(args)
     with tempfile.TemporaryDirectory() as tmp:
         staging = Path(tmp)
         for url, digest in external_files():
@@ -236,13 +263,23 @@ def cmd_mirror(args) -> None:
             if actual != digest:
                 sys.exit(f"sha256 不一致，停止：{url}\n  目录 {digest}\n  实际 {actual}")
             print("ok", url)
-        upload(staging, "mirror store files from GitHub", args.dry_run)
+        upload(staging, "mirror store files from GitHub", args.dry_run, args.confirm_upstream_write)
+
+
+MODEL_CATEGORIES = ("sentence", "speech", "handwriting", "ocr", "translate", "words")
 
 
 def model_subpath(name: str) -> str:
-    """按文件名前缀映射到魔搭 models/<分类>/<文件名>（与上游 sync_modelscope.py 同口径）。"""
-    if "/" in name:
-        return name if name.startswith("models/") else f"models/{name}"
+    """按文件名前缀映射到魔搭 models/<分类>/<文件名>（与上游 sync_modelscope.py 同口径）。
+    显式路径只认 models/<分类>/<文件名> 三段：store/ 树、..、多层目录一律拒绝，
+    不许写成 models/../store/... 借 models 命令覆盖上游商店索引。"""
+    if "/" in name or "\\" in name:
+        parts = name.split("/")
+        if (len(parts) != 3 or parts[0] != "models" or parts[1] not in MODEL_CATEGORIES
+                or not parts[2] or parts[2] in (".", "..") or "\\" in parts[2]):
+            sys.exit(f"显式模型路径只认 models/<分类>/<文件名>"
+                     f"（分类：{'/'.join(MODEL_CATEGORIES)}），拒绝：{name}")
+        return name
     if name.startswith(("t9_ngram", "t9_rerank", "t9_second", "sentence-model")):
         return f"models/sentence/{name}"
     if name.startswith(("sensevoice-", "paraformer-", "zipformer-", "sherpa-onnx-", "3dspeaker_", "whisper-", "qwen3-asr-", "silero_vad", "speech-engine-")):
@@ -259,27 +296,31 @@ def model_subpath(name: str) -> str:
 
 
 def cmd_models(args) -> None:
+    require_upstream_write_confirmation(args)
     with tempfile.TemporaryDirectory() as tmp:
         staging = Path(tmp)
         for arg in args.files:
             local, _, remote = arg.partition("=")
             src = Path(local)
             name = remote or src.name
+            rel = model_subpath(name)  # 先验路径：store/ 树、.. 在读文件之前就拒绝
             base = Path(name).name
             expected = catalog_hash(base)
             if expected is None:
                 sys.exit(f"模型目录里没有登记 {base}，先改 BuiltinModelCatalog.kt 或 CandidateModelCatalog.kt")
             if sha256(src) != expected:
                 sys.exit(f"sha256 和模型目录不一致：{src}")
-            rel = model_subpath(name)
             dst = staging / rel
+            if staging.resolve() not in dst.resolve().parents:
+                sys.exit(f"模型路径逃出暂存目录，拒绝：{name}")
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
             print("ok", rel)
-        upload(staging, "add model files", args.dry_run)
+        upload(staging, "add model files", args.dry_run, args.confirm_upstream_write)
 
 
 def cmd_app(args) -> None:
+    require_upstream_write_confirmation(args)
     tag = args.version or app_version()
     if not version_key(tag):
         sys.exit(f"不是 Android 版本号：{tag}")
@@ -315,13 +356,13 @@ def cmd_app(args) -> None:
                 print("GitHub", apk["github"])
             if not args.dry_run and (target.stat().st_size != apk["size"] or sha256(target) != apk["sha256"]):
                 sys.exit(f"{apk['name']} 和 GitHub Release 不一致，停止")
-        upload(staging, f"CyIME {tag} 安装包", args.dry_run)
+        upload(staging, f"CyIME {tag} 安装包", args.dry_run, args.confirm_upstream_write)
         # 安装包传完再写清单，App 不会先看到新版本却下不到文件。
         meta = Path(tmp) / "manifest"
         (meta / "app").mkdir(parents=True)
         (meta / APP_MANIFEST).write_text(json.dumps(app_manifest(release, apks, earlier_notes(tag)), ensure_ascii=False, indent=1) + "\n",
                                          encoding="utf-8")
-        upload(meta, f"CyIME {tag} 版本清单", args.dry_run)
+        upload(meta, f"CyIME {tag} 版本清单", args.dry_run, args.confirm_upstream_write)
     if not args.dry_run:
         print(f"国内下载页：{MODELSCOPE_PAGE}（app/{tag}/）")
 
@@ -425,12 +466,46 @@ def _eval_expr(expr: str, consts: dict) -> str:
 
 
 def parse_catalog_mirrors(text: str, consts: dict) -> list[dict]:
-    """一份目录代码 → 非退役第一版的全部镜像 [{model, version, name, url, sha256}]。"""
+    """一份目录代码 → 要核对的地址 [{model, version, name, url, sha256}]。
+
+    主口径不变：每个模型非退役第一版（when 分支全查）的 mirrors/archiveMirrors。
+    另补所有非退役版本里指向魔搭本仓库（CYIME_MODELSCOPE 前缀）的地址，去重后只加没收过的：
+    主地址就是魔搭、mirrors 只挂 GitHub 的（ochwpro v1.2/v1.1），第二版才有的
+    （t9_rerank-r6-pro），和辅助函数 rerankVocab() 里定义的 ModelFile（t9_rerank-v1.vocab）
+    以前都漏检——check 报 ok 也不代表这 4 条魔搭线路是活的。"""
     text = _strip_comments(text)
     consts = dict(consts)
     for m in re.finditer(r'(?:private\s+)?(?:const\s+)?val\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"', text):
         consts[m.group(1)] = m.group(2)
+    ms_prefix = consts.get("DownloadMirrors.CYIME_MODELSCOPE", RESOLVE)
+    # 辅助函数里定义的 ModelFile：private fun rerankVocab() = ModelFile(...)
+    helpers = {}
+    for hm in re.finditer(r"fun\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*\)\s*=\s*ModelFile\(", text):
+        helpers[hm.group(1)] = text[hm.end():_span(text, hm.end() - 1) - 1]
     found = []
+    seen = set()
+
+    def add(model, version, name, url, sha, dedup=False):
+        if dedup and (url, sha) in seen:
+            return
+        seen.add((url, sha))
+        found.append({"model": model, "version": version, "name": name, "url": url, "sha256": sha})
+
+    def file_bodies(v):
+        bodies = [v[fm.end():_span(v, fm.end() - 1) - 1] for fm in re.finditer(r"ModelFile\(", v)]
+        bodies += [body for helper, body in helpers.items()
+                   if re.search(r"(?<![A-Za-z0-9_])" + re.escape(helper) + r"\s*\(\s*\)", v)]
+        return bodies
+
+    def file_entry(fbody):
+        args = _split_top(fbody)
+        name = _eval_expr(args[0], consts) if args else "?"
+        sha = next((a.strip().strip('"').lower() for a in args
+                    if re.fullmatch(r'"[0-9a-fA-F]{64}"', a.strip())), None)
+        mm = re.search(r"mirrors\s*=\s*listOf\(", fbody)
+        mirrors = _split_top(fbody[mm.end():_span(fbody, mm.end() - 1) - 1]) if mm else []
+        return name, sha, (args[1] if len(args) > 1 else None), mirrors
+
     for m in re.finditer(r"ModelInfo\(", text):
         body = text[m.end():_span(text, m.end() - 1) - 1]
         first = _split_top(body)[0].strip()
@@ -438,13 +513,8 @@ def parse_catalog_mirrors(text: str, consts: dict) -> list[dict]:
         versions = [body[vm.end():_span(body, vm.end() - 1) - 1]
                     for vm in re.finditer(r"ModelVersion\(", body)]
         has_when = "when (" in body or "when(" in body
-        chosen = []
-        for v in versions:
-            if re.search(r"retired\s*=\s*true", v):
-                continue
-            chosen.append(v)
-            if not has_when:
-                break
+        live = [v for v in versions if not re.search(r"retired\s*=\s*true", v)]
+        chosen = live if has_when else live[:1]
         for v in chosen:
             vm = re.search(r'version\s*=\s*"([^"]*)"', v)
             version = vm.group(1) if vm else "?"
@@ -454,24 +524,44 @@ def parse_catalog_mirrors(text: str, consts: dict) -> list[dict]:
                 if not sha:
                     raise ValueError(f"{model} {version} 有 archiveMirrors 但没登记 sha256")
                 for e in _split_top(v[am.end():_span(v, am.end() - 1) - 1]):
-                    found.append({"model": model, "version": version, "name": "(archive)",
-                                  "url": _eval_expr(e, consts), "sha256": sha.group(1).lower()})
-            for fm in re.finditer(r"ModelFile\(", v):
-                fbody = v[fm.end():_span(v, fm.end() - 1) - 1]
-                mm = re.search(r"mirrors\s*=\s*listOf\(", fbody)
-                if not mm:
+                    add(model, version, "(archive)", _eval_expr(e, consts), sha.group(1).lower())
+            for fbody in file_bodies(v):
+                name, sha, _primary, mirrors = file_entry(fbody)
+                if not mirrors:
                     continue
-                args = _split_top(fbody)
-                name = _eval_expr(args[0], consts) if args else "?"
-                sha = next((a.strip().strip('"').lower() for a in args
-                            if re.fullmatch(r'"[0-9a-fA-F]{64}"', a.strip())), None)
                 if not sha:
                     raise ValueError(f"{model} {version} {name} 有 mirrors 但没登记 sha256")
-                for e in _split_top(fbody[mm.end():_span(fbody, mm.end() - 1) - 1]):
-                    found.append({"model": model, "version": version, "name": name,
-                                  "url": _eval_expr(e, consts), "sha256": sha})
+                for e in mirrors:
+                    add(model, version, name, _eval_expr(e, consts), sha)
+        # 补漏：所有非退役版本里指向魔搭本仓库的地址（主地址 + 镜像 + 归档），已收过的不重复加。
+        for v in live:
+            vm = re.search(r'version\s*=\s*"([^"]*)"', v)
+            version = vm.group(1) if vm else "?"
+            sha_m = re.search(r'sha256\s*=\s*"([0-9a-fA-F]{64})"', v)
+            archive_exprs = []
+            au = re.search(r"archiveUrl\s*=\s*([^,\n]+)", v)
+            if au:
+                archive_exprs.append(au.group(1))
+            am = re.search(r"archiveMirrors\s*=\s*listOf\(", v)
+            if am:
+                archive_exprs += _split_top(v[am.end():_span(v, am.end() - 1) - 1])
+            for e in archive_exprs:
+                if "CYIME_MODELSCOPE" in e or "cyime-model/resolve" in e:
+                    if not sha_m:
+                        raise ValueError(f"{model} {version} 有魔搭归档地址但没登记 sha256")
+                    add(model, version, "(archive)", _eval_expr(e, consts),
+                        sha_m.group(1).lower(), dedup=True)
+            for fbody in file_bodies(v):
+                name, sha, primary, mirrors = file_entry(fbody)
+                for e in ([primary] if primary else []) + mirrors:
+                    if "CYIME_MODELSCOPE" not in e and "cyime-model/resolve" not in e:
+                        continue
+                    if not sha:
+                        raise ValueError(f"{model} {version} {name} 有魔搭地址但没登记 sha256")
+                    url = _eval_expr(e, consts)
+                    if url.startswith(ms_prefix):
+                        add(model, version, name, url, sha, dedup=True)
     return found
-
 
 def catalog_mirrors() -> list[dict]:
     """三份代码目录的镜像全集。DownloadMirrors.CYIME_MODELSCOPE 从源码读，不写死。"""
@@ -554,13 +644,18 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("store").set_defaults(fn=cmd_store)
-    sub.add_parser("mirror").set_defaults(fn=cmd_mirror)
+    confirm_help = f"强确认：原样写全上游仓库名 {REPO_ID} 才许真上传（写的是上游，不是咱们自己的）"
+    mirror = sub.add_parser("mirror")
+    mirror.add_argument("--confirm-upstream-write", metavar="REPO", help=confirm_help)
+    mirror.set_defaults(fn=cmd_mirror)
     m = sub.add_parser("models")
     m.add_argument("files", nargs="+")
+    m.add_argument("--confirm-upstream-write", metavar="REPO", help=confirm_help)
     m.set_defaults(fn=cmd_models)
     a = sub.add_parser("app")
     a.add_argument("version", nargs="?")
     a.add_argument("--force", action="store_true", help="魔搭上已有更新的版本时仍写这一版的清单")
+    a.add_argument("--confirm-upstream-write", metavar="REPO", help=confirm_help)
     a.set_defaults(fn=cmd_app)
     sub.add_parser("check").set_defaults(fn=cmd_check)
     args = parser.parse_args()

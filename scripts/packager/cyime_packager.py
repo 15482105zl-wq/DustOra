@@ -1170,8 +1170,11 @@ class Packager(ad.Delivery):
         try:
             out = self.r.run(command, timeout=3600)
         except (DeliveryError, OSError, subprocess.SubprocessError) as exc:
+            # sync_modelscope 写的是上游仓库 Cyletix/cyime-model，真上传要强确认；
+            # 打包器不自动带确认，补传由人看清仓库名后手动跑。
             say(f"[MODELSCOPE] 没传上魔搭（GitHub 已发布）：{str(exc).splitlines()[0]}\n"
-                f"  之后运行：py -3 -B scripts\\store\\sync_modelscope.py app {self.version}")
+                f"  确认要写上游后运行：py -3 -B scripts\\store\\sync_modelscope.py app {self.version}"
+                " --confirm-upstream-write Cyletix/cyime-model")
             return
         say(out.splitlines()[-1] if out else "[MODELSCOPE] 已传到魔搭")
 

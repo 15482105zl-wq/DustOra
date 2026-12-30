@@ -2273,6 +2273,12 @@ fun KeyboardView(
                     },
                     onClipboardImageSelect = callbacks.onClipboardImageSelect,
                     onExpandClipboardImages = callbacks.onExpandClipboardImages,
+                    onCandidatePressDown = { index ->
+                        // 落指定版，条件与抬手选词走保护那条一致；展开页/手写/笔画筛选不捕获。
+                        if (sentenceEdit == null && liveGlide == null && englishGlide == null &&
+                            !showHandwritingCandidates && !expandedDataMode && barStrokeIndices == null)
+                            callbacks.candidateMenu.onCandidatePressDown?.invoke(index)
+                    },
                     onCandidateSelect = select@{ index ->
                         if (sentenceEdit != null) {
                             if (index == 0) applySentenceEdit(true)
@@ -2286,9 +2292,10 @@ fun KeyboardView(
                         val original = if (global) railExpanded.getOrNull(index)?.first ?: return@select
                             else if (barStrokeIndices != null) (barStrokeIndices.getOrNull(index) ?: return@select)
                             else index
-                        // 伸手点首选瞬间被停顿整理顶替：按看清的那一版解析（笔画筛选的位置映射按当前版算，不走这条）。
+                        // 伸手点首选瞬间被停顿整理顶替：按落指时捕获的那一版解析，长按不过期
+                        // （笔画筛选的位置映射按当前版算，不走这条）。
                         val pressCs = if (!global && !showHandwritingCandidates && barStrokeIndices == null)
-                            callbacks.candidateMenu.candidateSnapshotAtPress(false) ?: cs else cs
+                            callbacks.candidateMenu.candidateSnapshotAtPress(false, original) ?: cs else cs
                         val selected = if (showHandwritingCandidates || callbacks.isCandidateSnapshotCurrent(pressCs)) original
                             else callbacks.candidateMenu.updatedTapIndex(pressCs, original, global) ?: return@select
                         closePreeditEditor()

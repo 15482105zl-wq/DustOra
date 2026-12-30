@@ -71,7 +71,6 @@ import com.kingzcheung.xime.plugin.core.config.PluginConfigStore
 import com.kingzcheung.xime.plugin.core.config.UiNode
 import com.kingzcheung.xime.plugin.core.config.UiNodeType
 import com.kingzcheung.xime.plugin.core.config.visibleSettingsFields
-import com.kingzcheung.xime.plugin.core.lua.ws.NetworkPolicy
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
 import com.kingzcheung.xime.settings.SettingsPreferences
 import kotlinx.coroutines.Dispatchers
@@ -116,19 +115,17 @@ fun PluginConfigFormScreen(
             }
     }
 
-    // 插件声明 allowCustomHosts 时，配置中填写的 HTTP(S) 服务器域名自动获得联网授权，
+    // 插件声明 allowCustomHosts 时，用户亲手填的 HTTP(S) 服务器域名自动获得联网授权，
     // 兑现 manifest helpText「域名将自动获得联网授权」的承诺，无需用户再手动寻找授权入口。
+    // 只认带来源标记的填写：插件自己写进配置的地址、无标记的存量配置不自动授权，
+    // 打开这页再离开也不会把它们祖父放行。
     fun autoAuthorizeConfiguredHosts() {
         val allowCustom = PluginManager.getAllInstallPlugins()
             .firstOrNull { it.id == pluginId }
             ?.allowCustomHosts ?: false
         if (!allowCustom) return
-        configStore.keys().forEach { key ->
-            configStore.get(key)?.let { value ->
-                NetworkPolicy.extractHttpHost(value)?.let { host ->
-                    SettingsPreferences.authorizePluginHost(context, pluginId, host)
-                }
-            }
+        ExtensionManager.getUserFilledNetworkHosts(context, pluginId).forEach { host ->
+            SettingsPreferences.authorizePluginHost(context, pluginId, host)
         }
     }
 
@@ -372,7 +369,7 @@ fun PluginConfigFormScreen(
                     // 未声明的旧待授权记录不列：授权了运行时照样拦，不能让人白点。
                     val hosts = PluginNetworkAuthHelper.authorizableHosts(
                         installedInfo,
-                        ExtensionManager.getConfiguredNetworkHosts(context, pluginId),
+                        ExtensionManager.getUserFilledNetworkHosts(context, pluginId),
                         SettingsPreferences.getPluginPendingHosts(context, pluginId),
                     )
                     if (trustsDeclared || hosts.isNotEmpty()) item {
@@ -438,7 +435,8 @@ private fun UiNodeEditor(
     var expanded by rememberSaveable(key) { mutableStateOf(false) }
 
     fun persist() {
-        configStore.set(key, value)
+        // 配置界面里亲手改的才记来源标记；插件自己 configSet 写的地址不豁免联网授权。
+        configStore.setByUser(key, value)
     }
 
     when (field.type) {

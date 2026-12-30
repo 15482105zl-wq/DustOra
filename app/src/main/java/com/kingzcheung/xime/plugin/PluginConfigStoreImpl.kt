@@ -3,6 +3,7 @@ package com.kingzcheung.xime.plugin
 import android.app.Application
 import android.content.Context
 import com.kingzcheung.xime.plugin.core.config.PluginConfigStore
+import com.kingzcheung.xime.plugin.core.lua.ws.NetworkPolicy
 import com.kingzcheung.xime.util.FileLogger
 
 class PluginConfigStoreImpl(
@@ -23,6 +24,28 @@ class PluginConfigStoreImpl(
 
     private fun prefsFor(key: String): android.content.SharedPreferences =
         if (shared != null && key in SharedAiConnection.KEYS) shared else prefs
+
+    /**
+     * 「用户亲手填」来源标记（键 → 用户填的域名），单独一个文件存：插件只能经 [set]/[remove]
+     * 碰配置文件，够不着标记，写什么键都伪造不了。共用键的标记跟共用配置走同一口径。
+     */
+    private val userFilled: android.content.SharedPreferences =
+        app.getSharedPreferences(SharedAiConnection.ownUserFilledPrefsName(pluginId), Context.MODE_PRIVATE)
+    private val sharedUserFilled: android.content.SharedPreferences? =
+        if (shared != null) {
+            app.getSharedPreferences(SharedAiConnection.USER_FILLED_PREFS, Context.MODE_PRIVATE)
+        } else null
+
+    private fun userFilledPrefsFor(key: String): android.content.SharedPreferences =
+        if (sharedUserFilled != null && key in SharedAiConnection.KEYS) sharedUserFilled else userFilled
+
+    private fun markUserFilled(key: String, value: String) {
+        val host = NetworkPolicy.extractHttpHost(value)
+        val editor = userFilledPrefsFor(key).edit()
+        // 只记域名：非网址的值（密钥、模型名）不留标记，清空输入框也把标记清掉。
+        if (host == null) editor.remove(key) else editor.putString(key, host)
+        editor.apply()
+    }
 
     override fun get(key: String): String? {
         val stored = prefsFor(key).getString(key, null) ?: return null
@@ -45,12 +68,27 @@ class PluginConfigStoreImpl(
         return cipher.read(stored) is ValueCipher.Read.Unavailable
     }
 
+    /** 插件自己写（Lua configSet）：不记来源标记。改成别的域名后旧标记与现值对不上，自动失效。 */
     override fun set(key: String, value: String) {
         prefsFor(key).edit().putString(key, cipher.encrypt(value)).apply()
     }
 
+    /** 用户在配置界面亲手填：写值并记来源标记（标记只认填的那个域名）。 */
+    override fun setByUser(key: String, value: String) {
+        set(key, value)
+        markUserFilled(key, value)
+    }
+
+    override fun isUserFilled(key: String): Boolean {
+        val markedHost = userFilledPrefsFor(key).getString(key, null) ?: return false
+        // 存量配置没标记不算；插件把值改成别的域名后标记对不上，也不算。
+        return get(key)?.let { NetworkPolicy.extractHttpHost(it) } == markedHost
+    }
+
     override fun remove(key: String) {
         prefsFor(key).edit().remove(key).apply()
+        // 值删了标记一起删：之后插件再写回同域名，也不算用户填的。
+        userFilledPrefsFor(key).edit().remove(key).apply()
     }
 
     override fun keys(): Set<String> =
@@ -92,6 +130,8 @@ class PluginConfigStoreImpl(
     fun useKeptConnection(slot: String) {
         val prefs = shared ?: return
         synchronized(SharedAiConnection) { SharedAiConnection.use(rawStore(prefs), slot) }
+        // 用户在配置界面亲手换上的这一份，接口地址按用户填的记标记；没换过的存量不记。
+        get("baseUrl")?.let { markUserFilled("baseUrl", it) }
         FileLogger.i(TAG, "AI 插件换上了留着的一份接口设置")
     }
 

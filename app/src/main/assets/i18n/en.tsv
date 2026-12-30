@@ -281,6 +281,21 @@ Zipformer · 中文	Zipformer · Chinese
 有新版 {0}，可在扩展里更新	New version {0} available; update it in Extensions
 有新版 {0}，自用版不自动更新	New version {0} available; personal builds don't auto-update
 有新版 {0}，连上 Wi-Fi 后自动更新	New version {0} available; updates automatically on Wi-Fi
+有新版 {0}，已锁定当前版本，不自动更新	New version {0} available; current version is pinned, won't auto-update
+有新版 {0}，跨代不自动更新，点「更新」手动更新	New version {0} is a new generation; it won't auto-update. Tap Update to install it manually
+有新版 {0}，代际认不出，不自动更新，点「更新」手动更新	New version {0} has an unrecognized generation; it won't auto-update. Tap Update to install it manually
+有新版 {0}，自动更新已关，点「更新」手动更新	New version {0} available; auto-update is off. Tap Update to install it manually
+另有跨代新版 {0}，不自动更新，点「更新」手动更新	A new-generation version {0} is also available; it won't auto-update. Tap Update to install it manually
+另有新版 {0}，代际认不出，不自动更新，点「更新」手动更新	Version {0} is also available with an unrecognized generation; it won't auto-update. Tap Update to install it manually
+忽略此版	Ignore this version
+回退	Roll back
+有跨代新版 {0}，不自动更新，可在下面手动更新。	New-generation version {0} is available; it won't auto-update. You can install it manually below.
+已忽略 {0}，不再提示这一版	Ignored {0}; this version won't be suggested again
+已开始更新 {0} 个模型	Started updating {0} model(s)
+没有可批量更新的模型	No models can be updated in bulk
+{0} 个跨代新版未更新，可在模型详情页手动更新	{0} new-generation version(s) not updated; install manually from the model details page
+{0} 个新版代际认不出，未更新，可在模型详情页手动更新	{0} version(s) with an unrecognized generation not updated; install manually from the model details page
+{0} 个已锁定当前版本，未更新	{0} pinned model(s) not updated
 自动更新模型失败，下次联网重试：{0}	Automatic model update failed; will retry when online: {0}
 {0} 已更新到 {1}	{0} updated to {1}
 模型没有可用版本	No version of this model is available
@@ -543,6 +558,10 @@ MediaStore 写公共下载/图片目录	MediaStore writes to public Downloads/Pi
 表情	Emoji
 插件「{0}」还不能连 {1}\n已打开它的设置页，在「联网」里授权后再试	Plugin “{0}” can't connect to {1} yet.\nIts settings page is open; allow it under “Network” and try again
 插件「{0}」联网被拒绝：{1}\n在它设置页的「联网」里授权后再试	Plugin “{0}” was denied network access: {1}\nAllow it under “Network” on its settings page and try again
+插件「{0}」想连未声明的域名 {1}，已阻止；未声明的域名无法授权	Plugin “{0}” tried to connect to the undeclared domain {1}; blocked. Undeclared domains can't be allowed
+插件未声明访问域名 {0}，已阻止联网，未声明的域名无法授权	The plugin didn't declare domain {0}; connection blocked. Undeclared domains can't be allowed
+访问 {0} 没授权	Access to {0} isn't allowed yet
+无法解析 URL: {0}	Can't parse URL: {0}
 <空>	<empty>
 连接失败	Connection failed
 WS 连接失败	WS connection failed

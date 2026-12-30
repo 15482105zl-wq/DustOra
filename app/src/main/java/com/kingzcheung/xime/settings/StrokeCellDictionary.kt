@@ -81,7 +81,9 @@ object StrokeCellDictionary {
         val seen = TxtCellDictionary.LongSet()
         var count = 0
         val temp = File(target.parentFile, ".${target.name}.tmp")
-        temp.bufferedWriter().use { out ->
+        // 分类词库部署的一部分：写完 fsync 再替换，断电不留半截词表；fsync 失败留日志并抛错。
+        val stream = java.io.FileOutputStream(temp)
+        stream.bufferedWriter().use { out ->
             out.write("$signature\n# 导入词库的笔画首笔词表，由 CyIME 应用词库时生成，不要手改。\n---\n" +
                 "name: $NAME\nversion: \"1\"\nsort: by_weight\nuse_preset_vocabulary: false\n...\n")
             for (source in sources) source.bufferedReader().useLines { lines ->
@@ -97,9 +99,12 @@ object StrokeCellDictionary {
                     count++
                 }
             }
+            out.flush()
+            CellDictionaryStore.syncOrLog(stream, target)
         }
         if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
+            // 改名替换不了时走原子拷贝（带 fsync），不直接 copyTo 截断旧词表。
+            CellDictionaryStore.copyAtomic(temp, target)
             temp.delete()
         }
         return count

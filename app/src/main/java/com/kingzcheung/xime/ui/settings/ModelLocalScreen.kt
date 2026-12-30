@@ -96,6 +96,15 @@ fun ModelLocalContent(
             onDismiss = { pendingDelete = null },
         )
     }
+    // 移动数据确认和替换同名文件确认：商店/详情页都有，这里以前漏了渲染，点了更新只会静默等确认。
+    uiState.pendingMetered?.let { pending ->
+        ModelMeteredDownloadDialog(pending, onConfirm = viewModel::confirmMeteredDownload,
+            onDismiss = viewModel::dismissMeteredDownload)
+    }
+    uiState.pendingReplace?.let { pending ->
+        ModelReplaceUnknownDialog(pending, onConfirm = viewModel::confirmReplace,
+            onDismiss = viewModel::dismissReplace)
+    }
     pendingUnknownDelete?.let { item ->
         AlertDialog(
             onDismissRequest = { pendingUnknownDelete = null },
@@ -166,7 +175,7 @@ fun ModelLocalContent(
                     if (builtinOcr) BuiltinOcrModelRow(checkState = uiState.checkState)
                     localModels.forEachIndexed { index, item ->
                         if (builtinOcr || index > 0) ModelRowDivider()
-                        ModelLocalRow(item = item, autoUpdate = autoUpdate, checkState = uiState.checkState, onUpdate = { viewModel.downloadModel(item.model.id) }, onDelete = { pendingDelete = item })
+                        ModelLocalRow(item = item, autoUpdate = autoUpdate, checkState = uiState.checkState, onUpdate = { viewModel.downloadModel(item.model.id) }, onIgnore = { viewModel.ignoreCrossGeneration(item.model.id) }, onDelete = { pendingDelete = item })
                     }
                     unknownItems.forEachIndexed { index, item ->
                         if (builtinOcr || localModels.isNotEmpty() || index > 0) ModelRowDivider()
@@ -511,11 +520,17 @@ internal fun ModelLocalRow(
     checkState: com.kingzcheung.xime.viewmodel.ModelCheckState =
         com.kingzcheung.xime.viewmodel.ModelCheckState.Idle,
     onUpdate: () -> Unit = {},
+    onIgnore: () -> Unit = {},
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
-    val updateNote = remember(item.model.id, item.installedVersion, autoUpdate) {
+    val updateNote = remember(item.model.id, item.installedVersion, item.pinnedVersion, item.ignoredVersion, autoUpdate) {
         com.kingzcheung.xime.model.ModelAutoUpdater.updateNote(context, item.model, item.installedVersion)
+    }
+    // 跨代提示（没锁定、没忽略过这一版）给「忽略此版」：忽略后不再提示这一版，同代小更新照常。
+    val crossVersion = remember(item.model.id, item.installedVersion, item.ignoredVersion) {
+        com.kingzcheung.xime.model.ModelAutoUpdater.crossGenerationVersion(
+            item.model, item.installedVersion, item.ignoredVersion)
     }
     val keeps = com.kingzcheung.xime.model.SentenceModelGuarantee.keepsTier(item.model.id)
     // 名称、大小、日期（发布日期优先，没有用安装日期）、状态；版本哈希只在详情页（B2）。
@@ -542,6 +557,10 @@ internal fun ModelLocalRow(
         statusTag = "model-status:${item.model.id}",
         detail = detail,
     ) {
+        if (crossVersion != null && item.pinnedVersion != item.installedVersion) {
+            TextButton(onClick = onIgnore,
+                modifier = Modifier.testTag("model-ignore:${item.model.id}")) { Text("忽略此版") }
+        }
         if (item.hasUpdate) TextButton(onClick = onUpdate,
             modifier = Modifier.testTag("model-update:${item.model.id}")) { Text("更新") }
         // 轻量版的整句模型不给删（12-14 他）：没有删除键，换档到模型市场下别的档。

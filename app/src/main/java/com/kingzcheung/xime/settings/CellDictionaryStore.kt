@@ -60,16 +60,36 @@ class CellDictionaryStore(val directory: File) {
         internal fun digest(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
             .digest(bytes).joinToString("") { "%02x".format(it) }
 
-        /** Like [writeAtomic], streamed: a 40 MB imported list is copied, never read into one string. */
+        /**
+         * Like [writeAtomic], streamed: a 40 MB imported list is copied, never read into one string.
+         * 分类词库部署时拷进 rime 目录走这里：和 writeAtomic 一样写完 fsync 再原子替换，
+         * 断电不会留下长度对、内容半截全是零的词库。fsync 失败留日志并抛错，
+         * 让部署整批回滚（CellDictionaryStore.activate），不静默当成功。
+         */
         internal fun copyAtomic(source: File, file: File) {
             if (file.isFile && file.length() == source.length() && sameBytes(source, file)) return
             file.parentFile?.mkdirs()
             val temp = File.createTempFile(".cell-", ".tmp", file.parentFile)
             try {
-                source.inputStream().use { input -> temp.outputStream().use { input.copyTo(it, 1 shl 16) } }
+                source.inputStream().use { input ->
+                    java.io.FileOutputStream(temp).use { out ->
+                        input.copyTo(out, 1 shl 16)
+                        syncOrLog(out, file)
+                    }
+                }
                 Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE)
             } finally { temp.delete() }
+        }
+
+        /** fsync 失败：留日志并抛错，不吞。 */
+        internal fun syncOrLog(out: java.io.FileOutputStream, file: File) {
+            try {
+                out.fd.sync()
+            } catch (e: Exception) {
+                android.util.Log.e("CellDictionaryStore", "fsync failed for ${file.name}", e)
+                throw e
+            }
         }
 
         private fun sameBytes(a: File, b: File): Boolean = a.inputStream().buffered(1 shl 16).use { x ->
@@ -87,7 +107,7 @@ class CellDictionaryStore(val directory: File) {
             val temp = File.createTempFile(".cell-", ".tmp", file.parentFile)
             try {
                 java.io.FileOutputStream(temp).use { out ->
-                    out.write(text.toByteArray(Charsets.UTF_8)); out.fd.sync()
+                    out.write(text.toByteArray(Charsets.UTF_8)); syncOrLog(out, file)
                 }
                 Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE)

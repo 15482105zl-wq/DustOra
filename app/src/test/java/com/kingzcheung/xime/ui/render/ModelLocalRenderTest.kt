@@ -14,8 +14,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.model.ModelCategory
 import com.kingzcheung.xime.model.ModelInfo
 import com.kingzcheung.xime.model.ModelVersion
+import com.kingzcheung.xime.model.CandidateModelCatalog
 import com.kingzcheung.xime.ui.settings.BuiltinOcrModelRow
 import com.kingzcheung.xime.ui.settings.ModelLocalRow
+import com.kingzcheung.xime.ui.settings.ModelMeteredDownloadDialog
+import com.kingzcheung.xime.viewmodel.PendingMeteredDownload
 import com.kingzcheung.xime.ui.theme.XimeTheme
 import com.kingzcheung.xime.viewmodel.ModelCheckState
 import com.kingzcheung.xime.viewmodel.ModelItemState
@@ -81,5 +84,64 @@ class ModelLocalRenderTest {
         rule.onNodeWithText("约 21 MB", substring = true).assertExists()
         rule.onNodeWithText("完整版内置，无需下载", substring = true).assertExists()
         rule.onNodeWithText("拍照识别").assertExists()
+    }
+
+    /** 跨代提示行有「忽略此版」和手动「更新」；忽略过这一版后忽略按钮消失。移动数据确认框能渲染。 */
+    @Test fun crossGenerationRowHasIgnoreAndMeteredDialogRenders() {
+        fun sentence(ignored: String?) = ModelItemState(
+            model = ModelInfo(
+                CandidateModelCatalog.NGRAM, "整句模型", "", ModelCategory.CANDIDATE,
+                versions = listOf(
+                    ModelVersion(version = "v11b-67m-r7pro"),
+                    ModelVersion(version = "v10d-dr5pro"),
+                ),
+            ),
+            isDownloaded = true,
+            diskSize = 7L * 1024 * 1024,
+            installedVersion = "v10d-dr5pro",
+            ignoredVersion = ignored,
+        )
+        rule.setContent {
+            XimeTheme(darkTheme = false) {
+                Column {
+                    ModelLocalRow(sentence(null), autoUpdate = true, onDelete = {})
+                    ModelMeteredDownloadDialog(
+                        PendingMeteredDownload(CandidateModelCatalog.NGRAM, "整句模型",
+                            24L * 1024 * 1024, null, false),
+                        onConfirm = {}, onDismiss = {},
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("model-ignore:${CandidateModelCatalog.NGRAM}").assertExists()
+        rule.onNodeWithTag("model-update:${CandidateModelCatalog.NGRAM}").assertExists()
+        rule.onNodeWithText("跨代不自动更新", substring = true).assertExists()
+        rule.onNodeWithTag("model-metered-confirm").assertExists()
+        rule.onNodeWithText("用移动数据下载？").assertExists()
+    }
+
+    @Test fun ignoredCrossGenerationRowHasNoIgnoreButton() {
+        rule.setContent {
+            XimeTheme(darkTheme = false) {
+                ModelLocalRow(
+                    ModelItemState(
+                        model = ModelInfo(
+                            CandidateModelCatalog.NGRAM, "整句模型", "", ModelCategory.CANDIDATE,
+                            versions = listOf(
+                                ModelVersion(version = "v11b-67m-r7pro"),
+                                ModelVersion(version = "v10d-dr5pro"),
+                            ),
+                        ),
+                        isDownloaded = true,
+                        installedVersion = "v10d-dr5pro",
+                        ignoredVersion = "v11b-67m-r7pro",
+                    ),
+                    autoUpdate = true, onDelete = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("model-ignore:${CandidateModelCatalog.NGRAM}").assertDoesNotExist()
     }
 }

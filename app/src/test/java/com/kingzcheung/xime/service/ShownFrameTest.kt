@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.kotlin.doReturn
 
 class ShownFrameTest {
     private fun frame(revision: Long, vararg candidates: String) = CandidateState(
@@ -52,6 +53,59 @@ class ShownFrameTest {
         assertEquals(refined, resolveTappedCandidateSnapshot(refined, shown, global = false, nowMs = 2_250L))
         // 展开页不走这条。
         assertEquals(refined, resolveTappedCandidateSnapshot(refined, shown, global = true, nowMs = 2_100L))
+    }
+
+    /** 落指定版、长按不过期：顶替后 100 ms 落指，按住 5 秒抬手，仍按看清的那一版。 */
+    @Test fun pressDownCaptureDoesNotExpireWhileHolding() {
+        val shown = ShownFrame()
+        val seen = frame(7L, "你", "泥")
+        val refined = frame(8L, "泥", "你")
+        shown.onShown(seen, 1_000L)
+        shown.onShown(refined, 2_000L)
+        val capture = CandidatePressCapture()
+        // 落指在顶替后 100 ms：捕获看清的那版。
+        capture.onDown(0, resolveTappedCandidateSnapshot(refined, shown, global = false, nowMs = 2_100L))
+        // 抬手在 5 秒后：窗口早过，捕获照样有效（以前抬手判定会按新版选「泥」）。
+        assertEquals(seen, capture.take(0, refined))
+        // 取一次就清；位置对不上、编码变了都作废。
+        assertNull(capture.take(0, refined))
+        capture.onDown(0, seen)
+        assertNull(capture.take(1, refined))
+        capture.onDown(0, seen)
+        assertNull(capture.take(0, refined.copy(inputText = "nin")))
+        // 落指在顶替之前：捕获落指时看见的当前版，整理在按住期间换掉也不影响。
+        val before = CandidatePressCapture()
+        before.onDown(0, seen)
+        assertEquals(seen, before.take(0, refined))
+    }
+
+    /**
+     * 集成：26 键停顿整理后新帧喂进保护帧。
+     * 整理完 launchOmission 把 omissionRevision 设成旧版+1，新帧进来时 scheduleOmission
+     * 以前在喂 shownFrame 之前就早退，上一版和替换时刻全丢，点击保护断在这条路上。
+     */
+    @Test fun refinedFrameAfterPauseIsFedToShownFrame() {
+        val seen = frame(7L, "你", "泥").copy(inputText = "nihao")
+        val refined = frame(8L, "泥", "你").copy(inputText = "nihao")
+        val candidateState = androidx.compose.runtime.mutableStateOf(seen)
+        val service = org.mockito.kotlin.mock<XimeInputMethodService> {
+            on { this.candidateState } doReturn candidateState
+            on { uiState } doReturn androidx.compose.runtime.mutableStateOf(InputUIState())
+        }
+        val controller = ImeSessionController(service)
+        controller.scheduleOmission(ascii = true)
+        Thread.sleep(300) // 看清首选（>=250 ms）
+        // 停顿整理完成：omissionRevision = 旧版+1，新帧发布。
+        ImeSessionController::class.java.getDeclaredField("omissionRevision")
+            .apply { isAccessible = true }.setLong(controller, 8L)
+        candidateState.value = refined
+        controller.scheduleOmission(ascii = true)
+        // 刚顶替就伸手点：按看清的那一版解析。
+        assertEquals(seen, controller.candidateSnapshotAtPress(global = false, index = 0, current = refined))
+        // 落指捕获后长按：捕获的是看清的那版，抬手取捕获不过期。
+        controller.onCandidatePressDown(0, current = refined)
+        assertEquals(seen, controller.candidateSnapshotAtPress(global = false, index = 0, current = refined,
+            nowMs = android.os.SystemClock.uptimeMillis() + 60_000L))
     }
 
     /** 上一版还没看清就被换掉（打字途中）：不保护，照当前版解析。 */

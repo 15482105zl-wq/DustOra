@@ -8,11 +8,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * 放行条件（满足其一）：
  * 1. 目标域名 ∈ 宿主可信池（官方域名，静默放行）
  * 2. 目标域名 ∈ 插件 manifest 声明的域名（declaredHosts）
- *    或 ∈ 用户配置的自定义服务器域名（customHosts，allowCustomHosts 插件保存配置时自动授权）
+ *    或 ∈ 用户亲手填的自定义服务器域名（customHosts，只认带来源标记的填写；
+ *    插件自己 configSet 写进配置的地址、无标记的存量配置不在此列）
  *    且 ∈ 用户已授权的域名集合（authorizedHosts）
  *
- * 否则拒绝——没声明也没配置的域名直接阻止、无法授权（官方与第三方同口径）；
- * 声明或用户配置的域名经用户授权（或用户亲手填的地址受信任）才能联网。
+ * 否则拒绝——没声明也不是用户亲手填的域名直接阻止、无法授权（官方与第三方同口径）；
+ * 声明或用户亲手填的域名经用户授权（或用户亲手填的地址受信任）才能联网。
  */
 object NetworkPolicy {
 

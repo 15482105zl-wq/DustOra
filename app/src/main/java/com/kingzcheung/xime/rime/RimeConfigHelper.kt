@@ -681,7 +681,9 @@ object RimeConfigHelper {
     private fun flushBuildArtifacts(buildDir: File, since: Long) {
         kotlin.concurrent.thread(name = "rime-build-sync", isDaemon = true) {
             buildDir.listFiles().orEmpty().filter { it.isFile && it.lastModified() >= since }.forEach { file ->
+                // fsync 失败不挡打字，但要留日志：断电后词库损坏时能对上是哪份没落盘。
                 runCatching { java.io.FileInputStream(file).use { it.fd.sync() } }
+                    .onFailure { Log.w(TAG, "fsync build artifact failed: ${file.name}", it) }
             }
         }
     }

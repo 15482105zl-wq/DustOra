@@ -73,8 +73,8 @@ internal object PortableBackupIO {
 
     suspend fun export(context: Context, uri: Uri, includePersonal: Boolean): String {
         val result = build(context, includePersonal)
-        val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入备份")
-        output.use { it.write(result.bytes) }
+        // 先留底旧内容再写，失败写回去，不毁掉所选文件原来的备份（见 BackupManager.writeExportedFile）。
+        BackupManager.writeExportedBytes(context, uri, result.bytes)
         return result.message("已导出跨端备份")
     }
 

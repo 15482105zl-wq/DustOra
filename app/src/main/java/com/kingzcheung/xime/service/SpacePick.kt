@@ -52,3 +52,29 @@ internal class ShownFrame {
 
     companion object { const val SEEN_MS = 250L }
 }
+
+/**
+ * 候选点选的落指捕获：手指落下（down）那一刻就定下按哪一版解析，抬手（up）时照捕获的版选，
+ * 不在抬手时重新判定。以前抬手才判定：看清的首选刚被整理顶替、手指在 250 ms 内落下，
+ * 按住稍久（长按、犹豫）抬手时窗口已过，就按顶替后的新版选了手指底下换掉的词。
+ * 捕获不设过期：按住多久都按落指时看见的那版；只认同一个位置、同一个编码，
+ * 编码变了（另一只手又打了字）或位置对不上就作废，照抬手时的当前版解析。
+ */
+internal class CandidatePressCapture {
+    private var index = -1
+    private var snapshot: CandidateState? = null
+
+    @Synchronized fun onDown(index: Int, snapshot: CandidateState) {
+        this.index = index
+        this.snapshot = snapshot
+    }
+
+    /** 取走捕获（取一次就清）：位置、编码都对得上才返回捕获的那版，否则 null。 */
+    @Synchronized fun take(index: Int, current: CandidateState): CandidateState? {
+        val captured = snapshot
+        val capturedIndex = this.index
+        snapshot = null
+        this.index = -1
+        return captured?.takeIf { index == capturedIndex && it.inputText == current.inputText }
+    }
+}

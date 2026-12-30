@@ -418,4 +418,16 @@ class CellDictionaryTest {
     }
 
     private fun directoryHasNoTemp(directory: File) = directory.listFiles().orEmpty().none { it.name.endsWith(".tmp") }
+
+    @Test fun `deployment copy is atomic and fsync failure is not swallowed`() {
+        val dir = temp.newFolder()
+        val source = File(dir, "cell.dict.yaml").apply { writeText("词\tci\t1\n".repeat(1000)) }
+        val target = File(dir, "rime/cyime_cells/cell.dict.yaml")
+        CellDictionaryStore.copyAtomic(source, target)
+        assertEquals(source.readText(), target.readText())
+        assertTrue(directoryHasNoTemp(target.parentFile!!))
+        // fsync 失败（已关闭的流）必须抛出来并留日志，不许静默当部署成功。
+        val closed = java.io.FileOutputStream(File(dir, "x.tmp")).apply { close() }
+        assertThrows(Exception::class.java) { CellDictionaryStore.syncOrLog(closed, target) }
+    }
 }

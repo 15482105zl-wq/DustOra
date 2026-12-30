@@ -296,18 +296,22 @@ object ExtensionManager {
     
     fun getAllInstalledPlugins(): List<PluginInfo> = PluginManager.getAllInstallPlugins()
 
-    /** 插件配置中解析出的 HTTP(S) 域名（用户填写的自定义服务器地址），供网络授权 UI 展示。 */
-    fun getConfiguredNetworkHosts(context: Context, pluginId: String): List<String> {
+    /**
+     * 用户在配置界面亲手填的 HTTP(S) 域名（带来源标记的才算），供网络授权判断与 UI 展示。
+     * 插件自己 configSet 写进配置的地址、没有标记的存量配置都不算，按未声明域名处理。
+     */
+    fun getUserFilledNetworkHosts(context: Context, pluginId: String): List<String> {
         return try {
             val store = PluginConfigStoreImpl(
                 context.applicationContext as android.app.Application,
                 pluginId
             )
             store.keys()
+                .filter { key -> store.isUserFilled(key) }
                 .mapNotNull { key -> store.get(key)?.let { NetworkPolicy.extractHttpHost(it) } }
                 .distinct()
         } catch (e: Exception) {
-            Log.e(TAG, "getConfiguredNetworkHosts failed for $pluginId", e)
+            Log.e(TAG, "getUserFilledNetworkHosts failed for $pluginId", e)
             emptyList()
         }
     }

@@ -422,8 +422,8 @@ internal object KeySettingsBackup {
 
     fun exportTo(context: Context, uri: Uri): String {
         val bytes = encode(context)
-        val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入所选位置")
-        output.use { it.write(bytes) }
+        // 先留底旧内容再写，失败写回去，不毁掉所选文件原来的备份（见 BackupManager.writeExportedFile）。
+        BackupManager.writeExportedBytes(context, uri, bytes)
         return "自定义按键备份已导出"
     }
 

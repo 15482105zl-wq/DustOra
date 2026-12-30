@@ -1425,6 +1425,26 @@ private fun ModelDetailBody(
             }
         }
 
+        // 跨代新版不静默换：这里说清并给手动更新（下面版本卡的「更新」）和「忽略此版」两个入口。
+        val crossVersion = com.kingzcheung.xime.model.ModelAutoUpdater.crossGenerationVersion(
+            model, item.installedVersion, item.ignoredVersion)
+        if (crossVersion != null && item.pinnedVersion != item.installedVersion) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "有跨代新版 ${crossVersion.version}，不自动更新，可在下面手动更新。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { viewModel.ignoreCrossGeneration(model.id) },
+                        modifier = Modifier.testTag("model-detail-ignore"),
+                    ) { Text("忽略此版") }
+                }
+            }
+        }
+
         item {
             Surface(
                 shape = RoundedCornerShape(8.dp),
@@ -1542,6 +1562,22 @@ private fun ModelDetailBody(
     }
 }
 
+/**
+ * 详情页每个版本自己的按钮文字：按版本判已安装（以前装了任一版、所有版本都写「已安装」，
+ * 手动更新跨代新版和装了新版回退旧版都没有入口）。比装着的新是「更新」，比装着的旧是「回退」。
+ */
+internal fun modelVersionActionLabel(
+    model: ModelInfo,
+    installedVersion: String?,
+    isDownloaded: Boolean,
+    version: ModelVersion,
+): String {
+    if (!isDownloaded || installedVersion == null) return "下载"
+    if (installedVersion == version.version) return "已安装"
+    val installed = model.versions.firstOrNull { it.version == installedVersion } ?: return "下载"
+    return if (com.kingzcheung.xime.model.ModelAutoUpdater.isNewer(model, version, installed)) "更新" else "回退"
+}
+
 /** 模型版本卡片内嵌下载按钮（Play Store 风格）。 */
 @Composable
 private fun ModelVersionDownloadButton(
@@ -1550,6 +1586,7 @@ private fun ModelVersionDownloadButton(
     onDownload: () -> Unit,
 ) {
     val downloadState = item.downloadState
+    val label = modelVersionActionLabel(item.model, item.installedVersion, item.isDownloaded, version)
     when {
         downloadState is ModelDownloadState.Downloading -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1563,17 +1600,17 @@ private fun ModelVersionDownloadButton(
             }
         }
 
+        label == "已安装" -> Text(
+            "已安装",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.outline,
+        )
+
         downloadState is ModelDownloadState.Error -> {
             TextButton(onClick = onDownload) {
                 Text("重试", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
         }
-
-        item.isDownloaded -> Text(
-            "已安装",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.outline,
-        )
 
         else -> Button(
             onClick = onDownload,
@@ -1583,8 +1620,9 @@ private fun ModelVersionDownloadButton(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+            modifier = Modifier.testTag("model-version-action:${version.version}"),
         ) {
-            Text("下载", style = MaterialTheme.typography.labelSmall)
+            Text(label, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -1904,7 +1942,7 @@ fun PluginDetailContent(
             // 未声明的旧待授权记录不列：授权了运行时照样拦，不能让人白点。
             com.kingzcheung.xime.plugin.PluginNetworkAuthHelper.authorizableHosts(
                 plugin,
-                ExtensionManager.getConfiguredNetworkHosts(context, plugin.id),
+                ExtensionManager.getUserFilledNetworkHosts(context, plugin.id),
                 SettingsPreferences.getPluginPendingHosts(context, plugin.id),
             )
         }
