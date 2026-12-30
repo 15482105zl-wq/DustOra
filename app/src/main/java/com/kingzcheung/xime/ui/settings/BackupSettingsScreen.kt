@@ -334,6 +334,23 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        var residualTick by remember { mutableStateOf(0) }
+                        val residuals = remember(residualTick) {
+                            BackupManager.residualExportSnapshots(context)
+                        }
+                        if (residuals.isNotEmpty()) {
+                            Text(
+                                text = "上次导出可能被中断，有 ${residuals.size} 份旧内容留底在应用里" +
+                                    "（${residuals.joinToString("、") { it.name }}）。" +
+                                    "确认所选文件没问题、或重新导出成功后，再删除留底。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            OutlinedButton(onClick = {
+                                residuals.forEach { it.delete() }
+                                residualTick++
+                            }) { Text("删除留底") }
+                        }
                     }
                 }
             )

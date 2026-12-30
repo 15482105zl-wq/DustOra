@@ -16,6 +16,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -36,35 +37,45 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * 设置首页「官方网站」上面一行的「我们的开源应用」：点开弹窗介绍同作者的
- * DustSkip 与 DustGo。下载在应用内完成（直连最新正式包、带进度），下载完
- * 引导系统安装；查看源码指向各自的 GitHub 仓库。文案只写功能与开源说明，
- * 不写销售用语；版本号、直链与包大小只在这一处维护，升版时一起改。
+ * DustSkip 与 DustGo。下载在应用内完成（带进度），下载完引导系统安装；
+ * 查看源码指向各自的 GitHub 仓库。文案只写功能与开源说明，不写销售用语。
+ *
+ * 版本不写死：打开弹窗时向 GitHub 查最新正式版（照 DustGo 的做法），查到就下最新版；
+ * 查不到明说，并退回内置的正式版兜底值，不拿旧版冒充最新版。包名与签名证书指纹钉死，
+ * 下载完和复用缓存都逐项校验（大小、SHA-256、包名、版本、签名），对不上删掉重下。
  */
 internal data class OurOpenSourceApp(
+    val id: String,
     val name: String,
-    val version: String,
+    val packageName: String,
     val paragraphs: List<String>,
     val repoUrl: String,
-    /** 最新正式包安装包直链，应用内下载，不跳浏览器、不跳发布页。 */
-    val downloadUrl: String,
-    /** 正式包字节数：下载完逐字节核对大小，对不上算下载不完整。 */
-    val sizeBytes: Long,
-) {
-    val apkFileName: String get() = downloadUrl.substringAfterLast('/')
-}
+    /** 内置兜底正式版：查不到最新版时用，并明说未能确认最新版。 */
+    val fallbackVersion: String,
+    val fallbackDownloadUrl: String,
+    val fallbackSizeBytes: Long,
+    val fallbackSha256: String,
+    /** 签名证书 SHA-256 指纹（小写十六进制）：换了签名就不认。 */
+    val certSha256: Set<String>,
+)
 
 internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
     OurOpenSourceApp(
+        id = "dustskip",
         name = "DustSkip",
-        version = "1.7.14",
+        packageName = "com.dustan.skipread",
         paragraphs = listOf(
             "DustSkip 是一款安卓辅助工具，包含四项功能：自动跳过开屏广告、通知朗读、来电免打扰、运营商组件静默。四项功能各自独立开关，可按需要分别启用。",
             "自动跳过开屏广告：应用启动出现开屏广告时，自动点击跳过按钮，规则持续维护。",
@@ -72,26 +83,134 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
             "来电免打扰：来电时按设定处理，减少来电打扰。",
             "运营商组件静默：支持部分品牌的运营商组件静默：vivo、OPPO、一加、realme、魅族，以及联通 SystemHelper；另支持小米两个厂商数据组件。部分机型未实机验证，华为、荣耀专属组件暂不支持。",
             "Dust 岛：通知、音乐与充电状态以岛形卡片呈现，常驻形象可选。",
+            "使用前提：安卓 8.0 及以上；自动跳过开屏广告需开启无障碍服务；来电免打扰与运营商组件静默需按应用内引导完成 Shizuku 授权。",
             "开源说明：源码公开于 GitHub 仓库 15482105zl-wq/DustSkip，发布版本与更新说明在仓库的 Releases 页面。",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSkip",
-        downloadUrl = "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.14/dustskip-v1.7.14.apk",
-        sizeBytes = 5_346_246,
+        fallbackVersion = "1.7.19",
+        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.19/dustskip-v1.7.19.apk",
+        fallbackSizeBytes = 5_350_298,
+        fallbackSha256 = "ba9731fff1e3f23dcfa33dfaaa8d88151bf6ebf985d93055ba18442609ff5560",
+        certSha256 = setOf("a33024ce21dbac49fc7c23da9f1c7d1fbde188770b3bf24be6311c056fc6770e"),
     ),
     OurOpenSourceApp(
+        id = "dustgo",
         name = "DustGo",
-        version = "1.0.17",
+        packageName = "com.dustan.go",
         paragraphs = listOf(
             "DustGo 是谷歌框架助手，用于检测手机上谷歌服务框架、Google Play 服务与 Google Play 商店的安装情况：缺少哪一项、安装是否可用，逐项显示，并按顺序引导安装，安装完成后重新检测确认。",
             "不同品牌处理方式不同：vivo、iQOO 机型先检查系统设置中的 Google 入口，有入口时只需安装 Google Play 商店；华为机型提供 GBox 方案；其他机型按服务框架、Google Play 服务、Google Play 商店的顺序安装。",
             "应用内提供安装包下载与进度显示，并可检测谷歌服务的连通情况。",
+            "使用前提：安卓 12 及以上。",
             "开源说明：源码公开于 GitHub 仓库 15482105zl-wq/DustGo，采用 Apache-2.0 许可证，发布版本与更新说明在仓库的 Releases 页面。",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustGo",
-        downloadUrl = "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.17/DustGo-v1.0.17.apk",
-        sizeBytes = 1_653_000,
+        fallbackVersion = "1.0.26",
+        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.26/DustGo-v1.0.26.apk",
+        fallbackSizeBytes = 1_718_536,
+        fallbackSha256 = "723d6a001d7443e60a22ae4891eb0f712fdd33f7ae2645f14a9618a5b2cd8725",
+        certSha256 = setOf("d869fc8a31bb996645310fe93855f2cb8a802254fcdf8f7b1d43ee0d44c06d49"),
     ),
 )
+
+/** 这次弹窗里实际要下的那一版：动态查到的最新正式版，或查不到时的内置兜底版。 */
+internal data class ResolvedOurApp(
+    val app: OurOpenSourceApp,
+    val version: String,
+    val downloadUrl: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    /** true 是刚查到的最新正式版；false 是内置兜底（未能确认最新版，要明说）。 */
+    val fromLatest: Boolean,
+) {
+    val apkFileName: String get() = downloadUrl.substringAfterLast('/')
+}
+
+internal fun fallbackResolved(app: OurOpenSourceApp): ResolvedOurApp = ResolvedOurApp(
+    app, app.fallbackVersion, app.fallbackDownloadUrl, app.fallbackSizeBytes, app.fallbackSha256,
+    fromLatest = false,
+)
+
+/** 正式版版本号：点分数字，不带 beta/rc 之类后缀。 */
+internal fun isFormalOurAppVersion(v: String?): Boolean {
+    if (v.isNullOrBlank() || v.length > 32) return false
+    val parts = v.trim().split('.')
+    return parts.size in 1..6 && parts.all { it.isNotEmpty() && it.length <= 9 && it.all { c -> c.isDigit() } }
+}
+
+/** 版本比较：逐段比数字，缺段按 0。 */
+internal fun compareOurAppVersion(a: String, b: String): Int {
+    val pa = a.split('.').map { it.toIntOrNull() ?: 0 }
+    val pb = b.split('.').map { it.toIntOrNull() ?: 0 }
+    for (i in 0 until maxOf(pa.size, pb.size)) {
+        val d = pa.getOrElse(i) { 0 }.compareTo(pb.getOrElse(i) { 0 })
+        if (d != 0) return d
+    }
+    return 0
+}
+
+internal fun isSha256Hex(s: String?): Boolean =
+    s != null && s.length == 64 && s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
+/**
+ * 解析 GitHub releases/latest：只要正式版（非草稿、非预发布）、不比兜底旧、
+ * 资产名带应用 id 与版本号且不是测试包、大小为正、带 sha256 摘要、
+ * 下载地址正好是本仓库该标签下该资产。任何一项对不上返回 null，调用方退回兜底并明说。
+ */
+internal fun parseOurAppLatest(app: OurOpenSourceApp, json: String): ResolvedOurApp? = try {
+    val o = JSONObject(json)
+    if (o.optBoolean("draft") || o.optBoolean("prerelease")) null
+    else {
+        val tag = o.optString("tag_name").trim()
+        val version = tag.removePrefix("v").trim()
+        val assets = o.optJSONArray("assets")
+        if (!isFormalOurAppVersion(version) ||
+            compareOurAppVersion(version, app.fallbackVersion) < 0 || assets == null) null
+        else {
+            var found: ResolvedOurApp? = null
+            for (i in 0 until assets.length()) {
+                val a = assets.optJSONObject(i) ?: continue
+                val name = a.optString("name")
+                val lower = name.lowercase()
+                if (!lower.endsWith(".apk")) continue
+                if (Regex("(^|[-_.])(test|debug|beta|rc|alpha|preview|snapshot|plugin|dev)\\d*([-_.]|$)")
+                        .containsMatchIn(lower)) continue
+                if (app.id !in lower || version !in name) continue
+                val size = a.optLong("size")
+                val sha = a.optString("digest").removePrefix("sha256:").trim().lowercase()
+                val url = a.optString("browser_download_url")
+                if (size <= 0 || size > 512L * 1024 * 1024 || !isSha256Hex(sha)) continue
+                if (url != app.repoUrl + "/releases/download/" + tag + "/" + name) continue
+                found = ResolvedOurApp(app, version, url, size, sha, fromLatest = true)
+                break
+            }
+            found
+        }
+    }
+} catch (e: Exception) { null }
+
+/** 向 GitHub 查最新正式版；查不到返回 null（调用方退回兜底并明说）。 */
+internal suspend fun fetchOurAppLatest(app: OurOpenSourceApp): ResolvedOurApp? =
+    withContext(Dispatchers.IO) {
+        val api = "https://api.github.com/repos/" +
+            app.repoUrl.removePrefix("https://github.com/") + "/releases/latest"
+        val connection = URL(api).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 15_000
+        connection.setRequestProperty("User-Agent", "DustOra")
+        connection.setRequestProperty("Accept", "application/vnd.github+json")
+        try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            val json = connection.inputStream.bufferedReader().use { it.readText() }
+            parseOurAppLatest(app, json)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
 
 /** 一款应用在弹窗里的下载状态：没下载、下载中（带进度）、下载完可安装、失败可重试。 */
 internal sealed interface OurAppDownloadState {
@@ -112,7 +231,7 @@ internal fun ourAppDownloadFailureMessage(error: Throwable): String = when (erro
     is IOException -> {
         val detail = error.message.orEmpty()
         when {
-            "不完整" in detail || "校验" in detail -> "下载的安装包不完整，请重试"
+            "不完整" in detail || "校验" in detail -> "下载的安装包不完整或校验不通过，请重试"
             detail.isNotBlank() -> "下载失败：$detail，请重试"
             else -> "下载失败，请重试"
         }
@@ -124,62 +243,131 @@ internal fun ourAppDownloadFailureMessage(error: Throwable): String = when (erro
 internal fun ourAppDownloadDir(context: android.content.Context): File =
     File(context.cacheDir, "our_open_source_apps").apply { mkdirs() }
 
-internal fun ourAppApkFile(context: android.content.Context, app: OurOpenSourceApp): File =
-    File(ourAppDownloadDir(context), app.apkFileName)
+internal fun ourAppApkFile(context: android.content.Context, resolved: ResolvedOurApp): File =
+    File(ourAppDownloadDir(context), resolved.apkFileName)
+
+internal fun sha256HexOf(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+/** 包名、版本、签名指纹都对才算这个应用的正式包（纯逻辑，便于单测）。 */
+internal fun verifyOurAppArchive(
+    resolved: ResolvedOurApp,
+    archivePackage: String?,
+    archiveVersion: String?,
+    certSha256: Collection<String>,
+): Boolean =
+    archivePackage == resolved.app.packageName &&
+        archiveVersion == resolved.version &&
+        certSha256.isNotEmpty() &&
+        certSha256.all { it.lowercase() in resolved.app.certSha256 }
+
+/** 校验本机安装包文件：大小、SHA-256、包名、版本、签名全对才 true。 */
+internal fun verifyOurAppFile(context: android.content.Context, resolved: ResolvedOurApp, file: File): Boolean {
+    if (!file.isFile || file.length() != resolved.sizeBytes) return false
+    if (!sha256HexOf(file).equals(resolved.sha256, ignoreCase = true)) return false
+    val archive = context.packageManager.getPackageArchiveInfo(
+        file.path, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES) ?: return false
+    val certs = archive.signingInfo?.apkContentsSigners?.map { signer ->
+        MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    } ?: emptyList()
+    return verifyOurAppArchive(resolved, archive.packageName, archive.versionName, certs)
+}
 
 /**
- * 应用内下载正式包：先写 .part，大小与正式包逐字节对上、且系统能认出
- * 是对应版本安装包，才改名成正式文件；中途失败删掉半截文件，不留坏包。
+ * 清理下载目录：删掉残留 .part 和不是当前要下版本的老安装包；
+ * [keepNames] 是当前两款应用要下的文件名，正在下载的 .part 由调用方排除在外（弹窗打开时还没开始下）。
+ */
+internal fun cleanupOurAppDir(dir: File, keepNames: Set<String>) {
+    dir.listFiles()?.forEach { file ->
+        if (!file.isFile) return@forEach
+        if (file.name.endsWith(".part") || (file.name.endsWith(".apk") && file.name !in keepNames)) {
+            file.delete()
+        }
+    }
+}
+
+/** 同一款应用同时只许一个下载在写 .part（重复点、重组都不许开第二个写者）。 */
+private val activeOurAppDownloads = mutableSetOf<String>()
+
+internal fun tryClaimOurAppDownload(id: String): Boolean =
+    synchronized(activeOurAppDownloads) { activeOurAppDownloads.add(id) }
+
+internal fun releaseOurAppDownload(id: String) {
+    synchronized(activeOurAppDownloads) { activeOurAppDownloads.remove(id) }
+}
+
+/**
+ * 应用内下载正式包：先写 .part，大小、SHA-256、包名、版本、签名全校验过
+ * 才改名成正式文件；取消时断开连接、删掉 .part，进度回调不再把状态改回下载中；
+ * 中途失败删掉半截文件，不留坏包。
  */
 internal suspend fun downloadOurApp(
     context: android.content.Context,
-    app: OurOpenSourceApp,
+    resolved: ResolvedOurApp,
     onProgress: (downloaded: Long, total: Long) -> Unit,
 ): File = withContext(Dispatchers.IO) {
-    val target = ourAppApkFile(context, app)
+    if (!tryClaimOurAppDownload(resolved.app.id)) throw IOException("正在下载，请稍候")
+    val job = currentCoroutineContext()[Job]
+    val target = ourAppApkFile(context, resolved)
     val part = File(target.parentFile, target.name + ".part")
     try {
-        val connection = URL(app.downloadUrl).openConnection() as HttpURLConnection
+        val connection = URL(resolved.downloadUrl).openConnection() as HttpURLConnection
         connection.connectTimeout = 30_000
         connection.readTimeout = 30_000
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", "DustOra")
+        // 取消立刻断开：阻塞读不查取消的话，点了取消还会把整个包下完。
+        val disconnectOnCancel = job?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) connection.disconnect()
+        }
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 throw IOException("服务器返回 ${connection.responseCode}")
             }
-            val total = connection.contentLengthLong.takeIf { it > 0 } ?: app.sizeBytes
+            val total = connection.contentLengthLong.takeIf { it > 0 } ?: resolved.sizeBytes
             var downloaded = 0L
             var lastReported = -1L
             connection.inputStream.use { input ->
                 part.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
+                        ensureActive()
                         val read = input.read(buffer)
                         if (read < 0) break
                         output.write(buffer, 0, read)
                         downloaded += read
                         if (downloaded - lastReported >= 64 * 1024 || downloaded == total) {
                             lastReported = downloaded
-                            onProgress(downloaded, total)
+                            if (job?.isActive != false) onProgress(downloaded, total)
                         }
                     }
                 }
             }
         } finally {
+            disconnectOnCancel?.dispose()
             connection.disconnect()
         }
-        if (part.length() != app.sizeBytes) throw IOException("下载不完整")
-        val archive = context.packageManager.getPackageArchiveInfo(part.path, 0)
-        if (archive == null || archive.versionName != app.version) {
-            throw IOException("安装包校验不通过")
-        }
+        ensureActive()
+        if (!verifyOurAppFile(context, resolved, part)) throw IOException("安装包校验不通过")
         target.delete()
         if (!part.renameTo(target)) throw IOException("保存安装包失败")
         target
     } catch (error: Throwable) {
         part.delete()
         throw error
+    } finally {
+        releaseOurAppDownload(resolved.app.id)
     }
 }
 
@@ -188,35 +376,53 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val states = remember { mutableStateMapOf<String, OurAppDownloadState>() }
+    val resolvedApps = remember { mutableStateMapOf<String, ResolvedOurApp>() }
     val jobs = remember { mutableMapOf<String, Job>() }
     var installHintFor by remember { mutableStateOf<String?>(null) }
 
-    // 上次已下载好的正式包还在时，直接给「安装」，不重复下载。
+    // 关弹窗取消所有下载：断开连接、删 .part，不在后台偷偷下完。
+    DisposableEffect(Unit) {
+        onDispose { jobs.values.forEach { it.cancel() } }
+    }
+
+    // 打开弹窗先查最新正式版；查不到明说并退回内置兜底版。
+    // 定下版本后清理老安装包与残留 .part；缓存包校验全过才直接给「安装」，不过删掉重下。
     LaunchedEffect(Unit) {
+        val resolvedList = OurOpenSourceApps.map { app ->
+            (fetchOurAppLatest(app) ?: fallbackResolved(app)).also { resolvedApps[app.id] = it }
+        }
         withContext(Dispatchers.IO) {
-            for (app in OurOpenSourceApps) {
-                val file = ourAppApkFile(context, app)
-                if (file.isFile && file.length() == app.sizeBytes) {
-                    states[app.name] = OurAppDownloadState.Ready
+            cleanupOurAppDir(ourAppDownloadDir(context), resolvedList.map { it.apkFileName }.toSet())
+            for (resolved in resolvedList) {
+                val file = ourAppApkFile(context, resolved)
+                if (file.isFile) {
+                    if (verifyOurAppFile(context, resolved, file)) {
+                        states[resolved.app.id] = OurAppDownloadState.Ready
+                    } else {
+                        file.delete()
+                    }
                 }
             }
         }
     }
 
-    fun startDownload(app: OurOpenSourceApp) {
+    fun startDownload(resolved: ResolvedOurApp) {
+        if (jobs[resolved.app.id]?.isActive == true) return
         installHintFor = null
-        states[app.name] = OurAppDownloadState.Downloading(0, app.sizeBytes)
-        jobs[app.name] = scope.launch {
+        states[resolved.app.id] = OurAppDownloadState.Downloading(0, resolved.sizeBytes)
+        jobs[resolved.app.id] = scope.launch {
             try {
-                downloadOurApp(context, app) { downloaded, total ->
-                    states[app.name] = OurAppDownloadState.Downloading(downloaded, total)
+                downloadOurApp(context, resolved) { downloaded, total ->
+                    if (jobs[resolved.app.id]?.isActive == true) {
+                        states[resolved.app.id] = OurAppDownloadState.Downloading(downloaded, total)
+                    }
                 }
-                states[app.name] = OurAppDownloadState.Ready
+                states[resolved.app.id] = OurAppDownloadState.Ready
             } catch (error: CancellationException) {
-                states[app.name] = OurAppDownloadState.Idle
+                states[resolved.app.id] = OurAppDownloadState.Idle
                 throw error
             } catch (error: Throwable) {
-                states[app.name] = OurAppDownloadState.Failed(ourAppDownloadFailureMessage(error))
+                states[resolved.app.id] = OurAppDownloadState.Failed(ourAppDownloadFailureMessage(error))
             }
         }
     }
@@ -235,17 +441,27 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OurOpenSourceApps.forEachIndexed { index, app ->
+                    val resolved = resolvedApps[app.id]
                     Spacer(Modifier.height(16.dp))
                     if (index > 0) {
                         HorizontalDivider()
                         Spacer(Modifier.height(16.dp))
                     }
                     Text(
-                        "${app.name} ${app.version}",
+                        if (resolved == null) app.name else "${app.name} ${resolved.version}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    if (resolved != null && !resolved.fromLatest) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "未能确认最新版，以下为内置的正式版 ${resolved.version}，可下载安装。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("our-app-fallback:${app.name}"),
+                        )
+                    }
                     app.paragraphs.forEach { paragraph ->
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -254,7 +470,7 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    val state = states[app.name] ?: OurAppDownloadState.Idle
+                    val state = states[app.id] ?: OurAppDownloadState.Idle
                     if (state is OurAppDownloadState.Downloading) {
                         Spacer(Modifier.height(8.dp))
                         LinearProgressIndicator(
@@ -290,26 +506,30 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
                     Row {
                         when (state) {
                             is OurAppDownloadState.Downloading -> TextButton(
-                                onClick = { jobs[app.name]?.cancel() },
+                                onClick = { jobs[app.id]?.cancel() },
                                 modifier = Modifier.testTag("our-app-cancel:${app.name}"),
                             ) { Text("取消下载") }
                             is OurAppDownloadState.Ready -> TextButton(
                                 onClick = {
                                     // 安装走应用更新同一套：没允许「安装未知应用」先打开那一页，
                                     // 允许后回来再点；允许了经 FileProvider 交给系统安装程序。
-                                    val started = AppUpdater.install(context, ourAppApkFile(context, app))
-                                    installHintFor = if (started) null else app.name
+                                    if (resolved != null) {
+                                        val started = AppUpdater.install(context, ourAppApkFile(context, resolved))
+                                        installHintFor = if (started) null else app.name
+                                    }
                                 },
                                 modifier = Modifier.testTag("our-app-install:${app.name}"),
                             ) { Text("安装") }
                             is OurAppDownloadState.Failed -> TextButton(
-                                onClick = { startDownload(app) },
+                                onClick = { resolved?.let { startDownload(it) } },
+                                enabled = resolved != null,
                                 modifier = Modifier.testTag("our-app-retry:${app.name}"),
                             ) { Text("重试下载") }
                             OurAppDownloadState.Idle -> TextButton(
-                                onClick = { startDownload(app) },
+                                onClick = { resolved?.let { startDownload(it) } },
+                                enabled = resolved != null,
                                 modifier = Modifier.testTag("our-app-download:${app.name}"),
-                            ) { Text("下载") }
+                            ) { Text(if (resolved == null) "正在确认最新版…" else "下载") }
                         }
                         TextButton(
                             onClick = {

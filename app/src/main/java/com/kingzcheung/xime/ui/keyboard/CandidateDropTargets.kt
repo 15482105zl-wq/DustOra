@@ -28,8 +28,12 @@ internal class CandidateHitBounds(private val measure: (LayoutCoordinates) -> Re
  * 点这个候选（释义模式下有英文就上屏英文）。只在主线程读写。
  */
 internal class CandidateDropTargets {
-    private class Target(val bounds: () -> Rect?, val select: () -> Unit)
+    private class Target(val bounds: () -> Rect?, val select: () -> Unit, val index: Int)
     private val targets = LinkedHashMap<Any, Target>()
+
+    /** 空隙点选的落指捕获/取消（候选栏登记，见 CandidateGapTaps）：参数是栏内位置。 */
+    var pressDown: ((Int) -> Unit)? = null
+    var pressCancel: (() -> Unit)? = null
 
     /** Shift 拖动中的那条线（起点、手指，根布局坐标）；候选栏据此画出线在栏里的那一段，不被字母区截断。 */
     var dragLine by mutableStateOf<Pair<Offset, Offset>?>(null)
@@ -40,8 +44,9 @@ internal class CandidateDropTargets {
         if (bounds.isEmpty) remove(id) else register(id, { bounds }, select)
     }
 
-    fun register(id: Any, bounds: () -> Rect?, select: () -> Unit) {
-        targets[id] = Target(bounds, select)
+    /** [index] 是栏内位置（联想词等不做落指捕获的传 -1）。 */
+    fun register(id: Any, bounds: () -> Rect?, select: () -> Unit, index: Int = -1) {
+        targets[id] = Target(bounds, select, index)
     }
 
     fun remove(id: Any) {
@@ -62,12 +67,16 @@ internal class CandidateDropTargets {
      * 横向距离一样时取上下更近的。
      */
     fun nearest(point: Offset, maxDx: Float, maxDy: Float): (() -> Unit)? =
+        nearestTarget(point, maxDx, maxDy)?.second
+
+    /** 同 [nearest]，连栏内位置一起给（空隙点选落指时定版捕获用，-1 表示不捕获）。 */
+    fun nearestTarget(point: Offset, maxDx: Float, maxDy: Float): Pair<Int, () -> Unit>? =
         targets.values.mapNotNull { target ->
             val bounds = target.bounds()?.takeUnless { it.isEmpty } ?: return@mapNotNull null
             val dx = maxOf(bounds.left - point.x, 0f, point.x - bounds.right)
             val dy = maxOf(bounds.top - point.y, 0f, point.y - bounds.bottom)
-            if (dx > maxDx || dy > maxDy) null else Triple(dx, dy, target.select)
-        }.minWithOrNull(compareBy<Triple<Float, Float, () -> Unit>> { it.first }.thenBy { it.second })?.third
+            if (dx > maxDx || dy > maxDy) null else Triple(dx, dy, target.index to target.select)
+        }.minWithOrNull(compareBy<Triple<Float, Float, Pair<Int, () -> Unit>>> { it.first }.thenBy { it.second })?.third
 
     companion object {
         /** 键盘界面只有一份候选栏，Shift 键和候选栏不在同一个组件树分支里，用同一个实例对接。 */

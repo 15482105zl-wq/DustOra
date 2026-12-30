@@ -112,8 +112,8 @@ class ModelAutoUpdaterTest {
         assertFalse(ModelAutoUpdater.stillWanted(enabled = true, unmetered = false, pinned = null, installedVersion = "v1"))
         assertFalse(ModelAutoUpdater.stillWanted(enabled = false, unmetered = true, pinned = null, installedVersion = "v1"))
         assertFalse(ModelAutoUpdater.stillWanted(enabled = true, unmetered = true, pinned = "v1", installedVersion = "v1"))
-        // 锁定的是另一版（之后手动装了别的）：不挡这次。
-        assertFalse(ModelAutoUpdater.stillWanted(enabled = true, unmetered = true, pinned = "v2", installedVersion = "v1"))
+        // 锁定记录和装着的版本对不上（残留记录）：不挡这次，不然扫描每轮启动又取消、永远换不了。
+        assertTrue(ModelAutoUpdater.stillWanted(enabled = true, unmetered = true, pinned = "v2", installedVersion = "v1"))
     }
 
     @Test fun updateNoteMatchesBehaviour() {
@@ -250,6 +250,22 @@ class ModelAutoUpdaterTest {
         assertFalse(ModelAutoUpdater.autoUpgradeAllowed(enabled = false, unmetered = true, pinned = null))
         assertFalse(ModelAutoUpdater.autoUpgradeAllowed(enabled = true, unmetered = false, pinned = null))
         assertFalse(ModelAutoUpdater.autoUpgradeAllowed(enabled = true, unmetered = true, pinned = "v11"))
+    }
+
+    /** 忽略跨代版后点「更新」：装同代小更新，不装被忽略的那版；没忽略时手动跨代照常。 */
+    @Test fun manualUpdateAfterIgnoringCrossGeneration() {
+        val m = tier("v11b-67m-r7pro", "v10e-34m-dr5pro", "v10d-dr5pro")
+        assertEquals("v10e-34m-dr5pro", ModelAutoUpdater.manualUpdateTarget(
+            m, "v10d-dr5pro", ignored = "v11b-67m-r7pro")?.version)
+        assertEquals("v11b-67m-r7pro", ModelAutoUpdater.manualUpdateTarget(
+            m, "v10d-dr5pro", ignored = null)?.version)
+        // 只剩被忽略的那版：没有可装的小更新。
+        val onlyCross = tier("v11b-67m-r7pro", "v10d-dr5pro")
+        assertNull(ModelAutoUpdater.manualUpdateTarget(
+            onlyCross, "v10d-dr5pro", ignored = "v11b-67m-r7pro"))
+        // 装着的版本目录里认不出、代际认得出：同代小更新照常给。
+        assertEquals("v10e-34m-dr5pro", ModelAutoUpdater.manualUpdateTarget(
+            m, "v10x-custom", ignored = "v11b-67m-r7pro")?.version)
     }
 
     @Test fun scansAtMostEverySixHoursAcrossRestarts() {

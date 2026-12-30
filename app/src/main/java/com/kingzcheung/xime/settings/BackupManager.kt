@@ -411,15 +411,59 @@ object BackupManager {
      *    连写回都失败时把旧内容留在应用 filesDir/exports/ 里，报错里写清文件名，不许假装没事。
      */
     internal fun writeExportedFile(context: Context, uri: Uri, source: File) {
-        val snapshot = File.createTempFile("export-old-", ".bak", context.cacheDir)
+        // 留底放持久目录不放缓存：写到一半进程被杀，缓存可能被清、没人恢复；
+        // 持久留底下次启动能发现并提示用户（见 residualExportSnapshots）。
+        val keepDir = File(context.filesDir, "exports").apply { mkdirs() }
+        val snapshot = File(keepDir, "$RESIDUAL_PREFIX${System.currentTimeMillis()}.bak")
+        var settled = false
         try {
             snapshotOldExport(context, uri, snapshot)
             replaceExportedFile(source, snapshot,
                 openOutput = { context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入所选位置") },
                 openInput = { context.contentResolver.openInputStream(uri) },
-                keepDir = File(context.filesDir, "exports"))
+                keepDir = keepDir,
+                onSettled = { settled = true })
         } finally {
-            snapshot.delete()
+            // 只有写成/恢复成/旧内容已另行保留时才删留底；其余情况留着，下次启动提示。
+            if (settled) snapshot.delete()
+        }
+    }
+
+    /** 导出中途留底的文件名前缀：残留说明上次导出可能被中断。 */
+    internal const val RESIDUAL_PREFIX = "导出中途留底-"
+
+    /** [dir] 里的导出中途留底（纯逻辑，便于单测）。 */
+    internal fun residualSnapshotsIn(dir: File): List<File> =
+        dir.listFiles { f -> f.isFile && f.name.startsWith(RESIDUAL_PREFIX) }
+            ?.sortedBy { it.lastModified() } ?: emptyList()
+
+    /** 上次导出中途被中断留下的旧内容留底；有就该提示用户，别静默删。 */
+    fun residualExportSnapshots(context: Context): List<File> =
+        residualSnapshotsIn(File(context.filesDir, "exports"))
+
+    /** 本机文件安全替换：先写同目录临时文件再改名，失败旧文件原样不动。 */
+    internal fun copyLocalFileSafely(source: File, dest: File) {
+        dest.parentFile?.mkdirs()
+        val temp = File(dest.parentFile, ".${dest.name}.tmp-${System.nanoTime()}")
+        try {
+            source.inputStream().use { input ->
+                temp.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+            if (!temp.renameTo(dest)) error("无法替换文件 ${dest.name}")
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** [copyLocalFileSafely] 的字节版。 */
+    internal fun writeLocalBytesSafely(dest: File, bytes: ByteArray) {
+        dest.parentFile?.mkdirs()
+        val temp = File(dest.parentFile, ".${dest.name}.tmp-${System.nanoTime()}")
+        try {
+            temp.writeBytes(bytes)
+            if (!temp.renameTo(dest)) error("无法替换文件 ${dest.name}")
+        } finally {
+            temp.delete()
         }
     }
 
@@ -467,6 +511,7 @@ object BackupManager {
         openOutput: () -> OutputStream,
         openInput: () -> java.io.InputStream?,
         keepDir: File,
+        onSettled: () -> Unit = {},
     ) {
         fun writeAndVerify(file: File) {
             openOutput().use { out -> file.inputStream().use { it.copyTo(out) } }
@@ -477,6 +522,7 @@ object BackupManager {
         }
         try {
             writeAndVerify(source)
+            onSettled()
         } catch (failure: Exception) {
             Log.e(TAG, "export write failed, restoring previous content", failure)
             try {
@@ -485,6 +531,7 @@ object BackupManager {
                 keepDir.mkdirs()
                 val kept = File(keepDir, "导出失败保留的旧文件-${System.currentTimeMillis()}.bak")
                 val keptOk = runCatching { snapshot.copyTo(kept, overwrite = true) }.isSuccess
+                if (keptOk) onSettled()
                 Log.e(TAG, "export restore failed, old content kept=${kept.absolutePath} ok=$keptOk", restoreFailure)
                 throw java.io.IOException(
                     "导出失败（${failure.message ?: failure.javaClass.simpleName}），" +
@@ -492,6 +539,7 @@ object BackupManager {
                         if (keptOk) "旧内容已留在应用里：exports/${kept.name}，请先别卸载应用，换个位置重新导出后再处理它。"
                         else "旧内容也没能留在应用里，所选文件可能已经损坏。", failure)
             }
+            onSettled()
             throw java.io.IOException(
                 "导出失败（${failure.message ?: failure.javaClass.simpleName}），" +
                     "所选文件已恢复为导出前的内容，旧备份还在。", failure)

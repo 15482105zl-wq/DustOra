@@ -306,7 +306,8 @@ private fun ExtensionItem(
     // 用户自己填的地址直接放行，不算待授权。
     val hasPendingNetwork = com.kingzcheung.xime.plugin.PluginNetworkAuthHelper.hasPendingNetwork(
         extension, pendingHosts, SettingsPreferences.getPluginAuthorizedHosts(context, extension.id),
-        com.kingzcheung.xime.plugin.ExtensionManager.getUserFilledNetworkHosts(context, extension.id))
+        com.kingzcheung.xime.plugin.ExtensionManager.getUserFilledNetworkHosts(context, extension.id),
+        com.kingzcheung.xime.plugin.ExtensionManager.getSelectedNetworkHosts(context, extension.id))
 
     val hostCompatible = remember(extension.id) { viewModel.isHostCompatible(extension) }
     val hostRange = remember(extension) {

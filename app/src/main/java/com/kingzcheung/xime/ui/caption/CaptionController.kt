@@ -726,13 +726,14 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
                     put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/plain")
                     put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_FOLDER)
                 })).also { savedUri = it }
-            // "wt": replace the contents, the same file every time.
-            checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+            // Same file every time, replaced safely: a failed autosave must not truncate
+            // the transcript already on disk.
+            com.kingzcheung.xime.settings.BackupManager.writeExportedBytes(app, uri, bytes)
             "下载/$SAVE_FOLDER/$sessionName"
         } else {
             // Android 9 has no Downloads collection without storage permission: keep it in the app's own folder.
             val dir = java.io.File(checkNotNull(app.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)), SAVE_FOLDER).apply { mkdirs() }
-            java.io.File(dir, sessionName).writeBytes(bytes)
+            com.kingzcheung.xime.settings.BackupManager.writeLocalBytesSafely(java.io.File(dir, sessionName), bytes)
             java.io.File(dir, sessionName).absolutePath
         }
         return runCatching { write() }

@@ -55,9 +55,16 @@ internal object SharedAiConnection {
     /** 共用键的来源标记文件（和 [PREFS] 一样，卸掉一个 AI 插件不删）。 */
     const val USER_FILLED_PREFS = "plugin_cfg_shared_ai_connection_user_filled"
 
+    /** 「用户在下拉里选过」标记文件（键 → 选的域名）：可授权、不豁免，和亲手填分开存。 */
+    fun ownSelectedPrefsName(pluginId: String): String = "plugin_cfg_selected_$pluginId"
+
+    /** 共用键的「选过」标记文件（和 [PREFS] 一样，卸掉一个 AI 插件不删）。 */
+    const val SELECTED_PREFS = "plugin_cfg_shared_ai_connection_selected"
+
     /** 卸载这个插件时要删的设置文件：只有它自己的（含来源标记），绝不包含共用 AI 接口配置。 */
     fun prefsToDeleteOnUninstall(pluginId: String): List<String> =
-        listOf(ownPrefsName(pluginId), ownUserFilledPrefsName(pluginId)).filter { it != PREFS }
+        listOf(ownPrefsName(pluginId), ownUserFilledPrefsName(pluginId), ownSelectedPrefsName(pluginId))
+            .filter { it != PREFS }
 
     /** 一个设置文件里存着的原样字符串（加密的就是密文；搬的时候不解密，原样搬）。 */
     interface RawStore {

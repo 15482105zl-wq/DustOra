@@ -339,7 +339,7 @@ class TrainingSampleStore(private val context: Context, private val name: String
         } else {
             @Suppress("DEPRECATION")
             val dest = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), file.name)
-            file.copyTo(dest, overwrite = true)
+            com.kingzcheung.xime.settings.BackupManager.copyLocalFileSafely(file, dest)
             "Download/${file.name}"
         }
     }

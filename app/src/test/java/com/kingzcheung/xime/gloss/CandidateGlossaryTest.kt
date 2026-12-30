@@ -226,4 +226,12 @@ class CandidateGlossaryTest {
         assertNull(CandidateGlossary.englishFor(base, "九点"))
         assertNull(CandidateGlossary.englishFor(base, "早上啊"))
     }
+
+    @Test fun `legacy gloss auto download respects the auto update gate`() {
+        // 第一次下（没有旧版）是用户刚选的，直接下；有旧版是后台升级，过门才下。
+        org.junit.Assert.assertTrue(CandidateGlossary.autoStartAllowed(hasLegacy = false, canAutoUpdate = false))
+        org.junit.Assert.assertTrue(CandidateGlossary.autoStartAllowed(hasLegacy = false, canAutoUpdate = true))
+        org.junit.Assert.assertFalse(CandidateGlossary.autoStartAllowed(hasLegacy = true, canAutoUpdate = false))
+        org.junit.Assert.assertTrue(CandidateGlossary.autoStartAllowed(hasLegacy = true, canAutoUpdate = true))
+    }
 }

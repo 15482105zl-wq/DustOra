@@ -218,7 +218,7 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
                             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                             file.name
                         )
-                        file.copyTo(dest, overwrite = true)
+                        com.kingzcheung.xime.settings.BackupManager.copyLocalFileSafely(file, dest)
                     }
                 }
                 _events.emit(LogViewerEvent.SavedToDownloads("Download/${file.name}"))

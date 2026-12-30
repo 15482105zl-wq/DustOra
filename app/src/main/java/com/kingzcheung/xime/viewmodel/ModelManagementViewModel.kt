@@ -351,7 +351,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             // 确认框里的大小按真正要下的那一版算（手动更新是最新可下载版、获取是选择器选的版），
             // 不按目录第一版算，第一版退役时大小会对不上。
             val target = version
-                ?: if (item.hasUpdate) ModelAutoUpdater.latestVersion(item.model)
+                ?: if (item.hasUpdate) ModelAutoUpdater.manualUpdateTarget(
+                    item.model, item.installedVersion, item.ignoredVersion)
                 else _uiState.value.selectedVersions[modelId]?.let { versionStr ->
                     item.model.versions.firstOrNull { it.version == versionStr }
                 } ?: ModelAutoUpdater.latestVersion(item.model)
@@ -378,9 +379,11 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             var downloadError: String? = null
             val item = _uiState.value.models[index]
             val selectedVersion = version
-                // 手动点「更新」（有新版时）直达最新可下载版，手动跨代也走这里，不被版本选择器里残留的旧选择带偏；
+                // 手动点「更新」（有新版时）直达要装的那一版：最新版被忽略时装同代小更新，
+                // 不把忽略掉的跨代版装上；没被忽略时手动跨代照常。不被版本选择器里残留的旧选择带偏；
                 // 没装时「获取」才按选择器选的版本下。都不落到目录第一版，免得第一版退役时装退役版。
-                ?: if (item.hasUpdate) ModelAutoUpdater.latestVersion(item.model)
+                ?: if (item.hasUpdate) ModelAutoUpdater.manualUpdateTarget(
+                    item.model, item.installedVersion, item.ignoredVersion)
                 else _uiState.value.selectedVersions[modelId]?.let { versionStr ->
                     ModelManager.getModel(modelId)?.versions?.firstOrNull { it.version == versionStr }
                 } ?: ModelAutoUpdater.latestVersion(item.model)

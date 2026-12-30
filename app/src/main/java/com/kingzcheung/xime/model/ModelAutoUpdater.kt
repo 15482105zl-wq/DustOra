@@ -72,14 +72,16 @@ object ModelAutoUpdater {
      * 下载中切到移动网络、关掉开关、或用户特意装回旧版锁定它，都停下，旧版不覆盖。
      */
     internal fun stillWanted(enabled: Boolean, unmetered: Boolean, pinned: String?, installedVersion: String?): Boolean =
-        enabled && unmetered && pinned == null
+        // 锁定记录和装着的版本对不上（残留记录）不算锁定：不然扫描每轮启动又立刻取消、永远换不了。
+        enabled && unmetered && (pinned == null || pinned != installedVersion)
 
     private fun stillWanted(app: Context, model: ModelInfo, installedVersion: String?): Boolean =
         stillWanted(isEnabled(app), onUnmeteredNetwork(app), pinnedVersion(app, model.id), installedVersion)
 
     /** 后台自动换版的门（释义词典旧版升级等共用）：开关开着、连着不计流量的网络、没被锁定，缺一不换。 */
     internal fun autoUpgradeAllowed(enabled: Boolean, unmetered: Boolean, pinned: String?): Boolean =
-        stillWanted(enabled, unmetered, pinned, null)
+        // 这条门没有「装着的版本」可比（释义词典旧版升级）：有锁定记录就挡，不套 stillWanted 的对不上放行。
+        enabled && unmetered && pinned == null
 
     /** 现在能不能后台自动换 [id]：同 [autoUpgradeAllowed]，读当前开关、网络和锁定状态。 */
     fun canAutoUpdateNow(context: Context, id: String): Boolean =
@@ -154,6 +156,24 @@ object ModelAutoUpdater {
         if (known != null && !isNewer(model, latest, known)) return null
         val installed = known ?: ModelVersion(version = installedVersion)
         return latest.takeIf { isCrossGeneration(model, it, installed) }
+    }
+
+    /**
+     * 手动点「更新」要装的那一版：最新版没被忽略就装最新版（手动跨代照常）；
+     * 最新版被忽略时装同代小更新，绝不把忽略掉的那一版装上、也不清掉忽略。
+     * 详情页手动指定版本不走这里（downloadModel 带 version 时原样装）。
+     */
+    internal fun manualUpdateTarget(
+        model: ModelInfo, installedVersion: String?, ignored: String?,
+    ): ModelVersion? {
+        val latest = latestVersion(model) ?: return null
+        if (latest.version != ignored) return latest
+        val installed = installedVersion?.let { v -> model.versions.firstOrNull { it.version == v } }
+        if (installed != null) return pendingUpdate(model, installed, null, ignored)
+        val synthetic = ModelVersion(version = installedVersion ?: return null)
+        return model.downloadableVersions.firstOrNull {
+            it.version != ignored && !autoUpdateBlocked(model, it, synthetic)
+        }
     }
 
     /** 「全部更新」没带上某个模型的原因；提示文案按这个分类。 */
@@ -243,8 +263,14 @@ object ModelAutoUpdater {
     fun onUserInstalled(context: Context, model: ModelInfo, version: ModelVersion?) {
         val editor = prefs(context).edit().remove(ATTEMPT_PREFIX + model.id)
         val latest = latestVersion(model)
-        if (version == null || latest == null || version.version == latest.version) editor.remove(PIN_PREFIX + model.id)
-        else editor.putString(PIN_PREFIX + model.id, version.version)
+        // 最新版被忽略时点「更新」装的是同代小更新：不是用户特意锁定旧版，不固定，
+        // 以后同代再出小更新照常自动换；对最新版的忽略也保留（下面只清装了被忽略版的情况）。
+        val smallUpdateWhileIgnored = version != null && latest != null &&
+            latest.version == ignoredVersion(context, model.id) &&
+            version.version == model.downloadableVersions.firstOrNull { it.version != latest.version }?.version
+        if (version == null || latest == null || version.version == latest.version || smallUpdateWhileIgnored) {
+            editor.remove(PIN_PREFIX + model.id)
+        } else editor.putString(PIN_PREFIX + model.id, version.version)
         // 手动装了被忽略的那一版，忽略就作废；装别的版本不影响对那一版的忽略。
         if (version != null && version.version == ignoredVersion(context, model.id)) {
             editor.remove(IGNORED_PREFIX + model.id)

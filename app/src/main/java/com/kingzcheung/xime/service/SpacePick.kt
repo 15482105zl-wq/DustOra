@@ -69,6 +69,12 @@ internal class CandidatePressCapture {
         this.snapshot = snapshot
     }
 
+    /** 手势没选成（滑走、长按、取消、抬手在外面）：清掉捕获，免得下一次没落指的选词误用旧快照。 */
+    @Synchronized fun clear() {
+        snapshot = null
+        index = -1
+    }
+
     /** 取走捕获（取一次就清）：位置、编码都对得上才返回捕获的那版，否则 null。 */
     @Synchronized fun take(index: Int, current: CandidateState): CandidateState? {
         val captured = snapshot

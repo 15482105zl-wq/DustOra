@@ -215,6 +215,8 @@ data class CandidateBarCallbacks(
     val onCandidateSelect: (Int) -> Unit,
     /** 候选手指落下（down，抬手选词之前）：落指时刻定版捕获，长按不过期。联想词不走这条。 */
     val onCandidatePressDown: ((Int) -> Unit)? = null,
+    /** 落指后手势没选成（滑走、长按、取消）：清掉落指捕获。 */
+    val onCandidatePressCancel: (() -> Unit)? = null,
     val onVisibleCandidatesChanged: ((List<String>) -> Unit)? = null,
     val onVisibleAssociationsChanged: ((List<String>) -> Unit)? = null,
     val onLogoClick: (() -> Unit)? = null,
@@ -285,6 +287,11 @@ fun CandidateBar(
     auxCodeOpen: Boolean = false,
     onAuxCode: (() -> Unit)? = null,
 ) {
+    // 空隙点选的落指捕获/取消走共享登记（CandidateGapTaps 够不着 callbacks）。
+    SideEffect {
+        CandidateDropTargets.shared.pressDown = callbacks.onCandidatePressDown
+        CandidateDropTargets.shared.pressCancel = callbacks.onCandidatePressCancel
+    }
     // 自动填充建议（密码框、账号框里密码管理器给的账号）在未开始输入时优先显示，不被 30 秒内复制过的旧剪贴板预览挡住；点「<」收起后仍可看到剪贴板或工具栏。
     // 例外：栏里是刚到或刚复制的验证码时验证码优先（见 verificationCodeFirst）。
     val autofillChips = if (state is CandidateBarState.Idle ||
@@ -879,6 +886,7 @@ fun CandidateBar(
                             index = index,
                             onClick = { callbacks.onCandidateSelect(index) },
                             onPressDown = callbacks.onCandidatePressDown,
+                            onPressCancel = callbacks.onCandidatePressCancel,
                             onLongClick = if (callbacks.onCandidateLongPress != null) {
                                 { callbacks.onCandidateLongPress(index) }
                             } else null,
@@ -1664,14 +1672,55 @@ internal fun correctionAnnotatedString(marks: String, plain: Color,
 private fun Modifier.candidatePressDown(
     index: Int,
     enabled: Boolean,
+    hasLongClick: Boolean,
     onPressDown: androidx.compose.runtime.State<((Int) -> Unit)?>,
+    onPressCancel: androidx.compose.runtime.State<(() -> Unit)?>,
 ): Modifier =
     // enabled 单独传：组合期读 onPressDown.value 会订阅这个 State，回调换实例时又多重组一遍。
-    if (!enabled) this else pointerInput(index) {
+    if (!enabled) this else pointerInput(index, hasLongClick) {
         awaitPointerEventScope {
+            var downId: androidx.compose.ui.input.pointer.PointerId? = null
+            var downPos = androidx.compose.ui.geometry.Offset.Zero
+            var downAt = 0L
+            var cancelled = false
+            fun cancelCapture() {
+                if (!cancelled) {
+                    cancelled = true
+                    onPressCancel.value?.invoke()
+                }
+            }
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.changes.any { it.changedToDownIgnoreConsumed() }) onPressDown.value?.invoke(index)
+                for (change in event.changes) {
+                    when {
+                        change.changedToDownIgnoreConsumed() && downId == null -> {
+                            downId = change.id
+                            downPos = change.position
+                            downAt = change.uptimeMillis
+                            cancelled = false
+                            onPressDown.value?.invoke(index)
+                        }
+                        change.id == downId -> {
+                            when {
+                                // 取消、滑出触摸门槛、抬手在候选外面：这次没选成，清捕获。
+                                change.isCanceled -> { cancelCapture(); downId = null }
+                                !change.pressed -> {
+                                    val p = change.position
+                                    if (p.x < 0f || p.y < 0f || p.x > size.width || p.y > size.height) {
+                                        cancelCapture()
+                                    }
+                                    downId = null
+                                }
+                                (change.position - downPos).getDistance() > viewConfiguration.touchSlop ->
+                                    cancelCapture()
+                                // 有长按动作时按到长按时长算长按、清捕获；没长按时按住再抬手仍是点击，不清。
+                                hasLongClick &&
+                                    change.uptimeMillis - downAt >= viewConfiguration.longPressTimeoutMillis ->
+                                    cancelCapture()
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1717,6 +1766,8 @@ fun CandidateItem(
      *  直接传带位置的回调、不在调用处包一层 { down(index) }：包出来的新 lambda 每次重组都换实例，
      *  CandidateItem 没法跳过重组，候选会多组合一遍（CandidatesComposeOnceTest）。 */
     onPressDown: ((Int) -> Unit)? = null,
+    /** 落指后手势没选成（滑走、长按、取消）：清掉落指捕获。 */
+    onPressCancel: (() -> Unit)? = null,
 ) {
     // 登记位置给 Shift 拖动：从 Shift 拖到这里松手，按住 Shift 选它（释义模式上屏英文）。
     val dragSpace = LocalKeyDragSpace.current
@@ -1724,8 +1775,11 @@ fun CandidateItem(
     val currentClick by rememberUpdatedState(onClick)
     val currentLongClick by rememberUpdatedState(onLongClick)
     val currentPressDown = rememberUpdatedState(onPressDown)
-    DisposableEffect(dropBounds, interactive) {
-        if (interactive) CandidateDropTargets.shared.register(dropBounds, dropBounds::read) { currentClick() }
+    val currentPressCancel = rememberUpdatedState(onPressCancel)
+    DisposableEffect(dropBounds, interactive, index, onPressDown != null) {
+        if (interactive) CandidateDropTargets.shared.register(
+            dropBounds, dropBounds::read, { currentClick() },
+            index = if (onPressDown != null) index else -1)
         onDispose {
             CandidateDropTargets.shared.remove(dropBounds)
             dropBounds.placed(null)
@@ -1749,7 +1803,9 @@ fun CandidateItem(
             .semantics { selected = isSelected }
             // 鼠标右键 = 长按（出固定 / 删除卡片），见 secondaryClick。
             .then(if (interactive && onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
-            .then(if (interactive) Modifier.candidatePressDown(index, onPressDown != null, currentPressDown) else Modifier)
+            .then(if (interactive) Modifier.candidatePressDown(
+                index, onPressDown != null, onLongClick != null || onSentenceSelection != null,
+                currentPressDown, currentPressCancel) else Modifier)
             .then(if (interactive) Modifier.combinedClickable(
                 onClick = onClick,
                 onLongClick = if (onSentenceSelection == null) onLongClick else null
@@ -3074,7 +3130,8 @@ internal fun FixedCandidateStrip(
                     learned = index < candidates.size && all[index] in learnedCandidates,
                     correction = if (index < candidates.size) correctedCandidates[all[index]].orEmpty() else "",
                     selectionFill = itemDrawsFill, horizontalPadding = itemPadding, fit = window.fits[index],
-                    onPressDown = if (index < candidates.size) callbacks.onCandidatePressDown else null)
+                    onPressDown = if (index < candidates.size) callbacks.onCandidatePressDown else null,
+                    onPressCancel = if (index < candidates.size) callbacks.onCandidatePressCancel else null)
                 }
             }
         }
@@ -3246,7 +3303,8 @@ private fun ScrollableCandidateRow(
                 correction = if (numbered) corrections[all[index]].orEmpty() else "",
                 selectionFill = selectionFill,
                 interactive = !hidden, horizontalPadding = itemPadding, fit = fits[index],
-                onPressDown = if (numbered) callbacks.onCandidatePressDown else null)
+                onPressDown = if (numbered) callbacks.onCandidatePressDown else null,
+                onPressCancel = if (numbered) callbacks.onCandidatePressCancel else null)
         }
     }
 }

@@ -84,8 +84,8 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
         // 按存储上限裁剪后再导出，保证导出的文件一定能原样导入回来。
         val data = AssociationManager.learningData(context).boundedForStorage()
         AssociationManager.saveUserData()
-        val output = checkNotNull(context.contentResolver.openOutputStream(uri)) { "无法写入所选位置" }
-        output.bufferedWriter().use { it.write(data.encodeForEditing()) }
+        com.kingzcheung.xime.settings.BackupManager.writeExportedBytes(
+            context, uri, data.encodeForEditing().toByteArray(Charsets.UTF_8))
     }
 
     fun importLearningData(uri: android.net.Uri, merge: Boolean) = learningOperation(if (merge) "已新增导入" else "已导入并替换") {

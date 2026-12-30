@@ -853,4 +853,44 @@ class BackupManagerTest {
         assertEquals("旧备份", kept.readText())
         assertTrue(error.message!!.contains(kept.name))
     }
+
+    @Test
+    fun `residual export snapshots are listed and local replace keeps old file on failure`() {
+        val dir = tempDir.newFolder("export-residual")
+        val keep = File(dir, "exports").apply { mkdirs() }
+        File(keep, BackupManager.RESIDUAL_PREFIX + "1.bak").writeText("旧")
+        File(keep, "导出失败保留的旧文件-1.bak").writeText("旧")
+        assertEquals(listOf(BackupManager.RESIDUAL_PREFIX + "1.bak"),
+            BackupManager.residualSnapshotsIn(keep).map { it.name })
+        assertTrue(BackupManager.residualSnapshotsIn(File(dir, "missing")).isEmpty())
+
+        // 本机安全替换：成功换新，来源读不了时旧文件原样不动、不留临时文件。
+        val dest = File(dir, "dest.txt").apply { writeText("旧内容") }
+        BackupManager.writeLocalBytesSafely(dest, "新内容".toByteArray())
+        assertEquals("新内容", dest.readText())
+        org.junit.Assert.assertThrows(Exception::class.java) {
+            BackupManager.copyLocalFileSafely(File(dir, "no-such-source"), dest)
+        }
+        assertEquals("新内容", dest.readText())
+        assertTrue(dir.listFiles().orEmpty().none { ".tmp-" in it.name })
+    }
+
+    @Test
+    fun `export settled callback fires on success and on restore`() {
+        val dir = tempDir.newFolder("export-settled")
+        val source = File(dir, "new.zip").apply { writeBytes(ByteArray(100) { 7 }) }
+        val snapshot = File(dir, "old.bak").apply { writeBytes("旧备份".toByteArray()) }
+        var settled = 0
+        val ok = FakeDocument("旧备份".toByteArray())
+        BackupManager.replaceExportedFile(source, snapshot, ok::openOutput, ok::openInput,
+            File(dir, "exports"), onSettled = { settled++ })
+        assertEquals(1, settled)
+        val failing = FakeDocument("旧备份".toByteArray(), failAfter = 10)
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            BackupManager.replaceExportedFile(source, snapshot, failing::openOutput, failing::openInput,
+                File(dir, "exports"), onSettled = { settled++ })
+        }
+        // 恢复成功也算落定，留底可以删；进程被杀没走到这里的留底下次启动提示。
+        assertEquals(2, settled)
+    }
 }

@@ -38,21 +38,38 @@ internal fun Modifier.candidateGapTaps(): Modifier {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 // 候选（或滑动中的列表）已经接住了这一下。
                 if (down.isConsumed) return@awaitEachGesture
-                // 不管手指有没有出这块区域（「<」右边那段只有 4dp 宽），只看有没有被别人接走、挪没挪远。
-                var released: PointerInputChange? = null
-                while (released == null) {
-                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
-                    if (change.isConsumed || (change.position - down.position).getDistance() > viewConfiguration.touchSlop)
-                        return@awaitEachGesture
-                    if (!change.pressed) released = change
+                // 落指就定下选哪个、按哪一版解析（和点在候选上一样）：抬手时不再重算最近的，
+                // 中途候选换了也不偷换手指底下的词。联想词（index=-1）不做捕获。
+                val nodeAtDown = coordinates[0]?.takeIf { it.isAttached }
+                val target = nodeAtDown?.let {
+                    CandidateDropTargets.shared.nearestTarget(dragSpace.point(it, down.position),
+                        CANDIDATE_GAP_TAP_REACH_X.toPx(), CANDIDATE_GAP_TAP_REACH_Y.toPx())
                 }
-                val up = released ?: return@awaitEachGesture
-                if (up.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
-                val node = coordinates[0]?.takeIf { it.isAttached } ?: return@awaitEachGesture
-                val select = CandidateDropTargets.shared.nearest(dragSpace.point(node, down.position),
-                    CANDIDATE_GAP_TAP_REACH_X.toPx(), CANDIDATE_GAP_TAP_REACH_Y.toPx()) ?: return@awaitEachGesture
-                up.consume()
-                select()
+                val captured = target != null && target.first >= 0
+                if (captured) CandidateDropTargets.shared.pressDown?.invoke(target!!.first)
+                var selected = false
+                try {
+                    // 不管手指有没有出这块区域（「<」右边那段只有 4dp 宽），只看有没有被别人接走、挪没挪远。
+                    var released: PointerInputChange? = null
+                    while (released == null) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                            ?: return@awaitEachGesture
+                        if (change.isConsumed || change.isCanceled ||
+                            (change.position - down.position).getDistance() > viewConfiguration.touchSlop)
+                            return@awaitEachGesture
+                        if (!change.pressed) released = change
+                    }
+                    val up = released ?: return@awaitEachGesture
+                    if (up.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis)
+                        return@awaitEachGesture
+                    val select = target?.second ?: return@awaitEachGesture
+                    up.consume()
+                    selected = true
+                    select()
+                } finally {
+                    // 没选成（滑走、长按、取消）：清掉落指捕获，不留给下一次选词误用。
+                    if (captured && !selected) CandidateDropTargets.shared.pressCancel?.invoke()
+                }
             }
         }
 }

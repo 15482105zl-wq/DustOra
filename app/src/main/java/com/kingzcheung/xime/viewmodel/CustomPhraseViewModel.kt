@@ -221,7 +221,9 @@ class CustomPhraseViewModel(application: Application) : AndroidViewModel(applica
             val ok = withContext(Dispatchers.IO) {
                 val text = com.kingzcheung.xime.settings.PhraseImport.export(entries, ::placeOf)
                 runCatching {
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null
+                    com.kingzcheung.xime.settings.BackupManager.writeExportedBytes(
+                        context, uri, text.toByteArray(Charsets.UTF_8))
+                    true
                 }.getOrDefault(false)
             }
             _uiState.update {

@@ -322,11 +322,14 @@ internal fun ClipboardExportSetting() {
                     val items = com.kingzcheung.xime.clipboard.ClipboardExport.order(
                         com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(context).exportItems(), includePinned)
                     val groups = com.kingzcheung.xime.clipboard.ClipboardGroupStore.getInstance(context).state.value
-                    context.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use {
-                        com.kingzcheung.xime.clipboard.ClipboardExport.write(items, chosen, it, now) { item ->
+                    val text = java.io.StringWriter().also { writer ->
+                        com.kingzcheung.xime.clipboard.ClipboardExport.write(items, chosen, writer, now) { item ->
                             groups.groupOf("text:${item.id}")?.name
                         }
-                    }
+                    }.toString()
+                    // 走安全写：选的是已有文件时失败不毁旧内容。
+                    com.kingzcheung.xime.settings.BackupManager
+                        .writeExportedBytes(context, uri, text.toByteArray(Charsets.UTF_8))
                     items.size
                 }
             }

@@ -120,10 +120,10 @@ fun PluginConfigFormScreen(
     // 只认带来源标记的填写：插件自己写进配置的地址、无标记的存量配置不自动授权，
     // 打开这页再离开也不会把它们祖父放行。
     fun autoAuthorizeConfiguredHosts() {
-        val allowCustom = PluginManager.getAllInstallPlugins()
-            .firstOrNull { it.id == pluginId }
-            ?.allowCustomHosts ?: false
-        if (!allowCustom) return
+        // 与运行时豁免同一口径：只有受信任插件亲手填的地址自动授权；
+        // 文件导入的非官方插件离开这页不自动授权，仍要逐个授权。
+        val info = PluginManager.getAllInstallPlugins().firstOrNull { it.id == pluginId }
+        if (!PluginNetworkAuthHelper.trustsUserFilledHosts(info)) return
         ExtensionManager.getUserFilledNetworkHosts(context, pluginId).forEach { host ->
             SettingsPreferences.authorizePluginHost(context, pluginId, host)
         }
@@ -371,6 +371,7 @@ fun PluginConfigFormScreen(
                         installedInfo,
                         ExtensionManager.getUserFilledNetworkHosts(context, pluginId),
                         SettingsPreferences.getPluginPendingHosts(context, pluginId),
+                        ExtensionManager.getSelectedNetworkHosts(context, pluginId),
                     )
                     if (trustsDeclared || hosts.isNotEmpty()) item {
                         SettingsSection(title = "联网") {
@@ -435,8 +436,13 @@ private fun UiNodeEditor(
     var expanded by rememberSaveable(key) { mutableStateOf(false) }
 
     fun persist() {
-        // 配置界面里亲手改的才记来源标记；插件自己 configSet 写的地址不豁免联网授权。
-        configStore.setByUser(key, value)
+        // 只有文本框里亲手打的才记「亲手填」标记；下拉/多选/开关选的预设值只记「选过」，
+        // 走正常逐个授权、不豁免。插件自己 configSet 写的地址同样不豁免。
+        when (field.type) {
+            UiNodeType.SELECT, UiNodeType.MULTI_SELECT, UiNodeType.SWITCH ->
+                configStore.setBySelection(key, value)
+            else -> configStore.setByUser(key, value)
+        }
     }
 
     when (field.type) {

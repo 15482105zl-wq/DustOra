@@ -109,6 +109,16 @@ class ShownFrameTest {
             nowMs = 61_500L))
     }
 
+    /** 落指后手势没选成清掉捕获：下一次没落指的选词不误用旧快照。 */
+    @Test fun cancelledPressCaptureIsCleared() {
+        val seen = frame(7L, "你", "泥")
+        val refined = frame(8L, "泥", "你")
+        val capture = CandidatePressCapture()
+        capture.onDown(0, seen)
+        capture.clear()
+        assertNull(capture.take(0, refined))
+    }
+
     /** 上一版还没看清就被换掉（打字途中）：不保护，照当前版解析。 */
     @Test fun tapAfterAnUnseenFrameWasReplacedUsesTheCurrentFrame() {
         val shown = ShownFrame()

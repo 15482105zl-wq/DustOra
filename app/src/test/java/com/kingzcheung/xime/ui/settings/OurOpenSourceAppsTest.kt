@@ -1,6 +1,8 @@
 package com.kingzcheung.xime.ui.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -11,27 +13,82 @@ import org.junit.Test
  */
 class OurOpenSourceAppsTest {
 
-    @Test fun twoAppsWithVersionsAndRepoUrls() {
+    @Test fun twoAppsWithFallbackVersionsAndRepoUrls() {
         assertEquals(listOf("DustSkip", "DustGo"), OurOpenSourceApps.map { it.name })
         val skip = OurOpenSourceApps[0]
         val go = OurOpenSourceApps[1]
-        assertEquals("1.7.14", skip.version)
-        assertEquals("1.0.17", go.version)
+        assertEquals("com.dustan.skipread", skip.packageName)
+        assertEquals("com.dustan.go", go.packageName)
+        assertEquals("1.7.19", skip.fallbackVersion)
+        assertEquals("1.0.26", go.fallbackVersion)
         assertEquals("https://github.com/15482105zl-wq/DustSkip", skip.repoUrl)
         assertEquals("https://github.com/15482105zl-wq/DustGo", go.repoUrl)
-        // 下载在应用内直连最新正式包，不跳浏览器、不跳发布页（boss 2026-12-30 令）。
         assertEquals(
-            "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.14/dustskip-v1.7.14.apk",
-            skip.downloadUrl)
+            "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.19/dustskip-v1.7.19.apk",
+            skip.fallbackDownloadUrl)
         assertEquals(
-            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.17/DustGo-v1.0.17.apk",
-            go.downloadUrl)
-        assertTrue(skip.downloadUrl.endsWith(".apk") && go.downloadUrl.endsWith(".apk"))
-        // 包大小写死核对：下载完逐字节对不上算不完整。
-        assertEquals(5_346_246L, skip.sizeBytes)
-        assertEquals(1_653_000L, go.sizeBytes)
-        assertEquals("dustskip-v1.7.14.apk", skip.apkFileName)
-        assertEquals("DustGo-v1.0.17.apk", go.apkFileName)
+            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.26/DustGo-v1.0.26.apk",
+            go.fallbackDownloadUrl)
+        assertEquals(5_350_298L, skip.fallbackSizeBytes)
+        assertEquals(1_718_536L, go.fallbackSizeBytes)
+        assertTrue(isSha256Hex(skip.fallbackSha256) && isSha256Hex(go.fallbackSha256))
+        assertTrue(skip.certSha256.isNotEmpty() && go.certSha256.isNotEmpty())
+        assertEquals("dustskip-v1.7.19.apk", fallbackResolved(skip).apkFileName)
+        assertEquals("DustGo-v1.0.26.apk", fallbackResolved(go).apkFileName)
+        assertFalse(fallbackResolved(skip).fromLatest)
+    }
+
+    @Test fun latestReleaseParsingAcceptsOnlyFormalBoundAssets() {
+        val skip = OurOpenSourceApps[0]
+        val sha = "a".repeat(64)
+        fun json(tag: String, name: String, digest: String = "sha256:$sha",
+                 draft: Boolean = false, prerelease: Boolean = false, size: Long = 12345) =
+            """{"tag_name":"$tag","draft":$draft,"prerelease":$prerelease,"assets":[
+              {"name":"$name","size":$size,"digest":"$digest",
+               "browser_download_url":"https://github.com/15482105zl-wq/DustSkip/releases/download/$tag/$name"}]}"""
+        val ok = parseOurAppLatest(skip, json("v1.7.20", "dustskip-v1.7.20.apk"))
+        assertEquals("1.7.20", ok?.version)
+        assertEquals(sha, ok?.sha256)
+        assertTrue(ok!!.fromLatest)
+        // 比兜底旧、草稿、预发布、测试包、没摘要、资产不绑版本都不认，退回兜底。
+        assertNull(parseOurAppLatest(skip, json("v1.7.18", "dustskip-v1.7.18.apk")))
+        assertNull(parseOurAppLatest(skip, json("v1.7.20", "dustskip-v1.7.20.apk", draft = true)))
+        assertNull(parseOurAppLatest(skip, json("v1.7.20", "dustskip-v1.7.20.apk", prerelease = true)))
+        assertNull(parseOurAppLatest(skip, json("v1.7.20-beta", "dustskip-v1.7.20-beta.apk")))
+        assertNull(parseOurAppLatest(skip, json("v1.7.20", "dustskip-v1.7.20-test.apk")))
+        assertNull(parseOurAppLatest(skip, json("v1.7.20", "dustskip-v1.7.20.apk", digest = "")))
+        assertNull(parseOurAppLatest(skip, json("v1.7.20", "other-v1.7.20.apk")))
+        assertNull(parseOurAppLatest(skip, "not json"))
+    }
+
+    @Test fun archiveVerificationAndCleanupAndSingleWriter() {
+        val skip = OurOpenSourceApps[0]
+        val resolved = fallbackResolved(skip)
+        val cert = skip.certSha256.single()
+        assertTrue(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.19", listOf(cert)))
+        assertFalse(verifyOurAppArchive(resolved, "com.evil", "1.7.19", listOf(cert)))
+        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.18", listOf(cert)))
+        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.19", listOf("b".repeat(64))))
+        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.19", emptyList()))
+
+        val dir = java.nio.file.Files.createTempDirectory("our-apps").toFile()
+        try {
+            java.io.File(dir, "dustskip-v1.7.19.apk").writeText("keep")
+            java.io.File(dir, "dustskip-v1.7.14.apk").writeText("old")
+            java.io.File(dir, "DustGo-v1.0.26.apk.part").writeText("part")
+            java.io.File(dir, "note.txt").writeText("keep")
+            cleanupOurAppDir(dir, setOf("dustskip-v1.7.19.apk"))
+            assertEquals(setOf("dustskip-v1.7.19.apk", "note.txt"),
+                dir.listFiles().orEmpty().map { it.name }.toSet())
+        } finally {
+            dir.deleteRecursively()
+        }
+
+        assertTrue(tryClaimOurAppDownload("dustskip"))
+        assertFalse(tryClaimOurAppDownload("dustskip"))
+        releaseOurAppDownload("dustskip")
+        assertTrue(tryClaimOurAppDownload("dustskip"))
+        releaseOurAppDownload("dustskip")
     }
 
     @Test fun dustSkipIntroCoversFourFunctionsAndIslandTesting() {
@@ -45,6 +102,7 @@ class OurOpenSourceAppsTest {
                 "另支持小米两个厂商数据组件。部分机型未实机验证，华为、荣耀专属组件暂不支持。" in text)
         // Dust 岛已进正式版，介绍里写清。
         assertTrue("Dust 岛" in text && "岛形卡片" in text)
+        assertTrue("安卓 8.0" in text && "无障碍" in text && "Shizuku" in text)
         assertTrue("开源说明" in text && "15482105zl-wq/DustSkip" in text)
     }
 
@@ -55,6 +113,7 @@ class OurOpenSourceAppsTest {
             assertTrue("DustGo 介绍缺 $part", part in text)
         }
         assertTrue("vivo、iQOO" in text && "华为" in text && "GBox" in text)
+        assertTrue("安卓 12" in text)
         assertTrue("开源说明" in text && "Apache-2.0" in text && "15482105zl-wq/DustGo" in text)
     }
 

@@ -76,4 +76,17 @@ class StrokeCellDictionaryTest {
         assertEquals(own, File(rime, "stroke.custom.yaml").readText())
         assertFalse(File(rime, "stroke_cells.dict.yaml").exists())
     }
+
+    @Test fun `write failure deletes the temp file and keeps the old table`() {
+        val dir = temp.newFolder()
+        val tableFile = File(dir, "stroke.dict.yaml").apply { writeText(table) }
+        val target = File(dir, "stroke_cells.dict.yaml").apply { writeText("旧词表") }
+        // 来源是个目录：读的时候抛错，此时临时文件已经建了。
+        val badSource = File(dir, "bad.dict.yaml").apply { mkdirs() }
+        assertThrows(Exception::class.java) {
+            StrokeCellDictionary.write(target, tableFile, listOf(badSource))
+        }
+        assertEquals("旧词表", target.readText())
+        assertFalse(File(dir, ".stroke_cells.dict.yaml.tmp").exists())
+    }
 }

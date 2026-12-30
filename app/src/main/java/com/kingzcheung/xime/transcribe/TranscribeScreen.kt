@@ -185,9 +185,9 @@ fun TranscribeScreen(
         if (uri != null && content != null) {
             scope.launch(Dispatchers.IO) {
                 val ok = runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(content.toByteArray(Charsets.UTF_8))
-                    } != null
+                    com.kingzcheung.xime.settings.BackupManager.writeExportedBytes(
+                        context, uri, content.toByteArray(Charsets.UTF_8))
+                    true
                 }.getOrDefault(false)
                 withContext(Dispatchers.Main) {
                     UiToast.makeText(context, if (ok) "导出成功" else "导出失败", Toast.LENGTH_SHORT).show()

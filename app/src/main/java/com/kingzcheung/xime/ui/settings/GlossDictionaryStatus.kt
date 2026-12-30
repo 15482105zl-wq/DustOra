@@ -45,7 +45,12 @@ internal fun GlossDictionaryStatus(startRequest: Int) {
         }
     }
     LaunchedEffect(startRequest) {
-        if (startRequest > 0 && !installed && state !is ModelDownloadState.Downloading) start()
+        // 有旧版词典时自动下新版是后台升级，过自动更新门；手动点「下载/重试」不受此限。
+        val allowed = CandidateGlossary.autoStartAllowed(
+            CandidateGlossary.hasLegacyFile(context),
+            com.kingzcheung.xime.model.ModelAutoUpdater.canAutoUpdateNow(context, CandidateGlossary.MODEL_ID),
+        )
+        if (startRequest > 0 && !installed && state !is ModelDownloadState.Downloading && allowed) start()
     }
     if (installed) return
 

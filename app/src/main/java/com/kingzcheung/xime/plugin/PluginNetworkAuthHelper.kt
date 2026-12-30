@@ -55,9 +55,15 @@ object PluginNetworkAuthHelper {
      * 例外：官方插件不接受自定义地址时，用户填的也算未声明——设置页没有授权入口，
      * 不能记待授权、不能跳页让人白点（与未声明同一口径）。
      */
-    fun isUndeclaredHost(info: PluginInfo?, host: String, userFilledHosts: Collection<String>): Boolean {
+    fun isUndeclaredHost(
+        info: PluginInfo?,
+        host: String,
+        userFilledHosts: Collection<String>,
+        selectedHosts: Collection<String>,
+    ): Boolean {
         if (host in (info?.declaredHosts ?: emptyList())) return false
-        if (host !in userFilledHosts) return true
+        // 亲手填的和下拉选的都算「已声明一类」可授权；区别只在豁免：选的预设地址不豁免。
+        if (host !in userFilledHosts && host !in selectedHosts) return true
         return trustsDeclaredHosts(info) && info?.allowCustomHosts != true
     }
 
@@ -70,10 +76,17 @@ object PluginNetworkAuthHelper {
         info: PluginInfo?,
         userFilledHosts: Collection<String>,
         pendingHosts: Collection<String>,
+        selectedHosts: Collection<String>,
     ): List<String> {
-        if (info == null || trustsDeclaredHosts(info)) return emptyList()
+        if (info == null) return emptyList()
+        if (trustsDeclaredHosts(info)) {
+            // 官方声明域名已放行；下拉选的预设地址不在声明里、又不豁免，仍要给授权入口，
+            // 不接受自定义地址的官方插件则按未声明处理（不列，免得白点）。
+            if (!info.allowCustomHosts) return emptyList()
+            return selectedHosts.filter { it !in info.declaredHosts }.distinct()
+        }
         val configured = if (trustsUserFilledHosts(info)) emptyList() else userFilledHosts.toList()
-        val known = (info.declaredHosts + configured).distinct()
+        val known = (info.declaredHosts + configured + selectedHosts).distinct()
         return (known + pendingHosts.filter { it in known }).distinct()
     }
 
@@ -87,9 +100,11 @@ object PluginNetworkAuthHelper {
         pendingHosts: Set<String>,
         authorizedHosts: Set<String>,
         userFilledHosts: Collection<String>,
+        selectedHosts: Collection<String>,
     ): Boolean {
         if (info == null) return false
-        return authorizableHosts(info, userFilledHosts, pendingHosts).any { it !in authorizedHosts }
+        return authorizableHosts(info, userFilledHosts, pendingHosts, selectedHosts)
+            .any { it !in authorizedHosts }
     }
 
     /** 联网时实际放行的「已授权」域名：用户授权过的，加上受信任的声明域名和用户亲手填的地址。 */
@@ -108,11 +123,12 @@ object PluginNetworkAuthHelper {
     fun ensureAuthorized(context: Context, pluginId: String): Boolean {
         val info = PluginManager.getAllInstallPlugins().firstOrNull { it.id == pluginId } ?: return true
         val userFilled = ExtensionManager.getUserFilledNetworkHosts(context, pluginId)
+        val selected = ExtensionManager.getSelectedNetworkHosts(context, pluginId)
         val authorized = runtimeAuthorizedHosts(context, pluginId, info, userFilled.toSet())
         // 只看能授权的域名：未声明的旧待授权记录、官方插件配置里的地址不再挡住使用，
         // 运行时真连了按未声明直接阻止（不记待授权、不跳没有授权入口的设置页）。
         val pending = SettingsPreferences.getPluginPendingHosts(context, pluginId)
-        val unauthorized = authorizableHosts(info, userFilled, pending).filter { it !in authorized }
+        val unauthorized = authorizableHosts(info, userFilled, pending, selected).filter { it !in authorized }
         if (unauthorized.isEmpty()) return true
 
         val host = unauthorized.first()
@@ -142,7 +158,8 @@ object PluginNetworkAuthHelper {
         if (host == null) return
         val info = PluginManager.getAllInstallPlugins().firstOrNull { it.id == pluginId }
         val userFilled = ExtensionManager.getUserFilledNetworkHosts(context, pluginId)
-        if (isUndeclaredHost(info, host, userFilled)) {
+        val selected = ExtensionManager.getSelectedNetworkHosts(context, pluginId)
+        if (isUndeclaredHost(info, host, userFilled, selected)) {
             // 未声明（含插件自写、存量无标记、官方不收自定义地址）：直接阻止，
             // 不记待授权、不跳设置页——授权了运行时也照样拦，不能让人白点。
             mainHandler.post {

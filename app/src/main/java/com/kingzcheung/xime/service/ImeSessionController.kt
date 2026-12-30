@@ -181,6 +181,9 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         pressCapture.onDown(index, resolveTappedCandidateSnapshot(current, shownFrame, global = false, nowMs))
     }
 
+    /** 落指后手势没选成（滑走、长按、取消）：清掉捕获，不留给下一次选词误用。 */
+    internal fun onCandidatePressCancel() = pressCapture.clear()
+
     /** 抬手选词时取落指捕获的那一版；没有捕获（无障碍点击、手柄等没落指的入口）才按现在判定。 */
     internal fun candidateSnapshotAtPress(
         global: Boolean,

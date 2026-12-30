@@ -14,6 +14,15 @@ interface PluginConfigStore {
     fun setByUser(key: String, value: String) = set(key, value)
 
     /**
+     * 用户在下拉/多选/开关里选的值（预设地址不是亲手填的）：不记「用户亲手填」标记、不豁免，
+     * 只记「用户选过」，走正常逐个授权。默认实现按插件自写处理（不豁免也不可授权，宁严勿松）。
+     */
+    fun setBySelection(key: String, value: String) = set(key, value)
+
+    /** 这个键现在的值是不是用户在下拉里选的那个（标记与当前值的域名对得上才算）。 */
+    fun isUserSelected(key: String): Boolean = false
+
+    /**
      * 这个键现在的值是不是用户亲手填的那个（标记与当前值的域名对得上才算）。
      * 存量配置没有标记，一律不算（不祖父放行）；插件把值改成别的域名后也不算。
      */

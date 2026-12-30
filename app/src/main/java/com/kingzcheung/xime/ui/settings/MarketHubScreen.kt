@@ -1944,6 +1944,7 @@ fun PluginDetailContent(
                 plugin,
                 ExtensionManager.getUserFilledNetworkHosts(context, plugin.id),
                 SettingsPreferences.getPluginPendingHosts(context, plugin.id),
+                ExtensionManager.getSelectedNetworkHosts(context, plugin.id),
             )
         }
         val listState = rememberLazyListState()

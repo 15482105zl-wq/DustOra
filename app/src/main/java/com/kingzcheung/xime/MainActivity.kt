@@ -179,6 +179,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         com.kingzcheung.xime.ui.settings.SettingsRefreshRate.apply(this)
         
+        // 上次导出中途被中断会留下旧内容留底：提示用户去备份页处理，不静默删。
+        if (com.kingzcheung.xime.settings.BackupManager.residualExportSnapshots(this).isNotEmpty()) {
+            com.kingzcheung.xime.ui.i18n.UiToast.makeText(
+                this,
+                "上次导出可能被中断，旧内容已留在应用里。请到「备份与恢复」里查看处理，先别卸载应用",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
         // The Application owns engine preparation, including installation and deployment.
         prewarmKeyboardConfig()
 

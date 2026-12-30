@@ -568,6 +568,9 @@ internal fun rememberImeKeyboardCallbacks(
                 onCandidatePressDown = { index ->
                     service.sessionController.onCandidatePressDown(index)
                 },
+                onCandidatePressCancel = {
+                    service.sessionController.onCandidatePressCancel()
+                },
                 onCandidateDelete = { index ->
                     service.keyRouter.deleteCandidate(index)
                 },

@@ -2176,6 +2176,10 @@ fun KeyboardView(
             val stableCandidatePressDown = remember {
                 { index: Int -> if (pressDownGate) pressDownCallback?.invoke(index) }
             }
+            val pressCancelCallback by rememberUpdatedState(callbacks.candidateMenu.onCandidatePressCancel)
+            val stableCandidatePressCancel = remember {
+                { pressCancelCallback?.invoke() }
+            }
             ScaledCandidateBar(candidateBarScaleState.floatValue) {
             CandidateBar(
                 // 写字时手指、手掌、字顶上的点碰到候选栏不算选字（群友 12-07「非常容易误触选字」，见 HandwritingTouchGuard）；
@@ -2285,6 +2289,7 @@ fun KeyboardView(
                     onExpandClipboardImages = callbacks.onExpandClipboardImages,
                     // 落指定版，条件与抬手选词走保护那条一致；展开页/手写/笔画筛选不捕获。
                     onCandidatePressDown = stableCandidatePressDown,
+                    onCandidatePressCancel = stableCandidatePressCancel,
                     onCandidateSelect = select@{ index ->
                         if (sentenceEdit != null) {
                             if (index == 0) applySentenceEdit(true)

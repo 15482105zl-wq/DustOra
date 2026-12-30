@@ -146,7 +146,7 @@ object RimeExportManager {
                 val destDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 if (!destDir.exists()) destDir.mkdirs()
                 val dest = File(destDir, fileName)
-                zipFile.copyTo(dest, overwrite = true)
+                BackupManager.copyLocalFileSafely(zipFile, dest)
                 true
             }
         } catch (e: Exception) {

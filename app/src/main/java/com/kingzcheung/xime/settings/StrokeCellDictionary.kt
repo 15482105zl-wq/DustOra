@@ -81,6 +81,7 @@ object StrokeCellDictionary {
         val seen = TxtCellDictionary.LongSet()
         var count = 0
         val temp = File(target.parentFile, ".${target.name}.tmp")
+        try {
         // 分类词库部署的一部分：写完 fsync 再替换，断电不留半截词表；fsync 失败留日志并抛错。
         val stream = java.io.FileOutputStream(temp)
         stream.bufferedWriter().use { out ->
@@ -106,6 +107,11 @@ object StrokeCellDictionary {
             // 改名替换不了时走原子拷贝（带 fsync），不直接 copyTo 截断旧词表。
             CellDictionaryStore.copyAtomic(temp, target)
             temp.delete()
+        }
+        } catch (failure: Exception) {
+            // 写一半失败不留临时文件，旧词表原样不动。
+            temp.delete()
+            throw failure
         }
         return count
     }

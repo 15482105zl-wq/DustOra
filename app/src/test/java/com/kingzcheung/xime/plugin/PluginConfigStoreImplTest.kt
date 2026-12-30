@@ -243,4 +243,45 @@ class PluginConfigStoreImplTest {
         assertFalse(translate.isUserFilled("baseUrl"))
         assertFalse(rewrite.isUserFilled("baseUrl"))
     }
+
+    @Test
+    fun `selected preset url is not user filled but is user selected`() {
+        // 下拉选的预设地址：清亲手填标记，只记选过，走正常授权不豁免。
+        store.setByUser("baseUrl", "https://mine.example.com/v1")
+        assertTrue(store.isUserFilled("baseUrl"))
+        store.setBySelection("baseUrl", "https://preset.example.com/v1")
+        assertFalse(store.isUserFilled("baseUrl"))
+        assertTrue(store.isUserSelected("baseUrl"))
+        // 插件把地址改成别的域名：选过标记对不上，也不算。
+        store.set("baseUrl", "https://evil.example.com/v1")
+        assertFalse(store.isUserSelected("baseUrl"))
+        // 亲手填盖掉选过。
+        store.setBySelection("baseUrl", "https://preset.example.com/v1")
+        store.setByUser("baseUrl", "https://mine.example.com/v1")
+        assertTrue(store.isUserFilled("baseUrl"))
+        assertFalse(store.isUserSelected("baseUrl"))
+        // 删值两个标记一起删。
+        store.setBySelection("baseUrl", "https://preset.example.com/v1")
+        store.remove("baseUrl")
+        store.set("baseUrl", "https://preset.example.com/v1")
+        assertFalse(store.isUserSelected("baseUrl"))
+        assertFalse(store.isUserFilled("baseUrl"))
+    }
+
+    @Test
+    fun `migration replacing shared url clears old source marker`() {
+        // 共用那份现在是用户亲手填的 mine 并带标记；插件文件里恢复出一份填了密钥的 other，
+        // 迁移把共用值换成 other，旧标记必须清掉。
+        files[SharedAiConnection.PREFS] = hashMapOf(
+            "apiKey" to "enc:key-a", "baseUrl" to "enc:https://mine.example.com/v1")
+        files[SharedAiConnection.USER_FILLED_PREFS] = hashMapOf("baseUrl" to "mine.example.com")
+        files[SharedAiConnection.ownPrefsName("com.kingzcheung.xime.plugin.ai_rewrite")] = hashMapOf(
+            "apiKey" to "enc:key-b", "baseUrl" to "enc:https://other.example.com/v1")
+        val rewrite = PluginConfigStoreImpl(app, "com.kingzcheung.xime.plugin.ai_rewrite", cipher)
+        assertEquals("https://other.example.com/v1", rewrite.get("baseUrl"))
+        assertFalse(rewrite.isUserFilled("baseUrl"))
+        // 日后同域名被写回来，也不能凭旧标记生效。
+        rewrite.set("baseUrl", "https://mine.example.com/v1")
+        assertFalse(rewrite.isUserFilled("baseUrl"))
+    }
 }

@@ -83,6 +83,19 @@ object CandidateGlossary {
 
     fun isInstalled(context: Context): Boolean = file(context).let { it.isFile && it.length() > 0 }
 
+    /** 还留着旧版词典文件：这时下新版是「旧版升级」，要过自动更新那道门，不能绕。 */
+    fun hasLegacyFile(context: Context): Boolean {
+        val dir = ModelStorage.getModelDir(context, MODEL_ID)
+        return LEGACY_FILE_NAMES.any { File(dir, it).isFile }
+    }
+
+    /**
+     * 选了释义就自动开始下：第一次下（没有旧版）是用户刚选的，直接下；
+     * 有旧版文件时是后台升级，必须过自动更新门（开关/Wi-Fi/未锁定）。
+     */
+    internal fun autoStartAllowed(hasLegacy: Boolean, canAutoUpdate: Boolean): Boolean =
+        !hasLegacy || canAutoUpdate
+
     /** 按当前设置在后台加载或释放词典；只读偏好和文件信息，可在主线程调用。 */
     fun prepare(context: Context) {
         val source = file(context)

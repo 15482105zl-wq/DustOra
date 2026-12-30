@@ -423,6 +423,8 @@ data class CandidateMenuCallbacks(
     val candidateSnapshotAtPress: (Boolean, Int?) -> com.kingzcheung.xime.service.CandidateState? = { _, _ -> null },
     /** 候选手指落下（down）：在落指时刻定版捕获，抬手照捕获的版选，长按不过期。 */
     val onCandidatePressDown: ((Int) -> Unit)? = null,
+    /** 落指后手势没选成（滑走、长按、取消）：清掉落指捕获。 */
+    val onCandidatePressCancel: (() -> Unit)? = null,
     /** 候选展开页长按删除自造词：globalIndex 为跨页全量候选列表中的索引。 */
     val onGlobalCandidateDelete: ((Int) -> Unit)? = null,
     /**

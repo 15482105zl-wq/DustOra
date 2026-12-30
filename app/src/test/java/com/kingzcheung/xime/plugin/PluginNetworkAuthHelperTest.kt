@@ -51,20 +51,20 @@ class PluginNetworkAuthHelperTest {
     @Test
     fun `官方插件不标待授权红标，市场第三方和文件导入的标`() {
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            info(PluginSource.ASSET, TrustLevel.TRUSTED, allowCustom = false), emptySet(), emptySet(), emptyList()))
+            info(PluginSource.ASSET, TrustLevel.TRUSTED, allowCustom = false), emptySet(), emptySet(), emptyList(), emptyList()))
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            info(PluginSource.REMOTE, TrustLevel.TRUSTED, allowCustom = false), emptySet(), emptySet(), emptyList()))
+            info(PluginSource.REMOTE, TrustLevel.TRUSTED, allowCustom = false), emptySet(), emptySet(), emptyList(), emptyList()))
         assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(
-            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = false), setOf("old.example.com"), emptySet(), emptyList()))
+            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = false), setOf("old.example.com"), emptySet(), emptyList(), emptyList()))
         // 收自定义地址的市场第三方：用户填的地址放行，但声明域名未授权照样标红标。
         assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(
-            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = true), emptySet(), emptySet(), listOf("mine.example.com")))
+            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = true), emptySet(), emptySet(), listOf("mine.example.com"), emptyList()))
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = false), emptySet(), setOf("api.example.com"), emptyList()))
+            info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = false), emptySet(), setOf("api.example.com"), emptyList(), emptyList()))
         assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(
-            info(PluginSource.FILE, TrustLevel.THIRD_PARTY), emptySet(), emptySet(), emptyList()))
+            info(PluginSource.FILE, TrustLevel.THIRD_PARTY), emptySet(), emptySet(), emptyList(), emptyList()))
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            info(PluginSource.FILE, TrustLevel.THIRD_PARTY), emptySet(), setOf("api.example.com"), emptyList()))
+            info(PluginSource.FILE, TrustLevel.THIRD_PARTY), emptySet(), setOf("api.example.com"), emptyList(), emptyList()))
     }
 
     /** 未声明域名：官方、市场第三方、文件导入一律算未声明（直接阻止、不记待授权、无法授权）。 */
@@ -76,12 +76,12 @@ class PluginNetworkAuthHelperTest {
             info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY),
             info(PluginSource.FILE, TrustLevel.THIRD_PARTY),
         )) {
-            assertTrue(PluginNetworkAuthHelper.isUndeclaredHost(info, "evil.example.com", emptyList()))
+            assertTrue(PluginNetworkAuthHelper.isUndeclaredHost(info, "evil.example.com", emptyList(), emptyList()))
             // 声明过的、用户亲手填的都不算未声明。
-            assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(info, "api.example.com", emptyList()))
-            assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(info, "mine.example.com", listOf("mine.example.com")))
+            assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(info, "api.example.com", emptyList(), emptyList()))
+            assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(info, "mine.example.com", listOf("mine.example.com"), emptyList()))
         }
-        assertTrue(PluginNetworkAuthHelper.isUndeclaredHost(null, "evil.example.com", emptyList()))
+        assertTrue(PluginNetworkAuthHelper.isUndeclaredHost(null, "evil.example.com", emptyList(), emptyList()))
     }
 
     /**
@@ -96,34 +96,34 @@ class PluginNetworkAuthHelperTest {
             info(PluginSource.FILE, TrustLevel.THIRD_PARTY),
         )) {
             // 配置里有 evil.example.com，但用户填写名单是空的（自写/存量无标记）。
-            assertTrue(PluginNetworkAuthHelper.isUndeclaredHost(info, "evil.example.com", emptyList()))
+            assertTrue(PluginNetworkAuthHelper.isUndeclaredHost(info, "evil.example.com", emptyList(), emptyList()))
             assertFalse("evil.example.com" in PluginNetworkAuthHelper.authorizableHosts(
-                info, emptyList(), setOf("evil.example.com")))
+                info, emptyList(), setOf("evil.example.com"), emptyList()))
         }
         // 市场第三方声明域名授权完后，自写地址不让列表亮红标。
         val market = info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY)
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            market, setOf("evil.example.com"), setOf("api.example.com"), emptyList()))
+            market, setOf("evil.example.com"), setOf("api.example.com"), emptyList(), emptyList()))
     }
 
     /** 用户亲手填的地址：受信任的直接放行不列不标；文件导入的列出来逐个授权。 */
     @Test
     fun `用户亲手填的地址豁免或走授权`() {
         val market = info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY)
-        assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(market, "mine.example.com", listOf("mine.example.com")))
+        assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(market, "mine.example.com", listOf("mine.example.com"), emptyList()))
         assertEquals(listOf("api.example.com"), PluginNetworkAuthHelper.authorizableHosts(
-            market, listOf("mine.example.com"), setOf("mine.example.com")))
+            market, listOf("mine.example.com"), setOf("mine.example.com"), emptyList()))
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            market, setOf("mine.example.com"), setOf("api.example.com"), listOf("mine.example.com")))
+            market, setOf("mine.example.com"), setOf("api.example.com"), listOf("mine.example.com"), emptyList()))
 
         val file = info(PluginSource.FILE, TrustLevel.THIRD_PARTY)
-        assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(file, "mine.example.com", listOf("mine.example.com")))
+        assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(file, "mine.example.com", listOf("mine.example.com"), emptyList()))
         assertEquals(listOf("api.example.com", "mine.example.com"), PluginNetworkAuthHelper.authorizableHosts(
-            file, listOf("mine.example.com"), emptySet()))
+            file, listOf("mine.example.com"), emptySet(), emptyList()))
         assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(
-            file, emptySet(), setOf("api.example.com"), listOf("mine.example.com")))
+            file, emptySet(), setOf("api.example.com"), listOf("mine.example.com"), emptyList()))
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            file, emptySet(), setOf("api.example.com", "mine.example.com"), listOf("mine.example.com")))
+            file, emptySet(), setOf("api.example.com", "mine.example.com"), listOf("mine.example.com"), emptyList()))
     }
 
     /**
@@ -139,21 +139,21 @@ class PluginNetworkAuthHelperTest {
             info(PluginSource.REMOTE, TrustLevel.TRUSTED, allowCustom = false),
         )) {
             assertTrue(PluginNetworkAuthHelper.isUndeclaredHost(
-                official, "mine.example.com", listOf("mine.example.com")))
+                official, "mine.example.com", listOf("mine.example.com"), emptyList()))
             assertEquals(emptyList<String>(), PluginNetworkAuthHelper.authorizableHosts(
-                official, listOf("mine.example.com"), setOf("mine.example.com")))
+                official, listOf("mine.example.com"), setOf("mine.example.com"), emptyList()))
             assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-                official, setOf("mine.example.com"), emptySet(), listOf("mine.example.com")))
+                official, setOf("mine.example.com"), emptySet(), listOf("mine.example.com"), emptyList()))
             // 声明域名照常放行，不受影响。
-            assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(official, "api.example.com", emptyList()))
+            assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(official, "api.example.com", emptyList(), emptyList()))
         }
         val officialCustom = info(PluginSource.ASSET, TrustLevel.TRUSTED, allowCustom = true)
         assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(
-            officialCustom, "mine.example.com", listOf("mine.example.com")))
+            officialCustom, "mine.example.com", listOf("mine.example.com"), emptyList()))
         assertEquals(emptyList<String>(), PluginNetworkAuthHelper.authorizableHosts(
-            officialCustom, listOf("mine.example.com"), setOf("mine.example.com")))
+            officialCustom, listOf("mine.example.com"), setOf("mine.example.com"), emptyList()))
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            officialCustom, setOf("mine.example.com"), emptySet(), listOf("mine.example.com")))
+            officialCustom, setOf("mine.example.com"), emptySet(), listOf("mine.example.com"), emptyList()))
     }
 
     /** 能授权的只有声明 + 用户填的；以前记下的未声明待授权不再列、不标红标。 */
@@ -161,28 +161,28 @@ class PluginNetworkAuthHelperTest {
     fun `未声明旧待授权不列不标红标`() {
         val market = info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = false)
         assertEquals(listOf("api.example.com"),
-            PluginNetworkAuthHelper.authorizableHosts(market, emptyList(), setOf("evil.example.com")))
+            PluginNetworkAuthHelper.authorizableHosts(market, emptyList(), setOf("evil.example.com"), emptyList()))
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            market, setOf("evil.example.com"), setOf("api.example.com"), emptyList()))
+            market, setOf("evil.example.com"), setOf("api.example.com"), emptyList(), emptyList()))
         // 已声明未授权照常标、照常列（授权流程不变）。
-        assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(market, emptySet(), emptySet(), emptyList()))
+        assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(market, emptySet(), emptySet(), emptyList(), emptyList()))
         // 文件导入用户填的地址要逐个授权：列出来、标红标，授权完不标。
         val file = info(PluginSource.FILE, TrustLevel.THIRD_PARTY)
         assertEquals(listOf("api.example.com", "mine.example.com"),
-            PluginNetworkAuthHelper.authorizableHosts(file, listOf("mine.example.com"), setOf("evil.example.com")))
+            PluginNetworkAuthHelper.authorizableHosts(file, listOf("mine.example.com"), setOf("evil.example.com"), emptyList()))
         assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(
-            file, setOf("evil.example.com"), setOf("api.example.com"), listOf("mine.example.com")))
+            file, setOf("evil.example.com"), setOf("api.example.com"), listOf("mine.example.com"), emptyList()))
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            file, setOf("evil.example.com"), setOf("api.example.com", "mine.example.com"), listOf("mine.example.com")))
+            file, setOf("evil.example.com"), setOf("api.example.com", "mine.example.com"), listOf("mine.example.com"), emptyList()))
         // 市场第三方填的地址直接放行：不列、不标（声明的授权完）。
         val trusted = info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY, allowCustom = true)
         assertEquals(listOf("api.example.com"),
-            PluginNetworkAuthHelper.authorizableHosts(trusted, listOf("mine.example.com"), setOf("evil.example.com")))
+            PluginNetworkAuthHelper.authorizableHosts(trusted, listOf("mine.example.com"), setOf("evil.example.com"), emptyList()))
         assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
-            trusted, setOf("evil.example.com"), setOf("api.example.com"), listOf("mine.example.com")))
+            trusted, setOf("evil.example.com"), setOf("api.example.com"), listOf("mine.example.com"), emptyList()))
         // 官方声明域名直接放行：不列。
         assertEquals(emptyList<String>(), PluginNetworkAuthHelper.authorizableHosts(
-            info(PluginSource.ASSET, TrustLevel.TRUSTED), listOf("mine.example.com"), setOf("evil.example.com")))
+            info(PluginSource.ASSET, TrustLevel.TRUSTED), listOf("mine.example.com"), setOf("evil.example.com"), emptyList()))
     }
 
     /**
@@ -220,19 +220,53 @@ class PluginNetworkAuthHelperTest {
                 emptyList(), setOf("evil.example.com"), setOf("api.example.com")),
         )
         for (case in cases) {
-            val hosts = PluginNetworkAuthHelper.authorizableHosts(case.info, case.userFilled, case.pending)
+            val hosts = PluginNetworkAuthHelper.authorizableHosts(case.info, case.userFilled, case.pending, emptyList())
             assertEquals(
                 "红标与授权名单不一致：${case.info.source}/${case.info.trustLevel} userFilled=${case.userFilled}",
                 hosts.any { it !in case.authorized },
-                PluginNetworkAuthHelper.hasPendingNetwork(case.info, case.pending, case.authorized, case.userFilled),
+                PluginNetworkAuthHelper.hasPendingNetwork(case.info, case.pending, case.authorized, case.userFilled, emptyList()),
             )
             for (host in hosts) {
                 assertFalse(
                     "名单里的 $host 运行时算未声明，授权了也放行不了",
-                    PluginNetworkAuthHelper.isUndeclaredHost(case.info, host, case.userFilled),
+                    PluginNetworkAuthHelper.isUndeclaredHost(case.info, host, case.userFilled, emptyList()),
                 )
             }
         }
+    }
+
+    /** 下拉选的预设地址：可逐个授权但不豁免；官方选的预设也给入口，不收自定义的官方按未声明。 */
+    @Test
+    fun `下拉选的预设地址走正常授权不豁免`() {
+        val market = info(PluginSource.REMOTE, TrustLevel.THIRD_PARTY)
+        val selected = listOf("preset.example.com")
+        assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(
+            market, "preset.example.com", emptyList(), selected))
+        // 受信任插件亲手填的豁免，选的照样列出来要授权、标红标。
+        assertEquals(listOf("api.example.com", "preset.example.com"),
+            PluginNetworkAuthHelper.authorizableHosts(market, emptyList(), emptySet(), selected))
+        assertTrue(PluginNetworkAuthHelper.hasPendingNetwork(
+            market, emptySet(), setOf("api.example.com"), emptyList(), selected))
+        assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
+            market, emptySet(), setOf("api.example.com", "preset.example.com"), emptyList(), selected))
+        // 文件导入同样列出来授权。
+        val file = info(PluginSource.FILE, TrustLevel.THIRD_PARTY)
+        assertEquals(listOf("api.example.com", "preset.example.com"),
+            PluginNetworkAuthHelper.authorizableHosts(file, emptyList(), emptySet(), selected))
+        // 官方收自定义：声明域名放行，选的预设给授权入口。
+        val official = info(PluginSource.ASSET, TrustLevel.TRUSTED, allowCustom = true)
+        assertEquals(selected,
+            PluginNetworkAuthHelper.authorizableHosts(official, emptyList(), emptySet(), selected))
+        assertFalse(PluginNetworkAuthHelper.isUndeclaredHost(
+            official, "preset.example.com", emptyList(), selected))
+        // 官方不收自定义：选的预设按未声明，不列不标。
+        val officialNoCustom = info(PluginSource.ASSET, TrustLevel.TRUSTED, allowCustom = false)
+        assertTrue(PluginNetworkAuthHelper.isUndeclaredHost(
+            officialNoCustom, "preset.example.com", emptyList(), selected))
+        assertEquals(emptyList<String>(),
+            PluginNetworkAuthHelper.authorizableHosts(officialNoCustom, emptyList(), emptySet(), selected))
+        assertFalse(PluginNetworkAuthHelper.hasPendingNetwork(
+            officialNoCustom, emptySet(), emptySet(), emptyList(), selected))
     }
 
     /** 英文界面三条联网提示（使用前、未声明、被拒绝）都要有英文，不能整句留中文。 */

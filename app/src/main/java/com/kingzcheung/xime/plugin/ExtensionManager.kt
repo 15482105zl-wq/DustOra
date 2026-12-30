@@ -300,18 +300,31 @@ object ExtensionManager {
      * 用户在配置界面亲手填的 HTTP(S) 域名（带来源标记的才算），供网络授权判断与 UI 展示。
      * 插件自己 configSet 写进配置的地址、没有标记的存量配置都不算，按未声明域名处理。
      */
-    fun getUserFilledNetworkHosts(context: Context, pluginId: String): List<String> {
+    fun getUserFilledNetworkHosts(context: Context, pluginId: String): List<String> =
+        markedNetworkHosts(context, pluginId) { it.isUserFilledKeys() }
+
+    /**
+     * 用户在下拉里选的预设 HTTP(S) 域名（带「选过」标记的才算）：可逐个授权，但不豁免。
+     * 插件自己写进配置的地址、无标记的存量配置都不算，按未声明域名处理。
+     */
+    fun getSelectedNetworkHosts(context: Context, pluginId: String): List<String> =
+        markedNetworkHosts(context, pluginId) { it.isUserSelectedKeys() }
+
+    private fun markedNetworkHosts(
+        context: Context,
+        pluginId: String,
+        markedKeys: (PluginConfigStoreImpl) -> List<String>,
+    ): List<String> {
         return try {
             val store = PluginConfigStoreImpl(
                 context.applicationContext as android.app.Application,
                 pluginId
             )
-            store.keys()
-                .filter { key -> store.isUserFilled(key) }
+            markedKeys(store)
                 .mapNotNull { key -> store.get(key)?.let { NetworkPolicy.extractHttpHost(it) } }
                 .distinct()
         } catch (e: Exception) {
-            Log.e(TAG, "getUserFilledNetworkHosts failed for $pluginId", e)
+            Log.e(TAG, "markedNetworkHosts failed for $pluginId", e)
             emptyList()
         }
     }

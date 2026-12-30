@@ -75,9 +75,11 @@ class SseHostApiImpl(
         val pluginInfo = PluginManager.getAllInstallPlugins()
             .firstOrNull { it.id == pluginId }
         val declaredHosts = pluginInfo?.declaredHosts ?: emptyList()
-        val customHosts = ExtensionManager.getUserFilledNetworkHosts(context, pluginId).toSet()
+        val userFilledHosts = ExtensionManager.getUserFilledNetworkHosts(context, pluginId).toSet()
+        // 下拉选的预设地址算已知域名（可授权），但不进豁免名单：授权名单只加亲手填的。
+        val customHosts = userFilledHosts + ExtensionManager.getSelectedNetworkHosts(context, pluginId)
         val authorizedHosts = com.kingzcheung.xime.plugin.PluginNetworkAuthHelper
-            .runtimeAuthorizedHosts(context, pluginId, pluginInfo, customHosts)
+            .runtimeAuthorizedHosts(context, pluginId, pluginInfo, userFilledHosts)
 
         val reason = NetworkPolicy.check(url, emptySet(), declaredHosts, authorizedHosts, customHosts)
         if (reason != null) {

@@ -39,6 +39,24 @@ class PluginConfigStoreImpl(
     private fun userFilledPrefsFor(key: String): android.content.SharedPreferences =
         if (sharedUserFilled != null && key in SharedAiConnection.KEYS) sharedUserFilled else userFilled
 
+    /** 「用户在下拉里选过」标记（键 → 选的域名）：和亲手填分开，选的预设地址可授权但不豁免。 */
+    private val selected: android.content.SharedPreferences =
+        app.getSharedPreferences(SharedAiConnection.ownSelectedPrefsName(pluginId), Context.MODE_PRIVATE)
+    private val sharedSelected: android.content.SharedPreferences? =
+        if (shared != null) {
+            app.getSharedPreferences(SharedAiConnection.SELECTED_PREFS, Context.MODE_PRIVATE)
+        } else null
+
+    private fun selectedPrefsFor(key: String): android.content.SharedPreferences =
+        if (sharedSelected != null && key in SharedAiConnection.KEYS) sharedSelected else selected
+
+    private fun markSelected(key: String, value: String) {
+        val host = NetworkPolicy.extractHttpHost(value)
+        val editor = selectedPrefsFor(key).edit()
+        if (host == null) editor.remove(key) else editor.putString(key, host)
+        editor.apply()
+    }
+
     private fun markUserFilled(key: String, value: String) {
         val host = NetworkPolicy.extractHttpHost(value)
         val editor = userFilledPrefsFor(key).edit()
@@ -73,10 +91,27 @@ class PluginConfigStoreImpl(
         prefsFor(key).edit().putString(key, cipher.encrypt(value)).apply()
     }
 
-    /** 用户在配置界面亲手填：写值并记来源标记（标记只认填的那个域名）。 */
+    /** 用户在配置界面亲手填：写值并记来源标记（标记只认填的那个域名）；亲手填盖掉旧的「选过」。 */
     override fun setByUser(key: String, value: String) {
         set(key, value)
         markUserFilled(key, value)
+        selectedPrefsFor(key).edit().remove(key).apply()
+    }
+
+    /** 用户在下拉里选的预设值：清掉亲手填标记（不豁免），只记「选过」（走正常逐个授权）。 */
+    override fun setBySelection(key: String, value: String) {
+        set(key, value)
+        userFilledPrefsFor(key).edit().remove(key).apply()
+        markSelected(key, value)
+    }
+
+    fun isUserFilledKeys(): List<String> = keys().filter { isUserFilled(it) }
+
+    fun isUserSelectedKeys(): List<String> = keys().filter { isUserSelected(it) }
+
+    override fun isUserSelected(key: String): Boolean {
+        val markedHost = selectedPrefsFor(key).getString(key, null) ?: return false
+        return get(key)?.let { NetworkPolicy.extractHttpHost(it) } == markedHost
     }
 
     override fun isUserFilled(key: String): Boolean {
@@ -87,8 +122,9 @@ class PluginConfigStoreImpl(
 
     override fun remove(key: String) {
         prefsFor(key).edit().remove(key).apply()
-        // 值删了标记一起删：之后插件再写回同域名，也不算用户填的。
+        // 值删了标记一起删：之后插件再写回同域名，也不算用户填的/选的。
         userFilledPrefsFor(key).edit().remove(key).apply()
+        selectedPrefsFor(key).edit().remove(key).apply()
     }
 
     override fun keys(): Set<String> =
@@ -158,7 +194,10 @@ class PluginConfigStoreImpl(
             fun store(name: String) = rawStore(app.getSharedPreferences(name, Context.MODE_PRIVATE))
             fun plain(raw: String) = (cipher.read(raw) as? ValueCipher.Read.Value)?.text?.trim()
             val files = SharedAiConnection.PLUGINS.associateWith { store(SharedAiConnection.ownPrefsName(it)) }
-            val moved = SharedAiConnection.migrate(files, store(SharedAiConnection.PREFS),
+            val sharedStore = store(SharedAiConnection.PREFS)
+            // 迁移替换掉的共用值，旧来源标记不能留：同域名日后被写回来也不能凭旧标记生效。
+            val before = SharedAiConnection.KEYS.associateWith { sharedStore.raw(it) }
+            val moved = SharedAiConnection.migrate(files, sharedStore,
                 filled = { raw ->
                     when (val read = cipher.read(raw)) {
                         is ValueCipher.Read.Value -> read.text.isNotBlank()
@@ -169,6 +208,15 @@ class PluginConfigStoreImpl(
                 // 读不出的不算同一个：宁可多留一份
                 same = { a, b -> a == b || plain(a)?.let { it == plain(b) } == true },
             )
+            val changed = SharedAiConnection.KEYS.filter { before[it] != sharedStore.raw(it) }
+            if (changed.isNotEmpty()) {
+                val filledPrefs = app.getSharedPreferences(SharedAiConnection.USER_FILLED_PREFS, Context.MODE_PRIVATE)
+                val selectedPrefs = app.getSharedPreferences(SharedAiConnection.SELECTED_PREFS, Context.MODE_PRIVATE)
+                changed.forEach { key ->
+                    filledPrefs.edit().remove(key).apply()
+                    selectedPrefs.edit().remove(key).apply()
+                }
+            }
             // 只记做了这件事，不记值
             if (moved) FileLogger.i(TAG, "AI 插件的接口设置已合成一份（翻译、AI 改写、AI 回复共用）")
         }
