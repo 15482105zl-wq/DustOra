@@ -63,6 +63,11 @@ class SettingsSearchJumpRenderTest {
 
     @Test fun jumpScrollsDeepItemIntoView() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        // 先在主线程把 AppOpsManager 初始化好：别的测试漏出的后台协程（存储统计
+        // 走 getExternalCacheDir）若先在后台线程触发它的类初始化，Robolectric 下
+        // 会初始化失败并毒化该类，测试结束 reset 时报 NoClassDefFoundError，
+        // 与本测试的断言无关（2026-12-30 CI 连红五轮定位）。
+        runCatching { context.getSystemService(android.app.AppOpsManager::class.java) }
         KeyboardThemes.initFromConfig(context)
         rule.mainClock.autoAdvance = false
         open("按键字号")
