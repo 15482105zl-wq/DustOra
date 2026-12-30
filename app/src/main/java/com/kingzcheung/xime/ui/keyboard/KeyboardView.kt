@@ -2166,6 +2166,16 @@ fun KeyboardView(
                 strokeToneEnabled = inputPreferences.auxCodeStroke || inputPreferences.auxCodeTone,
                 shapeAuxActive = shapeAuxActive,
             )
+            // 落指回调做成稳定实例：每次重组新建 lambda 会让 CandidateItem 的参数永远不等、
+            // 跳不过重组，候选多组合一遍（CandidatesComposeOnceTest）。条件和回调本体走
+            // rememberUpdatedState，落指那一刻读最新值。
+            val pressDownGate by rememberUpdatedState(
+                sentenceEdit == null && liveGlide == null && englishGlide == null &&
+                    !showHandwritingCandidates && !expandedDataMode && barStrokeIndices == null)
+            val pressDownCallback by rememberUpdatedState(callbacks.candidateMenu.onCandidatePressDown)
+            val stableCandidatePressDown = remember {
+                { index: Int -> if (pressDownGate) pressDownCallback?.invoke(index) }
+            }
             ScaledCandidateBar(candidateBarScaleState.floatValue) {
             CandidateBar(
                 // 写字时手指、手掌、字顶上的点碰到候选栏不算选字（群友 12-07「非常容易误触选字」，见 HandwritingTouchGuard）；
@@ -2273,12 +2283,8 @@ fun KeyboardView(
                     },
                     onClipboardImageSelect = callbacks.onClipboardImageSelect,
                     onExpandClipboardImages = callbacks.onExpandClipboardImages,
-                    onCandidatePressDown = { index ->
-                        // 落指定版，条件与抬手选词走保护那条一致；展开页/手写/笔画筛选不捕获。
-                        if (sentenceEdit == null && liveGlide == null && englishGlide == null &&
-                            !showHandwritingCandidates && !expandedDataMode && barStrokeIndices == null)
-                            callbacks.candidateMenu.onCandidatePressDown?.invoke(index)
-                    },
+                    // 落指定版，条件与抬手选词走保护那条一致；展开页/手写/笔画筛选不捕获。
+                    onCandidatePressDown = stableCandidatePressDown,
                     onCandidateSelect = select@{ index ->
                         if (sentenceEdit != null) {
                             if (index == 0) applySentenceEdit(true)
