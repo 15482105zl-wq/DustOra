@@ -19,7 +19,7 @@ class RemoteModelVersionsTest {
                 size: 6.7 MB
                 files:
                   - name: ochwpro.onnx
-                    url: "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/ochwpro-v1.3-ochwpro.onnx"
+                    url: "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/models/handwriting/ochwpro-v1.3-ochwpro.onnx"
                     sha256: "$sha"
                     sizeBytes: 7001270
                     mirrors:
@@ -46,7 +46,7 @@ class RemoteModelVersionsTest {
                 archive:
                   url: "https://github.com/Cyletix/CyIME/releases/download/models/handwriting-rare-v13pack.tar.bz2"
                   mirrors:
-                    - "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/handwriting-rare-v13pack.tar.bz2"
+                    - "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/models/handwriting/handwriting-rare-v13pack.tar.bz2"
                 sha256: "$sha"
                 files:
                   - name: hanzi_rare_och.bin

@@ -305,7 +305,8 @@ private fun ExtensionItem(
     // 官方插件声明域名直接放行不标红标；市场第三方和文件导入的声明域名未授权就标（87/92，和详情页同一口径）。
     // 用户自己填的地址直接放行，不算待授权。
     val hasPendingNetwork = com.kingzcheung.xime.plugin.PluginNetworkAuthHelper.hasPendingNetwork(
-        extension, pendingHosts, SettingsPreferences.getPluginAuthorizedHosts(context, extension.id))
+        extension, pendingHosts, SettingsPreferences.getPluginAuthorizedHosts(context, extension.id),
+        com.kingzcheung.xime.plugin.ExtensionManager.getConfiguredNetworkHosts(context, extension.id))
 
     val hostCompatible = remember(extension.id) { viewModel.isHostCompatible(extension) }
     val hostRange = remember(extension) {

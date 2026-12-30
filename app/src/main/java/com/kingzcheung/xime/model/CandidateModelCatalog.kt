@@ -16,7 +16,7 @@ object CandidateModelCatalog {
         RELEASE + "t9_rerank-v1.vocab",
         "19dcc77a208c458ef8a17593e642fb2ab560e6f2bbbef6f3190acbcb7826da43",
         32005L,
-        mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_rerank-v1.vocab"),
+        mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-v1.vocab"),
     )
 
     val models = listOf(
@@ -28,30 +28,29 @@ object CandidateModelCatalog {
             ModelVersion(version = "v10d-dr5pro", size = "197.6 MB", changelog = "升级 v10d 词组模型与 6 层树注意力神经重排，九键、14 键、26 键与双拼整句首选大幅提升。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-model-v10d-p1e-08.c3.lm",
                     "1e213c5513247a14eac69d4c18e1d14838caba7700840ffbf8ada6635e8ce751", 190158296L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_ngram-model-v10d-p1e-08.c3.lm")),
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_ngram-model-v10d-p1e-08.c3.lm")),
                 rerankVocab(),
                 ModelFile("t9_rerank.onnx", RELEASE + "t9_rerank-dr5-pro.onnx",
                     "2755e269e578482e6c826a7d9e2316e50782d966ed150d234e69df1418110a06", 17021836L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_rerank-dr5-pro.onnx")),
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-dr5-pro.onnx")),
             )),
             ModelVersion(version = "v10d-r6pro", size = "213.6 MB", changelog = "完整 v10d 词组模型配 8 层树注意力神经重排，适合高配设备追求极限长句准确率。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-model-v10d-p1e-08.c3.lm",
                     "1e213c5513247a14eac69d4c18e1d14838caba7700840ffbf8ada6635e8ce751", 190158296L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_ngram-model-v10d-p1e-08.c3.lm")),
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_ngram-model-v10d-p1e-08.c3.lm")),
                 rerankVocab(),
                 ModelFile("t9_rerank.onnx", RELEASE + "t9_rerank-r6-pro.onnx",
                     "0ee576ef717815dea1e823c826df9e6fdfa3b34741c23f2174036ed7678ae6b1", 33757851L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_rerank-r6-pro.onnx")),
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-r6-pro.onnx")),
             )),
+            // 停用整句四版（v3 两版、v4、v10d-s1）：上游魔搭已删镜像、只留 Release，这里不挂魔搭镜像，只认文件可删。
             ModelVersion(version = "v3-ls-tri-jue1105-c3", retired = true, size = "202.9 MB", changelog = "旧版词组模型，已被 v10d-dr5pro 取代。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v3-ls-tri-jue1105-c3.lm",
-                    "8b2bc59bfeb961afb7f4e2338c64a1d19972f9be3bc8bf43afb3c164765b91bc", 212705538L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_ngram-v3-ls-tri-jue1105-c3.lm")),
+                    "8b2bc59bfeb961afb7f4e2338c64a1d19972f9be3bc8bf43afb3c164765b91bc", 212705538L),
             )),
             ModelVersion(version = "v3-ls-tri-c3", retired = true, changelog = "被 v3-ls-tri-jue1105-c3 取代（只修了「觉的」）。", size = "202.9 MB", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v3-ls-tri-c3.lm",
-                    "11cee2cbd87f42cb18ddcd2b38ac2c2ef9e4a778c64da68f8c6f615e4050c867", 212706156L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_ngram-v3-ls-tri-c3.lm")),
+                    "11cee2cbd87f42cb18ddcd2b38ac2c2ef9e4a778c64da68f8c6f615e4050c867", 212706156L),
             )),
             // 旧版 370 MB 格式：只用来认出老版本留下的文件，让它在模型管理里可见、可删、可被新版替换；不作为下载版本。
             ModelVersion(version = "v3-ls-tri", retired = true, changelog = "旧格式，可删除后改装新版。", size = "350.6 MB", files = listOf(
@@ -63,16 +62,15 @@ object CandidateModelCatalog {
             ModelVersion(version = "v10e-34m-dr5pro", size = "48.5 MB", changelog = "音节冲突加权剪枝词组模型配 6 层树注意力重排，体积减半、长句更准。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v10e-34m-v3.c3.lm",
                     "2c458d0d52ce87bdbbd02e062bf7d58b23b6c5c806d0366f51e3a7667c363397", 33753368L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_ngram-v10e-34m-v3.c3.lm")),
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_ngram-v10e-34m-v3.c3.lm")),
                 rerankVocab(),
                 ModelFile("t9_rerank.onnx", RELEASE + "t9_rerank-dr5-pro.onnx",
                     "2755e269e578482e6c826a7d9e2316e50782d966ed150d234e69df1418110a06", 17021836L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_rerank-dr5-pro.onnx")),
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-dr5-pro.onnx")),
             )),
             ModelVersion(version = "v4-ls-p5e-8-c3", retired = true, size = "104.6 MB", changelog = "旧精简版，已被体积更小更准的 v10e-34m-dr5pro 取代。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v4-ls-p5e-8-c3.lm",
-                    "7d346a1fa2b332bdd764d1b91bc8002526cb7d563fea091f6b861279be025c4e", 109685894L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_ngram-v4-ls-p5e-8-c3.lm")),
+                    "7d346a1fa2b332bdd764d1b91bc8002526cb7d563fea091f6b861279be025c4e", 109685894L),
             )))),
         // 2026-12-10 小模型升级（v10e-17m-v3 + 4 层树注意力重排 rs1_dr5，合共 24.0 MiB）：
         // 在未见全布局评测（九键 / 14 键 / 26 键 / 双拼）上越级超越旧 200 MB 完整版，逐键零额外耗时。
@@ -81,16 +79,15 @@ object CandidateModelCatalog {
             ModelVersion(version = "v10e-17m-rs1", size = "24.0 MB", changelog = "升级音节冲突加权词组模型与 4 层树注意力重排，全布局整句首选大幅提升。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v10e-17m-v3.c3.lm",
                     "3c83b5f4956e601a4f7f412dfe2525d0bd4753b86a98938c1b23a0f3fa51b293", 17756968L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_ngram-v10e-17m-v3.c3.lm")),
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_ngram-v10e-17m-v3.c3.lm")),
                 rerankVocab(),
                 ModelFile("t9_rerank.onnx", RELEASE + "t9_rerank-rs1-dr5.onnx",
                     "7cd96bf53a456873062e729cfd3f914928b93bf06d3e6b896a3031b46a759bb8", 7390421L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_rerank-rs1-dr5.onnx")),
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-rs1-dr5.onnx")),
             )),
             ModelVersion(version = "v10d-s1", retired = true, size = "16.9 MB", changelog = "旧小模型，已被带树注意力重排的 v10e-17m-rs1 取代。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v10d-s1.lm",
-                    "921a684bb6569c343ae897bde7a6e729af3e05756214aa0c4c0a35029417d87b", 17756968L,
-                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "t9_ngram-v10d-s1.lm")),
+                    "921a684bb6569c343ae897bde7a6e729af3e05756214aa0c4c0a35029417d87b", 17756968L),
             )))),
         // 九键词组模型在全部回放测试集上都比它准（t9-ngram-handover-20261010.md），体积不到它的三分之一：不再提供下载。
         // 条目保留：认出已下载的文件；没装词组模型的人它仍在起作用，装了词组模型后由 dropSupersededGrammar 删掉。

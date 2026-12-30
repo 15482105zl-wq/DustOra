@@ -372,9 +372,11 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
         val state = service.uiState.value
         if (state.isAsciiMode || state.inputProfile.language != com.kingzcheung.xime.settings.InputLanguage.CHINESE ||
             state.inputProfile.mode != com.kingzcheung.xime.settings.InputMode.KEYBOARD) return false
-        val snapshot = service.candidateState.value
-        if (!snapshot.isComposing || snapshot.pendingEnglishText.isNotEmpty() || snapshot.isShowingRecentClipboard) return false
-        val index = snapshot.spaceCandidateIndex(state.inputProfile)
+        val shown = service.candidateState.value
+        if (!shown.isComposing || shown.pendingEnglishText.isNotEmpty() || shown.isShowingRecentClipboard) return false
+        // 打完马上点标点，和打完马上按空格一样先整理再上屏。
+        val (snapshot, index) = service.sessionController.refineForSpace(shown, shown.spaceCandidateIndex(state.inputProfile),
+            android.os.SystemClock.uptimeMillis())
         if (index in snapshot.candidates.indices) service.keyRouter.selectCandidateAsync(index, snapshot = snapshot)
         commitCompositionAndLiteral(literal, asTyped = false, caret = caret)
         return true

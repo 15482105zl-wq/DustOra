@@ -19,7 +19,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 语音模型等），连着不计流量的网络（Wi-Fi）时在后台下载新版本，和手动更新走同一套下载、核对和整体替换；
  * 下载或核对失败时原来的模型原样保留，不用先删再下。
  *
- * 不自动更新：没装的模型、整个已停用的模型、用户在模型中心特意装的旧版本，以及自用版的九键词组模型（打包器带的个人模型）。
+ * 不自动更新：没装的模型、整个已停用的模型、用户在模型中心特意装的旧版本、自用版的九键词组模型（打包器带的个人模型），
+ * 以及整句模型跨代换版（装着 v10 系、目录里有了 v11 系）：新一代先不静默换，用户在模型中心手动可选，
+ * 老模型照常能用、不强制重下。同代小更新（v10d→v10e、v11b→v11c）照常自动换。
  * 新模型在下次加载时生效：手写键盘收起再打开；词组模型装好后键盘马上换上（RimeEngine.reloadT9ModelIfChanged）。
  */
 object ModelAutoUpdater {
@@ -83,11 +85,28 @@ object ModelAutoUpdater {
         return c >= 0 && i >= 0 && c < i
     }
 
+    /** 整句模型版本号的代：v10d-dr5pro → 10，v11b-67m-r7pro → 11；认不出返回 null。 */
+    internal fun sentenceGeneration(version: String): Int? =
+        Regex("^v(\\d+)").find(version)?.groupValues?.get(1)?.toIntOrNull()
+
+    /**
+     * 整句模型跨代：装着 v10 系（或更新的一代）、最新版是再下一代。目录跟上游读、合并后新版排最前，
+     * 不拦的话 Wi-Fi 下会把现有 v10 静默换成 v11b；新一代效果没定论前先防住，手动更新不受影响。
+     * 更老的（v3/v4 退役版）升到现行代照旧自动换，不在这条里。
+     */
+    internal fun isCrossGeneration(model: ModelInfo, candidate: ModelVersion, installed: ModelVersion): Boolean {
+        if (model.id !in CandidateModelCatalog.NGRAM_TIERS) return false
+        val from = sentenceGeneration(installed.version) ?: return false
+        val to = sentenceGeneration(candidate.version) ?: return false
+        return from >= 10 && to > from
+    }
+
     /** 该自动换成的版本；不用换时返回 null。[pinned] 是用户特意装的版本。 */
     internal fun pendingUpdate(model: ModelInfo, installed: ModelVersion?, pinned: String?): ModelVersion? {
         installed ?: return null
         val latest = latestVersion(model) ?: return null
         if (pinned != null && pinned == installed.version) return null
+        if (isCrossGeneration(model, latest, installed)) return null
         return latest.takeIf { isNewer(model, it, installed) }
     }
 
@@ -123,8 +142,11 @@ object ModelAutoUpdater {
     }
 
     /** 旧版本说明文案，和开关副标题、实际行为对齐：锁定不覆盖、关了手动更新、开着连 Wi-Fi 自动更新。 */
-    internal fun updateNoteText(latestVersion: String, pinnedMatches: Boolean, enabled: Boolean): String = when {
+    internal fun updateNoteText(
+        latestVersion: String, pinnedMatches: Boolean, enabled: Boolean, crossGeneration: Boolean = false,
+    ): String = when {
         pinnedMatches -> "有新版 $latestVersion，已锁定当前版本，不自动更新"
+        crossGeneration -> "有新版 $latestVersion，跨代不自动更新，点「更新」手动更新"
         !enabled -> "有新版 $latestVersion，自动更新已关，点「更新」手动更新"
         else -> "有新版 $latestVersion，连上 Wi-Fi 后自动更新"
     }
@@ -134,7 +156,8 @@ object ModelAutoUpdater {
         val latest = latestVersion(model) ?: return null
         val installed = model.versions.firstOrNull { it.version == installedVersion } ?: return null
         if (!isNewer(model, latest, installed)) return null
-        return updateNoteText(latest.version, pinnedVersion(context, model.id) == installed.version, isEnabled(context))
+        return updateNoteText(latest.version, pinnedVersion(context, model.id) == installed.version,
+            isEnabled(context), isCrossGeneration(model, latest, installed))
     }
 
     /** 连着不计流量的网络（Wi-Fi、有线）。没联网或按流量计费都不算。 */

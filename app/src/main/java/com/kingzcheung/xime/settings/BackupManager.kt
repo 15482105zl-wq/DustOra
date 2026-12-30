@@ -242,6 +242,45 @@ object BackupManager {
     }
 
     /**
+     * 选词记录（`*.userdb`，leveldb 目录）在输入法开着时一直在写：拷到一半赶上它整理文件，包里就缺了新文件，
+     * 导出照样说成功，恢复时才发现记录坏了。先整份拷到 [temp]，拷完核对目录没换过文件，换过就重拷；
+     * 日志文件只会往后加，加了不算变（leveldb 自己会丢掉末尾没写完的那条）。一直在变时报错，不写出坏备份。
+     * （上游 ec7e7a92）
+     */
+    internal fun copyUserDbs(
+        files: List<Pair<String, File>>,
+        temp: File,
+        copy: (File, File) -> Unit = { from, to -> from.copyTo(to, overwrite = true) },
+    ): List<Pair<String, File>> {
+        fun isUserDb(name: String) = !name.startsWith(META_PREFIX) && name.substringBefore('/').endsWith(".userdb") && '/' in name
+        val (databases, others) = files.partition { isUserDb(it.first) }
+        val copied = databases.groupBy({ it.first.substringBeforeLast('/') }, { it.second.parentFile!! }).flatMap { (prefix, dirs) ->
+            val source = dirs.first()
+            fun state() = source.listFiles().orEmpty().filter { it.isFile && isRimePersonalFile("$prefix/${it.name}") }
+                .associate { it.name to if (it.name.endsWith(".log")) null else it.length() to it.lastModified() }
+            val target = File(temp, prefix)
+            repeat(USER_DB_COPY_ATTEMPTS) {
+                target.deleteRecursively()
+                check(target.mkdirs()) { "无法创建备份暂存目录" }
+                val before = state()
+                val complete = try {
+                    before.keys.forEach { name -> copy(File(source, name), File(target, name)) }
+                    true
+                } catch (gone: java.io.IOException) {
+                    // 拷的时候被整理掉了才重来；文件还在却读不出（存储满、损坏）照实报。
+                    if (state() == before) throw gone
+                    false
+                }
+                if (complete && state() == before) return@flatMap before.keys.map { "$prefix/$it" to File(target, it) }
+            }
+            throw java.io.IOException("选词记录正在写入，请稍后再备份")
+        }
+        return (others + copied).sortedBy { it.first }
+    }
+
+    private const val USER_DB_COPY_ATTEMPTS = 5
+
+    /**
      * 底部位置、留白、调低和键盘量到的底部诊断是按这台机器的导航方式和屏幕定的：
      * 带到别的机器上就是错的（12-13 群友：手机导出的设置导进 OPPO 平板，没调过却带着手机的「留白 11 dp」，
      * 横屏键盘底下时有时无一条白线）。导出不写，导入不覆盖，换机器后按新机器自动判断。
@@ -293,7 +332,17 @@ object BackupManager {
         val strippedSettings = stripDeviceState(prefsToJson(settingsPrefs))
         val settings = if (includePersonal) strippedSettings else stripPersonalLearningPrefs(strippedSettings)
         val keySnapshot = KeySettingsBackup.canSnapshotInArchive(settings)
-        val files = localBackupFiles(context.filesDir, includePersonal)
+        val temp = File(context.cacheDir, "backup-${java.util.UUID.randomUUID()}")
+        return try {
+            val files = copyUserDbs(localBackupFiles(context.filesDir, includePersonal), temp)
+            writeArchive(context, output, includePersonal, settings, keySnapshot, files, clipboard, typingStats)
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    private fun writeArchive(context: Context, output: OutputStream, includePersonal: Boolean, settings: String,
+        keySnapshot: Boolean, files: List<Pair<String, File>>, clipboard: String?, typingStats: String?): Int {
         ZipOutputStream(output).use { zos ->
             fun put(name: String, bytes: ByteArray) {
                 zos.putNextEntry(ZipEntry(name)); zos.write(bytes); zos.closeEntry()
@@ -339,8 +388,16 @@ object BackupManager {
         if (includePersonal) flushLearningForBackup(context)
         val clipboard = clipboardBackupJson(context, includeClipboardHistory)
         val typingStats = typingStatsBackupText(context)
-        val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入所选位置")
-        output.use { writeLocalBackup(context, it, includePersonal, clipboard, typingStats) }
+        // 先在本机写完整，再动用户选的文件：选的常是上一份备份，边做边写时中途失败，旧的那份也毁了。（上游 6a2dec8d）
+        val archive = File.createTempFile("backup-", ".zip", context.cacheDir)
+        try {
+            val count = archive.outputStream().buffered().use { writeLocalBackup(context, it, includePersonal, clipboard, typingStats) }
+            val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入所选位置")
+            output.use { out -> archive.inputStream().use { it.copyTo(out) } }
+            count
+        } finally {
+            archive.delete()
+        }
     }.onFailure { Log.e(TAG, "exportTo failed", it) }
 
     /** 备份包字节，内容和「导出备份」一样（WebDAV 上传用）。 */

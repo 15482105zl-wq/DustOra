@@ -8113,29 +8113,42 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             if (!inputReadiness.accepts(admission)) return@launch
             compositionRefreshJob?.cancel()
             val session = uiState.value.inputSessionId
-            compositionRefreshJob = launch(keyProcessingDispatcher) {
-                val composition = rimeEngine.readQueuedComposition() ?: return@launch
-                val transformed = if (composition.input.isNotEmpty()) candidateTransform.transform(
-                    inputText = composition.input, preedit = composition.preedit,
-                    engineCandidates = composition.candidates.toList(), asciiMode = composition.isAsciiMode,
-                    firstPage = !composition.hasPrevPage,
-                ) else null
-                val injections = if (composition.input.isNotEmpty() &&
-                    com.kingzcheung.xime.ui.keyboard.isT9Schema(uiState.value.currentSchemaId)) {
-                    candidateTransform.transformForT9(com.kingzcheung.xime.rime.RimeProcessResult(
-                        true, "", composition.input, composition.preedit, composition.candidates,
-                        composition.isAsciiMode, composition.hasNextPage, composition.hasPrevPage,
-                        engineRevision = composition.engineRevision,
-                    )).orEmpty()
-                } else emptyList()
-                withContext(Dispatchers.Main) {
-                    if (!inputReadiness.accepts(admission) || uiState.value.inputSessionId != session ||
-                        !rimeEngine.isCandidateRevisionCurrent(composition.engineRevision)) return@withContext
-                    if (transformed != null) sessionController.applyComposition(
-                        composition.copy(candidates = transformed.candidates.toTypedArray()), transformed.actions, injections,
-                    ) else sessionController.applyComposition(composition, t9PluginInjections = injections)
-                }
-            }
+            compositionRefreshJob = launch(keyProcessingDispatcher) { publishComposition(admission, session) }
+        }
+    }
+
+    /** 和 [updateUI] 一样把引擎现在的候选放上来，但等放好才返回：空格要按它上屏。在按键线程上调用。 */
+    internal suspend fun refreshComposition(): Boolean {
+        val admission = inputReadiness.ticket() ?: return false
+        val session = withContext(Dispatchers.Main) {
+            compositionRefreshJob?.cancel()
+            uiState.value.inputSessionId
+        }
+        return publishComposition(admission, session)
+    }
+
+    private suspend fun publishComposition(admission: Long, session: Long): Boolean {
+        val composition = rimeEngine.readQueuedComposition() ?: return false
+        val transformed = if (composition.input.isNotEmpty()) candidateTransform.transform(
+            inputText = composition.input, preedit = composition.preedit,
+            engineCandidates = composition.candidates.toList(), asciiMode = composition.isAsciiMode,
+            firstPage = !composition.hasPrevPage,
+        ) else null
+        val injections = if (composition.input.isNotEmpty() &&
+            com.kingzcheung.xime.ui.keyboard.isT9Schema(uiState.value.currentSchemaId)) {
+            candidateTransform.transformForT9(com.kingzcheung.xime.rime.RimeProcessResult(
+                true, "", composition.input, composition.preedit, composition.candidates,
+                composition.isAsciiMode, composition.hasNextPage, composition.hasPrevPage,
+                engineRevision = composition.engineRevision,
+            )).orEmpty()
+        } else emptyList()
+        return withContext(Dispatchers.Main) {
+            if (!inputReadiness.accepts(admission) || uiState.value.inputSessionId != session ||
+                !rimeEngine.isCandidateRevisionCurrent(composition.engineRevision)) return@withContext false
+            if (transformed != null) sessionController.applyComposition(
+                composition.copy(candidates = transformed.candidates.toTypedArray()), transformed.actions, injections,
+            ) else sessionController.applyComposition(composition, t9PluginInjections = injections)
+            true
         }
     }
 

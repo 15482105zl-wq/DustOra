@@ -62,7 +62,7 @@ class Qwen3AndTranscribeTest {
         assertFalse("主地址保持上游，镜像只作备用", archiveUrl.contains("Cyletix", ignoreCase = true))
         // 他 12-13 要国内镜像：魔搭上是同一个归档的逐字节副本，同一个 sha256 校验。
         assertEquals(
-            listOf(DownloadMirrors.CYIME_MODELSCOPE + "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2"),
+            listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/speech/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2"),
             version.archiveMirrors,
         )
         assertEquals(64, version.sha256.length)

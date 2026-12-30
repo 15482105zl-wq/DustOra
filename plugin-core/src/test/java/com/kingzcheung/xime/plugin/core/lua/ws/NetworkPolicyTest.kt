@@ -77,6 +77,25 @@ class NetworkPolicyTest {
     }
 
     @Test
+    fun `undeclared host cannot be authorized into passing`() {
+        // 以前记成待授权、用户点了授权，运行时照样拦（死循环）：现在明说无法授权。
+        val reason = NetworkPolicy.check(
+            "https://evil.example.com/v1",
+            trusted, declaredHosts = listOf("api.example.com"),
+            authorizedHosts = setOf("evil.example.com", "api.example.com"),
+            customHosts = setOf("mine.example.com")
+        )
+        assertTrue("未声明域名授权了也应拒绝", reason != null)
+        assertTrue("拒绝原因应明说无法授权", reason!!.contains("无法授权"))
+        // 用户亲手填的地址不在此列：配置 + 受信任放行照常。
+        assertNull(NetworkPolicy.check(
+            "https://mine.example.com/v1", trusted,
+            declaredHosts = listOf("api.example.com"),
+            authorizedHosts = setOf("mine.example.com"),
+            customHosts = setOf("mine.example.com")))
+    }
+
+    @Test
     fun `declared but unauthorized host rejected`() {
         val reason = NetworkPolicy.check(
             "wss://asr.example.com/ws",

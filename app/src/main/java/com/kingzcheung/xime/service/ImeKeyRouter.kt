@@ -1741,6 +1741,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 (it.candidates.isNotEmpty() || it.focusedT9AssociationIndex != null) &&
                 it.usesT9CandidateNavigation(service.uiState.value.inputProfile)
         }
+        val spacePressedAt = if (key == "space" && hardwareEvent == null) service.sessionController.takeSpacePress() else 0L
         // A language key does not edit text. Keep an outstanding voice final while the
         // language observer decides whether this is the same native/English pair.
         if (key != "ime_switch") service.voiceRecognitionHandler.abandonPendingOnManualInput()
@@ -2443,14 +2444,25 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     }
                 }
                 "space" -> {
+                    // 打完最后一个字母马上按、或按的时候候选正在整理：按整理后的那一版上屏（并进咱们原有顺序，
+                    // 英文待上屏、联想空格等分支照旧在后面）。看清了旧首选的仍上屏看见的那个，见 refineForSpace。
+                    val pick = if (hardwareEvent != null || state.isAsciiMode || !service.isChineseMode ||
+                        state.inputProfile.language != com.kingzcheung.xime.settings.InputLanguage.CHINESE ||
+                        state.inputProfile.mode != com.kingzcheung.xime.settings.InputMode.KEYBOARD ||
+                        candState.pendingEnglishText.isNotEmpty() || spaceSnapshot?.isComposing == false) null
+                    else (spaceSnapshot ?: candState).let {
+                        service.sessionController.refineForSpace(it, it.spaceCandidateIndex(state.inputProfile), spacePressedAt)
+                    }
+                    val candState = pick?.state ?: candState
                     if (spaceSnapshot != null) {
                         if (!spaceSnapshot.isComposing) withEditor {
                             if (spaceSnapshot.hasSameSelectionSource(service.candidateState.value) &&
                                 spaceSnapshot.associationCandidates == service.candidateState.value.associationCandidates) {
                                 selectAssociation(spaceSnapshot.focusedT9AssociationIndex ?: return@withEditor)
                             }
-                        } else if (!withEditor { commitHeldCandidateEnglish(spaceSnapshot, spaceSnapshot.highlightedCandidateIndex) }) {
-                            selectCandidateAsync(spaceSnapshot.highlightedCandidateIndex, snapshot = spaceSnapshot)
+                        } else {
+                            val (held, index) = pick ?: SpacePick(spaceSnapshot, spaceSnapshot.highlightedCandidateIndex)
+                            if (!withEditor { commitHeldCandidateEnglish(held, index) }) selectCandidateAsync(index, snapshot = held)
                         }
                         return@command
                     }
@@ -2473,7 +2485,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         if (hardwareEvent == null) requestEnglishNextWords(committedWord)
                     } else if (candState.isComposing) {
                         if (candState.candidates.isNotEmpty()) {
-                            val index = candState.spaceCandidateIndex(state.inputProfile)
+                            val index = pick?.index ?: candState.spaceCandidateIndex(state.inputProfile)
                             if (hardwareEvent != null || !withEditor { commitHeldCandidateEnglish(candState, index) }) {
                                 selectCandidateAsync(index, snapshot = candState)
                             }

@@ -1901,10 +1901,12 @@ fun PluginDetailContent(
         // 市场第三方和文件导入的声明域名逐个授权；用户自己填的地址已放行不列。
         val trustsDeclared = com.kingzcheung.xime.plugin.PluginNetworkAuthHelper.trustsDeclaredHosts(plugin)
         val networkHosts = remember(plugin.id) {
-            val trusted = com.kingzcheung.xime.plugin.PluginNetworkAuthHelper.trustsConfiguredHosts(plugin)
-            if (trustsDeclared) emptyList() else (plugin.declaredHosts +
-                (if (trusted) emptyList() else ExtensionManager.getConfiguredNetworkHosts(context, plugin.id) +
-                    SettingsPreferences.getPluginPendingHosts(context, plugin.id))).distinct()
+            // 未声明的旧待授权记录不列：授权了运行时照样拦，不能让人白点。
+            com.kingzcheung.xime.plugin.PluginNetworkAuthHelper.authorizableHosts(
+                plugin,
+                ExtensionManager.getConfiguredNetworkHosts(context, plugin.id),
+                SettingsPreferences.getPluginPendingHosts(context, plugin.id),
+            )
         }
         val listState = rememberLazyListState()
         LazyColumn(

@@ -42,3 +42,23 @@ internal inline fun CandidateState.refinedTapGlobalIndex(
     val rows = read(offset, 16) ?: return null
     return rows.indices.uniqueRow(target) { rows[it] }?.plus(offset)
 }
+
+/**
+ * 防「伸手点第一个候选瞬间被异步停顿重排偷换」（上游 0512383c7 按咱们 CandidateTap 机制手建）：
+ * 若旧候选帧已在屏幕上稳定显示 >= [ShownFrame.SEEN_MS]（250 ms，眼睛已看清并瞄准），
+ * 而手指落点前不足 250 ms 内刚被同一编码的异步重排替换掉，则按用户真正看见并瞄准的旧帧解析选词，
+ * 由 [updatedTapIndex] 自动在重排后列表中重定位原词（找不到就作废这次点选，不换成别的词）。
+ * 展开页（global）不走这条：展开列表是用户自己翻开看的，照当前版解析。
+ */
+internal fun resolveTappedCandidateSnapshot(
+    current: CandidateState,
+    shownFrame: ShownFrame,
+    global: Boolean,
+    nowMs: Long = android.os.SystemClock.uptimeMillis(),
+): CandidateState {
+    if (global) return current
+    val seen = shownFrame.seenBeforeReplaced(nowMs) ?: return current
+    return if (seen.isComposing && current.isComposing && seen.candidates.isNotEmpty() &&
+        seen.inputText == current.inputText && seen.engineRevision != current.engineRevision
+    ) seen else current
+}

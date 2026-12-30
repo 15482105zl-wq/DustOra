@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -343,11 +345,17 @@ fun RimeFileBrowserContent(onBack: () -> Unit) {
 @Composable
 private fun YamlEditor(file: File, onDeleted: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var isEditing by remember { mutableStateOf(false) }
     var isModified by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
     var editor by remember { mutableStateOf<CodeEditor?>(null) }
     var textLength by remember { mutableIntStateOf(0) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var loadedSnapshot by remember { mutableStateOf<com.kingzcheung.xime.settings.RimeFileEditorStorage.Snapshot?>(null) }
+    var externalConflictInfo by remember { mutableStateOf<com.kingzcheung.xime.settings.RimeFileEditorStorage.SaveResult.ExternalConflict?>(null) }
     // xime.yaml / xime.custom.yaml 是 CyIME 自己的键盘配置，Rime 不读：保存或删除后马上重读，
     // 不用再去点「应用方案更改」（那一步会重新部署整个 Rime）。删除后页面就退出，不挂在页面协程上。
     val keyboardConfig = file.name == "xime.custom.yaml" || file.name == "xime.yaml"
@@ -369,30 +377,95 @@ private fun YamlEditor(file: File, onDeleted: () -> Unit, onBack: () -> Unit) {
         else com.kingzcheung.xime.settings.BundledRimeSync.customFileFor(relative).orEmpty()
     }
 
-    val initialContent = remember(file) {
-        try {
-            val text = file.readText(Charsets.UTF_8)
-            if (text.startsWith('\uFEFF')) text.substring(1) else text
-        } catch (_: Exception) {
-            ""
+    // 读失败、超 4MB、非 UTF-8 一律禁编辑（上游有意）：绝不回退成空串，免得一保存把原文件清空。
+    LaunchedEffect(file, reloadNonce) {
+        loadError = null
+        loadedSnapshot = null
+        isEditing = false
+        isModified = false
+        when (val loaded = withContext(Dispatchers.IO) { com.kingzcheung.xime.settings.RimeFileEditorStorage.load(file) }) {
+            is com.kingzcheung.xime.settings.RimeFileEditorStorage.LoadResult.Success -> {
+                loadedSnapshot = loaded.snapshot
+                editor?.let { ed ->
+                    ed.editable = false
+                    ed.setText(loaded.snapshot.text)
+                }
+            }
+            is com.kingzcheung.xime.settings.RimeFileEditorStorage.LoadResult.Failure -> {
+                loadError = loaded.reason
+            }
         }
     }
 
     // 保存前检查 YAML（#844）：读不了（同一层两个 patch: 之类）时先说哪一行，用户点「仍然保存」才存。
     var yamlProblem by remember { mutableStateOf<String?>(null) }
-    fun save(force: Boolean = false) {
+    fun save(forceYaml: Boolean = false, forceOverwriteExternal: Boolean = false) {
+        val snapshot = loadedSnapshot ?: return
+        if (loadError != null || isSaving) return
         val content = editor?.text?.toString() ?: return
-        if (!force && file.name.endsWith(".yaml", ignoreCase = true)) {
+        if (!forceYaml && file.name.endsWith(".yaml", ignoreCase = true)) {
             com.kingzcheung.xime.settings.RimeYamlCheck.problem(content)?.let { yamlProblem = it; return }
         }
-        try {
-            file.writeText(content, Charsets.UTF_8)
-            isModified = false
-            reloadKeyboardConfig()
-            com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, if (keyboardConfig) "已保存，键盘已更新" else "已保存", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "保存失败: ${e.message}", Toast.LENGTH_SHORT).show()
+        isSaving = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                com.kingzcheung.xime.settings.RimeFileEditorStorage.save(
+                    file = file,
+                    content = content,
+                    expected = snapshot,
+                    forceOverwriteExternal = forceOverwriteExternal,
+                )
+            }
+            isSaving = false
+            when (result) {
+                is com.kingzcheung.xime.settings.RimeFileEditorStorage.SaveResult.Success -> {
+                    loadedSnapshot = result.snapshot
+                    // 保存途中又打了字：那部分还没存，不能标成已保存。（fc464e3a）
+                    isModified = (editor?.text?.toString() ?: content) != content
+                    reloadKeyboardConfig()
+                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(
+                        context,
+                        if (keyboardConfig) "已保存，键盘已更新" else "已保存",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                is com.kingzcheung.xime.settings.RimeFileEditorStorage.SaveResult.ExternalConflict -> {
+                    externalConflictInfo = result
+                }
+                is com.kingzcheung.xime.settings.RimeFileEditorStorage.SaveResult.Failure -> {
+                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                }
+            }
         }
+    }
+
+    externalConflictInfo?.let { conflict ->
+        AlertDialog(
+            onDismissRequest = { externalConflictInfo = null },
+            title = { Text("文件已被外部修改") },
+            text = {
+                val detail = if (conflict.currentLength == 0L && conflict.currentLastModified == 0L) {
+                    "读取后该文件已被外部删除或移动。继续保存会重新写入当前编辑器内容。"
+                } else {
+                    "读取后磁盘上的文件已变化（当前 ${formatSize(conflict.currentLength)}，更新于 ${dateFormat.format(Date(conflict.currentLastModified))}）。直接保存会覆盖外部更改。"
+                }
+                Text(detail)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    externalConflictInfo = null
+                    reloadNonce++
+                }) { Text("重新读取") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    externalConflictInfo = null
+                    save(forceYaml = true, forceOverwriteExternal = true)
+                }) {
+                    Text("覆盖保存", color = MaterialTheme.colorScheme.error)
+                }
+            },
+        )
     }
 
     yamlProblem?.let { problem ->
@@ -404,7 +477,7 @@ private fun YamlEditor(file: File, onDeleted: () -> Unit, onBack: () -> Unit) {
                 TextButton(onClick = { yamlProblem = null }) { Text("回去改") }
             },
             dismissButton = {
-                TextButton(onClick = { yamlProblem = null; save(force = true) }) {
+                TextButton(onClick = { yamlProblem = null; save(forceYaml = true) }) {
                     Text("仍然保存", color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -477,22 +550,25 @@ private fun YamlEditor(file: File, onDeleted: () -> Unit, onBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    if (isEditing) {
-                        IconButton(onClick = { save() }) {
+                    val canEditLoaded = loadedSnapshot != null && loadError == null
+                    if (isEditing && canEditLoaded) {
+                        IconButton(onClick = { save() }, enabled = !isSaving) {
                             Icon(Icons.Default.Check, contentDescription = "保存",
                                 tint = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    IconButton(onClick = {
-                        isEditing = !isEditing
-                        editor?.editable = isEditing
-                    }) {
-                        Icon(
-                            if (isEditing) Icons.Default.Visibility else Icons.Default.Edit,
-                            contentDescription = if (isEditing) "预览" else "编辑",
-                            tint = if (isEditing) MaterialTheme.colorScheme.primary
-                                   else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    if (canEditLoaded) {
+                        IconButton(onClick = {
+                            isEditing = !isEditing
+                            editor?.editable = isEditing
+                        }, enabled = !isSaving) {
+                            Icon(
+                                if (isEditing) Icons.Default.Visibility else Icons.Default.Edit,
+                                contentDescription = if (isEditing) "预览" else "编辑",
+                                tint = if (isEditing) MaterialTheme.colorScheme.primary
+                                       else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(
@@ -529,12 +605,41 @@ private fun YamlEditor(file: File, onDeleted: () -> Unit, onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                 }
+                val currentSnapshot = loadedSnapshot
+                val currentError = loadError
+                when {
+                    currentError != null -> {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = currentError,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Button(onClick = { reloadNonce++ }) {
+                                Text("重新读取")
+                            }
+                        }
+                    }
+                    currentSnapshot == null -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    else -> {
                 AndroidView(
                     factory = { ctx ->
                         CodeEditor(ctx).apply {
                             editable = isEditing
                             typefaceText = Typeface.MONOSPACE
-                            setText(initialContent)
+                            setText(currentSnapshot.text)
                             setTextSize(12f)
                             tabWidth = 4
                             isLineNumberEnabled = true
@@ -550,7 +655,7 @@ private fun YamlEditor(file: File, onDeleted: () -> Unit, onBack: () -> Unit) {
 
                             subscribeEvent(ContentChangeEvent::class.java) { _, _ ->
                                 textLength = text.toString().length
-                                isModified = text.toString() != initialContent
+                                isModified = text.toString() != (loadedSnapshot?.text ?: "")
                             }
 
                             editor = this
@@ -558,6 +663,8 @@ private fun YamlEditor(file: File, onDeleted: () -> Unit, onBack: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth().weight(1f)
                 )
+                    }
+                }
             }
         }
     }

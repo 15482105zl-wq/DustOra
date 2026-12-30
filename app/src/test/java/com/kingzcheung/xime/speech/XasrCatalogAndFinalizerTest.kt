@@ -12,12 +12,12 @@ class XasrCatalogAndFinalizerTest {
         assertEquals("2026-06-03", version.version)
         assertEquals(
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" +
-                "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
+                "models/speech/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
             version.archiveUrl)
         assertEquals("5d02c36d7b44e886b7c8f0d8e051f8713acab96c264bb6ef9e718be39a6a2224", version.sha256)
         assertEquals(
             listOf(DownloadMirrors.CYIME_MODELSCOPE +
-                "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2"),
+                "models/speech/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2"),
             version.archiveMirrors)
         // 按上游归档解包实测（归档 sha256 与上面钉住的一致）：改版时四件一起换，不许留空哈希/零大小。
         assertEquals(

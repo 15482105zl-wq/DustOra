@@ -365,14 +365,16 @@ fun PluginConfigFormScreen(
                 }
 
                 if (installedInfo != null) {
-                    val trusted = PluginNetworkAuthHelper.trustsConfiguredHosts(installedInfo)
                     val trustsDeclared = PluginNetworkAuthHelper.trustsDeclaredHosts(installedInfo)
                     // 官方插件：声明域名就是指定的接口地址，直接放行，这里只说一句，不列「未授权」（87）；
                     // 市场第三方和文件导入的：声明域名逐个授权，列出来（92）。
-                    // 用户自己填的地址已直接放行（trusted），不列「未授权」，以前被拦过的旧地址也不再列。
-                    val hosts = if (trustsDeclared) emptyList() else (installedInfo.declaredHosts +
-                        (if (trusted) emptyList() else ExtensionManager.getConfiguredNetworkHosts(context, pluginId) +
-                            SettingsPreferences.getPluginPendingHosts(context, pluginId))).distinct()
+                    // 用户自己填的地址受信任时已直接放行，不列「未授权」，以前被拦过的旧地址也不再列。
+                    // 未声明的旧待授权记录不列：授权了运行时照样拦，不能让人白点。
+                    val hosts = PluginNetworkAuthHelper.authorizableHosts(
+                        installedInfo,
+                        ExtensionManager.getConfiguredNetworkHosts(context, pluginId),
+                        SettingsPreferences.getPluginPendingHosts(context, pluginId),
+                    )
                     if (trustsDeclared || hosts.isNotEmpty()) item {
                         SettingsSection(title = "联网") {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -24,7 +24,7 @@ class DownloadMirrorsTest {
     /** hf-mirror 大文件常被限速：同一个文件魔搭也有时，国内先走魔搭；海外仍先走原站。 */
     @Test fun chinaTriesModelScopeBeforeHfMirror() {
         val mirror = "https://hf-mirror.com/csukuangfj/m/resolve/abc/tokens.txt"
-        val ms = "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/tokens.txt"
+        val ms = "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/models/speech/tokens.txt"
         assertEquals(listOf(ms, mirror, hf, github), DownloadMirrors.candidates(hf, listOf(github, ms), preferDomestic = true))
         assertEquals(listOf(hf, github, ms, mirror), DownloadMirrors.candidates(hf, listOf(github, ms), preferDomestic = false))
     }
@@ -85,6 +85,24 @@ class DownloadMirrorsTest {
         }.filterNot { (_, urls) ->
                 urls.firstOrNull()?.let(DownloadMirrors::isDomestic) == true }.map { it.first }
         assertEquals(listOf("speaker-campplus-zh/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"), missing)
+    }
+
+    /** 魔搭文件已挪到 models/<分类>/（旧根路径全 404）：三份目录的魔搭地址都得带分类；
+     *  停用整句四版上游已删镜像、声纹哈希对不上，两者都不许挂魔搭镜像。 */
+    @Test fun modelScopeAddressesCarryTheirCategory() {
+        val catalogs = BuiltinModelCatalog.models + CandidateModelCatalog.models +
+            com.kingzcheung.xime.speech.SpeechModelCatalog.models
+        val urls = catalogs.flatMap { model -> model.versions.flatMap { version ->
+            version.archiveMirrors + version.files.flatMap { listOf(it.downloadUrl) + it.mirrors }
+        } }.filter { it.startsWith(DownloadMirrors.CYIME_MODELSCOPE) }
+        assertTrue(urls.size.toString(), urls.size >= 55)
+        val category = Regex("^models/(sentence|speech|handwriting|ocr|translate|words)/[^/]+$")
+        assertEquals(urls.filterNot { category.matches(it.removePrefix(DownloadMirrors.CYIME_MODELSCOPE)) },
+            emptyList<String>())
+        for (gone in listOf("t9_ngram-v3-ls-tri-jue1105-c3", "t9_ngram-v3-ls-tri-c3",
+            "t9_ngram-v4-ls-p5e-8-c3", "t9_ngram-v10d-s1", "3dspeaker_")) {
+            assertTrue(gone, urls.none { gone in it })
+        }
     }
 
     @Test fun localImportMatchesOnlyCompleteVerifiedVersions() {

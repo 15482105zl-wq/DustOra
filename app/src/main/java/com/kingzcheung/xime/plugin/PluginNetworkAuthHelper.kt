@@ -14,8 +14,11 @@ import com.kingzcheung.xime.settings.SettingsPreferences
 /**
  * 插件联网授权引导：
  * - [ensureAuthorized]：使用前检测——插件声明/配置了网络域名但未授权时，引导用户先授权；
- * - [onNetworkDenied]：运行时兜底——被拒时记录待授权域名、Toast 提示原因，
- *   首次被拒自动打开这个插件的设置页（「联网」在那页），让用户当场授权。
+ * - [onNetworkDenied]：运行时兜底——声明/配置过但未授权被拒时记录待授权域名、Toast 提示，
+ *   首次被拒自动打开这个插件的设置页（「联网」在那页），让用户当场授权；
+ * - 没声明也没配置的域名（官方、市场第三方、文件导入一律）：直接阻止，不记待授权、不跳页，
+ *   提示未声明已阻止、无法授权。以前记成待授权、用户在设置页点了授权运行时照样拦，死循环。
+ *   唯一豁免是用户亲手填的接口地址（[trustsConfiguredHosts]，填本身就是同意）。
  */
 object PluginNetworkAuthHelper {
 
@@ -40,12 +43,40 @@ object PluginNetworkAuthHelper {
     fun trustsDeclaredHosts(info: PluginInfo?): Boolean =
         info?.isOfficial == true
 
-    /** 还有没有待授权域名（列表红标和详情页共用同一口径）。 */
-    fun hasPendingNetwork(info: PluginInfo?, pendingHosts: Set<String>, authorizedHosts: Set<String>): Boolean {
+    /**
+     * 这个域名是不是「未声明」：既不在 manifest 声明里，也不是用户在配置里填的地址。
+     * 未声明的直接阻止、无法授权（见 [onNetworkDenied]）；填的地址算已声明一类，
+     * 受信任的直接放行（[trustsConfiguredHosts]），不受信任的走逐个授权。
+     */
+    fun isUndeclaredHost(info: PluginInfo?, host: String, configuredHosts: Collection<String>): Boolean =
+        host !in (info?.declaredHosts ?: emptyList()) && host !in configuredHosts
+
+    /**
+     * 能授权的域名全集（详情页、配置页、使用前检测共用）：声明的 + 用户填的（受信任的已放行不列），
+     * 待授权记录只认还在这两类里的——以前记下的未声明域名不再列出来让人白点授权。
+     */
+    fun authorizableHosts(
+        info: PluginInfo?,
+        configuredHosts: Collection<String>,
+        pendingHosts: Collection<String>,
+    ): List<String> {
+        if (info == null || trustsDeclaredHosts(info)) return emptyList()
+        val configured = if (trustsConfiguredHosts(info)) emptyList() else configuredHosts.toList()
+        val known = (info.declaredHosts + configured).distinct()
+        return (known + pendingHosts.filter { it in known }).distinct()
+    }
+
+    /** 还有没有待授权域名（列表红标和详情页共用同一口径）。未声明的旧待授权记录不标红标：点了也授权不了。 */
+    fun hasPendingNetwork(
+        info: PluginInfo?,
+        pendingHosts: Set<String>,
+        authorizedHosts: Set<String>,
+        configuredHosts: Collection<String> = emptyList(),
+    ): Boolean {
         if (info == null) return false
         if (trustsDeclaredHosts(info)) return false
-        if (pendingHosts.isNotEmpty() && !trustsConfiguredHosts(info)) return true
-        return (info.declaredHosts - authorizedHosts).isNotEmpty()
+        val authorizable = authorizableHosts(info, configuredHosts, pendingHosts)
+        return authorizable.any { it !in authorizedHosts }
     }
 
     /** 联网时实际放行的「已授权」域名：用户授权过的，加上受信任的声明域名和配置里填的地址。 */
@@ -65,10 +96,12 @@ object PluginNetworkAuthHelper {
         val info = PluginManager.getAllInstallPlugins().firstOrNull { it.id == pluginId } ?: return true
         val configured = ExtensionManager.getConfiguredNetworkHosts(context, pluginId)
         val authorized = runtimeAuthorizedHosts(context, pluginId, info, configured.toSet())
-        // 放行配置地址的插件不看以前被拦过的旧地址：改了接口地址后，旧地址不该再挡住使用。
+        // 只看能授权的域名：未声明的旧待授权记录不再挡住使用（点了授权运行时照样拦，死循环）。
         val pending = if (trustsConfiguredHosts(info) || trustsDeclaredHosts(info)) emptySet()
             else SettingsPreferences.getPluginPendingHosts(context, pluginId)
-        val candidates = (info.declaredHosts + configured + pending).distinct()
+        // 官方声明域名已放行，但配置里填的地址若不受信任仍要授权，使用前照样拦下引导。
+        val candidates = if (trustsDeclaredHosts(info)) (info.declaredHosts + configured).distinct()
+            else authorizableHosts(info, configured, pending)
         val unauthorized = candidates.filter { it !in authorized }
         if (unauthorized.isEmpty()) return true
 
@@ -97,6 +130,20 @@ object PluginNetworkAuthHelper {
         reason: String
     ) {
         if (host == null) return
+        val info = PluginManager.getAllInstallPlugins().firstOrNull { it.id == pluginId }
+        val configured = ExtensionManager.getConfiguredNetworkHosts(context, pluginId)
+        if (isUndeclaredHost(info, host, configured)) {
+            // 未声明：直接阻止，不记待授权、不跳设置页——授权了运行时也照样拦，不能让人白点。
+            mainHandler.post {
+                val name = pluginName ?: pluginId
+                Toast.makeText(
+                    context,
+                    "插件「$name」想连未声明的域名 $host，已阻止；未声明的域名无法授权",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            return
+        }
         val firstTime = SettingsPreferences.addPluginPendingHost(context, pluginId, host)
         mainHandler.post {
             val name = pluginName ?: pluginId

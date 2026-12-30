@@ -54,6 +54,36 @@ class ModelAutoUpdaterTest {
         assertNull(ModelAutoUpdater.pendingUpdate(grammar, grammar.versions.last(), null))
     }
 
+    /** 目录跟上游合并后 v11b 排最前：装着 v10 的不静默自动换，手动仍可选；同代小更新照常自动。 */
+    @Test fun sentenceModelCrossGenerationIsNotAutoUpdated() {
+        fun tier(id: String, vararg versions: String) = ModelInfo(
+            id, id, "", ModelCategory.CANDIDATE, versions = versions.map { ModelVersion(version = it) })
+        for (id in CandidateModelCatalog.NGRAM_TIERS) {
+            val merged = tier(id, "v11b-67m-r7pro", "v10d-dr5pro", "v10e-34m-dr5pro")
+            val installed = merged.versions[1]
+            assertNull(id, ModelAutoUpdater.pendingUpdate(merged, installed, null))
+            // 手动可选：最新版照常是 v11b、可下载，老模型不强制重下。
+            assertEquals("v11b-67m-r7pro", ModelAutoUpdater.latestVersion(merged)?.version)
+            assertTrue(merged.downloadableVersions.any { it.version == "v11b-67m-r7pro" })
+            // 同代小更新照常自动换。
+            val sameGen = tier(id, "v10e-34m-dr5pro", "v10d-dr5pro")
+            assertEquals("v10e-34m-dr5pro",
+                ModelAutoUpdater.pendingUpdate(sameGen, sameGen.versions[1], null)?.version)
+            val nextGenSame = tier(id, "v11c-67m-r7pro", "v11b-67m-r7pro")
+            assertEquals("v11c-67m-r7pro",
+                ModelAutoUpdater.pendingUpdate(nextGenSame, nextGenSame.versions[1], null)?.version)
+            // 更老的退役代升到现行代照旧自动换。
+            val old = tier(id, "v10d-dr5pro", "v3-ls-tri-c3")
+            assertEquals("v10d-dr5pro", ModelAutoUpdater.pendingUpdate(old, old.versions[1], null)?.version)
+        }
+        // 非整句模型不受这条影响。
+        val other = model(ModelVersion(version = "v11b"), ModelVersion(version = "v10d"))
+        assertEquals("v11b", ModelAutoUpdater.pendingUpdate(other, other.versions[1], null)?.version)
+        assertEquals("有新版 v11b-67m-r7pro，跨代不自动更新，点「更新」手动更新",
+            ModelAutoUpdater.updateNoteText("v11b-67m-r7pro", pinnedMatches = false, enabled = true,
+                crossGeneration = true))
+    }
+
     @Test fun failedAttemptsBackOffAndStopAfterLimit() {
         val now = 10L * ModelAutoUpdater.RETRY_INTERVAL_MS
         assertTrue(ModelAutoUpdater.attemptAllowed(null, "v3", now))

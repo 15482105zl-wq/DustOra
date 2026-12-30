@@ -90,9 +90,39 @@ class ParseCatalogMirrorsTest(unittest.TestCase):
     def test_real_catalogs_parse(self):
         mirrors = m.catalog_mirrors()
         self.assertGreaterEqual(len(mirrors), 60)
-        # CAM++ 声纹魔搭已撤：目录里不该再有它的镜像
+        # CAM++ 声纹魔搭已撤：目录里不该再有它的镜像（哈希对不上，待魔搭更新再加回）
         self.assertFalse([x for x in mirrors
                           if 'speaker' in x['model'] or 'campplus' in x['url']])
+        # 魔搭地址全走 models/<分类>/ 新路径，旧根路径已全 404
+        ms = [x['url'] for x in mirrors if 'cyime-model/resolve/master/' in x['url']]
+        self.assertTrue(ms)
+        for url in ms:
+            self.assertRegex(url, r'cyime-model/resolve/master/models/(sentence|speech|handwriting|ocr|translate|words)/')
+        # 停用整句四版上游已删魔搭镜像：目录里不得再挂
+        for gone in ('t9_ngram-v3-ls-tri-jue1105-c3', 't9_ngram-v3-ls-tri-c3',
+                     't9_ngram-v4-ls-p5e-8-c3', 't9_ngram-v10d-s1'):
+            self.assertFalse([x for x in mirrors if gone in x['url']], gone)
+
+    def test_model_subpath_categories(self):
+        cases = {
+            't9_ngram-v10d.c3.lm': 'models/sentence/t9_ngram-v10d.c3.lm',
+            'sherpa-onnx-qwen3.tar.bz2': 'models/speech/sherpa-onnx-qwen3.tar.bz2',
+            'ochwpro-v1.3-ochwpro.onnx': 'models/handwriting/ochwpro-v1.3-ochwpro.onnx',
+            'ocr-ppocr-v5-det-mobile.onnx': 'models/ocr/ocr-ppocr-v5-det-mobile.onnx',
+            'translate-zh-en-v1.bin': 'models/translate/translate-zh-en-v1.bin',
+            'cyime-words-es-v1.txt': 'models/words/cyime-words-es-v1.txt',
+            'models/words/cyime-words-de-v1.txt': 'models/words/cyime-words-de-v1.txt',
+        }
+        for name, want in cases.items():
+            self.assertEqual(want, m.model_subpath(name))
+        with self.assertRaises(SystemExit):
+            m.model_subpath('mystery.bin')
+
+    def test_store_sync_disabled_and_own_plugins_not_mirrored(self):
+        with self.assertRaises(SystemExit):
+            m.cmd_store(None)
+        # 自有插件包走本仓库 jsDelivr/raw，不算魔搭转存（check 假坏口径）
+        self.assertFalse([u for u, _ in m.external_files() if '15482105zl-wq/DustOra' in u])
 
 
 if __name__ == '__main__':

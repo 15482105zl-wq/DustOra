@@ -77,7 +77,7 @@ val prepareOfflineTranslateLibraries by tasks.registering {
             val pending = File(target.parentFile, "$name.download")
             try {
                 val urls = listOf("https://github.com/Cyletix/CyIME/releases/download/models/$name",
-                    "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/$name")
+                    "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/models/translate/$name")
                 val fetched = urls.any { url ->
                     runCatching { offlineTranslateDownload(url, pending, "offline translation library $abi") }.isSuccess &&
                         offlineTranslateSha256(pending) == hash

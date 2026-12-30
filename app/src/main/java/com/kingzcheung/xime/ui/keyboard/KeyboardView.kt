@@ -2286,8 +2286,11 @@ fun KeyboardView(
                         val original = if (global) railExpanded.getOrNull(index)?.first ?: return@select
                             else if (barStrokeIndices != null) (barStrokeIndices.getOrNull(index) ?: return@select)
                             else index
-                        val selected = if (showHandwritingCandidates || callbacks.isCandidateSnapshotCurrent(cs)) original
-                            else callbacks.candidateMenu.updatedTapIndex(cs, original, global) ?: return@select
+                        // 伸手点首选瞬间被停顿整理顶替：按看清的那一版解析（笔画筛选的位置映射按当前版算，不走这条）。
+                        val pressCs = if (!global && !showHandwritingCandidates && barStrokeIndices == null)
+                            callbacks.candidateMenu.candidateSnapshotAtPress(false) ?: cs else cs
+                        val selected = if (showHandwritingCandidates || callbacks.isCandidateSnapshotCurrent(pressCs)) original
+                            else callbacks.candidateMenu.updatedTapIndex(pressCs, original, global) ?: return@select
                         closePreeditEditor()
                         if (showHandwritingCandidates && index in handwritingCandidates.indices) {
                             selectHandwriting(index)

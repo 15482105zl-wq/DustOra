@@ -5,9 +5,9 @@
   在 https://modelscope.cn/my/myaccesstoken 新建访问令牌，存成用户环境变量 MODELSCOPE_API_TOKEN
 
 用法（在仓库根目录）：
-  py -3 -B scripts\\store\\sync_modelscope.py store            # 商店目录 store/ → 魔搭 store/
+  py -3 -B scripts\\store\\sync_modelscope.py store            # 已禁用：魔搭 store/ 是上游索引，整份传会覆盖它
   py -3 -B scripts\\store\\sync_modelscope.py mirror           # 商店里引用的 GitHub 文件 → 魔搭 store/mirror/<主机>/<路径>
-  py -3 -B scripts\\store\\sync_modelscope.py models <文件>...  # 模型文件（Release models 里的同名文件）→ 魔搭根目录
+  py -3 -B scripts\\store\\sync_modelscope.py models <文件>...  # 模型文件（Release models 里的同名文件）→ 魔搭 models/<分类>/
       上传名和本地文件名不同时写成 本地路径=上传名，例如 ch_PP-OCRv5_det_mobile.onnx=ocr-ppocr-v5-det-mobile.onnx
   py -3 -B scripts\\store\\sync_modelscope.py app [版本]        # 已公开的 GitHub Release 安装包 → 魔搭 app/<版本>/，再写 app/releases.json
       版本默认取 app/build.gradle.kts；优先用本机 app/build/outputs 里哈希相同的包，没有再从 GitHub 下载。打包器发布后自动运行。
@@ -83,7 +83,12 @@ def external_files() -> list[tuple[str, str]]:
     text = CURATED.read_text(encoding="utf-8")
     for m in re.finditer(r'url\s*=\s*"([^"]+)",\s*\n\s*sha256\s*=\s*"([0-9a-fA-F]{64})"', text):
         found[m.group(1)] = m.group(2).lower()
-    own = ("https://raw.githubusercontent.com/Cyletix/CyIME/main/store/",)
+    # 自有插件包在本仓库 store/ 下，运行时走 jsDelivr/raw 同源下载（StoreMirrors.ownStorePrefixes），
+    # 不转存魔搭；上游 store/ 同理。误算进来 check 会报一串假坏（11 个自有插件）。
+    own = ("https://raw.githubusercontent.com/Cyletix/CyIME/main/store/",
+           "https://raw.githubusercontent.com/15482105zl-wq/DustOra/main/store/",
+           "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustOra@main/store/",
+           "https://fastly.jsdelivr.net/gh/15482105zl-wq/DustOra@main/store/")
     return [(u, s) for u, s in sorted(found.items()) if mirror_path(u) and not u.startswith(own)]
 
 
@@ -216,10 +221,9 @@ def upload(staging: Path, message: str, dry_run: bool) -> None:
 
 
 def cmd_store(args) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        staging = Path(tmp)
-        shutil.copytree(STORE, staging / "store")
-        upload(staging, "sync store/ from CyIME main", args.dry_run)
+    # 禁用：魔搭上的 store/ 是上游 CyIME 的商店索引，运行时模型目录也跟上游读；
+    # 把本仓库 store/ 整份传上去会覆盖上游索引。自有插件包走本仓库 jsDelivr/raw，不靠魔搭。
+    sys.exit("store 已禁用：魔搭 store/ 是上游索引，整份同步会覆盖它；自有插件走本仓库 jsDelivr/raw")
 
 
 def cmd_mirror(args) -> None:
@@ -235,6 +239,25 @@ def cmd_mirror(args) -> None:
         upload(staging, "mirror store files from GitHub", args.dry_run)
 
 
+def model_subpath(name: str) -> str:
+    """按文件名前缀映射到魔搭 models/<分类>/<文件名>（与上游 sync_modelscope.py 同口径）。"""
+    if "/" in name:
+        return name if name.startswith("models/") else f"models/{name}"
+    if name.startswith(("t9_ngram", "t9_rerank", "t9_second", "sentence-model")):
+        return f"models/sentence/{name}"
+    if name.startswith(("sensevoice-", "paraformer-", "zipformer-", "sherpa-onnx-", "3dspeaker_", "whisper-", "qwen3-asr-", "silero_vad", "speech-engine-")):
+        return f"models/speech/{name}"
+    if name.startswith(("ochwpro-", "cyink-zh-", "handwriting-", "japanese-handwriting-", "formula-handwriting-")):
+        return f"models/handwriting/{name}"
+    if name.startswith("ocr-"):
+        return f"models/ocr/{name}"
+    if name.startswith(("translate-", "libcytranslate-")):
+        return f"models/translate/{name}"
+    if name.startswith(("cyime-words-", "cyime_gloss-", "japanese-dictionary-", "japanese-engine-", "azookey-", "libCyAzooKey-")):
+        return f"models/words/{name}"
+    sys.exit(f"无法按前缀识别模型分类：{name}")
+
+
 def cmd_models(args) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         staging = Path(tmp)
@@ -242,13 +265,17 @@ def cmd_models(args) -> None:
             local, _, remote = arg.partition("=")
             src = Path(local)
             name = remote or src.name
-            expected = catalog_hash(name)
+            base = Path(name).name
+            expected = catalog_hash(base)
             if expected is None:
-                sys.exit(f"模型目录里没有登记 {name}，先改 BuiltinModelCatalog.kt 或 CandidateModelCatalog.kt")
+                sys.exit(f"模型目录里没有登记 {base}，先改 BuiltinModelCatalog.kt 或 CandidateModelCatalog.kt")
             if sha256(src) != expected:
                 sys.exit(f"sha256 和模型目录不一致：{src}")
-            shutil.copy2(src, staging / name)
-            print("ok", name)
+            rel = model_subpath(name)
+            dst = staging / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            print("ok", rel)
         upload(staging, "add model files", args.dry_run)
 
 
@@ -473,9 +500,8 @@ def download_sha256(url: str) -> str:
 def cmd_check(args) -> None:
     bad = 0
     pairs = [(RESOLVE + "store/mirror/" + mirror_path(u), s) for u, s in external_files()]
-    for index in STORE.glob("*/index.yaml"):
-        rel = index.relative_to(ROOT).as_posix()
-        pairs.append((RESOLVE + rel, sha256(index)))
+    # 不拿魔搭 store/*/index.yaml 跟本仓库比：那是上游索引，本仓库三份 index 与它本就不同，
+    # 运行时商店索引读本仓库、模型目录跟上游，比了只会报三条假坏。
     # 安装包很大，只看清单里的每个文件能不能开始下载；内容在上传前已核对过 sha256。
     try:
         for release in fetch_json(RESOLVE + APP_MANIFEST):

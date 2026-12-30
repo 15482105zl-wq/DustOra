@@ -11,7 +11,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  *    或 ∈ 用户配置的自定义服务器域名（customHosts，allowCustomHosts 插件保存配置时自动授权）
  *    且 ∈ 用户已授权的域名集合（authorizedHosts）
  *
- * 否则拒绝——第三方插件必须声明域名并经用户授权才能联网。
+ * 否则拒绝——没声明也没配置的域名直接阻止、无法授权（官方与第三方同口径）；
+ * 声明或用户配置的域名经用户授权（或用户亲手填的地址受信任）才能联网。
  */
 object NetworkPolicy {
 
@@ -27,7 +28,7 @@ object NetworkPolicy {
         if (host in trustedHosts) return null
 
         if (host !in declaredHosts && host !in customHosts) {
-            return "插件未声明访问域名 $host，已阻止联网"
+            return "插件未声明访问域名 $host，已阻止联网，未声明的域名无法授权"
         }
         if (host !in authorizedHosts) {
             return "访问 $host 没授权"

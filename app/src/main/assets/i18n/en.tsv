@@ -3733,6 +3733,7 @@ Tab S8+ 全拼九键实测。	Measured on Tab S8+ with full-pinyin 9-key.
 没有可导出的词	No words to export
 没有能导出的词：只导出两个字以上、带拼音的词	No words can be exported: only words of two or more characters with pinyin are exported
 无法写入文件	Can't write the file
+选词记录正在写入，请稍后再备份	Your typing history is being saved. Try the backup again in a moment
 ，跳过 {0} 条（单字、整句或拼音对不上）	, skipped {0} (single characters, sentences or pinyin mismatch)
 已导出 {0} 个词{1}	Exported {0} words{1}
 # 「；」拼接的后半句单独查表时用（分段后没有开头的「；」）；「按本机配置选：」后接档位名
@@ -5547,3 +5548,7 @@ Qwen3-ASR 0.6B · 录音和字幕精修	Qwen3-ASR 0.6B · Refines recordings and
 「{0}」语音包下载中 {1}%	Downloading “{0}” speech pack {1}%
 下载和管理只在模型管理，这里只看状态	Download and manage in Model management; status only here
 去模型管理	Model management
+文件已被外部修改	The file was changed elsewhere
+重新读取	Reload
+覆盖保存	Overwrite
+读取后该文件已被外部删除或移动。继续保存会重新写入当前编辑器内容。	The file was deleted or moved after it was read. Saving will write the current editor content again.
