@@ -19,9 +19,14 @@ class OurOpenSourceAppsTest {
         assertEquals("1.0.9", go.version)
         assertEquals("https://github.com/15482105zl-wq/DustSkip", skip.repoUrl)
         assertEquals("https://github.com/15482105zl-wq/DustGo", go.repoUrl)
-        // 下载指向最新发布页，不写死某个版本的安装包地址。
-        assertEquals("https://github.com/15482105zl-wq/DustSkip/releases/latest", skip.downloadUrl)
-        assertEquals("https://github.com/15482105zl-wq/DustGo/releases/latest", go.downloadUrl)
+        // 下载直连该版本正式包的安装包文件，不跳发布页（boss 2026-12-30 令）。
+        assertEquals(
+            "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.12/dustskip-v1.7.12.apk",
+            skip.downloadUrl)
+        assertEquals(
+            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.9/DustGo-v1.0.9.apk",
+            go.downloadUrl)
+        assertTrue(skip.downloadUrl.endsWith(".apk") && go.downloadUrl.endsWith(".apk"))
     }
 
     @Test fun dustSkipIntroCoversFourFunctionsAndIslandTesting() {

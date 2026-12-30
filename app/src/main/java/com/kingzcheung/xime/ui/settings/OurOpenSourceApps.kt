@@ -31,10 +31,9 @@ internal data class OurOpenSourceApp(
     val version: String,
     val paragraphs: List<String>,
     val repoUrl: String,
-) {
-    /** 下载指向仓库最新发布页，不写死某个版本的安装包地址。 */
-    val downloadUrl: String get() = "$repoUrl/releases/latest"
-}
+    /** 下载直连该版本正式包的安装包文件，不跳发布页；升版时与 version 一起改。 */
+    val downloadUrl: String,
+)
 
 internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
     OurOpenSourceApp(
@@ -50,6 +49,7 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
             "开源说明：源码公开于 GitHub 仓库 15482105zl-wq/DustSkip，发布版本与更新说明在仓库的 Releases 页面。",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSkip",
+        downloadUrl = "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.12/dustskip-v1.7.12.apk",
     ),
     OurOpenSourceApp(
         name = "DustGo",
@@ -61,6 +61,7 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
             "开源说明：源码公开于 GitHub 仓库 15482105zl-wq/DustGo，采用 Apache-2.0 许可证，发布版本与更新说明在仓库的 Releases 页面。",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustGo",
+        downloadUrl = "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.9/DustGo-v1.0.9.apk",
     ),
 )
 
