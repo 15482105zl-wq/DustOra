@@ -61,7 +61,7 @@ import kotlinx.coroutines.withContext
 /**
  * 设置首页：搜索；启用/选择提示条只在没设置好时出现；
  * 入口顺序：快速设置、语音、键盘、皮肤、剪贴板、
- * 备份与同步、扩展管理、性能与省电、版本更新、官方网站。列表可滚动，搜索可达每一项。
+ * 备份与同步、扩展管理、性能与省电、版本更新、我们的开源应用、官方网站。列表可滚动，搜索可达每一项。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,6 +102,8 @@ fun SettingsMainContent(
     val sentenceModel by com.kingzcheung.xime.model.SentenceModelGuarantee.status.collectAsState()
     LaunchedEffect(Unit) { com.kingzcheung.xime.model.SentenceModelGuarantee.ensure(context) }
     var showReleaseNotesNotice by remember { mutableStateOf(false) }
+    var showOurOpenSourceApps by remember { mutableStateOf(false) }
+    if (showOurOpenSourceApps) OurOpenSourceAppsDialog { showOurOpenSourceApps = false }
     var modelUpdateCount by remember { mutableStateOf(0) }
     // 插件更新和模型在同一小节提醒：和插件市场同一套查法（随包先报、远程再报）。
     var pluginUpdateCount by remember { mutableStateOf(0) }
@@ -237,7 +239,9 @@ fun SettingsMainContent(
             }
             if (searchQuery.isNotBlank()) item {
                 SettingsSearchResults(searchQuery) { entry ->
-                    if (entry.target == SEARCH_TARGET_CUSTOM_LAYOUT) {
+                    if (entry.target == SEARCH_TARGET_OUR_OPEN_SOURCE_APPS) {
+                        showOurOpenSourceApps = true
+                    } else if (entry.target == SEARCH_TARGET_CUSTOM_LAYOUT) {
                         context.startActivity(Intent(context, com.kingzcheung.xime.CustomLayoutActivity::class.java))
                     } else if (isKeyEditorTarget(entry.target)) openKeyEditorTarget(context, entry.target)
                     else onNavigateToRoute(entry.target)
@@ -314,6 +318,10 @@ fun SettingsMainContent(
                     SimpleDivider()
                     SimpleRow("打字统计", subtitle = "今天打了多少字，开关也在里面", anchor = "打字统计") {
                         onNavigateToRoute(SettingsRoutes.TypingStats)
+                    }
+                    SimpleDivider()
+                    SimpleRow("我们的开源应用", subtitle = "DustSkip 与 DustGo，源码公开在 GitHub", anchor = "我们的开源应用") {
+                        showOurOpenSourceApps = true
                     }
                     SimpleDivider()
                     SimpleRow("官方网站", subtitle = "打开 Dustan 数字站", anchor = "官方网站") {

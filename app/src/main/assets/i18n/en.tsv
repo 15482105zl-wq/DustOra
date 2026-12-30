@@ -5571,3 +5571,18 @@ Qwen3-ASR 0.6B · 录音和字幕精修	Qwen3-ASR 0.6B · Refines recordings and
 重新读取	Reload
 覆盖保存	Overwrite
 读取后该文件已被外部删除或移动。继续保存会重新写入当前编辑器内容。	The file was deleted or moved after it was read. Saving will write the current editor content again.
+我们的开源应用	Our open-source apps
+DustSkip 与 DustGo，源码公开在 GitHub	DustSkip and DustGo, source code on GitHub
+查看源码	View source
+以下应用与 DustOra 由同一作者开发维护，源码公开在 GitHub，可查看源码、发布记录与更新说明。	The apps below are developed and maintained by the same author as DustOra. Their source code is public on GitHub, along with release history and notes.
+DustSkip 是一款安卓辅助工具，包含四项功能：自动跳过开屏广告、通知朗读、来电免打扰、运营商组件静默。四项功能各自独立开关，可按需要分别启用。	DustSkip is an Android utility with four features: automatically skipping splash ads, reading notifications aloud, call do-not-disturb, and silencing carrier components. Each feature has its own switch and can be enabled as needed.
+自动跳过开屏广告：应用启动出现开屏广告时，自动点击跳过按钮，规则持续维护。	Skip splash ads: when a splash ad appears at app launch, the skip button is tapped automatically. Rules are maintained on an ongoing basis.
+通知朗读：收到通知时朗读通知内容，只朗读用户勾选的应用，可随时停止。	Read notifications aloud: notifications are read out when they arrive, only for apps the user selects, and can be stopped at any time.
+来电免打扰：来电时按设定处理，减少来电打扰。	Call do-not-disturb: incoming calls are handled according to your settings to reduce interruptions.
+运营商组件静默：支持部分品牌的运营商组件静默：vivo、OPPO、一加、realme、魅族，以及联通 SystemHelper；另支持小米两个厂商数据组件。部分机型未实机验证，华为、荣耀专属组件暂不支持。	Silence carrier components: supports carrier-component silencing on some brands: vivo, OPPO, OnePlus, realme, Meizu, and China Unicom SystemHelper, plus two Xiaomi vendor data components. Some models have not been verified on real devices; Huawei and Honor proprietary components are not yet supported.
+Dust 岛：通知以岛形卡片呈现的效果正在测试中，尚未进入正式版，正式版 1.7.12 不包含此功能。	Dust Island: an island-style notification card currently in testing. It is not in the stable release; version 1.7.12 does not include it.
+开源说明：源码公开于 GitHub 仓库 15482105zl-wq/DustSkip，发布版本与更新说明在仓库的 Releases 页面。	Open source: the source code is public in the GitHub repository 15482105zl-wq/DustSkip. Releases and release notes are on the repository's Releases page.
+DustGo 是谷歌框架助手，用于检测手机上谷歌服务框架、Google Play 服务与 Google Play 商店的安装情况：缺少哪一项、安装是否可用，逐项显示，并按顺序引导安装，安装完成后重新检测确认。	DustGo is a Google framework assistant. It checks whether Google Services Framework, Google Play services, and the Google Play Store are installed and usable, shows each result, guides installation in order, and re-checks after installation.
+不同品牌处理方式不同：vivo、iQOO 机型先检查系统设置中的 Google 入口，有入口时只需安装 Google Play 商店；华为机型提供 GBox 方案；其他机型按服务框架、Google Play 服务、Google Play 商店的顺序安装。	Handling differs by brand: on vivo and iQOO devices it first checks for the Google entry in system settings, and only the Google Play Store needs installing when that entry exists; Huawei devices are offered the GBox option; other devices install the framework, Google Play services, and the Google Play Store in that order.
+应用内提供安装包下载与进度显示，并可检测谷歌服务的连通情况。	Installers can be downloaded in the app with progress shown, and Google services connectivity can be checked.
+开源说明：源码公开于 GitHub 仓库 15482105zl-wq/DustGo，采用 Apache-2.0 许可证，发布版本与更新说明在仓库的 Releases 页面。	Open source: the source code is public in the GitHub repository 15482105zl-wq/DustGo under the Apache-2.0 license. Releases and release notes are on the repository's Releases page.
