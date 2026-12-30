@@ -179,16 +179,22 @@ class PluginConfigStoreImpl(
         // 只在确实换了接口地址时才按亲手填记标记：没换地址组不许把存量地址洗成亲手填；
         // 换上的那份没有地址（地址被删）时旧标记一并清掉，同域名写回来也不生效。
         when {
-            after.isNullOrEmpty() -> {
-                userFilledPrefsFor("baseUrl").edit().remove("baseUrl").apply()
-                selectedPrefsFor("baseUrl").edit().remove("baseUrl").apply()
-            }
+            after.isNullOrEmpty() -> clearMarks("baseUrl")
             after != before -> {
                 markUserFilled("baseUrl", after)
-                selectedPrefsFor("baseUrl").edit().remove("baseUrl").apply()
+                clearSelectedMark("baseUrl")
             }
         }
         FileLogger.i(TAG, "AI 插件换上了留着的一份接口设置")
+    }
+
+    private fun clearMarks(key: String) {
+        userFilledPrefsFor(key).edit().remove(key).apply()
+        selectedPrefsFor(key).edit().remove(key).apply()
+    }
+
+    private fun clearSelectedMark(key: String) {
+        selectedPrefsFor(key).edit().remove(key).apply()
     }
 
     /** 删掉留着的那一份（设置页确认过）。 */

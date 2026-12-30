@@ -49,7 +49,7 @@ import org.json.JSONObject
 
 /**
  * 设置首页「官方网站」上面一行的「我们的开源应用」：点开弹窗介绍同作者的
- * DustSkip 与 DustGo。下载在应用内完成（带进度），下载完引导系统安装；
+ * DustSkip、DustGo 与 DustSpeak。下载在应用内完成（带进度），下载完引导系统安装；
  * 查看源码指向各自的 GitHub 仓库。文案只写功能与开源说明，不写销售用语。
  *
  * 版本不写死：打开弹窗时向 GitHub 查最新正式版（照 DustGo 的做法），查到就下最新版；
@@ -110,6 +110,25 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
         fallbackSizeBytes = 1_734_920,
         fallbackSha256 = "f83a6631534c983af75eca86bc030bb19506f92e3432c5378a97d0286a6ba518",
         certSha256 = setOf("d869fc8a31bb996645310fe93855f2cb8a802254fcdf8f7b1d43ee0d44c06d49"),
+    ),
+    OurOpenSourceApp(
+        id = "dustspeak",
+        name = "DustSpeak",
+        packageName = "com.dustan.speak",
+        paragraphs = listOf(
+            "DustSpeak 是一款安卓通知朗读应用：开启通知读取权限，勾选想听的应用，之后这些应用来通知时，手机会把通知内容念出来。只念勾选的应用，其他一律安静；锁屏时也能念，重启后自动恢复工作。",
+            "念法为「应用名。发送人。内容」，念多少可选；长消息只念开头，带不想听的词的通知不念；重复的只念一次。",
+            "什么时候念可逐项开关：亮屏时也念、静音时不念、夜里不打扰、勿扰时不念；通话时自动停止，念的时候压低音乐。停止朗读可点首页圆圈、摇一摇或按音量键。",
+            "最近的通知只保留 24 小时、最多 50 条，仅存在本机，可一键清空；某条没念，可以在里面看原因。所有设置和记录只保存在手机本地，通知内容不上传。",
+            "使用前提：安卓 8.0 及以上；首次使用按应用内引导解除设置限制并开启通知读取权限，再勾选要念的应用。",
+            "开源说明：源码公开于 GitHub 仓库 15482105zl-wq/DustSpeak，采用 Apache-2.0 许可证，发布版本与更新说明在仓库的 Releases 页面。",
+        ),
+        repoUrl = "https://github.com/15482105zl-wq/DustSpeak",
+        fallbackVersion = "1.0.18",
+        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.18/DustSpeak-1.0.18.apk",
+        fallbackSizeBytes = 6_681_859,
+        fallbackSha256 = "05974bc0a522f7c509d50a308d2bb3a9992127e274ca7e4dc324ea0d02ebac0c",
+        certSha256 = setOf("8526a9d3ef728d0952caf56f946a420be48e082cca55025f712a418f47c6af71"),
     ),
 )
 
@@ -334,7 +353,7 @@ internal fun verifyOurAppFile(context: android.content.Context, resolved: Resolv
 
 /**
  * 清理下载目录：删掉残留 .part 和不是当前要下版本的老安装包；
- * [keepNames] 是当前两款应用要下的文件名，正在下载的 .part 由调用方排除在外（弹窗打开时还没开始下）。
+ * [keepNames] 是当前几款应用要下的文件名，正在下载的 .part 由调用方排除在外（弹窗打开时还没开始下）。
  */
 internal fun cleanupOurAppDir(
     dir: File,

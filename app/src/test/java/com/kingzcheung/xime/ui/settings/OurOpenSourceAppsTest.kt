@@ -7,16 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 设置首页「我们的开源应用」弹窗（2.0.59）：两款应用的版本、仓库与下载地址
+ * 设置首页「我们的开源应用」弹窗（2.0.59）：三款应用的版本、仓库与下载地址
  * 写对，介绍只写功能与开源说明、不带销售用语；Dust 岛如实写测试中、
  * 正式版已包含 Dust 岛。
  */
 class OurOpenSourceAppsTest {
 
-    @Test fun twoAppsWithFallbackVersionsAndRepoUrls() {
-        assertEquals(listOf("DustSkip", "DustGo"), OurOpenSourceApps.map { it.name })
+    @Test fun threeAppsWithFallbackVersionsAndRepoUrls() {
+        assertEquals(listOf("DustSkip", "DustGo", "DustSpeak"), OurOpenSourceApps.map { it.name })
         val skip = OurOpenSourceApps[0]
         val go = OurOpenSourceApps[1]
+        val speak = OurOpenSourceApps[2]
         assertEquals("com.dustan.skipread", skip.packageName)
         assertEquals("com.dustan.go", go.packageName)
         assertEquals("1.7.20", skip.fallbackVersion)
@@ -36,6 +37,23 @@ class OurOpenSourceAppsTest {
         assertEquals("dustskip-v1.7.20.apk", fallbackResolved(skip).apkFileName)
         assertEquals("DustGo-v1.0.28.apk", fallbackResolved(go).apkFileName)
         assertFalse(fallbackResolved(skip).fromLatest)
+        assertEquals("com.dustan.speak", speak.packageName)
+        assertEquals("1.0.18", speak.fallbackVersion)
+        assertEquals("https://github.com/15482105zl-wq/DustSpeak", speak.repoUrl)
+        assertEquals(
+            "https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.18/DustSpeak-1.0.18.apk",
+            speak.fallbackDownloadUrl)
+        assertEquals(6_681_859L, speak.fallbackSizeBytes)
+        assertEquals("05974bc0a522f7c509d50a308d2bb3a9992127e274ca7e4dc324ea0d02ebac0c",
+            speak.fallbackSha256)
+        assertEquals(setOf("8526a9d3ef728d0952caf56f946a420be48e082cca55025f712a418f47c6af71"),
+            speak.certSha256)
+        assertEquals("DustSpeak-1.0.18.apk", fallbackResolved(speak).apkFileName)
+        // 动态查最新版同套解析：正式版资产整段对版才认。
+        val speakJson = """{"tag_name":"v1.0.19","draft":false,"prerelease":false,"assets":[""" +
+            """{"name":"DustSpeak-1.0.19.apk","size":12345,"digest":"sha256:${"b".repeat(64)}",""" +
+            """"browser_download_url":"https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.19/DustSpeak-1.0.19.apk"}]}"""
+        assertEquals("1.0.19", parseOurAppLatest(speak, speakJson)?.version)
     }
 
     @Test fun latestReleaseParsingAcceptsOnlyFormalBoundAssets() {
@@ -159,6 +177,13 @@ class OurOpenSourceAppsTest {
         assertTrue("vivo、iQOO" in text && "华为" in text && "GBox" in text)
         assertTrue("安卓 12" in text)
         assertTrue("开源说明" in text && "Apache-2.0" in text && "15482105zl-wq/DustGo" in text)
+    }
+
+    @Test fun dustSpeakIntroCoversNotificationReading() {
+        val text = OurOpenSourceApps[2].paragraphs.joinToString("\n")
+        assertTrue("通知朗读" in text && "只念勾选的应用" in text)
+        assertTrue("通知读取权限" in text && "安卓 8.0" in text)
+        assertTrue("开源说明" in text && "15482105zl-wq/DustSpeak" in text)
     }
 
     @Test fun introHasNoSalesWording() {
