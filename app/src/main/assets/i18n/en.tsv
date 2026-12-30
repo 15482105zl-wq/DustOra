@@ -5586,3 +5586,11 @@ DustGo 是谷歌框架助手，用于检测手机上谷歌服务框架、Google 
 不同品牌处理方式不同：vivo、iQOO 机型先检查系统设置中的 Google 入口，有入口时只需安装 Google Play 商店；华为机型提供 GBox 方案；其他机型按服务框架、Google Play 服务、Google Play 商店的顺序安装。	Handling differs by brand: on vivo and iQOO devices it first checks for the Google entry in system settings, and only the Google Play Store needs installing when that entry exists; Huawei devices are offered the GBox option; other devices install the framework, Google Play services, and the Google Play Store in that order.
 应用内提供安装包下载与进度显示，并可检测谷歌服务的连通情况。	Installers can be downloaded in the app with progress shown, and Google services connectivity can be checked.
 开源说明：源码公开于 GitHub 仓库 15482105zl-wq/DustGo，采用 Apache-2.0 许可证，发布版本与更新说明在仓库的 Releases 页面。	Open source: the source code is public in the GitHub repository 15482105zl-wq/DustGo under the Apache-2.0 license. Releases and release notes are on the repository's Releases page.
+下载中 {0}%	Downloading {0}%
+取消下载	Cancel download
+重试下载	Retry download
+已打开「安装未知应用」设置，允许 DustOra 安装应用后，回来再点「安装」。	The "Install unknown apps" settings page is open. Allow DustOra to install apps, then come back and tap "Install".
+下载失败：网络连接不上，请检查网络后重试	Download failed: no network connection. Check your network and try again.
+下载的安装包不完整，请重试	The downloaded package is incomplete. Please try again.
+下载失败：{0}，请重试	Download failed: {0}. Please try again.
+下载失败，请重试	Download failed. Please try again.

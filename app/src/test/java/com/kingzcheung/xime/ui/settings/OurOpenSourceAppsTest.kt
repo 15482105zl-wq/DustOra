@@ -16,17 +16,22 @@ class OurOpenSourceAppsTest {
         val skip = OurOpenSourceApps[0]
         val go = OurOpenSourceApps[1]
         assertEquals("1.7.12", skip.version)
-        assertEquals("1.0.9", go.version)
+        assertEquals("1.0.13", go.version)
         assertEquals("https://github.com/15482105zl-wq/DustSkip", skip.repoUrl)
         assertEquals("https://github.com/15482105zl-wq/DustGo", go.repoUrl)
-        // 下载直连该版本正式包的安装包文件，不跳发布页（boss 2026-12-30 令）。
+        // 下载在应用内直连最新正式包，不跳浏览器、不跳发布页（boss 2026-12-30 令）。
         assertEquals(
             "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.12/dustskip-v1.7.12.apk",
             skip.downloadUrl)
         assertEquals(
-            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.9/DustGo-v1.0.9.apk",
+            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.13/DustGo-v1.0.13.apk",
             go.downloadUrl)
         assertTrue(skip.downloadUrl.endsWith(".apk") && go.downloadUrl.endsWith(".apk"))
+        // 包大小写死核对：下载完逐字节对不上算不完整。
+        assertEquals(5_216_163L, skip.sizeBytes)
+        assertEquals(1_653_000L, go.sizeBytes)
+        assertEquals("dustskip-v1.7.12.apk", skip.apkFileName)
+        assertEquals("DustGo-v1.0.13.apk", go.apkFileName)
     }
 
     @Test fun dustSkipIntroCoversFourFunctionsAndIslandTesting() {
@@ -58,6 +63,18 @@ class OurOpenSourceAppsTest {
         for (word in listOf("免费订阅", "VIP", "购买", "返佣", "网络加速", "海外账号", "限时", "优惠")) {
             assertTrue("介绍里不该有销售词：$word", word !in text)
         }
+    }
+
+    @Test fun downloadPercentAndFailureMessages() {
+        assertEquals(0, ourAppDownloadPercent(0, 100))
+        assertEquals(50, ourAppDownloadPercent(50, 100))
+        assertEquals(100, ourAppDownloadPercent(150, 100))
+        assertEquals(0, ourAppDownloadPercent(10, 0))
+        // 失败明说原因、可重试，不只报一句「失败」。
+        assertTrue("网络连接不上" in ourAppDownloadFailureMessage(java.net.UnknownHostException()))
+        assertTrue("不完整" in ourAppDownloadFailureMessage(java.io.IOException("下载不完整")))
+        assertTrue("服务器返回 404" in ourAppDownloadFailureMessage(java.io.IOException("服务器返回 404")))
+        assertTrue(ourAppDownloadFailureMessage(RuntimeException()).endsWith("请重试"))
     }
 
     @Test fun searchFindsOurOpenSourceAppsDialog() {

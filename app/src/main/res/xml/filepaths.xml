@@ -5,6 +5,8 @@
     <!-- 11-29: fixed and grouped clipboard images must survive clearing the cache; same name, so old URIs still resolve. -->
     <files-path name="clipboard_images" path="clipboard_images/" />
     <cache-path name="updates" path="updates/" />
+    <!-- 我们的开源应用弹窗应用内下载的正式包，安装时经 FileProvider 授权给系统安装程序。 -->
+    <cache-path name="our_open_source_apps" path="our_open_source_apps/" />
     <cache-path name="stats_share" path="stats_share/" />
     <files-path name="files" path="." />
 </paths>
