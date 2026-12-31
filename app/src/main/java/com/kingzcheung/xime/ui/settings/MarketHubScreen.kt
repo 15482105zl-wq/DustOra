@@ -461,6 +461,11 @@ private fun ModelsMarketTab(
     val context = LocalContext.current
     val viewModel: ModelManagementViewModel = viewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val inUseState by androidx.compose.runtime.produceState<com.kingzcheung.xime.model.ModelInUse.State?>(null, context, uiState.filteredModels) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.kingzcheung.xime.model.ModelInUse.current(context) }.getOrNull()
+        }
+    }
 
     var isRefreshing by remember { mutableStateOf(false) }
     val pullRefreshState = rememberPullToRefreshState()
@@ -560,11 +565,6 @@ private fun ModelsMarketTab(
                     else -> {
                         // 分组清楚（boss 2026-12-31：太乱、新模型找半天）：新整句引擎置顶标新、现行整句一组、
                         // 语音/手写/语言/其他各一组，组内已装排前面。
-                        val inUseState by androidx.compose.runtime.produceState<com.kingzcheung.xime.model.ModelInUse.State?>(null, context) {
-                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                runCatching { com.kingzcheung.xime.model.ModelInUse.current(context) }.getOrNull()
-                            }
-                        }
                         com.kingzcheung.xime.model.ModelGrouping.grouped(
                             uiState.filteredModels, { it.model }, { it.isDownloaded },
                         ).forEach { (sectionLabel, group) ->
