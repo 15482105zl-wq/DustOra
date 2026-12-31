@@ -558,11 +558,17 @@ private fun ModelsMarketTab(
                     }
 
                     else -> {
-                        // 同一页上面是已安装、下面是可安装；哪段为空就不显示。
-                        val (installedGroup, availableGroup) = uiState.filteredModels.partition { it.isDownloaded }
-                        listOf("已安装" to installedGroup, "可安装" to availableGroup).forEach { (sectionLabel, group) ->
+                        // 分组清楚（boss 2026-12-31：太乱、新模型找半天）：新整句引擎置顶标新、现行整句一组、
+                        // 语音/手写/语言/其他各一组，组内已装排前面。
+                        val v11On = com.kingzcheung.xime.settings.SettingsPreferences.sentenceEngineV11(context)
+                        val secondOn = com.kingzcheung.xime.settings.SettingsPreferences.secondOpinionEnabled(context)
+                        com.kingzcheung.xime.model.ModelGrouping.grouped(
+                            uiState.filteredModels, { it.model }, { it.isDownloaded },
+                        ).forEach { (sectionLabel, group) ->
                             if (group.isNotEmpty()) {
-                                item(key = "section:$sectionLabel") { MarketSectionLabel(sectionLabel) }
+                                item(key = "section:$sectionLabel") {
+                                    MarketSectionLabel("$sectionLabel（${group.size}）")
+                                }
                                 items(group, key = { it.model.id }) { item ->
                             val (iconContainer, iconContent) = modelCategoryColors(item.model.category)
                             MarketStoreCard(
@@ -574,6 +580,11 @@ private fun ModelsMarketTab(
                                     else modelIntro(item.model),
                                 metaLine = buildString {
                                     append(modelCategoryLabel(item.model.category))
+                                    if (item.isDownloaded) {
+                                        append(if (com.kingzcheung.xime.model.ModelGrouping.inUse(item.model, v11On, secondOn))
+                                            "  ·  已装 · 在用" else "  ·  已装 · 未生效")
+                                        item.installedVersion?.let { append("  ·  $it") }
+                                    }
                                     val sizeLabel = if (item.isDownloaded && item.diskSize > 0) {
                                         modelFormatSize(item.diskSize)
                                     } else {
@@ -747,7 +758,8 @@ internal fun MarketStoreCard(
                         title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        // 标题带档位和大小（如「整句模型·新引擎(均衡·推荐，48 MB)」），一行截断就看不出是哪档。
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (subtitle.isNotEmpty()) {
