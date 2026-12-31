@@ -69,8 +69,13 @@ class DownloadMirrorsTest {
 
     /**
      * GitHub 在国内常下不动：商店里每个还能下载的文件都要有一条国内线路（魔搭或 HuggingFace 国内镜像）。
-     * 唯一例外是声纹模型：魔搭副本是旧文件、哈希对不上，挂上也只会校验失败（见上一条测试），
+     * 例外一是声纹模型：魔搭副本是旧文件、哈希对不上，挂上也只会校验失败（见上一条测试），
      * 魔搭更新到新文件后把镜像加回、例外一并去掉。
+     * 例外二是智能联想增强包四文件：文件只托管在自有仓库 association-pack 孤儿分支，
+     * 走 jsDelivr 四个域名加 raw 共五条线路（逐字节相同、sha256 校验）；jsDelivr 国内备案
+     * 已撤销、国内直连不稳，不算国内线路，魔搭仓库是上游的、上面没有这份包的副本，
+     * 不能挂一条不存在的魔搭地址凑数。增强包是可选的：下不到照旧用内置联想表。
+     * 以后真把包传上自有魔搭/HF 仓库并核对哈希，再加国内镜像、去掉这组例外。
      */
     @Test fun everyDownloadableModelHasADomesticRoute() {
         val missing = BuiltinModelCatalog.models.flatMap { model ->
@@ -84,7 +89,13 @@ class DownloadMirrorsTest {
             }
         }.filterNot { (_, urls) ->
                 urls.firstOrNull()?.let(DownloadMirrors::isDomestic) == true }.map { it.first }
-        assertEquals(listOf("speaker-campplus-zh/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"), missing)
+        assertEquals(listOf(
+            "speaker-campplus-zh/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+            "association-large/lccc-large-base-v2.bin",
+            "association-large/lccc-large-base-v2.completions.gz",
+            "association-large/lccc-large-words-v2.gz",
+            "association-large/lccc-large-two-words-v2.gz",
+        ), missing)
     }
 
     /** 魔搭文件已挪到 models/<分类>/（旧根路径全 404）：三份目录的魔搭地址都得带分类；

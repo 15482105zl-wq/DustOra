@@ -154,6 +154,13 @@ data class PersonalLearningData(
             return count * Math.pow(0.5, (nowMs - lastSeenMs) / DAY_MS / HALF_LIFE_DAYS)
         }
 
+        /**
+         * 有效次数判「至少打过两次」时的容差：刚打满 2 次的习惯，毫秒级衰减就把有效次数
+         * 压到 2 以下（1.9999…），不带容差会立刻被当成只打过一次。1e-4 约等于 6 分钟的
+         * 衰减量，远小于一天的衰减量（2 次约 0.023），旧习惯衰减到不足 2 的判定不受影响。
+         */
+        const val EFFECTIVE_TWO_EPSILON = 1e-4
+
         const val MAX_BYTES = 32 * 1024 * 1024
         const val MAX_SEQUENCES = 100_000
         const val MAX_COUNT = 1_000_000

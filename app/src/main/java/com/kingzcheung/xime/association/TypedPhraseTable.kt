@@ -51,8 +51,11 @@ class TypedPhraseTable {
             val words = weights.entries.sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key })
                 .take(topK).map { it.key to (it.value / total).toFloat() }
             // 一次偶然的长搭配不挤掉反复用过的短搭配。只取一组，长短记录不重复计分。
-            // 衰减后有效次数不足 2 的旧搭配同样只作兜底，不挤掉还热乎的短搭配。
-            if (total >= 2.0) return Prediction(words, total, shorterInitialCounts(context, length, group, nowMs))
+            // 衰减后有效次数不足 2 的旧搭配同样只作兜底，不挤掉还热乎的短搭配；
+            // 容差见 PersonalLearningData.EFFECTIVE_TWO_EPSILON，刚打满 2 次不能因毫秒级衰减被挤掉。
+            if (total >= 2.0 - PersonalLearningData.EFFECTIVE_TWO_EPSILON) {
+                return Prediction(words, total, shorterInitialCounts(context, length, group, nowMs))
+            }
             if (single == null) single = Prediction(words, total)
         }
         return single ?: Prediction.EMPTY

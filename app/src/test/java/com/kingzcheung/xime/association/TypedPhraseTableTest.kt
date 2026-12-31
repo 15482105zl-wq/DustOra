@@ -43,7 +43,9 @@ class TypedPhraseTableTest {
         assertEquals(mapOf("家居" to .4f), scores)
         repeat(2) { table.merge(scores, "智能", 2) }
         assertEquals(.4f, scores.getValue("家居"), 1e-6f)
-        assertEquals(.075f * 2 / 16, scores.getValue("联想"), 1e-6f)
+        // 领域先验 = 平滑占比 count/(total+8) 乘 USER_WEIGHT/2；2.0.62 个人权重 0.15→0.25，
+        // 系数随之 0.075→0.125，平滑分母仍是领域表自己的 8（不跟个人置信 3.5 走）。
+        assertEquals(.125f * 2 / 16, scores.getValue("联想"), 1e-6f)
     }
 
     @Test fun onlyHanWordsFollowedByAWordOfTwoOrMoreCharactersAreLearned() {
@@ -66,7 +68,8 @@ class TypedPhraseTableTest {
         val prediction = table.predict("我们明天")
         assertEquals(listOf("开会", "见面"), prediction.words.map { it.first })
         assertEquals(.75f, prediction.words.first().second, 1e-6f)
-        assertEquals(4L, prediction.observations)
+        // observations 是衰减后的有效观测数（Double），没记时间时等于原始次数。
+        assertEquals(4.0, prediction.observations, 1e-9)
         // 没有更长的词时退到更短的结尾。
         assertEquals(listOf("气好"), table.predict("今天").words.map { it.first })
         assertEquals(TypedPhraseTable.Prediction.EMPTY, table.predict("后来"))
@@ -80,7 +83,7 @@ class TypedPhraseTableTest {
         assertEquals("开会", table.predict("学校明天").words.first().first)
         table.record("学校明天", "放假")
         assertEquals("放假", table.predict("我们学校明天").words.first().first)
-        assertEquals(2L, table.predict("我们学校明天").observations)
+        assertEquals(2.0, table.predict("我们学校明天").observations, 1e-9)
         assertEquals("开会", table.predict("我们公司明天").words.first().first)
     }
 

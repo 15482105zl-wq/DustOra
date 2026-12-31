@@ -115,7 +115,8 @@ class AssociationPackTest {
             assertEquals(want.second, file.sizeBytes)
             assertEquals(want.third, file.sha256)
             assertTrue(file.downloadUrl.endsWith("/v2/" + file.name))
-            assertEquals(2, file.mirrors.size)
+            // jsDelivr 其余三个域名加 raw（主地址是 cdn 域名），共五条线路。
+            assertEquals(4, file.mirrors.size)
             assertTrue(file.mirrors.all { it.endsWith("/v2/" + file.name) })
         }
         assertEquals(AssociationPack.fileNames, model.files.map { it.name })

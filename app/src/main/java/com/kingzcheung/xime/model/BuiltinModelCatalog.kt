@@ -29,9 +29,13 @@ object BuiltinModelCatalog {
     const val ASSOCIATION_WORDS_FILE = "lccc-large-words-v2.gz"
     const val ASSOCIATION_TWO_WORDS_FILE = "lccc-large-two-words-v2.gz"
     // 增强包文件放在自有仓库的 association-pack 孤儿分支 v2/ 下（Release 资产上传通道不通时的同路托管，
-    // 与 DustGo 分块包一个口径）：jsDelivr 为主、fastly 和 raw 为备用，三条线路文件逐字节相同、下载后按 sha256 校验。
+    // 与 DustGo 分块包一个口径）：jsDelivr 四个域名（与 AppUpdateCatalog 同一组）加 raw 共五条线路，
+    // 文件逐字节相同、下载后按 sha256 校验。jsDelivr 国内备案已撤销、国内直连不稳，不算国内线路，
+    // 魔搭上也没有这份包的副本（魔搭仓库是上游的），国内线路例外登记在 DownloadMirrorsTest。
     private const val ASSOC_PACK = "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustOra@association-pack/v2/"
     private const val ASSOC_PACK_FASTLY = "https://fastly.jsdelivr.net/gh/15482105zl-wq/DustOra@association-pack/v2/"
+    private const val ASSOC_PACK_GCORE = "https://gcore.jsdelivr.net/gh/15482105zl-wq/DustOra@association-pack/v2/"
+    private const val ASSOC_PACK_TESTINGCF = "https://testingcf.jsdelivr.net/gh/15482105zl-wq/DustOra@association-pack/v2/"
     private const val ASSOC_PACK_RAW = "https://raw.githubusercontent.com/15482105zl-wq/DustOra/association-pack/v2/"
 
     val models = com.kingzcheung.xime.speech.SpeechModelCatalog.models + CandidateModelCatalog.models + listOf(
@@ -230,13 +234,17 @@ object BuiltinModelCatalog {
             versions = listOf(ModelVersion(version = "v2", size = "8.6 MB",
                 files = listOf(
                     ModelFile(ASSOCIATION_BASE_FILE, ASSOC_PACK + ASSOCIATION_BASE_FILE, "99a6e866c9d815929e8ca723ddd1450c6064d39c1869e96a1da89d407b0ac22f", 3028480L,
-                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_BASE_FILE, ASSOC_PACK_RAW + ASSOCIATION_BASE_FILE)),
+                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_BASE_FILE, ASSOC_PACK_GCORE + ASSOCIATION_BASE_FILE,
+                            ASSOC_PACK_TESTINGCF + ASSOCIATION_BASE_FILE, ASSOC_PACK_RAW + ASSOCIATION_BASE_FILE)),
                     ModelFile(ASSOCIATION_COMPLETIONS_FILE, ASSOC_PACK + ASSOCIATION_COMPLETIONS_FILE, "2f1f26c8f9510b767d29c3f482b7bb9c57f413e779d27e06acc9a9bd0514d8c7", 267112L,
-                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_COMPLETIONS_FILE, ASSOC_PACK_RAW + ASSOCIATION_COMPLETIONS_FILE)),
+                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_COMPLETIONS_FILE, ASSOC_PACK_GCORE + ASSOCIATION_COMPLETIONS_FILE,
+                            ASSOC_PACK_TESTINGCF + ASSOCIATION_COMPLETIONS_FILE, ASSOC_PACK_RAW + ASSOCIATION_COMPLETIONS_FILE)),
                     ModelFile(ASSOCIATION_WORDS_FILE, ASSOC_PACK + ASSOCIATION_WORDS_FILE, "fc844051cac0e1a6d4ad47c16d6f4ce3ea8a0574c478f76aa7005f7453413110", 1438929L,
-                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_WORDS_FILE, ASSOC_PACK_RAW + ASSOCIATION_WORDS_FILE)),
+                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_WORDS_FILE, ASSOC_PACK_GCORE + ASSOCIATION_WORDS_FILE,
+                            ASSOC_PACK_TESTINGCF + ASSOCIATION_WORDS_FILE, ASSOC_PACK_RAW + ASSOCIATION_WORDS_FILE)),
                     ModelFile(ASSOCIATION_TWO_WORDS_FILE, ASSOC_PACK + ASSOCIATION_TWO_WORDS_FILE, "2457807436a52691b67e0d06eedae31f583f4e7ea44c15b0b6e0a6a26c31f3d2", 4257356L,
-                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_TWO_WORDS_FILE, ASSOC_PACK_RAW + ASSOCIATION_TWO_WORDS_FILE)),
+                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_TWO_WORDS_FILE, ASSOC_PACK_GCORE + ASSOCIATION_TWO_WORDS_FILE,
+                            ASSOC_PACK_TESTINGCF + ASSOCIATION_TWO_WORDS_FILE, ASSOC_PACK_RAW + ASSOCIATION_TWO_WORDS_FILE)),
                 )))),
         // 字母逐字上屏的语言（LetterLanguage）的补全词表：不进安装包，开启语言时下载。
         // 源文件在 tools/wordlists（build_words.py 生成，来源见 NOTICE），原样传到 Release `models` 和魔搭。

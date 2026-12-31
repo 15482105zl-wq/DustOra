@@ -95,12 +95,13 @@ class NgramTrie {
         val previous = root.children[context[0].toString()]?.children?.get(context[1].toString()) ?: return null
         val firstNode = previous.children[first] ?: return null
         val firstCount = PersonalLearningData.effectiveCount(firstNode.count, firstNode.lastSeenMs, nowMs)
-        if (firstCount < 2) return null
+        // 容差同 TypedPhraseTable：刚打满 2 次不能因毫秒级衰减被判成只打过一次。
+        if (firstCount < 2.0 - PersonalLearningData.EFFECTIVE_TWO_EPSILON) return null
         val next = root.children[context[1].toString()]?.children?.get(first)?.children ?: return null
         val weights = next.mapValues { PersonalLearningData.effectiveCount(it.value.count, it.value.lastSeenMs, nowMs) }
         val best = weights.maxByOrNull { it.value } ?: return null
         val count = best.value
-        if (count < 2) return null
+        if (count < 2.0 - PersonalLearningData.EFFECTIVE_TWO_EPSILON) return null
         val total = weights.values.sum()
         if (count * 4 < total * 3) return null
         return best.key to (count / maxOf(total, firstCount)).toFloat()

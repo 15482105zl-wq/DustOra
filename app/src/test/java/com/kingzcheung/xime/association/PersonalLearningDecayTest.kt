@@ -100,8 +100,25 @@ class PersonalLearningDecayTest {
         // 旧习惯 6 次衰减到 0.75，新习惯 3 次：新习惯占比与置信都占优。
         assertEquals("出差", later.words.first().first)
         assertEquals(3.75, later.observations, 1e-9)
-        assertEquals("开会", table.entries().single { it.text == "开会" }.context)
+        assertEquals("明天", table.entries().single { it.text == "开会" }.context)
         assertEquals(t0, table.entries().single { it.text == "开会" }.lastSeenMs)
+    }
+
+    /** 刚打满 2 次的长搭配：毫秒级衰减把有效次数压到 2 以下，也不能被短搭配挤掉（CI 2.0.62 实测）。 */
+    @Test fun freshTwiceLongerContextStillSeparatesHabits() {
+        val table = TypedPhraseTable()
+        table.record("明天", "开会", count = 8, lastSeenMs = t0)
+        table.record("学校明天", "放假", count = 2, lastSeenMs = t0)
+        val prediction = table.predict("我们学校明天", nowMs = t0 + 60_000L)
+        assertEquals("放假", prediction.words.first().first)
+        assertEquals(2.0, prediction.observations, 1e-3)
+        // 一天后有效次数约 1.977，衰减判定照常：长搭配退为兜底，短搭配占优。
+        assertEquals("开会", table.predict("我们学校明天", nowMs = t0 + day).words.first().first)
+        // likelySecond 的「至少两次」同理。
+        val trie = NgramTrie()
+        trie.insert(listOf("智", "能", "联"), count = 8, lastSeenMs = t0)
+        trie.insert(listOf("能", "联", "想"), count = 2, lastSeenMs = t0)
+        assertEquals("想", trie.likelySecond("智能", "联", t0 + 60_000L)?.first)
     }
 
     @Test fun trieSharesAndObservationsDecay() {

@@ -46,6 +46,9 @@ class VoicePillContinuousTest {
     }
 
     @Test fun `tapping the switch flips continuous voice and shows the new state`() {
+        // 同 setPill：语言键用键帽字体，这个用例绕过 setPill 自己 setContent，
+        // 必须自己初始化，否则单独/抢先跑时 assetManager 未初始化直接崩（顺序依赖）。
+        AppFonts.initialize(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())
         val changes = mutableListOf<Boolean>()
         var on by mutableStateOf(false)
         rule.setContent {
