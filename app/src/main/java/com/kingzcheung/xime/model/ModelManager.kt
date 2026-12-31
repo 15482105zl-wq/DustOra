@@ -118,6 +118,13 @@ object ModelManager {
 
     fun getAllModels(): List<ModelInfo> = allModels()
 
+    /**
+     * 没指定版本时下载哪一版：可下载列表的第一版。目录第一版可能是已退役的
+     * （只留着认旧文件），不能因为调用方没带版本就把退役版下回来。
+     */
+    internal fun defaultDownloadVersion(model: ModelInfo): ModelVersion? =
+        model.downloadableVersions.firstOrNull()
+
     fun getModel(id: String): ModelInfo? = allModels().find { it.id == id }
 
     fun getModelsByCategory(category: ModelCategory): List<ModelInfo> =
@@ -257,7 +264,7 @@ object ModelManager {
          */
         stillWanted: (() -> Boolean)? = null): kotlinx.coroutines.Deferred<Unit> {
         val app = context.applicationContext
-        val key = "${model.id}:${(version ?: model.resolvedVersion())?.version.orEmpty()}" + if (replaceUnknown) ":replace" else "" + if (stillWanted != null) ":auto" else ""
+        val key = "${model.id}:${(version ?: defaultDownloadVersion(model))?.version.orEmpty()}" + if (replaceUnknown) ":replace" else "" + if (stillWanted != null) ":auto" else ""
         return downloads.start(key) {
             if (!installFromPackage(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted))
                 performDownload(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted)
@@ -271,7 +278,7 @@ object ModelManager {
     private suspend fun installFromPackage(context: Context, model: ModelInfo, onProgress: (ModelDownloadState) -> Unit,
         version: ModelVersion?, onlyIfDefaultPending: Boolean, replaceUnknown: Boolean,
         stillWanted: (() -> Boolean)? = null): Boolean {
-        val target = version ?: model.resolvedVersion() ?: return false
+        val target = version ?: defaultDownloadVersion(model) ?: return false
         val source = BundledModelInstaller.packagedSource(context, model, target, replaceUnknown) ?: return false
         // 自动更新已停（切移动/关开关/锁定）：不从安装包换，也不落到联网下载。
         if (stillWanted?.invoke() == false) {
@@ -327,7 +334,14 @@ object ModelManager {
                 onProgress(ModelDownloadState.Idle)
                 return@withLock
             }
-            val target = version ?: model.resolvedVersion()
+            val target = version ?: defaultDownloadVersion(model)
+            if (target == null) {
+                // 全部版本已退役：没有可下载的，不许退回目录第一版把退役版下回来。
+                val state = ModelDownloadState.Error("暂无可下载版本")
+                _downloadStates.update { it + (model.id to state) }
+                onProgress(state)
+                return@withLock
+            }
             val installed = MarketVersionStore.getModelVersion(context, model.id)
             if (guard.completionRevision != completionBeforeRequest && target != null &&
                 installed == target.version && hasDownloadedModelFiles(ModelStorage.getModelDir(context, model.id), target) &&
@@ -369,7 +383,7 @@ object ModelManager {
                         onModelFilesChanged(model.id)
                     }
                     onProgress(state)
-                }, version, install = { staging, destination ->
+                }, target, install = { staging, destination ->
                     guard.install(generation, staging, destination,
                         isStillRequested = { stillWanted?.invoke() != false &&
                             (!onlyIfDefaultPending || DefaultModelInstaller.isPendingDefault(context, model.id)) }) {

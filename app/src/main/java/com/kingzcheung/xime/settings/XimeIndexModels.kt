@@ -97,10 +97,11 @@ data class MarketSchemeItem(
     /** 本地已下载的方案版本（无则未下载） */
     val installedVersion: String? = null,
 ) {
-    /** 是否已有更新：已下载且本地版本 != 索引当前版本。 */
+    /** 是否已有更新：索引当前版本比本地高才算；本地更高（回退前装的新版）不提示「更新」去降级。 */
     val hasUpdate: Boolean
         get() = installedVersion != null && scheme.currentVersion.isNotBlank() &&
-            installedVersion != scheme.currentVersion
+            com.kingzcheung.xime.plugin.core.util.VersionUtil
+                .compare(scheme.currentVersion, installedVersion) > 0
 }
 
 /* ─────────────────────────── 插件市场 ─────────────────────────── */
@@ -158,4 +159,21 @@ data class MarketPluginItem(
     val hasUpdate: Boolean
         get() = installed && installedVersion != null && plugin.currentVersion.isNotBlank() &&
             com.kingzcheung.xime.plugin.core.util.VersionUtil.compare(plugin.currentVersion, installedVersion) > 0
+
+    /**
+     * 选了某个版本时安装按钮的说法：选的比装着的低是「回退到此版本」，明说这是降级，
+     * 不和普通「安装此版本」混在一起；选的正是装着的、还没装的照旧。
+     */
+    fun versionActionLabel(selectedVersion: String): String {
+        val current = installedVersion
+        if (!installed || current == null) return "安装此版本"
+        if (selectedVersion == current) return "打开设置"
+        val cmp = com.kingzcheung.xime.plugin.core.util.VersionUtil
+            .compare(selectedVersion, current)
+        return when {
+            cmp < 0 -> "回退到此版本"
+            cmp > 0 -> "更新到此版本"
+            else -> "安装此版本"
+        }
+    }
 }

@@ -82,6 +82,16 @@ fun ModelLocalContent(
         }
     }
 
+    // 「在用」真值（整句生效档位/语音选中组合）：读盘查计划放 IO，查到前不报在用也不报未生效，免得闪假状态。
+    var inUseState by remember { mutableStateOf<com.kingzcheung.xime.model.ModelInUse.State?>(null) }
+    val installedKey = uiState.models.filter { it.isDownloaded }
+        .joinToString(",") { "${it.model.id}:${it.installedVersion}" }
+    LaunchedEffect(installedKey) {
+        inUseState = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.kingzcheung.xime.model.ModelInUse.current(context) }.getOrNull()
+        }
+    }
+
     var pendingDelete by remember { mutableStateOf<ModelItemState?>(null) }
     var pendingUnknownDelete by remember { mutableStateOf<ModelItemState?>(null) }
     var autoUpdate by remember { mutableStateOf(com.kingzcheung.xime.model.ModelAutoUpdater.isEnabled(context)) }
@@ -172,14 +182,41 @@ fun ModelLocalContent(
             }
             item(key = "models") {
                 SettingsSection(title = "已安装模型(${localModels.size + if (builtinOcr) 1 else 0})") {
-                    if (builtinOcr) BuiltinOcrModelRow(checkState = uiState.checkState)
-                    localModels.forEachIndexed { index, item ->
-                        if (builtinOcr || index > 0) ModelRowDivider()
-                        ModelLocalRow(item = item, autoUpdate = autoUpdate, checkState = uiState.checkState, onUpdate = { viewModel.downloadModel(item.model.id) }, onIgnore = { viewModel.ignoreCrossGeneration(item.model.id) }, onDelete = { pendingDelete = item })
+                    // 与模型商店同一套分组（2026-12-31）：新整句/现行整句/候选增强在前，语音不再排最前，
+                    // 手写、语言、其他随后；组内保持目录顺序。内置拍照识别归「其他」组。
+                    val groups = com.kingzcheung.xime.model.ModelGrouping.grouped(
+                        localModels, { it.model }, { it.isDownloaded })
+                    var firstGroup = true
+                    groups.forEach { (label, group) ->
+                        if (!firstGroup) ModelRowDivider()
+                        firstGroup = false
+                        ModelGroupHeader(label, group.size + if (builtinOcr && label == "其他") 1 else 0)
+                        if (builtinOcr && label == "其他") {
+                            ModelRowDivider()
+                            BuiltinOcrModelRow(checkState = uiState.checkState)
+                        }
+                        group.forEach { item ->
+                            ModelRowDivider()
+                            ModelLocalRow(item = item, autoUpdate = autoUpdate, checkState = uiState.checkState,
+                                inUse = inUseState?.takeIf { item.isDownloaded }?.inUse(item.model),
+                                onUpdate = { viewModel.downloadModel(item.model.id) }, onIgnore = { viewModel.ignoreCrossGeneration(item.model.id) }, onDelete = { pendingDelete = item })
+                        }
                     }
-                    unknownItems.forEachIndexed { index, item ->
-                        if (builtinOcr || localModels.isNotEmpty() || index > 0) ModelRowDivider()
-                        UnknownFileRow(item = item, onDelete = { pendingUnknownDelete = item })
+                    if (builtinOcr && groups.none { it.first == "其他" }) {
+                        if (!firstGroup) ModelRowDivider()
+                        firstGroup = false
+                        ModelGroupHeader("其他", 1)
+                        ModelRowDivider()
+                        BuiltinOcrModelRow(checkState = uiState.checkState)
+                    }
+                    if (unknownItems.isNotEmpty()) {
+                        if (!firstGroup) ModelRowDivider()
+                        firstGroup = false
+                        ModelGroupHeader("认不出版本", unknownItems.size)
+                        unknownItems.forEach { item ->
+                            ModelRowDivider()
+                            UnknownFileRow(item = item, onDelete = { pendingUnknownDelete = item })
+                        }
                     }
                     if (localModels.isEmpty() && uiState.isLoading) {
                         ModelRowDivider()
@@ -491,16 +528,18 @@ internal fun BuiltinOcrModelRow(
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
             if (info.lastUpdateTime > 0) info.lastUpdateTime else info.firstInstallTime
         }.getOrDefault(0L)
-        buildString {
-            if (bytes > 0) append(modelFormatSize(bytes))
-            if (dateMs > 0) {
-                if (isNotEmpty()) append(" · ")
-                append(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
-                    .format(java.util.Date(dateMs)))
-            }
-            if (isNotEmpty()) append(" · ")
-            append("中文、英文 · 完整版内置，无需下载")
-        }
+        // 与下载模型同一口径的 meta：已装 · 在用 · 版本号 · 大小 · 日期 · 说明。
+        modelLocalMeta(
+            isDownloaded = true,
+            inUse = true,
+            installedVersion = model?.resolvedVersion()?.version,
+            sizeLabel = bytes.takeIf { it > 0 }?.let(::modelFormatSize),
+            dateText = dateMs.takeIf { it > 0 }?.let {
+                java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
+                    .format(java.util.Date(it))
+            },
+            notes = listOf("中文、英文", "完整版内置，无需下载"),
+        )
     }
     ModelRow(
         name = model?.name ?: "拍照识别模型",
@@ -513,12 +552,52 @@ internal fun BuiltinOcrModelRow(
     )
 }
 
+/** 已安装列表的分组小标题：与模型商店同一套组名，带本组个数。 */
+@Composable
+private fun ModelGroupHeader(label: String, count: Int) {
+    Text(
+        "$label（$count）",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp)
+            .testTag("model-group:$label"),
+    )
+}
+
+/**
+ * 已安装行的 meta，与模型商店卡片同一口径：「已装 · 在用/未生效 · 版本号 · 大小」，
+ * 后面再接日期和补充说明。[inUse] 为 null 是真值还没查到，只写已装不猜在用与否；
+ * 没装完整（只有残留文件）明说，不报已装。
+ */
+internal fun modelLocalMeta(
+    isDownloaded: Boolean,
+    inUse: Boolean?,
+    installedVersion: String?,
+    sizeLabel: String?,
+    dateText: String?,
+    notes: List<String>,
+): String = buildList {
+    if (isDownloaded) {
+        add("已装")
+        inUse?.let { add(if (it) "在用" else "未生效") }
+        installedVersion?.takeIf { it.isNotBlank() }?.let(::add)
+    } else {
+        add("未装完整")
+    }
+    sizeLabel?.let(::add)
+    dateText?.let(::add)
+    addAll(notes)
+}.joinToString(" · ")
+
 @Composable
 internal fun ModelLocalRow(
     item: ModelItemState,
     autoUpdate: Boolean,
     checkState: com.kingzcheung.xime.viewmodel.ModelCheckState =
         com.kingzcheung.xime.viewmodel.ModelCheckState.Idle,
+    /** 真在用与否（[com.kingzcheung.xime.model.ModelInUse]）；null 为还没查到，不显示。 */
+    inUse: Boolean? = null,
     onUpdate: () -> Unit = {},
     onIgnore: () -> Unit = {},
     onDelete: () -> Unit,
@@ -539,16 +618,18 @@ internal fun ModelLocalRow(
     val dateText = releaseDate ?: item.installedAtMs.takeIf { it > 0 }?.let {
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA).format(java.util.Date(it))
     }
-    // 状态走标签 chip（B2），详情行只留大小、日期和补充说明，不再把状态混在文字里。
-    val detail = buildString {
-        if (item.diskSize > 0) append(modelFormatSize(item.diskSize))
-        dateText?.let { if (isNotEmpty()) append(" · "); append(it) }
-        updateNote?.let { if (isNotEmpty()) append(" · "); append(it) }
-        if (keeps) {
-            if (isNotEmpty()) append(" · ")
-            append("必须留一档，可下载别的档替换")
-        }
-    }
+    // 更新状态走标签 chip（B2）；详情行是与商店卡片同一口径的 meta：已装/在用与否/版本号/大小/日期/补充。
+    val detail = modelLocalMeta(
+        isDownloaded = item.isDownloaded,
+        inUse = inUse,
+        installedVersion = item.installedVersion,
+        sizeLabel = item.diskSize.takeIf { it > 0 }?.let(::modelFormatSize),
+        dateText = dateText,
+        notes = listOfNotNull(
+            updateNote,
+            "必须留一档，可下载别的档替换".takeIf { keeps },
+        ),
+    )
     ModelRow(
         name = item.model.name,
         intro = modelIntro(item.model),
@@ -617,7 +698,8 @@ private fun ModelRow(
                     name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
+                    // 长模型名给两行（2026-12-31：一行截断认不出是哪档），再长才省略。
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )

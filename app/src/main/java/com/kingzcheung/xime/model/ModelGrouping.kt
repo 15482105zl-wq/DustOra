@@ -26,7 +26,31 @@ object ModelGrouping {
             if (group.isEmpty()) null else label to group
         }
 
-    /** 已装的这个现在是不是在用：整句看生效组（新引擎开关），第二意见两个开关都开，其余已装即在用。 */
+    /**
+     * 已装的这个现在是不是真在用（2026-12-31 修假报：旧口径只看开关，生效组四档全报「在用」、
+     * 语音装几个报几个，实际整句只装一档进 rime/、语音只跑选中组合）：
+     * 整句只认真正生效的那一档 [activeSentenceTierId]（rime/ 里装着的那档，见 [ModelInUse]），
+     * 第二意见认它真装进 rime/（[secondOpinionInUse]），语音（ASR）只认选中组合里的
+     * [selectedVoiceIds]；声纹、手写、语言、候选增强等其余类别已装即在用。
+     * 调用方只对已装的模型问这个；没装的不要拿它报「未生效」。
+     */
+    fun inUse(
+        model: ModelInfo,
+        activeSentenceTierId: String?,
+        secondOpinionInUse: Boolean,
+        selectedVoiceIds: Set<String>,
+    ): Boolean = when {
+        model.id in CandidateModelCatalog.ALL_SENTENCE_TIERS -> model.id == activeSentenceTierId
+        model.id == CandidateModelCatalog.SECOND_OPINION -> secondOpinionInUse
+        model.category == ModelCategory.ASR -> model.id in selectedVoiceIds
+        else -> true
+    }
+
+    /**
+     * 旧口径只看开关、会假报（生效组全档在用、语音全在用），只剩模型商店卡片还在用；
+     * 商店那组改调用时换成上面传真正生效档位/选中 id 的口径，取值走 [ModelInUse.current]。
+     */
+    @Deprecated("只看开关会假报，改用传 activeSentenceTierId/selectedVoiceIds 的 inUse，取值走 ModelInUse.current")
     fun inUse(model: ModelInfo, sentenceEngineV11: Boolean, secondOpinion: Boolean): Boolean = when {
         model.id in CandidateModelCatalog.NGRAM_TIERS_V11 -> sentenceEngineV11
         model.id in CandidateModelCatalog.NGRAM_TIERS -> !sentenceEngineV11

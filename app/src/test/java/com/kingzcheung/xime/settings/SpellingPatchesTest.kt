@@ -438,4 +438,131 @@ class SpellingPatchesTest {
         assertTrue(nine.contains("\ncyime_edit_schema: cyime_digit_edit\n"))
         assertTrue(nine.contains("    - cyime_digit_edit\n    - cyime_digit_tap\n"))
     }
+
+    // 2.0.66 键盘组：防抖拆锁、部分写失败标脏。
+
+    /** 假定时器：记下排的任务，测试手动到点；cancel 记账。 */
+    private class FakeScheduler {
+        val tasks = mutableListOf<() -> Unit>()
+        var cancelled = 0
+        fun schedule(delayMs: Long, task: () -> Unit): java.util.concurrent.ScheduledFuture<*> {
+            tasks += task
+            return object : java.util.concurrent.ScheduledFuture<Any?> {
+                override fun cancel(mayInterruptIfRunning: Boolean): Boolean { cancelled++; return true }
+                override fun isCancelled(): Boolean = false
+                override fun isDone(): Boolean = false
+                override fun get(): Any? = null
+                override fun get(timeout: Long, unit: java.util.concurrent.TimeUnit): Any? = null
+                override fun getDelay(unit: java.util.concurrent.TimeUnit): Long = delayMs
+                override fun compareTo(other: java.util.concurrent.Delayed): Int = 0
+            }
+        }
+    }
+
+    @Test fun debounceCoalescesToLatestAndStaleTimerDoesNotFire() {
+        val scheduler = FakeScheduler()
+        val ran = mutableListOf<String>()
+        val debounce = SpellingDebounce<String>(800L, scheduler::schedule, { ran += it }, { throw it })
+        debounce.request("first")
+        debounce.request("second")
+        assertEquals(1, scheduler.cancelled)
+        scheduler.tasks[0]() // 被顶掉的旧定时到点：不跑、不清新待办
+        assertTrue(ran.isEmpty())
+        scheduler.tasks[1]()
+        assertEquals(listOf("second"), ran)
+        scheduler.tasks[1]() // 同一定时重复到点也不重跑
+        assertEquals(listOf("second"), ran)
+    }
+
+    @Test fun debounceRequestNeverWaitsForRunningApply() {
+        val scheduler = FakeScheduler()
+        val applyStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseApply = java.util.concurrent.CountDownLatch(1)
+        val ran = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val debounce = SpellingDebounce<String>(800L, scheduler::schedule, { value ->
+            ran += value
+            if (value == "applying") {
+                applyStarted.countDown()
+                releaseApply.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }, { throw it })
+        debounce.request("applying")
+        val applyThread = Thread { scheduler.tasks[0]() }
+        applyThread.start()
+        assertTrue(applyStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        // apply 还堵着（写补丁/等部署锁）：防抖入口必须秒回，松手不堵主线程。
+        val startedAt = System.nanoTime()
+        debounce.request("while-applying")
+        val waitedMs = (System.nanoTime() - startedAt) / 1_000_000
+        assertTrue("applyDebounced waited ${waitedMs}ms behind apply", waitedMs < 1_000)
+        releaseApply.countDown()
+        applyThread.join(5_000)
+        scheduler.tasks[1]()
+        assertEquals(listOf("applying", "while-applying"), ran)
+    }
+
+    @Test fun debounceFailureIsReportedNotSwallowedAndCancelDropsPending() {
+        val scheduler = FakeScheduler()
+        val failures = mutableListOf<Throwable>()
+        val debounce = SpellingDebounce<String>(800L, scheduler::schedule,
+            { throw IllegalStateException("disk full") }, { failures += it })
+        debounce.request("boom")
+        scheduler.tasks[0]()
+        assertEquals(1, failures.size)
+        assertEquals("disk full", failures[0].message)
+        debounce.request("dropped")
+        debounce.cancelPending()
+        scheduler.tasks[1]()
+        assertEquals(1, failures.size)
+    }
+
+    @Test fun partialWriteFailureMarksDirtyAndStillNeedsDeployment() {
+        val outcome = SpellingPatches.PatchSyncOutcome()
+        outcome.record("ok") { SpellingPatches.WriteOutcome.CHANGED }
+        outcome.record("broken") { SpellingPatches.WriteOutcome.FAILED }
+        outcome.record("throws") { throw java.io.IOException("read-only") }
+        outcome.record("missing") { SpellingPatches.WriteOutcome.SKIPPED_NO_SCHEMA }
+        outcome.record("same") { SpellingPatches.WriteOutcome.UNCHANGED }
+        assertTrue(outcome.changed)
+        assertEquals(listOf("broken", "throws"), outcome.failures)
+        assertTrue(outcome.needsDeployment)
+
+        val clean = SpellingPatches.PatchSyncOutcome()
+        clean.record("same") { SpellingPatches.WriteOutcome.UNCHANGED }
+        clean.record("missing") { SpellingPatches.WriteOutcome.SKIPPED_NO_SCHEMA }
+        assertFalse(clean.needsDeployment)
+
+        val failedOnly = SpellingPatches.PatchSyncOutcome()
+        failedOnly.record("broken") { SpellingPatches.WriteOutcome.FAILED }
+        assertFalse(failedOnly.changed)
+        assertTrue(failedOnly.needsDeployment)
+    }
+
+    @Test fun writeDistinguishesMissingUnreadableBrokenAndChanged() {
+        val dir = java.nio.file.Files.createTempDirectory("spelling-patches").toFile()
+        try {
+            val part = listOf(SpellingPatches.Part("speller/algebra", listOf("\"speller/algebra\":", "  - derive/^z/zh/")))
+            // 没装这个方案：跳过，不算失败。
+            assertEquals(SpellingPatches.WriteOutcome.SKIPPED_NO_SCHEMA,
+                SpellingPatches.write(dir, "absent") { part })
+            java.io.File(dir, "demo.schema.yaml").writeText(schema)
+            // 读不出方案拼写规则（parts 返回 null）：失败，标脏那条路。
+            assertEquals(SpellingPatches.WriteOutcome.FAILED,
+                SpellingPatches.write(dir, "demo") { null })
+            assertFalse(java.io.File(dir, "demo.custom.yaml").exists())
+            // 正常写、再写不变。
+            assertEquals(SpellingPatches.WriteOutcome.CHANGED,
+                SpellingPatches.write(dir, "demo") { part })
+            assertEquals(SpellingPatches.WriteOutcome.UNCHANGED,
+                SpellingPatches.write(dir, "demo") { part })
+            // custom.yaml 标记坏了（只有 BEGIN 没 END）：失败且原样保留，不覆盖用户文件。
+            val broken = "patch:\n  # BEGIN CYIME SPELLING\n  \"speller/algebra\": []\n"
+            java.io.File(dir, "demo.custom.yaml").writeText(broken)
+            assertEquals(SpellingPatches.WriteOutcome.FAILED,
+                SpellingPatches.write(dir, "demo") { part })
+            assertEquals(broken, java.io.File(dir, "demo.custom.yaml").readText())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

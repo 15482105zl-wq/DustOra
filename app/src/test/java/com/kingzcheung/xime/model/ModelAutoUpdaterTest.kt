@@ -318,6 +318,22 @@ class ModelAutoUpdaterTest {
             m, null, ModelInstallOrigin.USER_SPECIFIED))
     }
 
+    /** 手动导入按用户指定算：导入旧版锁定，导入同代变体不锁定。 */
+    @Test fun manualImportPinsOldVersionButNotVariant() {
+        val m = ModelInfo(CandidateModelCatalog.NGRAM, "", "", ModelCategory.CANDIDATE,
+            versions = listOf(
+                ModelVersion(version = "v10e-34m-dr5pro"),
+                ModelVersion(version = "v10e-r6pro", variantOf = "v10e-34m-dr5pro"),
+                ModelVersion(version = "v10d-dr5pro"),
+            ))
+        assertTrue(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, m.versions.first { it.version == "v10d-dr5pro" },
+            ModelInstallOrigin.USER_SPECIFIED))
+        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, m.versions.first { it.version == "v10e-r6pro" },
+            ModelInstallOrigin.USER_SPECIFIED))
+    }
+
     /** 旧版无来源标记的锁定：全部更新误锁的样子能解开，用户特意装旧版的样子不解。 */
     @Test fun legacyPinMigrationUnlocksOnlyBulkMisLockShape() {
         // 跨代新版在前、装着同代小更新且被锁：全部更新误锁，解开。

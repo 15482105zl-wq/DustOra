@@ -15,9 +15,24 @@ class VersionUtilTest {
     }
 
     @Test
-    fun `compare should ignore prerelease suffix`() {
-        assertEquals(0, VersionUtil.compare("2.6.0-beta3", "2.6.0"))
+    fun `compare should order prerelease before formal`() {
+        assertTrue(VersionUtil.compare("2.6.0-alpha", "2.6.0-beta") < 0)
+        assertTrue(VersionUtil.compare("2.6.0-beta3", "2.6.0-rc1") < 0)
+        assertTrue(VersionUtil.compare("2.6.0-rc1", "2.6.0") < 0)
+        assertTrue(VersionUtil.compare("2.6.0-alpha2", "2.6.0-alpha10") < 0)
         assertTrue(VersionUtil.compare("2.6.0", "2.7.0-alpha") < 0)
+        // 构建后缀不参与比较；贴着数字写的后缀也认。
+        assertEquals(0, VersionUtil.compare("2.6.0+build9", "2.6.0"))
+        assertTrue(VersionUtil.compare("2.6.0alpha", "2.6.0") < 0)
+    }
+
+    @Test
+    fun `compare strips v and has no segment cap`() {
+        assertEquals(0, VersionUtil.compare("v2.6.0", "2.6.0"))
+        assertTrue(VersionUtil.compare("v2.0", "1.9.9") > 0)
+        assertTrue(VersionUtil.compare("1.0.0.0.1", "1.0.0.0.0") > 0)
+        assertTrue(VersionUtil.compare("1.0.0.0.0.0.2", "1.0.0.0.0.0.10") < 0)
+        assertTrue(VersionUtil.compare("1.99999999999999999999", "1.2") > 0)
     }
 
     @Test

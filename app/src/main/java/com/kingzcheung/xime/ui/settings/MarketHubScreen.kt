@@ -560,8 +560,11 @@ private fun ModelsMarketTab(
                     else -> {
                         // 分组清楚（boss 2026-12-31：太乱、新模型找半天）：新整句引擎置顶标新、现行整句一组、
                         // 语音/手写/语言/其他各一组，组内已装排前面。
-                        val v11On = com.kingzcheung.xime.settings.SettingsPreferences.sentenceEngineV11(context)
-                        val secondOn = com.kingzcheung.xime.settings.SettingsPreferences.secondOpinionEnabled(context)
+                        val inUseState by androidx.compose.runtime.produceState<com.kingzcheung.xime.model.ModelInUse.State?>(null, context) {
+                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { com.kingzcheung.xime.model.ModelInUse.current(context) }.getOrNull()
+                            }
+                        }
                         com.kingzcheung.xime.model.ModelGrouping.grouped(
                             uiState.filteredModels, { it.model }, { it.isDownloaded },
                         ).forEach { (sectionLabel, group) ->
@@ -581,8 +584,11 @@ private fun ModelsMarketTab(
                                 metaLine = buildString {
                                     append(modelCategoryLabel(item.model.category))
                                     if (item.isDownloaded) {
-                                        append(if (com.kingzcheung.xime.model.ModelGrouping.inUse(item.model, v11On, secondOn))
-                                            "  ·  已装 · 在用" else "  ·  已装 · 未生效")
+                                        append(when (inUseState?.inUse(item.model)) {
+                                            true -> "  ·  已装 · 在用"
+                                            false -> "  ·  已装 · 未生效"
+                                            null -> "  ·  已装"
+                                        })
                                         item.installedVersion?.let { append("  ·  $it") }
                                     }
                                     val sizeLabel = if (item.isDownloaded && item.diskSize > 0) {
@@ -1576,7 +1582,8 @@ private fun ModelDetailBody(
 
 /**
  * 详情页每个版本自己的按钮文字：按版本判已安装（以前装了任一版、所有版本都写「已安装」，
- * 手动更新跨代新版和装了新版回退旧版都没有入口）。比装着的新是「更新」，比装着的旧是「回退」。
+ * 手动更新跨代新版和装了新版回退旧版都没有入口）。比装着的新是「更新」，比装着的旧是「回退」；
+ * 同代变体与默认版只是配置不同，互换标「切换」，不标「回退」。
  */
 internal fun modelVersionActionLabel(
     model: ModelInfo,
@@ -1587,6 +1594,7 @@ internal fun modelVersionActionLabel(
     if (!isDownloaded || installedVersion == null) return "下载"
     if (installedVersion == version.version) return "已安装"
     val installed = model.versions.firstOrNull { it.version == installedVersion } ?: return "下载"
+    if (com.kingzcheung.xime.model.ModelAutoUpdater.isVariantSibling(version, installed)) return "切换"
     return if (com.kingzcheung.xime.model.ModelAutoUpdater.isNewer(model, version, installed)) "更新" else "回退"
 }
 

@@ -60,6 +60,29 @@ class ModelVersionActionTest {
         assertFalse(item("v10e-34m-dr5pro", ignored = "v11b-67m-r7pro", pinned = "v10e-34m-dr5pro").hasUpdate)
     }
 
+    /** 首页计数与详情页同一判定：装着同代变体不报更新，按钮标「切换」不标「回退」。 */
+    @Test fun homeCountAndLabelTreatVariantAsSibling() {
+        val variantModel = ModelInfo(
+            CandidateModelCatalog.NGRAM, "整句", "", ModelCategory.CANDIDATE,
+            versions = listOf(
+                ModelVersion(version = "v10d-dr5pro"),
+                ModelVersion(version = "v10d-r6pro", variantOf = "v10d-dr5pro"),
+                ModelVersion(version = "v10c-dr5pro"),
+            ),
+        )
+        fun count(installed: String?) = homeModelUpdateCount(
+            listOf(variantModel), mapOf(variantModel.id to installed), emptyMap())
+        assertEquals(0, count("v10d-r6pro"))
+        assertEquals(0, count("v10d-dr5pro"))
+        assertEquals(1, count("v10c-dr5pro"))
+        assertEquals(0, count(null))
+        fun vlabel(installed: String, version: String) = modelVersionActionLabel(
+            variantModel, installed, true, variantModel.versions.first { it.version == version })
+        assertEquals("切换", vlabel("v10d-r6pro", "v10d-dr5pro"))
+        assertEquals("切换", vlabel("v10d-dr5pro", "v10d-r6pro"))
+        assertEquals("回退", vlabel("v10d-dr5pro", "v10c-dr5pro"))
+    }
+
     @Test fun updateAllToastNamesSkips() {
         assertNull(updateAllToast(started = 2, crossGeneration = 0, pinned = 0, unknownGeneration = 0))
         assertEquals(

@@ -187,4 +187,45 @@ class RemoteModelVersionsTest {
         assertEquals(ngram.versions.map { it.version }, model.versions.map { it.version })
         assertEquals(ngram.versions.first().version, ModelAutoUpdater.latestVersion(model)?.version)
     }
+
+    /** 远程变体不排最新、远程退役标记让内置版离开可下载、低代际远程版不进自动更新。 */
+    @Test fun remoteVariantRetiredAndLowerGenerationDoNotBecomeLatest() {
+        fun remoteVersion(v: String, retired: Boolean = false, variantOf: String? = null) =
+            ModelVersion(v, retired = retired, variantOf = variantOf,
+                files = listOf(ModelFile("t9_ngram.lm", "https://example.com/$v.lm", sha, 1)))
+        val out = RemoteModelVersions.merge(BuiltinModelCatalog.models, listOf(
+            ModelInfo(CandidateModelCatalog.NGRAM, "", "", ModelCategory.CANDIDATE, versions = listOf(
+                remoteVersion("v10d-r8pro", variantOf = "v10d-dr5pro"),
+                remoteVersion("v10d-r6pro", retired = true),
+                remoteVersion("v9z-test"),
+            )),
+        ))
+        val ngram = out.first { it.id == CandidateModelCatalog.NGRAM }
+        // 变体排在默认版后面，最新版仍是默认版；低代际版排最后留作手动回退。
+        assertEquals("v10d-dr5pro", ModelAutoUpdater.latestVersion(ngram)?.version)
+        assertEquals("v9z-test", ngram.versions.last().version)
+        assertTrue(ngram.downloadableVersions.any { it.version == "v10d-r8pro" })
+        // 内置变体被远程标退役：离开可下载列表，但还认得出来。
+        assertFalse(ngram.downloadableVersions.any { it.version == "v10d-r6pro" })
+        assertTrue(ngram.versions.any { it.version == "v10d-r6pro" && it.retired })
+        // 装着现行代时自动更新不选低代际版，也不选变体。
+        val installed = ngram.versions.first { it.version == "v10d-dr5pro" }
+        assertEquals(null, ModelAutoUpdater.pendingUpdate(ngram, installed, null))
+    }
+
+    /** 全退役模型不许远程复活；远程退役版不收；认不出代际的远程版不进现行整句档。 */
+    @Test fun retiredModelsAreNotRevivedByRemote() {
+        fun remote(id: String, v: String, retired: Boolean = false) = ModelInfo(id, "", "", ModelCategory.CANDIDATE,
+            versions = listOf(ModelVersion(v, retired = retired,
+                files = listOf(ModelFile("x.bin", "https://example.com/x.bin", sha, 1)))))
+        val out = RemoteModelVersions.merge(BuiltinModelCatalog.models, listOf(
+            remote(CandidateModelCatalog.GRAMMAR, "lts-new"),
+            remote(CandidateModelCatalog.NGRAM, "v10f-test", retired = true),
+            remote(CandidateModelCatalog.NGRAM, "2026-final"),
+        ))
+        assertTrue(out.first { it.id == CandidateModelCatalog.GRAMMAR }.downloadableVersions.isEmpty())
+        val ngram = out.first { it.id == CandidateModelCatalog.NGRAM }
+        assertFalse(ngram.versions.any { it.version == "v10f-test" || it.version == "2026-final" })
+        assertFalse(RemoteModelVersions.generationAllowed(CandidateModelCatalog.NGRAM, "2026-final"))
+    }
 }

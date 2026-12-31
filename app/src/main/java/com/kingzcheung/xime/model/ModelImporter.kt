@@ -109,6 +109,12 @@ object ModelImporter {
                             }
                         }
                     }
+                    // 手动导入是用户亲手指定的版本：导入旧版就锁定这一版，
+                    // 不让 Wi-Fi 自动更新转头把它换掉；同代变体不锁定（shouldPinOnUserInstalled 豁免），
+                    // 导入最新版则解除旧锁定。与详情页手动指定同一口径。
+                    ModelAutoUpdater.onUserInstalled(
+                        context, match.model, match.version, ModelInstallOrigin.USER_SPECIFIED,
+                    )
                     installed += match.model.name
                 } catch (e: Exception) {
                     FileLogger.e(TAG, "Import failed: ${match.model.id}: ${e.message}", e)

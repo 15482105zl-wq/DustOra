@@ -5,7 +5,9 @@ import android.content.Context
 /**
  * 简单的版本号比较与插件兼容性判定。
  *
- * 版本号形如 "2.6.0-beta3"，比较时忽略预发布/构建后缀，仅取数字段（最多 4 段）逐位比较。
+ * 版本号形如 "v2.6.0-beta3"：开头的 v 剥掉，构建后缀（+ 后面）丢掉，数字段不限段数、
+ * 逐段比（缺段按 0，段值再大也不溢出）；预发布后缀排在同号正式版前面
+ * （alpha < beta < rc < 正式版），同类预发布再比后面的数字。
  */
 object VersionUtil {
 
@@ -68,31 +70,73 @@ object VersionUtil {
 
     /** 约束 [constraint] 该拿哪个基准比：主版本 >=2 用 DustOra 自身版本，否则用上游基线。 */
     fun baselineFor(dustoraVersion: String?, constraint: String): String {
-        val major = parse(constraint)?.get(0) ?: return UPSTREAM_BASE_VERSION
-        return if (major >= 2) dustoraVersion.orEmpty() else UPSTREAM_BASE_VERSION
+        val major = parse(constraint)?.segments?.firstOrNull() ?: return UPSTREAM_BASE_VERSION
+        return if (major >= java.math.BigInteger.TWO) dustoraVersion.orEmpty() else UPSTREAM_BASE_VERSION
     }
 
-    private fun baselineFor(dustoraVersion: String?, constraint: IntArray): String =
-        if (constraint[0] >= 2) dustoraVersion.orEmpty() else UPSTREAM_BASE_VERSION
+    private fun baselineFor(dustoraVersion: String?, constraint: Parsed): String =
+        if (constraint.segments.first() >= java.math.BigInteger.TWO) dustoraVersion.orEmpty()
+        else UPSTREAM_BASE_VERSION
 
-    /** 比较两个版本号：a < b 返回负数，a > b 返回正数，相等返回 0。 */
+    /** 比较两个版本号：a < b 返回负数，a > b 返回正数，相等返回 0；任一认不出按相等（fail-open）。 */
     fun compare(a: String, b: String): Int {
         val pa = parse(a) ?: return 0
         val pb = parse(b) ?: return 0
         return compare(pa, pb)
     }
 
-    private fun parse(v: String): IntArray? {
-        val digits = v.split(Regex("[.\\-+]"))
-            .filter { it.isNotEmpty() && it.all(Char::isDigit) }
-        if (digits.isEmpty()) return null
-        return IntArray(4) { i -> digits.getOrNull(i)?.toIntOrNull() ?: 0 }
+    /** 解析后的版本：数字段（不限段数）+ 预发布档位（正式版最高）+ 预发布序号。 */
+    private data class Parsed(
+        val segments: List<java.math.BigInteger>,
+        val prereleaseRank: Int,
+        val prereleaseNumber: java.math.BigInteger,
+    )
+
+    private fun parse(v: String): Parsed? {
+        // 剥开头的 v/V，丢构建后缀（+ 后面不参与比较）。
+        val text = v.trim().removePrefix("v").removePrefix("V")
+            .substringBefore('+').trim()
+        if (text.isEmpty() || !text.first().isDigit()) return null
+        // 数字段逐段读：段与段之间用 . 分隔；读到 - 或字母就是预发布后缀的开始。
+        val segments = mutableListOf<java.math.BigInteger>()
+        var index = 0
+        while (index < text.length) {
+            val start = index
+            while (index < text.length && text[index].isDigit()) index++
+            if (start == index) break
+            segments += java.math.BigInteger(text.substring(start, index))
+            if (index < text.length && text[index] == '.') {
+                // 点后面还是数字才继续读下一段；点后面是字母（如 1.0.alpha）转后缀处理。
+                if (index + 1 < text.length && text[index + 1].isDigit()) index++ else break
+            } else break
+        }
+        if (segments.isEmpty()) return null
+        val suffix = text.substring(index).trimStart('.', '-', '_', ' ').lowercase()
+        if (suffix.isEmpty()) return Parsed(segments, FORMAL, java.math.BigInteger.ZERO)
+        // 预发布档位：alpha/dev/snapshot < beta < rc/preview < 不认识的后缀 < 正式版。
+        val word = suffix.takeWhile { it.isLetter() }
+        val rank = when (word) {
+            "alpha", "dev", "snapshot", "nightly", "milestone" -> 0
+            "beta" -> 1
+            "rc", "preview", "pre" -> 2
+            else -> 3
+        }
+        val number = suffix.drop(word.length).trimStart('.', '-', '_')
+            .takeWhile { it.isDigit() }
+            .takeIf { it.isNotEmpty() }?.let { java.math.BigInteger(it) }
+            ?: java.math.BigInteger.ZERO
+        return Parsed(segments, rank, number)
     }
 
-    private fun compare(a: IntArray, b: IntArray): Int {
-        for (i in 0 until 4) {
-            if (a[i] != b[i]) return if (a[i] > b[i]) 1 else -1
+    private const val FORMAL = 4
+
+    private fun compare(a: Parsed, b: Parsed): Int {
+        for (i in 0 until maxOf(a.segments.size, b.segments.size)) {
+            val x = a.segments.getOrElse(i) { java.math.BigInteger.ZERO }
+            val y = b.segments.getOrElse(i) { java.math.BigInteger.ZERO }
+            if (x != y) return x.compareTo(y)
         }
-        return 0
+        if (a.prereleaseRank != b.prereleaseRank) return a.prereleaseRank.compareTo(b.prereleaseRank)
+        return a.prereleaseNumber.compareTo(b.prereleaseNumber)
     }
 }

@@ -112,10 +112,18 @@ fun SettingsMainContent(
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             modelUpdateCount = withContext(Dispatchers.IO) {
-                com.kingzcheung.xime.model.ModelManager.getAllModels().count { model ->
-                    val installed = com.kingzcheung.xime.model.ModelManager.installedVersionOf(context, model)?.version
-                    installed != null && model.resolvedVersion()?.version?.let { it != installed } == true
-                }
+                val models = com.kingzcheung.xime.model.ModelManager.getAllModels()
+                homeModelUpdateCount(
+                    models,
+                    installedVersions = models.associate { model ->
+                        model.id to com.kingzcheung.xime.model.ModelManager
+                            .installedVersionOf(context, model)?.version
+                    },
+                    ignoredVersions = models.associate { model ->
+                        model.id to com.kingzcheung.xime.model.ModelAutoUpdater
+                            .ignoredVersion(context, model.id)
+                    },
+                )
             }
             showReleaseNotesNotice = withContext(Dispatchers.IO) {
                 com.kingzcheung.xime.update.ReleaseNotes.shouldPromptNow(context)
@@ -358,6 +366,25 @@ internal fun readMainEntryStatus(context: android.content.Context): MainEntrySta
         themeName = if (glass) context.getString(R.string.status_glass_suffix, theme) else theme,
         sttEnabled = SettingsPreferences.isSttEnabled(context),
     )
+}
+
+/**
+ * 首页模型更新计数与详情页共用 [com.kingzcheung.xime.viewmodel.ModelItemState.hasUpdate]：
+ * 同代变体互不算更新、装着比目录还新的不算、忽略后只剩被忽略版的不再提醒，
+ * 不再按「和目录第一版不同」数（装了 8 层变体会永远报有更新）。
+ */
+internal fun homeModelUpdateCount(
+    models: List<com.kingzcheung.xime.model.ModelInfo>,
+    installedVersions: Map<String, String?>,
+    ignoredVersions: Map<String, String?>,
+): Int = models.count { model ->
+    val installed = installedVersions[model.id]
+    com.kingzcheung.xime.viewmodel.ModelItemState(
+        model = model,
+        isDownloaded = installed != null,
+        installedVersion = installed,
+        ignoredVersion = ignoredVersions[model.id],
+    ).hasUpdate
 }
 
 /** 下载提示里的大小：和模型管理里写的 MB 一样按 1024 × 1024 字节算，取整。 */

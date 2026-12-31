@@ -129,6 +129,12 @@ object ModelIndexLoader {
             size = size,
             sha256 = sha256,
             archiveMirrors = archiveMirrors,
+            // YAML 布尔写法不止 true/false：yes/on/1 也算退役，认不出按没退役（与旧口径一致）。
+            retired = (versionNode["retired"] as? YamlScalar)?.content?.trim()?.lowercase()
+                ?.let { it in setOf("true", "yes", "on", "1") } ?: false,
+            variantOf = ((versionNode["variant_of"] as? YamlScalar)?.content
+                ?: (versionNode["variantOf"] as? YamlScalar)?.content)
+                ?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 

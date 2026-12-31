@@ -124,7 +124,7 @@ private fun PluginMarketDialog(
             TextButton(
                 onClick = if (installed) onManage else onInstall,
                 enabled = installed || (!busy && item.compatible && plugin.versions.any { it.version == version }),
-            ) { Text(if (installed) "打开设置" else "安装此版本") }
+            ) { Text(item.versionActionLabel(version)) }
         },
         dismissButton = { TextButton(onClick = close) { Text("关闭") } },
     )

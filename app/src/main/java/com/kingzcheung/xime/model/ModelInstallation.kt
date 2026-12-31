@@ -20,8 +20,31 @@ internal fun hasDownloadedModelFiles(directory: File, version: ModelVersion): Bo
 /** 优先按记录的市场版本检查，兼容早期尚未保存版本号的完整模型。 */
 internal fun installedModelVersion(directory: File, model: ModelInfo, installedVersion: String?): ModelVersion? {
     val recorded = model.versions.firstOrNull { it.version == installedVersion }
-    if (recorded != null && hasDownloadedModelFiles(directory, recorded)) return recorded
-    return model.versions.firstOrNull { hasDownloadedModelFiles(directory, it) }
+    val matches = model.versions.filter { hasDownloadedModelFiles(directory, it) }
+    if (matches.size > 1) {
+        // 几版大小都对得上（手写模型三版都是 7,001,270 字节，变体与默认版也可能同大小）：
+        // 只看大小、或只信记录的版本号，都会认错版（旧版认成最新永远不推更新，
+        // 变体认成默认版又反过来报更新）。这时算哈希区分：文件哈希全对上的那版才是装着的；
+        // 没有哈希可查的版本不算「对上」，免得它靠空白校验抢先。都对不上才退回记录版/目录第一版。
+        val verified = matches.filter { version ->
+            version.files.any { it.sha256.isNotBlank() } && version.files.all { info ->
+                info.sha256.isBlank() || runCatching {
+                    verifyModelDigest(findModelFile(directory, version, info.name), info.sha256)
+                }.isSuccess
+            }
+        }
+        if (verified.isNotEmpty()) return verified.firstOrNull { it == recorded } ?: verified.first()
+        return matches.firstOrNull { it == recorded } ?: matches.first()
+    }
+    if (matches.size == 1) return matches.first()
+    // 记录的版本文件都在、大小只差一点（上游同版本号重新导出，如声纹模型差 1 字节、权重没变）：
+    // 算装着，不逼用户重下几十 MB，也不在模型中心显示未下载。
+    if (recorded != null && recorded.files.isNotEmpty() && recorded.files.all { info ->
+            val file = findModelFile(directory, recorded, info.name)
+            file.isFile && file.length() > 0 &&
+                (info.sizeBytes <= 0 || kotlin.math.abs(file.length() - info.sizeBytes) <= 1024L)
+        }) return recorded
+    return null
 }
 
 /** 只串行最终安装与删除，网络下载期间不占用此锁。 */

@@ -5,6 +5,7 @@ import com.charleskorn.kaml.YamlList
 import com.charleskorn.kaml.YamlMap
 import com.charleskorn.kaml.YamlNode
 import com.charleskorn.kaml.YamlScalar
+import com.kingzcheung.xime.util.FileLogger
 import java.io.File
 
 /**
@@ -67,6 +68,7 @@ object SpellingPatches {
 
     /** 设置页写好补丁后递增；输入法服务据此重新部署并切回当前方案。 */
     const val REVISION = "spelling_patches_revision"
+    private const val TAG = "SpellingPatches"
     private const val START = "# BEGIN CYIME SPELLING"
     private const val END = "# END CYIME SPELLING"
     private fun YamlMap.node(key: String): YamlNode? = entries.entries.firstOrNull { it.key.content == key }?.value
@@ -249,39 +251,66 @@ object SpellingPatches {
     // 滑条来回拖、连点开关时每次都写补丁+完整重新部署，部署排队叠加会把键盘卡在「正在加载词库」甚至崩出设置页
     // （2026-12-31 真机：九键纠错强度来回滑动崩溃，之后键盘只弹加载词库）。防抖：停手 800ms 才真正 apply 一次，
     // 期间的新请求只更新待办、不另起一轮；apply 本身也取消待办，避免重复部署。
+    // 锁拆开（2.0.66）：待办只占 [SpellingDebounce] 里的短临界区，apply/sync 串行走 [applyLock]。
+    // 以前三者共用对象锁，apply 写几十个补丁、等部署锁时，滑条松手在主线程调 applyDebounced 会堵在锁上。
+    // 锁序固定 applyLock → deploymentLock；待办锁从不嵌套 applyLock（防抖到点先放待办锁再 apply）。
+    private val applyLock = Any()
     private val debounceExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "spelling-patches-debounce").apply { isDaemon = true }
     }
-    private var pendingApply: java.util.concurrent.ScheduledFuture<*>? = null
-    private var pendingContext: Context? = null
+    private val debounce = SpellingDebounce<Context>(
+        delayMs = 800L,
+        schedule = { delayMs, task ->
+            debounceExecutor.schedule(task, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        },
+        run = { apply(it) },
+        // 防抖失败不静默吞：apply 内部已标脏并触发部署，这里至少留日志供反馈定位。
+        onFailure = { FileLogger.e(TAG, "Debounced spelling patch apply failed", it) },
+    )
 
-    /** 防抖版 apply：滑条、连点开关用这个；停手后只部署最后一次。 */
-    @Synchronized fun applyDebounced(context: Context) {
-        pendingContext = context.applicationContext
-        pendingApply?.cancel(false)
-        pendingApply = debounceExecutor.schedule({
-            val ctx = synchronized(this) { val c = pendingContext; pendingContext = null; pendingApply = null; c }
-            if (ctx != null) runCatching { apply(ctx) }
-        }, 800L, java.util.concurrent.TimeUnit.MILLISECONDS)
-    }
+    /** 上一轮 sync 有方案没写成（部分写失败）：补丁与开关不一致，已触发部署，下轮写干净才清。 */
+    @Volatile internal var patchSyncDirty: Boolean = false
+        private set
 
-    /** 设置页改完开关后在后台线程调用：写补丁，有改动就通知输入法重新部署。 */
-    @Synchronized fun apply(context: Context) {
-        pendingApply?.cancel(false); pendingApply = null; pendingContext = null
-        if (!sync(context)) return
-        // 输入法服务没在运行时，下次启动按部署 hash 发现补丁变了再部署，不走“已准备好”的捷径。
-        SettingsPreferences.setDeploymentDone(context, false)
-        val prefs = SettingsPreferences.getPrefsPublic(context)
-        prefs.edit().putLong(REVISION, prefs.getLong(REVISION, 0L) + 1L).apply()
+    /**
+     * 防抖版 apply：滑条、连点开关用这个；停手后只部署最后一次。
+     * 只更新待办就返回，绝不等正在跑的 apply，松手不堵主线程。
+     */
+    fun applyDebounced(context: Context) = debounce.request(context.applicationContext)
+
+    /** 设置页改完开关后在后台线程调用：写补丁，有改动（或部分写失败标脏）就通知输入法重新部署。 */
+    fun apply(context: Context) {
+        synchronized(applyLock) {
+            debounce.cancelPending()
+            if (!sync(context)) return
+            // 输入法服务没在运行时，下次启动按部署 hash 发现补丁变了再部署，不走“已准备好”的捷径。
+            SettingsPreferences.setDeploymentDone(context, false)
+            val prefs = SettingsPreferences.getPrefsPublic(context)
+            prefs.edit().putLong(REVISION, prefs.getLong(REVISION, 0L) + 1L).apply()
+        }
     }
 
     /**
      * 按当前开关写各方案的补丁；内容没变不写（不触发重新部署）。每次初始化也调用，
-     * 新建的布局和随版本更新的方案拼写规则都跟上。返回是否改了文件。
+     * 新建的布局和随版本更新的方案拼写规则都跟上。
+     * 返回是否要重新部署：改了文件，或有方案没写成（部分写失败标脏，照样部署已写成的那部分并留日志，
+     * 不让已落盘的补丁没人部署、开关与方案长期不一致）。
      */
-    @Synchronized fun sync(context: Context, rimeDir: File = SchemaManager.getRimeDir(context)): Boolean =
-        // 写补丁与 librime 部署互斥：部署读文件时这边改 custom.yaml，会编出不一致的方案甚至原生崩溃。
-        synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) { syncLocked(context, rimeDir) }
+    fun sync(context: Context, rimeDir: File = SchemaManager.getRimeDir(context)): Boolean =
+        synchronized(applyLock) {
+            // 写补丁与 librime 部署互斥：部署读文件时这边改 custom.yaml，会编出不一致的方案甚至原生崩溃。
+            synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) {
+                try {
+                    syncLocked(context, rimeDir)
+                } catch (e: Exception) {
+                    // 写到一半抛错：前面已落盘的补丁不能没人部署。标脏、记日志，按要部署返回，
+                    // 不把异常抛给调用方后就当没事（防抖那条路以前直接吞掉）。
+                    patchSyncDirty = true
+                    FileLogger.e(TAG, "Spelling patch sync failed partway, marking dirty for redeploy", e)
+                    true
+                }
+            }
+        }
 
     private fun syncLocked(context: Context, rimeDir: File): Boolean {
         val fuzzy = fuzzy(context)
@@ -294,26 +323,27 @@ object SpellingPatches {
         val typos = enabledTypos(context)
         val lead = TypoStrength.lead(context)
         val digit = TypoStrength.digit(context)
-        var changed = false
+        val outcome = PatchSyncOutcome()
         val fullPinyin = fullPinyinSchemas(context)
         for (id in fullPinyin) {
-            changed = write(rimeDir, id) { schema ->
+            outcome.record(id) { write(rimeDir, id) { schema ->
                 // 三种都开着（默认）时不读方案文件：什么都不写，同以前。
                 listOf(fuzzyPart(schema, fuzzy) ?: return@write null) +
                     (if (typos.size == Typo.entries.size) emptyList<Part>() else typoParts(schema(), typos)) +
                     Part(LEAD_BIAS, leadLines(schema, lead)) +
                     Part(FUZZY_LEAD_MARGIN, fuzzyLeadLines(schema, fuzzy)) +
                     Part(SymbolShortcodes.KEY, SymbolShortcodes.lines(schema()))
-            } || changed
+            } }
         }
         // 导入的 26 键全拼也用键盘实测的邻键表。合并键方案保留自己的拼写规则。
         for (id in otherFullPinyinSchemas(rimeDir, fullPinyin.toSet())) {
             val correctionParts = importedCorrectionParts(InputProfiles.describe(id).layout.kind, lead)
-            changed = write(rimeDir, id) { schema ->
+            outcome.record(id) { write(rimeDir, id) { schema ->
                 val fuzzyRules = fuzzyPart(schema, fuzzy)
-                if (fuzzyRules == null && correctionParts.isEmpty()) return@write null
+                // 导入方案没有拼写规则、又不用写纠错：本来就没什么可写，是跳过不是写失败，不标脏。
+                if (fuzzyRules == null && correctionParts.isEmpty()) return@write emptyList()
                 listOfNotNull(fuzzyRules) + correctionParts
-            } || changed
+            } }
         }
         // 双拼：拼写规则先按全拼派生模糊音，再换成双拼编码（同雾凇双拼方案注释里的位置），所以两段写在同一个文件里。
         val particleRows by lazy {
@@ -321,7 +351,7 @@ object SpellingPatches {
                 .getOrDefault(emptyList())
         }
         for (id in doublePinyinSchemas(context)) {
-            changed = write(rimeDir, id) { schema ->
+            outcome.record(id) { write(rimeDir, id) { schema ->
                 val scheme = DoublePinyinSchemes.find(id)
                 val shortcuts = if (scheme == null || scheme.ownLayout != null || schema().contains("cyime_particle_shortcuts:"))
                     emptyList() else particleLines(scheme, particleRows, abbreviation)
@@ -333,16 +363,16 @@ object SpellingPatches {
                     // 12-01 统一辅助码：形码不再靠方案里的 search.lua 筛（只能筛第一个字、整句被丢掉），改由输入法交给引擎
                     // （AuxCodeController）；这里只把以前写进去的那几项清掉，方案恢复原样。
                     auxCodeParts(null, null)
-            } || changed
+            } }
         }
         for (id in doublePinyinK14Schemas(context) + doublePinyinLayoutVariants(rimeDir)) {
-            changed = write(rimeDir, id) { schema ->
+            outcome.record(id) { write(rimeDir, id) { schema ->
                 listOf(doublePinyinPart(schema, doublePinyinFuzzy, abbreviation, id) ?: return@write null,
                     Part(LEAD_BIAS, leadLines(schema, lead)))
-            } || changed
+            } }
         }
         // 笔画：开着（默认）时编码换成 一丨丿丶乛；关掉时什么都不写，方案自己显示 h s p n z。
-        changed = write(rimeDir, STROKE_SCHEMA) { _ -> strokeGlyphParts(strokeGlyphs) } || changed
+        outcome.record(STROKE_SCHEMA) { write(rimeDir, STROKE_SCHEMA) { _ -> strokeGlyphParts(strokeGlyphs) } }
         for (file in rimeDir.listFiles().orEmpty()) {
             if (!file.isFile || !file.name.endsWith(".schema.yaml")) continue
             val id = file.name.removeSuffix(".schema.yaml")
@@ -354,7 +384,7 @@ object SpellingPatches {
                 else -> continue
             }
             val doubleScheme = if (profile.scheme == InputScheme.DOUBLE_PINYIN) DoublePinyinSchemes.find(id) ?: continue else null
-            changed = write(rimeDir, id) { schema ->
+            outcome.record(id) { write(rimeDir, id) { schema ->
                 val lines = if (groups.isEmpty()) emptyList() else {
                     val algebra = algebraOf(schema()) ?: return@write null
                     val near = NineKeyFuzzyReadings.railRules(doubleScheme, groups)
@@ -363,9 +393,14 @@ object SpellingPatches {
                 listOf(Part(ALGEBRA, lines), Part("t9/left_panel_mode",
                     if (doubleScheme != null && groups.isNotEmpty()) listOf("\"t9/left_panel_mode\": pinyin") else emptyList()),
                     Part(DIGIT_MARGIN, if (doubleScheme == null) digitLines(schema, digit) else emptyList()))
-            } || changed
+            } }
         }
-        return changed
+        patchSyncDirty = outcome.failures.isNotEmpty()
+        if (patchSyncDirty) {
+            FileLogger.e(TAG, "Spelling patches not written for ${outcome.failures.joinToString()}; " +
+                "changed=${outcome.changed}, marking dirty and redeploying what was written")
+        }
+        return outcome.needsDeployment
     }
 
     /**
@@ -605,25 +640,61 @@ object SpellingPatches {
 
     private fun quote(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+    /** 一个方案补丁写没写成。没装这个方案是跳过，不算失败；读不出、拼不出、删不掉都是失败，要标脏。 */
+    internal enum class WriteOutcome { CHANGED, UNCHANGED, SKIPPED_NO_SCHEMA, FAILED }
+
     /**
-     * [parts] 返回 null 表示读不出方案，保持原样；全空表示去掉自己的那一段。
+     * 一轮 sync 的汇总：单个方案写失败（抛错或 [WriteOutcome.FAILED]）只记一笔、继续写别的，
+     * 不让一个坏文件挡住整批；只要改过或失败过就要重新部署（失败标脏，部署已写成的部分）。
+     */
+    internal class PatchSyncOutcome {
+        var changed: Boolean = false
+            private set
+        val failures: MutableList<String> = mutableListOf()
+        val needsDeployment: Boolean get() = changed || failures.isNotEmpty()
+
+        fun record(id: String, block: () -> WriteOutcome) {
+            try {
+                when (block()) {
+                    WriteOutcome.CHANGED -> changed = true
+                    WriteOutcome.FAILED -> failures += id
+                    WriteOutcome.UNCHANGED, WriteOutcome.SKIPPED_NO_SCHEMA -> Unit
+                }
+            } catch (e: Exception) {
+                failures += id
+                FileLogger.e(TAG, "Spelling patch write failed for $id, continuing with other schemas", e)
+            }
+        }
+    }
+
+    /**
+     * [parts] 返回 null 表示读不出方案，保持原样并按写失败记（标脏）；全空表示去掉自己的那一段。
      * 方案自定义文件在我们这段之外已经改了同一个键时不写这个键，以用户自己写的为准；别的键照写。
      */
-    private fun write(rimeDir: File, id: String, parts: (schema: () -> String) -> List<Part>?): Boolean {
-        val schema = File(rimeDir, "$id.schema.yaml").takeIf { it.isFile } ?: return false
+    internal fun write(rimeDir: File, id: String, parts: (schema: () -> String) -> List<Part>?): WriteOutcome {
+        val schema = File(rimeDir, "$id.schema.yaml").takeIf { it.isFile } ?: return WriteOutcome.SKIPPED_NO_SCHEMA
         val custom = File(rimeDir, "$id.custom.yaml")
         val original = if (custom.isFile) custom.readText() else ""
         val outside = withoutBlock(original)
-        val wanted = (parts { schema.readText() } ?: return false)
+        val wantedParts = parts { schema.readText() } ?: run {
+            FileLogger.e(TAG, "Spelling patch not written for $id: schema algebra unreadable")
+            return WriteOutcome.FAILED
+        }
+        val wanted = wantedParts
             .filterNot { it.lines.isNotEmpty() && outside.contains(it.key) }.flatMap { it.lines }
-        val updated = patch(original, wanted) ?: return false
-        if (updated == original) return false
+        val updated = patch(original, wanted) ?: run {
+            FileLogger.e(TAG, "Spelling patch not written for $id: custom.yaml markers broken or result not valid YAML")
+            return WriteOutcome.FAILED
+        }
+        if (updated == original) return WriteOutcome.UNCHANGED
         if (updated.lineSequence().none { it.isNotBlank() && !it.trimStart().startsWith('#') && it.trim() != "patch:" }) {
             // 只剩空的 patch: 时 librime 会当成无效补丁：文件是我们写的这一段撑起来的，直接删掉。
-            return custom.delete()
+            if (custom.delete()) return WriteOutcome.CHANGED
+            FileLogger.e(TAG, "Spelling patch not cleared for $id: could not delete ${custom.name}")
+            return WriteOutcome.FAILED
         }
         CellDictionaryStore.writeAtomic(custom, updated)
-        return true
+        return WriteOutcome.CHANGED
     }
 
     private fun managed(start: String, end: String) =
@@ -660,5 +731,59 @@ object SpellingPatches {
             (if (before.endsWith("\n")) before else before + newline) + block + base.substring(at)
         }
         return output.takeIf { runCatching { SchemaManager.yaml.parseToYamlNode(it) }.isSuccess }
+    }
+}
+
+/**
+ * 防抖待办：[request] 只在短临界区里换待办、排定时就返回，绝不等 [run]（写补丁的 apply）。
+ * [run] 在定时线程执行，不占待办锁；期间再来请求照样秒回、只更新待办，到点按最新一次跑。
+ * 代号防旧定时抢新待办：被取消/被新请求顶掉的定时到点直接作废，不提前跑、不清新待办。
+ * [run] 抛错交给 [onFailure] 记日志，不静默吞。
+ */
+internal class SpellingDebounce<T>(
+    private val delayMs: Long,
+    private val schedule: (delayMs: Long, task: () -> Unit) -> java.util.concurrent.ScheduledFuture<*>,
+    private val run: (T) -> Unit,
+    private val onFailure: (Throwable) -> Unit,
+) {
+    private val pendingLock = Any()
+    private var pending: T? = null
+    private var future: java.util.concurrent.ScheduledFuture<*>? = null
+    private var generation = 0L
+
+    fun request(value: T) {
+        synchronized(pendingLock) {
+            pending = value
+            val gen = ++generation
+            future?.cancel(false)
+            future = schedule(delayMs) { fire(gen) }
+        }
+    }
+
+    /** 直接 apply 前取消待办，避免同一批设置部署两遍。 */
+    fun cancelPending() {
+        synchronized(pendingLock) {
+            generation++
+            future?.cancel(false)
+            future = null
+            pending = null
+        }
+    }
+
+    private fun fire(gen: Long) {
+        val value = synchronized(pendingLock) {
+            if (gen != generation) return
+            val taken = pending
+            pending = null
+            future = null
+            taken
+        }
+        if (value != null) {
+            try {
+                run(value)
+            } catch (e: Exception) {
+                onFailure(e)
+            }
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -110,6 +111,36 @@ class ModelIndexLoaderTest {
         """.trimIndent()
 
         assertEquals(listOf("valid"), ModelIndexLoader.parseModelsIndex(yaml).map { it.id })
+    }
+
+    @Test
+    fun `parses retired and variant marks`() {
+        val yaml = """
+            models:
+              - id: demo
+                name: 示例
+                category: candidate
+                versions:
+                  - version: "v2"
+                    files:
+                      - name: a.bin
+                        url: "https://example.com/a.bin"
+                  - version: "v2-pro"
+                    variant_of: " v2 "
+                    files:
+                      - name: a.bin
+                        url: "https://example.com/a-pro.bin"
+                  - version: "v1"
+                    retired: yes
+                    files:
+                      - name: a.bin
+                        url: "https://example.com/a1.bin"
+        """.trimIndent()
+        val versions = ModelIndexLoader.parseModelsIndex(yaml).single().versions
+        assertEquals("v2", versions[1].variantOf)
+        assertFalse(versions[1].retired)
+        assertTrue(versions[2].retired)
+        assertEquals(listOf("v2", "v2-pro"), versions.filterNot { it.retired }.map { it.version })
     }
 
     @Test

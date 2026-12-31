@@ -253,6 +253,23 @@ class XimeIndexParserTest {
     }
 
     @Test
+    fun `scheme and plugin downgrades are not updates`() {
+        val s = XimeIndexParser.parseScheme(wubi86Scheme)
+        // 本地比索引当前版还高：不提示更新（以前按「不同」判，会把降级当更新）。
+        val newerLocal = XimeIndexParser.toItem(s, "2.3.0", installedVersion = "2.0.2")
+        assertFalse(newerLocal.hasUpdate)
+        val plugin = MarketPlugin(id = "p", currentVersion = "1.0.0")
+        val item = MarketPluginItem(plugin, compatible = true, minAppVersion = "",
+            installed = true, installedVersion = "2.0.0")
+        assertFalse(item.hasUpdate)
+        assertEquals("回退到此版本", item.versionActionLabel("1.0.0"))
+        assertEquals("更新到此版本", item.versionActionLabel("3.0.0"))
+        assertEquals("打开设置", item.versionActionLabel("2.0.0"))
+        assertEquals("安装此版本", item.copy(installed = false, installedVersion = null)
+            .versionActionLabel("1.0.0"))
+    }
+
+    @Test
     fun `parsePluginsDirectIndex maps fields`() {
         val idx = XimeIndexParser.parsePluginsDirectIndex(pluginsIndex)
         assertEquals(2, idx.plugins.size)

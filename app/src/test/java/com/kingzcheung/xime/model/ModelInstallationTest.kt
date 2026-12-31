@@ -79,6 +79,34 @@ class ModelInstallationTest {
         assertFalse(hasDownloadedModelFiles(installed, latest))
     }
 
+    /** 几版同大小时算哈希认版：记录写的是默认版、盘上其实是变体，也认变体。 */
+    @Test fun sameSizeVersionsAreToldApartByHash() {
+        fun sha(text: String) = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+        val installed = temporary.newFolder()
+        File(installed, "weights.onnx").writeText("variant!")
+        val latest = ModelVersion(version = "v2", files = listOf(
+            ModelFile("weights.onnx", "", sha256 = sha("default!"), sizeBytes = 8)))
+        val variant = ModelVersion(version = "v2-pro", variantOf = "v2", files = listOf(
+            ModelFile("weights.onnx", "", sha256 = sha("variant!"), sizeBytes = 8)))
+        val model = ModelInfo("test", "Test", "", ModelCategory.OTHER,
+            versions = listOf(latest, variant))
+        assertEquals(variant, installedModelVersion(installed, model, "v2"))
+        assertEquals(variant, installedModelVersion(installed, model, null))
+    }
+
+    /** 没指定版本时取第一可下载版，目录第一版已退役也不下它；全退役返回 null。 */
+    @Test fun defaultDownloadVersionSkipsRetired() {
+        val model = ModelInfo("test", "Test", "", ModelCategory.OTHER, versions = listOf(
+            ModelVersion(version = "v3", retired = true),
+            ModelVersion(version = "v2"),
+            ModelVersion(version = "v1"),
+        ))
+        assertEquals("v2", ModelManager.defaultDownloadVersion(model)?.version)
+        val allRetired = model.copy(versions = model.versions.map { it.copy(retired = true) })
+        assertNull(ModelManager.defaultDownloadVersion(allRetired))
+    }
+
     @Test fun deletingDuringDownloadPreventsTheStagedModelFromReappearing() {
         val installed = temporary.newFolder()
         val staging = temporary.newFolder()
