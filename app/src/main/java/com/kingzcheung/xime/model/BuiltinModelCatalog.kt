@@ -230,7 +230,7 @@ object BuiltinModelCatalog {
         // 词尾补全标记按 jieba 词典 MIT 规则生成；LCCC 数据集原作者声明仅限科研用途）。
         // 整套替换内置联想表并多一张前两词表；没下载、下载不全或解析失败时照旧用内置表（association/AssociationPack.kt）。
         // 开着智能联想、且「Wi-Fi 下自动下载」开着时自动下载（DefaultModelInstaller），也可在这里手动下载/删除。
-        ModelInfo(ASSOCIATION_LARGE, "智能联想增强包", "更大的联想表，打完词猜下一个词更准。开着智能联想时连 Wi-Fi 自动下载，下载后下次打开键盘生效；不下载照旧用内置联想表。", ModelCategory.OTHER,
+        ModelInfo(ASSOCIATION_LARGE, "智能联想增强包", "更大的联想表，打完词猜下一个词更准。开着智能联想时连 Wi-Fi 自动下载，下载完成自动生效，删除后自动切回内置表；不下载照旧用内置联想表。", ModelCategory.OTHER,
             versions = listOf(ModelVersion(version = "v2", size = "8.6 MB",
                 files = listOf(
                     ModelFile(ASSOCIATION_BASE_FILE, ASSOC_PACK + ASSOCIATION_BASE_FILE, "99a6e866c9d815929e8ca723ddd1450c6064d39c1869e96a1da89d407b0ac22f", 3028480L,

@@ -158,7 +158,7 @@ class OurOpenSourceAppsTest {
         for (app in OurOpenSourceApps) {
             assertEquals("${app.name} 介绍应只有一段", 1, app.paragraphs.size)
             assertTrue("${app.name} 介绍太长：${app.paragraphs[0].length} 字",
-                app.paragraphs[0].length <= 120)
+                app.paragraphs[0].length <= 75)
             assertTrue("${app.name} 介绍应以开源免费收尾", app.paragraphs[0].endsWith("开源免费"))
         }
     }

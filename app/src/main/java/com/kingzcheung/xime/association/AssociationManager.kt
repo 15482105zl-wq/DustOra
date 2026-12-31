@@ -154,6 +154,13 @@ object AssociationManager {
     
     fun isInitialized(): Boolean = fusionEngine != null
     
+    /**
+     * 智能联想增强包下载完成/删除后调用：释放已初始化的引擎，
+     * 下一次联想请求重新初始化，按磁盘现状加载增强包或回退内置表，自动生效，
+     * 不用收起键盘或重启输入法。个人学习缓存在 learningCache 里，不随引擎释放丢失。
+     */
+    fun onAssociationPackChanged() = release()
+
     @Synchronized fun release() {
         generation.incrementAndGet()
         fusionEngine = null

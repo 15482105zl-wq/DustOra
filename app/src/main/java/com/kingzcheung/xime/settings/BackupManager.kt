@@ -579,7 +579,7 @@ object BackupManager {
                 val kept = File(keepDir,
                     if (targetKey != null) keptExportName(targetKey, System.currentTimeMillis())
                     else "$KEPT_PREFIX${System.currentTimeMillis()}.bak")
-                val keptOk = runCatching { snapshot.copyTo(kept, overwrite = true) }.isSuccess
+                val keptOk = copyKeptExport(snapshot, kept)
                 if (keptOk) {
                     onSettled()
                     // 新保留文件已完整落盘，再删同目标旧保留文件：持续失败也只留最新一份。
@@ -600,6 +600,15 @@ object BackupManager {
                     "所选文件已恢复为导出前的内容，旧备份还在。", failure)
         }
     }
+
+    /**
+     * 把旧内容留底拷成保留文件；拷贝失败的半截立刻删——持续失败（字幕自动保存）时
+     * 不越积越多，半截也不是能恢复的旧内容，留着只会误报残留。
+     */
+    internal fun copyKeptExport(snapshot: File, kept: File,
+        copy: (File, File) -> Unit = { from, to -> from.copyTo(to, overwrite = true) }): Boolean =
+        runCatching { copy(snapshot, kept) }
+            .onFailure { runCatching { kept.delete() } }.isSuccess
 
     /** 流与文件逐字节相同（回读校验用）。 */
     private fun sameBytes(input: java.io.InputStream, file: File): Boolean =

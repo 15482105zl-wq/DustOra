@@ -78,7 +78,7 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
         name = "DustSkip",
         packageName = "com.dustan.skipread",
         paragraphs = listOf(
-            "自动跳广告、通知朗读、来电免打扰、运营商组件静默（部分品牌）、Dust 岛，五项各自独立开关。安卓 8.0 及以上，跳广告需开无障碍，来电免打扰与运营商静默需 Shizuku、安卓 13 以上。开源免费",
+            "自动跳广告、通知朗读、来电免打扰、运营商组件静默（部分品牌）、Dust 岛。安卓8.0+，跳广告需无障碍，后两项需Shizuku、安卓13+。开源免费",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSkip",
         fallbackVersion = "1.7.23",
@@ -92,7 +92,7 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
         name = "DustGo",
         packageName = "com.dustan.go",
         paragraphs = listOf(
-            "谷歌框架助手：一键检测谷歌三件套缺哪个、装得对不对，一步步引导安装，装完自检打勾；华为鸿蒙有 GBox / GSpace 方案。安卓 12 及以上。开源免费",
+            "谷歌框架助手：检测谷歌三件套缺哪个、装得对不对，引导安装并自检；华为鸿蒙有 GBox / GSpace。安卓 12 及以上。开源免费",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustGo",
         fallbackVersion = "1.0.30",
@@ -106,7 +106,7 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
         name = "DustSpeak",
         packageName = "com.dustan.speak",
         paragraphs = listOf(
-            "通知朗读：来通知就念给你听，只念勾选的应用，开车或忙时不用看手机；最近通知记录只存在本机。安卓 8.0 及以上，需开通知读取权限。与 DustSkip 的通知朗读二选一，不要两个同时开。开源免费",
+            "通知朗读：来通知就念，只念勾选的应用，忙时不用看手机；记录只存本机。安卓 8.0+，需通知读取权限；与 DustSkip 朗读二选一。开源免费",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSpeak",
         fallbackVersion = "1.0.20",

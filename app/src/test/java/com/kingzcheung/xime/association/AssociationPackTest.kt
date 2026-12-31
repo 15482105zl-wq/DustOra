@@ -120,5 +120,8 @@ class AssociationPackTest {
             assertTrue(file.mirrors.all { it.endsWith("/v2/" + file.name) })
         }
         assertEquals(AssociationPack.fileNames, model.files.map { it.name })
+        // 下载/删除后引擎重载自动生效，文案不许再说收起键盘/重启才生效。
+        assertTrue("自动生效" in model.description)
+        assertTrue("下次打开键盘" !in model.description)
     }
 }

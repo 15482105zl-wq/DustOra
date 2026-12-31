@@ -21,6 +21,12 @@ object ModelManager {
     val installedRevision: StateFlow<Long> = _installedRevision
     fun notifyInstalledModelsChanged() { _installedRevision.update { it + 1 } }
 
+    /** 智能联想增强包落盘/删除后让联想引擎重载，自动生效（见 AssociationManager.onAssociationPackChanged）。 */
+    private fun onModelFilesChanged(id: String) {
+        if (id == BuiltinModelCatalog.ASSOCIATION_LARGE)
+            com.kingzcheung.xime.association.AssociationManager.onAssociationPackChanged()
+    }
+
     internal suspend fun installBundled(context: Context, entry: org.json.JSONObject) {
         val id = entry.getString("id")
         val model = requireNotNull(getModel(id))
@@ -53,6 +59,7 @@ object ModelManager {
                 }) { "内置模型安装已取消：$id" }
                 _downloadStates.update { it + (id to ModelDownloadState.Complete) }
                 notifyInstalledModelsChanged()
+                onModelFilesChanged(id)
             } catch (error: Exception) {
                 _downloadStates.update { it + (id to ModelDownloadState.Error(error.message ?: "内置模型准备失败")) }
                 throw error
@@ -279,6 +286,7 @@ object ModelManager {
             onProgress(ModelDownloadState.Downloading(0f, 0, -1))
             source()
             _downloadStates.update { it + (model.id to ModelDownloadState.Complete) }
+            onModelFilesChanged(model.id)
             onProgress(ModelDownloadState.Complete)
             true
         } catch (cancelled: CancellationException) { throw cancelled
@@ -343,7 +351,7 @@ object ModelManager {
                     }
                     val state = if (applied) ModelDownloadState.Complete else ModelDownloadState.Idle
                     _downloadStates.update { it + (model.id to state) }
-                    if (applied) notifyInstalledModelsChanged()
+                    if (applied) { notifyInstalledModelsChanged(); onModelFilesChanged(model.id) }
                     onProgress(state)
                     return@withLock
                 }
@@ -358,6 +366,7 @@ object ModelManager {
                         // 轻量版下好汉字手写模型时，生僻字模板一起下。
                         com.kingzcheung.xime.handwriting.HandwritingRarePack.afterInstall(context, model)
                         notifyInstalledModelsChanged()
+                        onModelFilesChanged(model.id)
                     }
                     onProgress(state)
                 }, version, install = { staging, destination ->
@@ -393,6 +402,7 @@ object ModelManager {
             if (success) {
                 MarketVersionStore.removeModelVersion(context, model.id)
                 notifyInstalledModelsChanged()
+                onModelFilesChanged(model.id)
                 _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
             }
             success
@@ -435,6 +445,7 @@ object ModelManager {
                 MarketVersionStore.removeModelVersion(context, model.id)
                 DefaultModelInstaller.markHandled(context, model.id)
                 notifyInstalledModelsChanged()
+                onModelFilesChanged(model.id)
                 _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
             }
             success

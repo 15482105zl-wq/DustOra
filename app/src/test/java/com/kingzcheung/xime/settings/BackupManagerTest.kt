@@ -940,4 +940,20 @@ class BackupManagerTest {
         assertTrue(kept.name.startsWith(BackupManager.KEPT_PREFIX + key + "-"))
     }
 
+    @Test
+    fun `failed kept copy deletes the partial file`() {
+        val dir = tempDir.newFolder("export-kept-partial")
+        val snapshot = File(dir, "old.bak").apply { writeText("旧内容") }
+        val kept = File(dir, BackupManager.keptExportName("tkey", 1))
+        // 拷贝写到一半失败（存储满）：半截保留文件必须删掉，持续失败不积压。
+        val ok = BackupManager.copyKeptExport(snapshot, kept) { _, to ->
+            to.writeText("旧"); throw java.io.IOException("存储满")
+        }
+        assertFalse(ok)
+        assertFalse(kept.exists())
+        // 拷贝成功时保留文件完整留下。
+        assertTrue(BackupManager.copyKeptExport(snapshot, kept))
+        assertEquals("旧内容", kept.readText())
+    }
+
 }
