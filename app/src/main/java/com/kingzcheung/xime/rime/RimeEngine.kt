@@ -389,6 +389,7 @@ class RimeEngine {
             if (nativeGetInput().isNullOrEmpty()) {
                 t9LeftContext = leftContext
                 nativeSetT9LeftContext(leftContext)
+                applyCursorContext(leftContext, consume = false)
                 keySpeculation.begin(keycode, firstKeyTag(neighbors, leftContext))
             } else keySpeculation.begin(keycode, neighbors)
         }
@@ -412,6 +413,7 @@ class RimeEngine {
             if (nativeGetInput().isNullOrEmpty()) {
                 t9LeftContext = leftContext
                 nativeSetT9LeftContext(leftContext)
+                applyCursorContext(leftContext, consume = false)
                 t9Speculation.begin(keycode, firstKeyTag(T9_SPECULATION_TAG, leftContext))
             } else t9Speculation.begin(keycode, T9_SPECULATION_TAG)
         }
@@ -708,6 +710,8 @@ class RimeEngine {
             val ready = if (nativeHasSession()) keySpeculation.take(keycode, mask, tag)
                 else null.also { keySpeculation.drop() }
             KeySpeculationMeter.outcome.set(if (ready != null) "hit" else "miss")
+            // 先算时光标后文、刚删掉的字已经交到引擎，这次命中就用完了，不留给下一轮。
+            if (ready != null) clearCursorContextPending()
             if (ready != null) return@locked candidateRevision.incrementAndGet().let { withDisplayPreedit(ready) }
         }
         settleSpeculation()
@@ -715,6 +719,7 @@ class RimeEngine {
             nativeT9GetRemainingDigits().isNullOrEmpty()) {
             t9LeftContext = leftContext
             nativeSetT9LeftContext(leftContext)
+            applyCursorContext(leftContext, consume = true)
         }
         processKeyAndGetResult(keycode, mask)
     }
@@ -742,6 +747,100 @@ class RimeEngine {
         nativeSetNeighborMap(encoded)
         appliedNeighbors = encoded
     }
+
+    private var appliedTouchCosts = ""
+
+    /**
+     * 每个字母的落点代价（原生 cyime_touch：按到的字母，后跟手指可能想按的字母和代价，十分之一奈特；
+     * 空串 = 没有落点，纠错照旧按邻键表、固定代价）。下一个按键前设好。
+     *
+     * 还没有调用方：落点坐标只在键盘手势层有（TouchStats 统计用），按键回调交给服务层的只有键名，
+     * 没有坐标；要接得先把每一下的落点随按键一起送过来、按组词位置攒齐、赶在先算之前设好，
+     * 那是键盘层的一条管线，不在这次接线里。声明和包装先备好，管线通了直接调这里。
+     */
+    internal fun setTouchCosts(encoded: String) = locked(keepSpeculation = true) {
+        if (encoded != appliedTouchCosts) settleSpeculation()
+        nativeSetTouchCosts(encoded)
+        appliedTouchCosts = encoded
+    }
+
+    /**
+     * 键盘刚往输入框里上屏的字（选词、联想、手写、语音都算，照输入框里的样子，繁体就是繁体）：
+     * 原生选词记录里「前面的字」只认在这里打过的，别人发的、粘贴的、密码框里的不算。
+     * 无痕（[learningOff]）时不记。只记内存、不碰引擎，任何线程都能调；上屏汇合点
+     * （XimeInputMethodService.commitTextSilently，非粘贴、非敏感）调用。
+     */
+    internal fun noteTypedText(text: String) {
+        if (text.isEmpty() || learningOff) return
+        nativeNoteTypedText(text)
+    }
+
+    /**
+     * 键盘换到另一个输入框：[forget] 为换了应用时，之前打的「他/她/它」不再作数；
+     * 同一应用换框只记下换了框。无痕时一律忘掉。还没交到引擎的光标后文、刚删掉的字也一并作废。
+     */
+    internal fun noteOtherField(forget: Boolean) {
+        pendingTextAfter = null
+        pendingTextRemoved = null
+        removedCommit.clear()
+        nativeNoteOtherField(forget || learningOff)
+    }
+
+    /**
+     * 开始新一轮组词时读到的光标后面的字，和同一刻读到的左上文 [leftContext] 一起交过来：
+     * 真正开始组词、左上文设进引擎时才一起设（[applyCursorContext]），左上文对不上就不用，
+     * 免得光标挪走后把旧的后文安到新位置。null = 没有或不知道。
+     */
+    @Volatile private var pendingTextAfter: Pair<String?, String?>? = null
+
+    internal fun noteTextAfter(leftContext: String?, textAfter: String?) {
+        pendingTextAfter = leftContext to textAfter
+    }
+
+    /**
+     * 刚在光标前整段删掉的字（[removedCommit] 认出来的）：原样再打一遍，想要的多半不是它，
+     * 停一下的整理会把它读轻。下一轮组词开始、左上文设好之后交到引擎（[applyCursorContext]）；
+     * 中间先上屏了别的字或换了输入框就作废。
+     */
+    @Volatile private var pendingTextRemoved: String? = null
+
+    internal fun noteTextRemoved(word: String) {
+        if (word.isNotEmpty()) pendingTextRemoved = word
+    }
+
+    /** 最近一次上屏供「刚删掉的字」判断（同 [rejectedCommit] 的认法，但不受那个开关管）。 */
+    internal val removedCommit = RejectedCommit()
+
+    /**
+     * 新一轮组词的左上文刚设进引擎（调用方持锁）：把同一刻读到的光标后文、刚删掉的字一起交过去。
+     * 删掉的字要在左上文之后交，原生按左上文记它删的是哪个位置。
+     * 先算（按键按下）时 [consume] 为 false：先算被撤掉、抬手重算时还要再交一遍，不能先吃掉；
+     * 先算命中时由取结果处清掉（[clearCursorContextPending]）。
+     */
+    private fun applyCursorContext(leftContext: String?, consume: Boolean) {
+        val after = pendingTextAfter
+        if (consume) pendingTextAfter = null
+        nativeSetTextAfter(if (after != null && after.first == leftContext) after.second else null)
+        val removed = pendingTextRemoved
+        if (consume) pendingTextRemoved = null
+        nativeSetTextRemoved(removed)
+    }
+
+    private fun clearCursorContextPending() {
+        pendingTextAfter = null
+        pendingTextRemoved = null
+    }
+
+    /**
+     * 点的无注释候选（表情、符号名）只占编码的前一段、后面还有数字没选时为 true：
+     * 这种不能整段上屏，要按 partial 选掉前一段、剩下的接着选。[revision] 对不上时为 false，
+     * 交回原来的整段上屏路径，由它自己的版本核对决定收不收。
+     */
+    internal fun t9LeavesDigits(text: String, revision: Long): Boolean =
+        tryLocked(false, keepSpeculation = true) {
+            isInitialized && nativeHasSession() && isCandidateRevisionCurrent(revision) &&
+                nativeT9LeavesDigits(text)
+        }
 
     fun getProcessResult(processed: Boolean): RimeProcessResult {
         if (!isInitialized) return RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)
@@ -1376,6 +1475,9 @@ class RimeEngine {
     private fun noteCommit(text: String) {
         if (text.isEmpty()) return
         rejectedCommit.committed(text, learned = !learningOff)
+        removedCommit.committed(text, learned = !learningOff)
+        // 先上屏了别的字，之前刚删掉的那段不再是「刚删掉」。
+        pendingTextRemoved = null
         // 手选上屏了挪下去的整句：回到原位（12-12）。无痕模式不写盘。
         if (!learningOff && userDataDir.isNotEmpty()) runCatching { SentenceBlockList.unblockCommitted(File(userDataDir), text) }
         if (typoTracking) synchronized(typoLock) {
@@ -1915,6 +2017,16 @@ class RimeEngine {
     private external fun nativeSetOption(option: String, value: Boolean)
     private external fun nativeSetNeighborMap(encoded: String)
     private external fun nativeSetT9LeftContext(text: String?)
+    /** 键盘刚上屏的字（照输入框里的样子）：选词记录里「前面的字」只认在这里打过的。见 [noteTypedText]。 */
+    private external fun nativeNoteTypedText(text: String)
+    /** 换到另一个输入框；[forget] 为换了应用（或无痕）：之前打的「他/她/它」不再作数。见 [noteOtherField]。 */
+    private external fun nativeNoteOtherField(forget: Boolean)
+    /** 每个字母的落点代价（下一个按键前设好；空串 = 没有落点）。见 [setTouchCosts]。 */
+    private external fun nativeSetTouchCosts(encoded: String)
+    /** 光标后面的字（没有、不知道传 null）。见 [noteTextAfter]。 */
+    private external fun nativeSetTextAfter(text: String?)
+    /** 刚在光标前删掉的字（没有传 null），在左上文设好之后调。见 [noteTextRemoved]。 */
+    private external fun nativeSetTextRemoved(text: String?)
     private external fun nativeGetOption(option: String): Boolean
     private external fun nativeSwitchSchema(schemaId: String): Boolean
     private external fun nativeEnsureT9SchemaPatches(schemaId: String): Boolean
@@ -1962,11 +2074,15 @@ class RimeEngine {
     private external fun nativeDestroy()
     private external fun nativeT9ManualSeparators(): IntArray?
     private external fun nativeT9SelectCandidate(pinyin: String, text: String?, textLength: Int): Boolean
+    /** 点的无注释候选（表情、符号名）只占编码前一段、后面还有数字没选。见 [t9LeavesDigits]。 */
+    private external fun nativeT9LeavesDigits(text: String): Boolean
     private external fun nativeT9Memorize(text: String, pinyin: String): Boolean
     private external fun nativeSetIncognito(on: Boolean)
     private external fun nativeT9Forget(text: String, pinyin: String): Boolean
     private external fun nativeUnlearn(rows: String): Int
     private external fun nativeLearn(rows: String): Int
+    /** 联想记录一次性灌进选词记录（rows「前面的字\t词\t次数」）。见 [learnContext]。 */
+    private external fun nativeLearnContext(rows: String): Int
     private external fun nativeExportUserDict(file: String): Boolean
     private external fun nativeExportUserDictForUndo(file: String): Boolean
     private external fun nativeRestoreUserDict(file: String): Int
@@ -2100,6 +2216,7 @@ class RimeEngine {
                 else null.also { t9Speculation.drop() }
             KeySpeculationMeter.outcome.set(if (ready != null) "hit" else "miss")
             if (ready != null) {
+                clearCursorContextPending()
                 candidateRevision.incrementAndGet()
                 return@locked T9KeyResult(withDisplayPreedit(ready), composingBefore = false, undoneSegments = 0)
             }
@@ -2113,6 +2230,7 @@ class RimeEngine {
             // A new composition: committed text before it is the phrase model's history.
             t9LeftContext = leftContext
             nativeSetT9LeftContext(leftContext)
+            applyCursorContext(leftContext, consume = true)
         }
         val processed = processQueuedT9Key(keycode)
         val undone = if (keycode == 0xff08) nativeT9GetAndConsumeUndoneRightCommitCount() else 0
@@ -2214,6 +2332,20 @@ class RimeEngine {
         if (!isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked -1
         candidateRevision.incrementAndGet()
         nativeLearn(rows)
+    }
+
+    /**
+     * 把联想里记下的「哪个词后面接过哪个词」一次性灌进当前方案的选词记录
+     * （rows「前面的字<TAB>词<TAB>次数」，打得多的在前）：选词记录只从它装上那天起记，
+     * 以前打的全在联想记录里，不灌进来等于白学。只能灌一次，灌过没有由调用方记标记
+     * （XimeInputMethodService 的 learned_context_brought.mark）；返回灌进去的行数，
+     * -1 = 现在灌不了（没会话、方案不记选词记录、无痕），不要记标记，下次再试。
+     */
+    @androidx.annotation.WorkerThread
+    fun learnContext(rows: String): Int = locked {
+        if (!isInitialized || !nativeHasSession() || nativeIsMaintaining() || learningOff) return@locked -1
+        candidateRevision.incrementAndGet()
+        nativeLearnContext(rows)
     }
 
     /**

@@ -62,6 +62,17 @@ internal fun pauseRefineLengthAllowed(sentenceEngineV11: Boolean, length: Int): 
 internal fun shouldBackfillRefinement(sentenceEngineV11: Boolean, forSpace: Boolean, elapsedMs: Long): Boolean =
     !sentenceEngineV11 || forSpace || elapsedMs <= REFINE_BACKFILL_DEADLINE_MS
 
+/**
+ * 软键盘按键按下时通知引擎让路的口径：所有键都通知（字母、退格、数字、功能键按下就让旧的
+ * 停顿整理收手，不让这一键排在它后面等）；空格和标点要上屏首选，值得多等几十毫秒把整句
+ * 找完，按 commit=true，其余 commit=false。和实体键盘同一口径（见 onKeyDown）。
+ */
+internal fun softKeyWaitingCommit(key: String): Boolean = key == "space" || isLiteralPunctuation(key)
+
+/** 整理从排上按键队列到算完的总时长（含排队等按键线程的那段）：300 ms 回填门量的是这个，不是纯计算。 */
+internal fun refinementElapsedMs(queuedAtMs: Long, finishedAtMs: Long): Long =
+    (finishedAtMs - queuedAtMs).coerceAtLeast(0L)
+
 /** 方案里也有、但由设置页开关决定的 Rime 开关：不从 user.yaml 恢复，见 [ImeSessionController.applyCandidateOptions]。 */
 private val SETTING_SWITCHES = setOf("traditionalization", "emoji")
 
@@ -76,7 +87,12 @@ internal val SIMPLIFIED_DICTIONARY_SCHEMES = setOf(
  * 承载 Rime composition 到候选栏状态的映射（applyComposition/updateUIWithResult）、
  * 方案名称/开关刷新与切换、T9 切离提交等逻辑。共享状态通过 service 引用访问。
  */
-internal class ImeSessionController(private val service: XimeInputMethodService) {
+internal class ImeSessionController(
+    private val service: XimeInputMethodService,
+    /** v11 镜像写入处；单测注入假的，免得碰 RimeEngine（其伴生对象初始化要加载原生库）。 */
+    private val writeSentenceEngineV11Mirror: (Boolean) -> Unit =
+        { service.rimeEngine.sentenceEngineV11Enabled = it },
+) {
     private var omissionJob: kotlinx.coroutines.Job? = null
     private var omissionRevision = 0L
     private val omissionPause = OmissionPause()
@@ -102,7 +118,23 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
     /** 读 v11 开关并同步到引擎镜像（T9 轮询、按键让路通知靠镜像判断）。每次排整理/空格整理前读，设置改了立刻生效。 */
     private fun sentenceEngineV11(): Boolean =
         SettingsPreferences.sentenceEngineV11(service)
-            .also { service.rimeEngine.sentenceEngineV11Enabled = it }
+            .also(writeSentenceEngineV11Mirror)
+
+    /**
+     * 软键盘任意键按下（空格除外，它走 [onSpaceDown]）：先同步镜像再通知引擎让旧整理收手，
+     * 口径见 [softKeyWaitingCommit]。以前只有实体键盘和软键盘空格通知，软键盘打字母、退格、
+     * 标点时旧计算不取消，这一键得排在它后面等。只在主线程调用，通知本身不加锁。
+     */
+    internal fun onSoftKeyDown(key: String) {
+        sentenceEngineV11()
+        service.rimeEngine.noteKeyWaiting(commit = softKeyWaitingCommit(key))
+    }
+
+    /** 展开页要读候选了：先同步镜像再通知，放宽再拼的那一遍马上收手，不让读列表排在它后面。 */
+    internal fun onExpandedListWaiting() {
+        sentenceEngineV11()
+        service.rimeEngine.noteListWaiting()
+    }
 
     /** internal 供集成测试驱动保护帧喂数据；生产只在 applyComposition/updateUIWithResult 里调。
      *  [nowMs] 只供测试注入确定时刻（保护窗口只有 250 ms，靠真实时钟在 CI 上会偶发超窗）。 */
@@ -113,6 +145,10 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         // 旧版+1，新帧的 engineRevision 正好等于它，以前在这里直接 return，新帧从没记进
         // shownFrame——上一版（看清的那版）和替换时刻全丢，点击保护在 26 键停顿整理这条路上是断的。
         shownFrame.onShown(state, now)
+        // 镜像同步必须在下面所有早退之前：九键、英文、非组字等路径都在这里早退，以前镜像只在
+        // 走到停顿整理那条路上才同步，纯九键用户镜像永远是初值 false，轮询 300 ms 封顶不生效；
+        // 开关关掉后镜像也清不回 false。每次新帧都读一遍设置写镜像，关掉即清 false。
+        val v11 = sentenceEngineV11()
         if (state.engineRevision == omissionRevision) return
         omissionRevision = state.engineRevision
         omissionJob?.cancel()
@@ -126,15 +162,13 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         val traits = com.kingzcheung.xime.settings.LayoutTraits.of(profile.layout)
         val merged14 = profile.scheme == com.kingzcheung.xime.settings.InputScheme.PINYIN &&
             traits.tap == com.kingzcheung.xime.settings.TapCode.MERGED_CAPITAL
-        // 不用整理就早退的先判完，再读 v11 开关：ascii 等路径在 2.0.63 不碰设置和引擎，
-        // 保护帧已在上面喂好（ShownFrameTest 的 mock 服务没有 prefs/引擎，提前读会 NPE）。
+        // 不用整理就早退（镜像已在上面同步，九键轮询封顶靠它，不受这里早退影响）。
         if (ascii || !service.isChineseMode || !state.isComposing || state.hasPrevPage ||
             profile.language != InputLanguage.CHINESE ||
             !com.kingzcheung.xime.settings.LayoutFeatures.supports(
                 com.kingzcheung.xime.settings.LayoutFeature.PAUSE_CORRECTION, profile, traits) ||
             profile.mode != com.kingzcheung.xime.settings.InputMode.KEYBOARD ||
             !pauseInputLetters(state.inputText, merged14)) return
-        val v11 = sentenceEngineV11()
         if (!pauseRefineLengthAllowed(v11, state.inputText.length)) return
         // 停顿后只补漏键和打反两种读法（双拼、14 键还有多键）：都关了就不再算一遍（引擎也不查，这里省掉这次调用）。
         // 14 键全拼停一下后引擎还要拿词组模型拼的整句和首选比一次（方案里的 t9/model_sentences_on_pause），纠错都关了也要算。
@@ -167,13 +201,13 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
                 !omissionPause.withinBudget(length, android.os.SystemClock.uptimeMillis()))
                 return@launch
             if (unrefined === waiting) unrefined = null
-            var elapsedMs = -1L
+            // 计时从排上按键队列那一刻起（含排队等按键线程）：以前进了 dispatcher 才计时，
+            // 队列里等了多久不算，300 ms 回填门量不到排队，算完早已过期还照样回填顶替首选。
+            val queuedAtMs = android.os.SystemClock.uptimeMillis()
             val changed = withContext(service.keyProcessingDispatcher) {
-                val started = android.os.SystemClock.uptimeMillis()
-                refine(waiting, awaited = forSpace).also {
-                    elapsedMs = android.os.SystemClock.uptimeMillis() - started
-                }
+                refine(waiting, awaited = forSpace)
             }
+            val elapsedMs = refinementElapsedMs(queuedAtMs, android.os.SystemClock.uptimeMillis())
             noteRefined(length, elapsedMs, changed)
             // 300 ms 回填门：停顿整理算太久，结果丢弃，不回填、不推进 omissionRevision（见 shouldBackfillRefinement）。
             if (changed && shouldBackfillRefinement(sentenceEngineV11(), forSpace, elapsedMs) &&

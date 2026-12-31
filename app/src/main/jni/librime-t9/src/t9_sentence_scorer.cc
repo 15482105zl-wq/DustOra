@@ -1,6 +1,7 @@
 #ifndef T9_ALGO_ONLY_BUILD
 #include "t9_sentence_scorer.h"
 #include "learned_context.h"
+#include "t9_second_switch.h"
 #include "number_before.h"
 #include "sentence_context.h"
 #include "t9_ngram_model.h"
@@ -843,7 +844,8 @@ unsigned keys_before = 0, commits_before = 0, lists_before = 0;
 bool awaited_next = false, awaited = false, search_open = false;
 bool search_reached_end = false;  // once: what follows is the wider pass, which no commit waits for
 size_t search_keys = 0;
-Clock::time_point search_began, commit_seen;
+// When the refinement under way began (T9SetRefiningSentences): the hard top's clock, search or no search.
+Clock::time_point refining_began, search_began, commit_seen;
 bool commit_waits = false;
 double ms_per_key = 0;  // of recent searches; 0: none yet
 
@@ -877,17 +879,27 @@ bool SearchTimeUp() {
   return MsSince(search_began) > (awaited ? kCommitMs : kIdleMs) || commit;
 }
 
+// The hard top (kT9RefineHardMs in the header): the refinement has run its whole allowance since it
+// began, search or no search. Every stop check below includes it, so nothing in a refinement — the
+// search, synchronous scoring, the second model — can run past it on a slow phone.
+bool HardTimeUp() { return T9RefineHardTimeUp(kTimed, refining, MsSince(refining_began)); }
+
 // Whether the wider pass has to end: also for somebody who opens the list of all candidates, which is read behind the
-// refinement (T9ListWaiting) and gains nothing by it.
+// refinement (T9ListWaiting) and gains nothing by it. Its share is of the refinement's whole allowance,
+// counted from when the refinement began, like the hard top.
 bool WiderTimeUp() {
   return commit_waits || lists_waiting.load(std::memory_order_relaxed) != lists_before ||
-         (kTimed && MsSince(search_began) > kWiderUntil * kIdleMs);
+         (kTimed && refining && MsSince(refining_began) > kWiderUntil * kIdleMs);
 }
 
-// The second model, before and between its layers: a key waits, or a commit has waited long enough, whether the
-// refinement was begun for it (`awaited`) or it came meanwhile. Until 2026-12-25 the latter was not looked at: a space
-// pressed while the second model read waited until it had read to the end.
-bool SecondHasToStop() { return refining && (KeyWaits() || (awaited ? search_open && SearchTimeUp() : CommitTimeUp())); }
+// The second model, before and between its layers: a key waits, a commit has waited long enough, or
+// the refinement has reached its hard top — whether the refinement was begun for a commit
+// (`awaited`) or it came meanwhile, and whether or not a search was opened in it. Until 2026-12-25
+// a commit that came meanwhile was not looked at: a space pressed while the second model read waited
+// until it had read to the end. Until 2026-12-31 a refinement without a search had no clock at all.
+bool SecondHasToStop() {
+  return refining && (KeyWaits() || HardTimeUp() || (awaited ? search_open && SearchTimeUp() : CommitTimeUp()));
+}
 
 // The scorer with the model read, or null. The caller holds the lock.
 SentenceScorer* SearchScorer(const std::string& model) {
@@ -903,6 +915,7 @@ bool T9ScoreSentencesSync(const std::string& model, const std::string& left_cont
                           const std::vector<std::string>& texts, std::vector<double>* scores, int min_characters) {
   if (model.empty() || texts.size() < 2 || !scores || !T9UsesKvScorer(model)) return false;
   if (refining && KeyWaits()) return false;  // a key waits: this candidate list is gone in a moment
+  if (HardTimeUp()) return false;            // the refinement has had its whole allowance already
   try {
     const auto resolved = ModelPathCache().Resolve(model);
     if (resolved.empty() || resolved.stem().string() != "t9_rerank") return false;
@@ -911,10 +924,16 @@ bool T9ScoreSentencesSync(const std::string& model, const std::string& left_cont
     std::lock_guard<std::mutex> infer_lock(holder.infer_mutex);
     auto* s = holder.Ensure(resolved, revision);
     if (!s || !s->kv) return false;
-    const auto key = [] { return refining && KeyWaits(); };
+    // Stopped between layers by a key, by the refinement's hard top (search or no search), or — where
+    // this is no refinement, a single word's choice — by this call's own allowance of the same length.
+    const auto began = Clock::now();
+    const auto stop = [began] {
+      return (refining && KeyWaits()) || HardTimeUp() || (kTimed && MsSince(began) > kT9RefineHardMs);
+    };
     *scores = s->ScoreSentences(left_context, texts, min_characters,
-                                [] { return refining && (KeyWaits() || (search_open && SearchTimeUp())); }, key, T9TextAfter());
-    if (key()) return false;  // perhaps stopped half way
+                                [] { return refining && (KeyWaits() || HardTimeUp() || (search_open && SearchTimeUp())); },
+                                stop, T9TextAfter());
+    if (stop()) return false;  // perhaps stopped half way
     if (min_characters > 1) cyime::TypedText::Here().pronoun().Weigh(left_context, texts, scores);
     WeighRemoved(left_context, texts, scores);
     return scores->size() == texts.size();
@@ -982,6 +1001,14 @@ struct SecondHolder {
   // and it is no longer asked; a file put there or replaced later is read then. A file that cannot be read is tried again
   // only once it changes, so a bad file is not read again at every pause.
   bool Ready(const path& wanted) {
+    // The app's switch mirror (t9_second.off beside the model, t9_second_switch.h) says off: do not
+    // load it, and if it is already resident from before the switch was flipped, let it go.
+    if (T9SecondSwitchedOff(wanted)) {
+      model.reset();
+      file.clear();
+      file_stamp.clear();
+      return false;
+    }
     if (model && file == wanted) {
       if (Stamp(wanted) == file_stamp) return true;
       model.reset();
@@ -1005,6 +1032,8 @@ struct SecondHolder {
       }
       std::lock_guard<std::mutex> lock(mutex);
       if (began != generation) { loading = false; return; }  // released meanwhile: this one is not wanted any more
+      // Switched off while it was being read: what was read is thrown away, not kept resident.
+      if (T9SecondSwitchedOff(wanted)) { model.reset(); file.clear(); file_stamp.clear(); loading = false; return; }
       if (read && read->vocabulary() == 8000 && read->places() >= 126) { model = std::move(read); file = wanted; file_stamp = stamp; }
       else { model.reset(); failed = wanted; failed_stamp = stamp; LOG(ERROR) << "T9 second sentence model unusable: " << wanted; }
       loading = false;
@@ -1068,7 +1097,8 @@ bool T9SecondWanted(const std::string& model) {
   try {
     const auto resolved = ModelPathCache().Resolve(model);
     std::error_code error;
-    return !resolved.empty() && std::filesystem::is_regular_file(resolved.parent_path() / "t9_second.onnx", error);
+    const auto second = resolved.parent_path() / "t9_second.onnx";
+    return !resolved.empty() && std::filesystem::is_regular_file(second, error) && !T9SecondSwitchedOff(second);
   } catch (const std::exception&) {
     return false;
   }
@@ -1193,7 +1223,8 @@ bool T9SecondScores(const std::string& model, const std::string& left_context, c
 bool T9BeginSentenceSearch(const std::string& model, size_t keys, bool further) {
   // One more search in the same pause has what is left of its time, and no commit waits for it.
   if (further && search_open) return T9SearchMayAdd() && (search_reached_end = true);
-  if (!refining || KeyWaits() || (kTimed && awaited && ms_per_key * static_cast<double>(keys) > kCommitMs)) return false;
+  if (!refining || KeyWaits() || HardTimeUp() ||
+      (kTimed && awaited && ms_per_key * static_cast<double>(keys) > kCommitMs)) return false;
   try {
     std::lock_guard<std::mutex> lock(SharedScorer().infer_mutex);
     auto* s = SearchScorer(model);
@@ -1214,9 +1245,11 @@ bool T9ScoreBeginnings(const std::string& model, const std::string& left_context
                        const std::vector<std::string>& texts, std::vector<double>* scores) {
   if (texts.empty() || !scores || KeyWaits()) return false;
   // The wider pass (T9SearchMayGoOn) stops for a commit at once: what is shown is what it commits.
-  if (SearchTimeUp() || (search_reached_end && WiderTimeUp())) {
+  // The hard top stops it too, search or no search: the refinement's allowance is spent.
+  if (HardTimeUp() || SearchTimeUp() || (search_reached_end && WiderTimeUp())) {
     // At least this slow: the next commit does not wait for a search of this length.
-    if (!search_reached_end) ms_per_key = std::max(ms_per_key, 1.5 * MsSince(search_began) / static_cast<double>(search_keys));
+    if (search_open && !search_reached_end)
+      ms_per_key = std::max(ms_per_key, 1.5 * MsSince(search_began) / static_cast<double>(search_keys));
     return false;
   }
   try {
@@ -1224,9 +1257,12 @@ bool T9ScoreBeginnings(const std::string& model, const std::string& left_context
     auto* s = SearchScorer(model);
     if (!s) return false;
     // A key stops it between layers too: the wider pass reads up to 32 beginnings at once. Not a commit, which goes on with
-    // what is there: stopping forgets what was read.
-    *scores = s->ScoreOwn(left_context, texts, 1, [] { return KeyWaits(); });
-    if (KeyWaits()) return false;
+    // what is there: stopping forgets what was read. The hard top stops it the same way, and so does
+    // this call's own allowance where there is no refinement clock to go by.
+    const auto began = Clock::now();
+    const auto stop = [began] { return KeyWaits() || HardTimeUp() || (kTimed && MsSince(began) > kT9RefineHardMs); };
+    *scores = s->ScoreOwn(left_context, texts, 1, stop);
+    if (stop()) return false;
     cyime::TypedText::Here().pronoun().Weigh(left_context, texts, scores);
     WeighRemoved(left_context, texts, scores);
     return scores->size() == texts.size();
@@ -1244,15 +1280,19 @@ void T9SentenceSearchDone() {
 
 bool T9SearchMayAdd() {
   if (!refining || awaited || KeyWaits() || commits_waiting.load(std::memory_order_relaxed) != commits_before) return false;
-  return !kTimed || !search_open || 4 * MsSince(search_began) < 3 * kIdleMs;
+  // Three quarters of the refinement's allowance, from when it began: a search not yet opened does
+  // not restart the clock (until 2026-12-31 it had no clock at all here).
+  return !kTimed || 4 * MsSince(refining_began) < 3 * kIdleMs;
 }
 
-bool T9SearchHasTime() { return search_open && !awaited && !KeyWaits() && !SearchTimeUp() && !WiderTimeUp(); }
+bool T9SearchHasTime() {
+  return search_open && !awaited && !KeyWaits() && !HardTimeUp() && !SearchTimeUp() && !WiderTimeUp();
+}
 
 bool T9SearchMayGoOn() {
   // The wider pass costs about three quarters of the first one again (host, 2026-12-25): begun later than half the time
   // there is, it would mostly be cut short, and the sentence the first one found would only show later.
-  return T9SearchHasTime() && (!kTimed || 2 * MsSince(search_began) < kIdleMs);
+  return T9SearchHasTime() && (!kTimed || 2 * MsSince(refining_began) < kIdleMs);
 }
 
 void T9KeyWaiting(bool commit) { (commit ? commits_waiting : keys_waiting).fetch_add(1, std::memory_order_relaxed); }
@@ -1310,6 +1350,9 @@ T9WholePause::~T9WholePause() { --whole_pause; }
 bool T9KeyWaitsForRefinement() { return refining && KeyWaits(); }
 bool T9RefinementGaveWay() { return gave_way; }
 void T9SetRefiningSentences(bool active) {
+  // The hard top's clock starts when the refinement starts; saying so again inside it (a nested
+  // scope) does not give it a fresh allowance.
+  if (active && !refining) refining_began = Clock::now();
   refining = active;
   if (active) {
     gave_way = false;

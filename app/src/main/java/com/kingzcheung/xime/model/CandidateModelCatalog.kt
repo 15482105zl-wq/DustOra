@@ -104,7 +104,7 @@ object CandidateModelCatalog {
         // 2.0.64 新整句引擎四档 + 第二意见：版本、大小、哈希、线路照上游目录抄，ID 独立（见上方常量说明）。
         // 开关默认关，四档都上架供选；验收口径：轻量档与现行小档大致持平，增强档不配第二意见时不单独推荐，
         // 推荐均衡档，或增强档配合长句第二意见。下载只存 models/<id>/，生效组才装进 rime/（CandidateModelAssets）。
-        ModelInfo(NGRAM_V11_LITE, "整句模型·新引擎(轻量，15 MB)", "新整句引擎可选档，开关默认关。与现行小档大致持平，体积更小；推荐均衡档，或增强档配合长句第二意见。几档选一，模型按需下载。", ModelCategory.CANDIDATE,
+        ModelInfo(NGRAM_V11_LITE, "整句模型·新引擎(轻量，15 MB)", "新整句引擎可选档，开关默认关。与现行小档大致持平，体积更小；推荐均衡档，或增强档配合长句第二意见。几档选一，模型按需下载。许可照实：魔搭页标 Apache-2.0、权重未单独标明，语料 LCCC 两处说法不一致（HF 数据卡标 MIT、原作者 README 声明仅限科研）。", ModelCategory.CANDIDATE,
             versions = listOf(
             ModelVersion(version = "v11b-9m-rs2pro", size = "15.4 MB", changelog = "新整句引擎轻量档：9m 词组模型配 4 层树注意力重排（rs2_pro），与现行小档大致持平。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram_ios-v11b-9m.c3.lm",
@@ -115,7 +115,7 @@ object CandidateModelCatalog {
                     "5803924f19300e4b95a3e6f1f636e628bc013025394646974e13c6568e1f0a79", 7390421L,
                     mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-rs2-pro.onnx")),
             )))),
-        ModelInfo(NGRAM_V11_SMALL, "整句模型·新引擎(均衡·推荐，48 MB)", "新整句引擎推荐档，开关默认关：34 MB 词组模型配 6 层树注意力重排，九键、14 键、26 键、双拼通用。几档选一，模型按需下载。", ModelCategory.CANDIDATE,
+        ModelInfo(NGRAM_V11_SMALL, "整句模型·新引擎(均衡·推荐，48 MB)", "新整句引擎推荐档，开关默认关：34 MB 词组模型配 6 层树注意力重排，九键、14 键、26 键、双拼通用。几档选一，模型按需下载。许可照实：魔搭页标 Apache-2.0、权重未单独标明，语料 LCCC 两处说法不一致（HF 数据卡标 MIT、原作者 README 声明仅限科研）。", ModelCategory.CANDIDATE,
             versions = listOf(
             ModelVersion(version = "v11b-34m-dr6pro", size = "48.5 MB", changelog = "新整句引擎均衡档：v11b-34m 多领域蒸馏词组模型配 dr6_pro 6 层重排，书面与口语均衡提升。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v11b-34m-v3.c3.lm",
@@ -126,7 +126,7 @@ object CandidateModelCatalog {
                     "533ae680064dad6572674f9d360a89f1acebb738872b80f1f0d43535a0aaf473", 17021836L,
                     mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-dr6-pro.onnx")),
             )))),
-        ModelInfo(NGRAM_V11_ENHANCED, "整句模型·新引擎(增强，96 MB)", "新整句引擎增强档，开关默认关：建议配合长句第二意见一起用；不配第二意见时推荐均衡档。几档选一，模型按需下载。", ModelCategory.CANDIDATE,
+        ModelInfo(NGRAM_V11_ENHANCED, "整句模型·新引擎(增强，96 MB)", "新整句引擎增强档，开关默认关：建议配合长句第二意见一起用；不配第二意见时推荐均衡档。几档选一，模型按需下载。许可照实：魔搭页标 Apache-2.0、权重未单独标明，语料 LCCC 两处说法不一致（HF 数据卡标 MIT、原作者 README 声明仅限科研）。", ModelCategory.CANDIDATE,
             versions = listOf(
             ModelVersion(version = "v11b-67m-r7pro", size = "95.8 MB", changelog = "新整句引擎增强档：多领域联合词组模型（v11b-67m）配 8 层树注意力重排（r7_pro），建议配合长句第二意见。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v11b-67m-v3.c3.lm",
@@ -137,7 +137,7 @@ object CandidateModelCatalog {
                     "a6d042e0c99086bf1bd489dbb7bf49d02b1c9d3f83364e0c3e333a6aa54c9727", 33757851L,
                     mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-r7-pro.onnx")),
             )))),
-        ModelInfo(NGRAM_V11_FLAGSHIP, "整句模型·新引擎(旗舰，213 MB)", "新整句引擎旗舰档，开关默认关：190 MB 完整词组模型配 8 层树注意力重排，体积和内存占用最大。几档选一，模型按需下载。", ModelCategory.CANDIDATE,
+        ModelInfo(NGRAM_V11_FLAGSHIP, "整句模型·新引擎(旗舰，213 MB)", "新整句引擎旗舰档，开关默认关：190 MB 完整词组模型配 8 层树注意力重排，体积和内存占用最大。几档选一，模型按需下载。许可照实：魔搭页标 Apache-2.0、权重未单独标明，语料 LCCC 两处说法不一致（HF 数据卡标 MIT、原作者 README 声明仅限科研）。", ModelCategory.CANDIDATE,
             versions = listOf(
             ModelVersion(version = "v11b-190m-r7pro", size = "213.1 MB", changelog = "新整句引擎旗舰档：v11b 完整多领域词组模型配 r7_pro 8 层树注意力重排。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v11b-190m-v3.c3.lm",
@@ -149,7 +149,7 @@ object CandidateModelCatalog {
                     mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-r7-pro.onnx")),
             )))),
         // 独立可选第二意见模型（默认不加载）：新整句引擎和第二意见开关都打开、且已下载时，才装进 rime/。
-        ModelInfo(SECOND_OPINION, "长句第二意见模型(可选，53 MB)", "独立可选增强组件，开关默认关：打开新整句引擎和长句第二意见后，停顿长句候选分差接近时用它二次判断。模型按需下载。", ModelCategory.CANDIDATE,
+        ModelInfo(SECOND_OPINION, "长句第二意见模型(可选，53 MB)", "独立可选增强组件，开关默认关：打开新整句引擎和长句第二意见后，停顿长句候选分差接近时用它二次判断。模型按需下载。许可照实：魔搭页标 Apache-2.0、权重未单独标明，更细的构成查不到。", ModelCategory.CANDIDATE,
             versions = listOf(
             ModelVersion(version = "v2-orth35", size = "52.7 MB", changelog = "异源语料 10 层树注意力模型，仅在高歧义停顿候选间按门控触发。", files = listOf(
                 ModelFile("t9_second.onnx", RELEASE + "t9_second-v2-orth35.onnx",

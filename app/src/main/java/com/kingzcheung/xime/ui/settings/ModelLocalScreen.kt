@@ -611,7 +611,7 @@ internal fun ModelLocalRow(
         com.kingzcheung.xime.model.ModelAutoUpdater.crossGenerationVersion(
             item.model, item.installedVersion, item.ignoredVersion)
     }
-    val keeps = com.kingzcheung.xime.model.SentenceModelGuarantee.keepsTier(item.model.id)
+    val keeps = com.kingzcheung.xime.model.SentenceModelGuarantee.keepsTier(context, item.model.id)
     // 名称、大小、日期（发布日期优先，没有用安装日期）、状态；版本哈希只在详情页（B2）。
     val releaseDate = item.model.versions.firstOrNull { it.version == item.installedVersion }?.date
         ?.takeIf { it.isNotBlank() }

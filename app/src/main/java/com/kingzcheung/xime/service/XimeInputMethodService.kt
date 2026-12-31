@@ -1135,6 +1135,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             candidateState.value = snapshot.copy(expandedCandidates = it, expandedCandidatesLoaded = true)
             return
         }
+        // 展开页读候选排在停顿整理后面：先通知引擎让放宽再拼的那一遍收手（noteListWaiting，
+        // 以前全仓无调用，展开页只能排队等它算完）。打开、展开态刷新、候选栏续读、单字续读都走这里。
+        sessionController.onExpandedListWaiting()
         expandedCandidateLoader.load(snapshot.engineRevision, isCurrent = {
             inputReadiness.accepts(admission) && uiState.value.inputSessionId == session &&
                 (keyboardViewModel.candidatePageExpanded.value || keyboardViewModel.candidateStripExtended.value) &&
@@ -2678,6 +2681,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     updateUI()
                     engineRecovery.onSuccess()
                     inputReadiness.completeStartup()
+                    bringLearnedContextOnce()
                     uiState.value = uiState.value.copy(isDeploying = false, deploymentMessage = "", engineUnavailable = false)
                     // 部署期间点了还没编译好的方案：现在换上（用户 11-23）。
                     schemaController.resumePendingSwitch()
@@ -2740,6 +2744,38 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 现在：会话可用 → 恢复就绪、退避有界重排部署；忙（维护/引擎锁占用，探针会误判）→ 退避再判；
      * 不可用 → 重新初始化，初始化再失败由 [engineRecovery] 给基础键盘。只在主线程调。
      */
+    /**
+     * 联想里记下的「哪个词后面接过哪个词」一次性灌进引擎的选词记录（RimeEngine.learnContext）：
+     * 选词记录只从它装上那天起记，以前打的全在联想记录里。引擎就绪后在后台试一次；
+     * 灌成了写标记文件 learned_context_brought.mark（在 filesDir，内容记方案和行数），以后不再灌；
+     * 现在灌不了（方案不记选词记录、无痕、读不到学习记录）不写标记，下次启动再试。
+     * 标记不在备份里：恢复旧备份后可能再灌一次，次数会多算一遍，选词记录本身有上限和衰减，
+     * 不会无限涨。
+     */
+    private fun bringLearnedContextOnce() {
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching {
+                val mark = java.io.File(filesDir, "learned_context_brought.mark")
+                if (mark.exists()) return@runCatching
+                if (com.kingzcheung.xime.settings.IncognitoState.active) return@runCatching
+                val phrases = com.kingzcheung.xime.association.AssociationManager
+                    .learningData(this@XimeInputMethodService).phrases
+                val rows = phrases
+                    .filter { it.count > 0 && it.context.none { c -> c == '\t' || c == '\n' } &&
+                        it.text.none { c -> c == '\t' || c == '\n' } }
+                    .sortedWith(compareByDescending<com.kingzcheung.xime.association.PersonalContinuation> { it.count }
+                        .thenByDescending { it.lastSeenMs })
+                    .joinToString("\n") { "${it.context}\t${it.text}\t${it.count}" }
+                val counted = if (rows.isEmpty()) 0 else rimeEngine.learnContext(rows)
+                if (counted < 0) return@runCatching
+                val tmp = java.io.File(filesDir, "learned_context_brought.mark.tmp")
+                tmp.writeText("schema=${rimeEngine.getCurrentSchema()} rows=$counted\n")
+                if (!tmp.renameTo(mark)) tmp.delete()
+                FileLogger.w(TAG, "learned context brought: $counted rows")
+            }.onFailure { FileLogger.w(TAG, "learned context bring failed: ${it.message}") }
+        }
+    }
+
     /** 拼写补丁部署失败：按会话可用性恢复，别让键盘一直停在「正在加载词库」、也别把补丁丢了。 */
     internal fun onSpellingDeployFailed() {
         serviceScope.launch(Dispatchers.Main) { handleSpellingDeployFailed() }
@@ -5602,8 +5638,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         // 有键排进来了：停顿后正在找整句的马上收手，不让这个键等。空格、标点要上屏首选，
         // 值得再等几十毫秒把整句找完（commit=true）。v11 开关关着时引擎那边不通知原生。
-        // 软键盘的空格在 ImeSessionController.onSpaceDown 通知；软键盘其余键入队在
-        // InputCommandQueue，没有入队回调可挂（上游靠 onQueued），本路先覆盖实体键盘。
+        // 软键盘所有键在 onKeyPressDown 通知（空格走 onSpaceDown，其余走 onSoftKeyDown）。
         rimeEngine.sentenceEngineV11Enabled =
             SettingsPreferences.sentenceEngineV11(this)
         rimeEngine.noteKeyWaiting(commit = keyCode == KeyEvent.KEYCODE_SPACE || keyCode in PUNCTUATION_KEYCODES)
@@ -6118,6 +6153,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val pillResumeOnStart = voicePillResumeOnStart(restarting,
             lastEditorIdentity?.let { (pkg, field, _) -> pkg?.takeIf { it.isNotEmpty() }?.let { VoiceFieldKey(it, field) } },
             attribute.voiceFieldKey())
+        // 换了输入框：告诉原生选词记录；换了应用（或无痕）时之前打的「他/她/它」不再作数。
+        if (!sameField) rimeEngine.noteOtherField(
+            forget = identity?.first != lastEditorIdentity?.first ||
+                com.kingzcheung.xime.settings.IncognitoState.active)
         lastEditorIdentity = identity
         // 调试级（开发版调试日志、「问题反馈」录日志时才写）：换到哪个应用、什么输入框。不含文字。
         FileLogger.i("InputLifecycle") {
@@ -8786,6 +8825,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (!committed) return TextCommitResult.REJECTED
         if (inlineComposition.text != null) inlineComposition.ended()
         if (isSensitive || isSecretEditor()) return TextCommitResult.ACCEPTED_HOST
+        // 键盘打进输入框的字（粘贴的不算）：原生选词记录认「前面的字」只认在这里打过的。
+        if (!isPaste) rimeEngine.noteTypedText(delivered)
         pluginEvents.onTextCommitted(delivered, isPaste)
         typingStatsSource().let { source ->
             com.kingzcheung.xime.stats.TypingStats.onCommit(delivered, isPaste, source, softKeyboard = !hasHardwareKeyboard,

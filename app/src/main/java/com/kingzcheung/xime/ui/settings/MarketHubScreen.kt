@@ -1373,6 +1373,7 @@ private fun ModelDetailBody(
     modifier: Modifier = Modifier,
 ) {
     val model = item.model
+    val context = LocalContext.current
     val (iconContainer, iconContent) = modelCategoryColors(model.category)
     val selectedVersion = uiState.selectedVersions[model.id] ?: shownModelVersion(item)
     val selectedVersionObj = model.downloadableVersions.firstOrNull { it.version == selectedVersion }
@@ -1509,7 +1510,7 @@ private fun ModelDetailBody(
         // 下载失败残留文件、认不出版本时也给卸载（boss 2026-12-24 声纹模型：只有重试、删不掉）。
         if ((item.isDownloaded || item.hasLocalFiles) && item.downloadState !is ModelDownloadState.Downloading) {
             // 轻量版的整句模型不给删（12-14 他）：说清楚只能换档，不放删除键。
-            if (com.kingzcheung.xime.model.SentenceModelGuarantee.keepsTier(model.id)) item {
+            if (com.kingzcheung.xime.model.SentenceModelGuarantee.keepsTier(context, model.id)) item {
                 Text("整句模型必须留一档：可以下载别的档，下好自动替换这一档，不能删除。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("model-detail-keep"))

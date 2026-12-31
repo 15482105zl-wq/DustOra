@@ -155,7 +155,7 @@ DustOra 用到了下面這些項目、數據和模型，感謝作者們的工作
 
 | 語料 | 作者 | 用在哪裡 | 許可證 |
 | --- | --- | --- | --- |
-| [LCCC](https://github.com/thu-coai/CDial-GPT)（Large-scale Cleaned Chinese Conversation） | 清華大學 CoAI 小組 | 九鍵詞組模型、聯想底表、26 鍵常用詞詞頻 | MIT |
+| [LCCC](https://github.com/thu-coai/CDial-GPT)（Large-scale Cleaned Chinese Conversation） | 清華大學 CoAI 小組 | 九鍵詞組模型、聯想底表、26 鍵常用詞詞頻 | HF 資料卡標 MIT；原作者 README 聲明僅限科研（兩說不一致） |
 | [OpenSubtitles](https://opus.nlpl.eu/OpenSubtitles/corpus/version/OpenSubtitles)（OPUS） | opensubtitles.org；OPUS | 九鍵詞組模型的字幕口語部分 | 未標明 |
 | [Tatoeba](https://tatoeba.org/) | Tatoeba 貢獻者 | 英文滑行和下一詞的詞頻、詞對（只存統計） | CC BY 2.0 FR |
 | [Taskmaster-1](https://github.com/google-research-datasets/Taskmaster) | Google | 英文滑行和下一詞的口語詞對（只存統計） | CC BY 4.0 |

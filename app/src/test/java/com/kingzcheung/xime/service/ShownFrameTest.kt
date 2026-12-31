@@ -5,7 +5,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
 
 class ShownFrameTest {
     private fun frame(revision: Long, vararg candidates: String) = CandidateState(
@@ -88,11 +90,16 @@ class ShownFrameTest {
         val seen = frame(7L, "你", "泥").copy(inputText = "nihao")
         val refined = frame(8L, "泥", "你").copy(inputText = "nihao")
         val candidateState = androidx.compose.runtime.mutableStateOf(seen)
+        // scheduleOmission 每帧先同步 v11 镜像（早退之前），mock 服务要给 prefs，镜像写入注入假的。
+        val prefs = mock<android.content.SharedPreferences> {
+            on { getBoolean(any(), any()) } doReturn false
+        }
         val service = org.mockito.kotlin.mock<XimeInputMethodService> {
             on { this.candidateState } doReturn candidateState
             on { uiState } doReturn androidx.compose.runtime.mutableStateOf(InputUIState())
+            on { getSharedPreferences(any(), any()) } doReturn prefs
         }
-        val controller = ImeSessionController(service)
+        val controller = ImeSessionController(service, writeSentenceEngineV11Mirror = {})
         // 注入确定时刻：保护窗口只有 250 ms，靠 Thread.sleep + 真实时钟在 CI 上偶发超窗。
         controller.scheduleOmission(ascii = true, nowMs = 1_000L)
         // 看清首选（显示 >=250 ms）后停顿整理完成：omissionRevision = 旧版+1，新帧发布。

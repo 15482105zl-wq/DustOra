@@ -496,20 +496,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 withContext(Dispatchers.IO) {
                     MarketVersionStore.removeModelVersion(context, modelId)
                     com.kingzcheung.xime.model.ModelAutoUpdater.onUserDeleted(context, modelId)
-                    // 删掉生效中的新引擎档位、且新引擎再没有别的档位存着：开关自动关掉回退现行整句模型，
-                    // 不留「开关开着却没有模型」的状态；同组还有存档时 installAvailable 装上那一档。
-                    if (modelId in com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS_V11 &&
-                        com.kingzcheung.xime.settings.SettingsPreferences.sentenceEngineV11(context) &&
-                        com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS_V11.none {
-                            ModelManager.isModelDownloaded(context, it)
-                        }) {
-                        com.kingzcheung.xime.settings.SettingsPreferences.setSentenceEngineV11(context, false)
-                    }
-                    if (modelId in com.kingzcheung.xime.model.CandidateModelCatalog.ALL_SENTENCE_TIERS ||
-                        modelId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION) {
-                        com.kingzcheung.xime.model.CandidateModelAssets.installAvailable(context)
-                        ModelManager.notifyInstalledModelsChanged()
-                    }
+                    // 开关对账和 rime/ 装卸已收进 ModelManager.deleteModel，哪条路删都一样，这里不重复做。
                 }
                 val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
                 if (index >= 0) {

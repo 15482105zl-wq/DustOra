@@ -14,6 +14,6 @@ CyIME Windows 用同一版本的同一张表。
 
 - `cyime_quick.dict.yaml`（仓颉速成）由同一任务从上面的单字码生成：取首尾两码，不另外下载。
   连着打出词用的词表 `app/data/cyime_quick_words.tsv.gz` 由 CyIME Windows `scripts/import-cangjie.py` 从小麦注音 `phrase.occ`（MIT）
-  和 LCCC 公开聊天语料（thu-coai/CDial-GPT，MIT）的词频选出，繁简各一份。
+  和 LCCC 公开聊天语料（thu-coai/CDial-GPT；HF 数据卡标 MIT，原作者 README 声明仅限科研，两说不一致）的词频选出，繁简各一份。
 
 来源：https://github.com/Jackchows/Cangjie5/tree/c9b64e77951cba48bdfa5de8eaedd1a908666b9b

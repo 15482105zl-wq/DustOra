@@ -166,14 +166,17 @@ class OurOpenSourceAppsTest {
     @Test fun dustSkipIntroCoversFiveFunctionsAndPrerequisites() {
         val text = OurOpenSourceApps[0].paragraphs.joinToString("\n")
         assertEquals(
-            "自动跳广告、通知朗读、Dust 岛、来电免打扰、运营商组件静默（部分品牌）。安卓 8.0+；跳广告无障碍，后两项Shizuku、安卓 13+。开源免费",
+            "跳广告、通知朗读、Dust岛、来电免打扰、运营商静默（部分品牌）安卓8.0+；跳广告无障碍，来电、运营商需Shizuku，运营商需安卓13+。开源免费",
             text)
-        assertEquals(75, text.length)
-        for (feature in listOf("自动跳广告", "通知朗读", "来电免打扰", "运营商组件静默", "Dust 岛")) {
+        assertTrue("DustSkip 介绍超 75 字：${text.length}", text.length <= 75)
+        for (feature in listOf("跳广告", "通知朗读", "来电免打扰", "运营商静默", "Dust岛")) {
             assertTrue("DustSkip 介绍缺 $feature", feature in text)
         }
         assertTrue("部分品牌" in text)
-        assertTrue("安卓 8.0" in text && "无障碍" in text && "Shizuku" in text && "安卓 13" in text)
+        assertTrue("安卓8.0+" in text && "无障碍" in text && "Shizuku" in text && "安卓13+" in text)
+        // 指代写清：需 Shizuku 的是来电与运营商，安卓 13+ 只有运营商一项，不用「后两项」含糊带过。
+        assertTrue("后两项" !in text)
+        assertTrue("来电、运营商需Shizuku" in text && "运营商需安卓13+" in text)
     }
 
     @Test fun dustGoIntroCoversFrameworkDetectionAndPrerequisite() {

@@ -293,15 +293,17 @@ internal fun NeighborCorrectionSection() {
     val on = typos.filterValues { it }.keys
     var sentenceEngineV11 by remember { mutableStateOf(SettingsPreferences.sentenceEngineV11(context)) }
     var secondOpinion by remember { mutableStateOf(SettingsPreferences.secondOpinionEnabled(context)) }
-    // 开关切换后按生效组装卸模型并通知引擎重载（现行机制：installedRevision 触发 reloadT9ModelIfChanged，
-    // 其文件身份已含 t9_second.onnx，装上/撤下第二意见都会让会话重开、按现在的文件重新加载）。
-    // TODO(RimeEngine 配合)：第二意见开关只靠装卸 t9_second.onnx 文件门控，原生侧须确认文件不在时
-    // 不加载第二意见、且硬时限生效；若原生另需开关镜像，再加 secondOpinionEnabled 同步接口。
-    fun applySentenceEngineSwitches() {
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                com.kingzcheung.xime.model.CandidateModelAssets.installAvailable(context)
-                com.kingzcheung.xime.model.ModelManager.notifyInstalledModelsChanged()
+    var sentenceSwitchMessage by remember { mutableStateOf<String?>(null) }
+    // 开关切换走 SentenceEngineSwitches：防抖串行装卸、与部署互斥、同步开关标记文件
+    // （rime/t9_sentence_v11.enabled、rime/t9_second.enabled，原生靠标记决定加载不加载第二意见），
+    // 装卸失败回滚开关并在这里明说，不直接写偏好。
+    fun applySentenceEngineSwitches(v11: Boolean, second: Boolean) {
+        sentenceSwitchMessage = null
+        com.kingzcheung.xime.model.SentenceEngineSwitches.request(context, v11, second) { outcome ->
+            scope.launch {
+                sentenceEngineV11 = outcome.sentenceEngineV11
+                secondOpinion = outcome.secondOpinion
+                sentenceSwitchMessage = outcome.message
             }
         }
     }
@@ -381,17 +383,20 @@ internal fun NeighborCorrectionSection() {
                 "关掉切回现行整句模型。许可照实说：魔搭页面标 Apache-2.0，各档权重未单独标明许可，更细的构成查不到。",
             checked = sentenceEngineV11, onCheckedChange = {
                 sentenceEngineV11 = it
-                SettingsPreferences.setSentenceEngineV11(context, it)
-                applySentenceEngineSwitches()
+                applySentenceEngineSwitches(it, secondOpinion)
             })
         HorizontalDivider()
         SettingsToggleItem(Icons.TwoTone.Spellcheck, "长句第二意见",
             "默认关。停顿长句候选分差接近时，再用第二意见模型二次判断（模型中心按需下载）；关掉只用整句模型。",
             checked = secondOpinion, onCheckedChange = {
                 secondOpinion = it
-                SettingsPreferences.setSecondOpinionEnabled(context, it)
-                applySentenceEngineSwitches()
+                applySentenceEngineSwitches(sentenceEngineV11, it)
             }, lockMessage = if (sentenceEngineV11) null else "要先打开「新整句引擎」")
+        sentenceSwitchMessage?.let { message ->
+            Text(message, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
         val summary = if (!support.fullPinyin) emptyList<String>() else effects?.let {
             TypoEffects.summary(it.fullPinyin, settings.neighborCorrection, lead, on)
         }.orEmpty()

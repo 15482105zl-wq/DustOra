@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.SystemClock
+import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +26,9 @@ import kotlin.coroutines.coroutineContext
  * 轻量版必定装上整句模型（12-14 他：轻量版用户在推荐配置、设置首页点「以后再说」就一直没有整句模型，打字差还骂他；
  * 安装包嫌大，模型不能打进包里）。
  *
- * 规矩：轻量版手机上任何时候都有一档整句模型（[CandidateModelCatalog.NGRAM_TIERS]），没有就自己下小模型：
+ * 规矩：轻量版手机上任何时候都有一档生效组的整句模型（开关关着是现行三档、打开是 v11 四档），
+ * 现行组没有就自己下小模型；新引擎组不自动下载（模型按需下载），没下时明确提示没有模型（[Status.MissingNewEngine]），
+ * 不拿旧档存档或内置旧模型冒充新引擎报 Ready：
  * - 不等推荐配置、不问、没有「以后再说」；应用进程一起来、打开键盘、联网时都会查一次（[ensure]）。
  * - 只在 Wi-Fi（不计流量）下自动下载（boss 2026-12-18 定）：移动数据下不自动下载，只在键盘和设置首页提示
  *   「缺少整句模型，连上 Wi-Fi 后自动下载」（[noticeText]），点提示进模型管理可以自己手动下。
@@ -50,6 +53,8 @@ object SentenceModelGuarantee {
          * 不自动下载，等连上 Wi-Fi 再下（boss 2026-12-18 定）。
          */
         data class Retrying(val total: Long, val offline: Boolean, val waitingWifi: Boolean = false) : Status
+        /** 新整句引擎开关开着、却一档 v11 都没下载：现在没有生效的整句模型（旧档存档不算），不自动下载，等用户下载或关开关。 */
+        data object MissingNewEngine : Status
     }
 
     private val _status = MutableStateFlow<Status>(Status.Ready)
@@ -86,23 +91,35 @@ object SentenceModelGuarantee {
     internal fun required(bundledModels: Boolean): Boolean = !bundledModels
 
     /**
-     * 这个模型是不是必须留着的整句模型：轻量版的整句模型几档只有一档能生效（共用 rime/t9_ngram.lm），
-     * 装着的那一档就是最后一档，不给删、不给关；要换只能下别的档，装好自动替换掉它。
+     * 这个模型是不是必须留着的整句模型：按生效组判定——开关关着保现行三档，打开保 v11 四档；
+     * 生效组几档只有一档能生效（共用 rime/t9_ngram.lm），装着的那一档就是最后一档，不给删、不给关，
+     * 要换只能下同组别的档，装好自动替换掉它。非生效组的存档随时可删。
      */
-    fun keepsTier(id: String): Boolean = keepsTier(required(), id)
-    internal fun keepsTier(required: Boolean, id: String): Boolean = required && id in CandidateModelCatalog.NGRAM_TIERS
+    fun keepsTier(context: Context, id: String): Boolean =
+        keepsTier(required(), id, SettingsPreferences.sentenceEngineV11(context))
+    internal fun keepsTier(required: Boolean, id: String, sentenceEngineV11: Boolean = false): Boolean =
+        required && id in CandidateModelAssets.effectiveSentenceTiers(sentenceEngineV11)
 
-    /** 删 [id] 会不会让手机上一档整句模型都不剩；会就不删（[ModelManager.deleteModel] 的总闸）。 */
-    fun blocksDelete(context: Context, id: String): Boolean = keepsTier(id) &&
-        ModelManager.isModelDownloaded(context, id) &&
-        CandidateModelCatalog.NGRAM_TIERS.none { it != id && ModelManager.isModelDownloaded(context, it) }
+    /** 删 [id] 会不会让生效组一档整句模型都不剩；会就不删（[ModelManager.deleteModel] 的总闸）。 */
+    fun blocksDelete(context: Context, id: String): Boolean {
+        val v11 = SettingsPreferences.sentenceEngineV11(context)
+        val downloaded = CandidateModelAssets.effectiveSentenceTiers(v11)
+            .filter { ModelManager.isModelDownloaded(context, it) }.toSet()
+        return blocksDelete(required(), id, v11, downloaded)
+    }
+    internal fun blocksDelete(required: Boolean, id: String, sentenceEngineV11: Boolean, downloadedIds: Set<String>): Boolean =
+        keepsTier(required, id, sentenceEngineV11) && id in downloadedIds &&
+            CandidateModelAssets.effectiveSentenceTiers(sentenceEngineV11).none { it != id && it in downloadedIds }
 
     /**
-     * 手机上有能用的整句模型：装着某一档；或者 rime/ 里有自己放的 t9_ngram.lm（认不出版本，引擎照样读它），
-     * 那是用户自己的模型，不去下、也不会一遍遍下了装不上。
+     * 生效组有能用的整句模型：装着生效组某一档；或者 rime/ 里有自己放的 t9_ngram.lm（认不出版本，
+     * 引擎照样读它），那是用户自己的模型，不去下、也不会一遍遍下了装不上。
+     * 非生效组存档、内置旧模型残留在 rime/ 里都不算——开关开着没下 v11 时就是没有模型。
      */
-    fun hasTier(context: Context): Boolean = CandidateModelCatalog.NGRAM_TIERS.any { ModelManager.isModelDownloaded(context, it) } ||
-        java.io.File(context.filesDir, "rime/t9_ngram.lm").isFile
+    fun hasTier(context: Context): Boolean =
+        CandidateModelAssets.effectiveSentenceTiers(SettingsPreferences.sentenceEngineV11(context))
+            .any { ModelManager.isModelDownloaded(context, it) } ||
+            CandidateModelAssets.hasCustomRuntimeSentenceModel(context)
 
     /**
      * 现在下哪一档：推荐配置里选了别的档、还在排队，就下那一档；否则下小模型。
@@ -128,13 +145,17 @@ object SentenceModelGuarantee {
                 else -> "整句模型还没下完$size：会自动接着下。没装好前长句不准。"
             }
         }
+        Status.MissingNewEngine ->
+            "新整句引擎已打开，但还没下载新引擎整句模型：现在没有整句模型，长句不准。" +
+                "请在模型中心下载一档新引擎整句模型（推荐均衡档），或关掉新整句引擎切回现行模型。"
     }
 
     /** 查一次：没有整句模型就开始下（已经在下、在等重试时只是提前叫醒）。可以随便多叫，不会重复下。 */
     fun ensure(context: Context) {
-        if (!required()) return
-        started = true
         val app = context.applicationContext
+        // 完整版不自动下载；但新引擎开关开着没下 v11 时同样要提示没有模型，不能一直报 Ready。
+        if (!required() && !SettingsPreferences.sentenceEngineV11(app)) return
+        started = true
         wake.trySend(Unit)
         if (!running.compareAndSet(false, true)) return
         scope.launch {
@@ -176,6 +197,16 @@ object SentenceModelGuarantee {
             wake.tryReceive()
             if (hasTier(app)) {
                 if (_status.value != Status.Ready) FileLogger.i(TAG, "整句模型已装好")
+                _status.value = Status.Ready
+                return
+            }
+            if (SettingsPreferences.sentenceEngineV11(app)) {
+                // 新引擎模型按需下载、不自动下；旧档存档不算数，明说没有模型。
+                // 用户下载 v11 或关开关后，下次打开键盘/进设置（ensure/wakeUp）再查。
+                _status.value = Status.MissingNewEngine
+                return
+            }
+            if (!required()) {
                 _status.value = Status.Ready
                 return
             }

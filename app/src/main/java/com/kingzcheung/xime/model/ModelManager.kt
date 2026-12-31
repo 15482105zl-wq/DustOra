@@ -458,6 +458,10 @@ object ModelManager {
                 }
                 MarketVersionStore.removeModelVersion(context, model.id)
                 DefaultModelInstaller.markHandled(context, model.id)
+                // 删档收尾统一在这里对账，哪条路删都一样（模型页、存储清理、设置向导）：
+                // 删光 v11 档位就关新引擎开关回退现行模型，删掉第二意见就关它的开关，
+                // 再按开关装卸 rime/ 并同步开关标记，不留「开关开着却没有模型/残留还生效」。
+                reconcileSwitchesAfterDelete(context, model.id)
                 notifyInstalledModelsChanged()
                 onModelFilesChanged(model.id)
                 _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
@@ -465,4 +469,36 @@ object ModelManager {
             success
         }
     }
+
+    /** 删档后开关对账（见 [deleteModel]）；非整句/第二意见模型不动开关也不装卸。 */
+    private fun reconcileSwitchesAfterDelete(context: Context, deletedId: String) {
+        if (deletedId !in CandidateModelCatalog.ALL_SENTENCE_TIERS &&
+            deletedId != CandidateModelCatalog.SECOND_OPINION) return
+        val prefs = com.kingzcheung.xime.settings.SettingsPreferences
+        val (turnOffV11, turnOffSecond) = switchesToTurnOffAfterDelete(
+            deletedId = deletedId,
+            sentenceEngineV11 = prefs.sentenceEngineV11(context),
+            secondOpinion = prefs.secondOpinionEnabled(context),
+            anyV11Downloaded = CandidateModelCatalog.NGRAM_TIERS_V11.any { isModelDownloaded(context, it) },
+            secondOpinionDownloaded = isModelDownloaded(context, CandidateModelCatalog.SECOND_OPINION),
+        )
+        if (turnOffV11) prefs.setSentenceEngineV11(context, false)
+        if (turnOffSecond) prefs.setSecondOpinionEnabled(context, false)
+        CandidateModelAssets.installAvailable(context)
+    }
 }
+
+/**
+ * 删掉 [deletedId] 后要不要自动关开关：v11 档位删光了关新引擎开关，第二意见删了关第二意见开关。
+ * 还剩同组存档、或删的是现行档位时开关不动（installAvailable 会装上剩下的那档）。
+ */
+internal fun switchesToTurnOffAfterDelete(
+    deletedId: String,
+    sentenceEngineV11: Boolean,
+    secondOpinion: Boolean,
+    anyV11Downloaded: Boolean,
+    secondOpinionDownloaded: Boolean,
+): Pair<Boolean, Boolean> = Pair(
+    deletedId in CandidateModelCatalog.NGRAM_TIERS_V11 && sentenceEngineV11 && !anyV11Downloaded,
+    deletedId == CandidateModelCatalog.SECOND_OPINION && secondOpinion && !secondOpinionDownloaded,
+)

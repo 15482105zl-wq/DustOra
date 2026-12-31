@@ -104,8 +104,23 @@ size_t T9ChooseWithSecond(const std::string& model, const std::string& left_cont
                           const std::vector<double>& gains, const std::vector<char>& learned, size_t today);
 // The ones T9ChooseWithSecond reads again, best first: of `gains`, the best few as close as it looks to `today`'s.
 std::vector<size_t> T9SecondNear(const std::vector<double>& gains, size_t today);
-// Whether T9ChooseWithSecond may be asked at all: the file is there (it may not be read yet). For the work before it.
+// Whether T9ChooseWithSecond may be asked at all: the file is there (it may not be read yet) and the app's switch
+// mirror beside it (t9_second.off, t9_second_switch.h) does not say off. For the work before it.
 bool T9SecondWanted(const std::string& model);
+
+// The refinement's hard top (2026-12-31): from the moment the refinement began
+// (T9SetRefiningSentences(true)), no part of it — the search, the synchronous scoring, the second
+// model — runs past this, whether or not a search was opened and whether or not a commit waits.
+// Before, the only clock was the search's: a refinement that never opened one (short input, the
+// search declined, nine keys' own path) had no time limit at all, and a slow phone could sit in the
+// second model or in synchronous scoring until it finished. Tighter limits still apply inside it
+// (a commit that waits gets far less); this is the ceiling none of them may pass.
+constexpr double kT9RefineHardMs = 280;
+// Whether that ceiling is reached: `timed` is false on host replays (their runs must not depend on
+// the machine's speed), `elapsed_ms` is since the refinement began.
+inline bool T9RefineHardTimeUp(bool timed, bool refining, double elapsed_ms) {
+  return timed && refining && elapsed_ms > kT9RefineHardMs;
+}
 // What the second model makes of each of `texts` after `left_context` (log probability, as T9ChooseWithSecond reads it), for
 // the words weighed one at a time (CandidatePolicy::ChooseWord, 2026-12-25). False, and nothing to go by, where
 // T9ChooseWithSecond would keep today's choice: no such file, not read yet, a key waits.

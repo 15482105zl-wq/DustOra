@@ -182,6 +182,10 @@ internal fun rememberImeKeyboardCallbacks(
                 if (key == "delete") service.predictionManager.cancelForDeletePress()
                 else service.predictionManager.invalidatePendingPredictions()
                 service.feedbackManager.performKeyPressDownEffect(key, view)
+                // 所有键按下都通知引擎让旧的停顿整理收手（字母、退格、标点都算，口径见
+                // softKeyWaitingCommit）；空格在 onSpaceDown 里通知（commit=true），不重复发。
+                // 通知排在先算之前：先让旧计算让路，再把这一键排进引擎。
+                if (key != "space") service.sessionController.onSoftKeyDown(key)
                 // 按下就开始算、抬手才显示：反馈先给，再把字母排进引擎先算（只排队，不在主线程算）。
                 service.keyRouter.speculateKeyDown(key)
                 if (key == "space") service.sessionController.onSpaceDown()
@@ -476,7 +480,17 @@ internal fun rememberImeKeyboardCallbacks(
                 t9LeftContext = {
                     if (service.candidateState.value.inputText.isNotEmpty() || service.t9PartialSegments.isNotEmpty() ||
                         service.isSecretEditor()) null
-                    else runCatching { service.currentInputConnection?.getTextBeforeCursor(16, 0)?.toString() }.getOrNull()
+                    else {
+                        val left = runCatching {
+                            service.currentInputConnection?.getTextBeforeCursor(16, 0)?.toString()
+                        }.getOrNull()
+                        // 光标后面的字同一刻一起读，开始组词时和上文一起交给引擎。
+                        val after = runCatching {
+                            service.currentInputConnection?.getTextAfterCursor(16, 0)?.toString()
+                        }.getOrNull()
+                        service.rimeEngine.noteTextAfter(left, after)
+                        left
+                    }
                 },
                 onT9ConsumeAuxDelete = service.keyRouter::consumeAuxDelete,
                 onT9UnconsumedDelete = service.keyRouter::processDeleteKey,

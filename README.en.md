@@ -155,7 +155,7 @@ DustOra builds on the projects, data and models below. Thanks to all their autho
 
 | Corpus | Author | Used for | License |
 | --- | --- | --- | --- |
-| [LCCC](https://github.com/thu-coai/CDial-GPT) (Large-scale Cleaned Chinese Conversation) | Tsinghua University CoAI group | 9-key phrase model, base prediction table, 26-key word frequencies | MIT |
+| [LCCC](https://github.com/thu-coai/CDial-GPT) (Large-scale Cleaned Chinese Conversation) | Tsinghua University CoAI group | 9-key phrase model, base prediction table, 26-key word frequencies | HF dataset card says MIT; the authors' README states research use only (the two disagree) |
 | [OpenSubtitles](https://opus.nlpl.eu/OpenSubtitles/corpus/version/OpenSubtitles) (OPUS) | opensubtitles.org; OPUS | Spoken part of the 9-key phrase model | Not stated |
 | [Tatoeba](https://tatoeba.org/) | Tatoeba contributors | English glide and next-word frequencies and word pairs (counts only) | CC BY 2.0 FR |
 | [Taskmaster-1](https://github.com/google-research-datasets/Taskmaster) | Google | Spoken word pairs for English glide and next word (counts only) | CC BY 4.0 |

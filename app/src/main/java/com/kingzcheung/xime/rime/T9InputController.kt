@@ -62,6 +62,13 @@ class T9InputController(
         internal fun refinementPollExpired(sentenceEngineV11: Boolean, startedAtMs: Long, nowMs: Long, attempt: Int): Boolean =
             if (sentenceEngineV11) nowMs - startedAtMs >= REFINE_POLL_DEADLINE_MS else attempt >= 40
 
+        /**
+         * 轮询结果还许不许应用到界面。排轮询时查一次不够：poll 排队、等引擎锁、重排本身都耗时，
+         * 应用前必须按现在时刻复查截止，过期丢弃，不让停很久以后首选突然换掉。
+         */
+        internal fun refinementPollApplyAllowed(sentenceEngineV11: Boolean, startedAtMs: Long, nowMs: Long, attempt: Int): Boolean =
+            !refinementPollExpired(sentenceEngineV11, startedAtMs, nowMs, attempt)
+
         /** 普通和展开左栏共用同一份点选目标。6464 的 min 既能精确取前三键，也能由 ming 模糊得到。 */
         internal fun railOptions(
             options: List<Pair<String, Int>>, digits: String, fuzzy: NineKeyFuzzyReadings?,
@@ -352,10 +359,18 @@ class T9InputController(
                         mainHandler.post { scheduleRefinement(revision, generation, admission, epoch, data, attempt + 1, startedAtMs) }
                         return@withContext
                     }
+                    // 应用前复查截止：排轮询时没过期不算，poll 排队和等锁的这段时间也算进时限，
+                    // 过期直接丢弃这一轮结果，不重排、不回填界面。
+                    if (!refinementPollApplyAllowed(rimeEngine.sentenceEngineV11Enabled, startedAtMs,
+                            android.os.SystemClock.uptimeMillis(), attempt)) return@withContext
                     val ranked = if (state == 2) rimeEngine.refineQueuedT9Result(revision) else null
                     val edited = rawDigitsForSpelling(data.result.inputText, data.panel) &&
                         rimeEngine.refineOmission(ranked?.engineRevision ?: revision)
-                    if (edited || ranked != null) {
+                    // 重排和补算本身也可能把总时长推过截止：回填界面前再复查一次，过期丢弃不应用
+                    // （引擎版本照常升，界面旧版点选仍按文字对到同一候选，不会选错字）。
+                    if ((edited || ranked != null) && refinementPollApplyAllowed(
+                            rimeEngine.sentenceEngineV11Enabled, startedAtMs,
+                            android.os.SystemClock.uptimeMillis(), attempt)) {
                         refreshOnBackground(result = if (edited) null else ranked, admission = admission,
                             epoch = epoch, refineWhenIdle = false)
                     }
@@ -692,9 +707,17 @@ class T9InputController(
     }
 
     /**
+     * 点的无注释候选（表情、符号名）只占编码的前一段、后面还有数字没选：
+     * 这种不能走直接提交整段上屏，要按 partial 选掉前一段（[onRightCandidateSelected] 传空拼音，
+     * 原生按它对应的那个词的读音用掉数字），剩下的接着选。
+     */
+    internal fun leavesDigits(text: String, revision: Long): Boolean =
+        rimeEngine.t9LeavesDigits(text, revision)
+
+    /**
      * 右侧候选直接提交上屏：不经过消耗算法，清空缓冲区并进入空闲状态。
      * 用于 emoji/符号等无拼音注释的候选词，RIME 引擎已匹配输入序列到候选词，
-     * T9 控制器无需做音节级消费计算。
+     * T9 控制器无需做音节级消费计算。只占编码前一段的先经 [leavesDigits] 拦下走 partial。
      */
     suspend fun onRightCandidateSelectedByDirectCommit(revision: Long): Boolean? = commands.execute("t9-select") {
         val admission = inputAdmissionTicket() ?: return@execute null

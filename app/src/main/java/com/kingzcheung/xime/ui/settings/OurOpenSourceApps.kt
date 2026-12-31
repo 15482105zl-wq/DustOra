@@ -78,7 +78,7 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
         name = "DustSkip",
         packageName = "com.dustan.skipread",
         paragraphs = listOf(
-            "自动跳广告、通知朗读、Dust 岛、来电免打扰、运营商组件静默（部分品牌）。安卓 8.0+；跳广告无障碍，后两项Shizuku、安卓 13+。开源免费",
+            "跳广告、通知朗读、Dust岛、来电免打扰、运营商静默（部分品牌）安卓8.0+；跳广告无障碍，来电、运营商需Shizuku，运营商需安卓13+。开源免费",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSkip",
         fallbackVersion = "1.7.23",

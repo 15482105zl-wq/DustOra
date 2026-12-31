@@ -1661,10 +1661,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     service.uiState.value.currentSchemaId != schemaId) return@spec
                 val code = if (group) service.rimeEngine.mergedLetterKeyCode(letter) else letter.code
                 // 首键的上文：和抬手时 routeKeyPress 读 letterContext 同一条件、同一读法（在锁外读）。
-                val context = if (service.candidateState.value.inputText.isEmpty() &&
-                    service.t9PartialSegments.isEmpty() && !service.isSecretEditor())
+                // 光标后面的字同一刻一起读，开始组词时和上文一起交给引擎（回头改词时连它一起读）。
+                val starting = service.candidateState.value.inputText.isEmpty() &&
+                    service.t9PartialSegments.isEmpty() && !service.isSecretEditor()
+                val context = if (starting)
                     runCatching { service.currentInputConnection?.getTextBeforeCursor(16, 0)?.toString() }.getOrNull()
                 else null
+                if (starting) noteTextAfter(context)
                 service.rimeEngine.speculateKey(code, schemaId, neighbors, context)
             }
         }
@@ -1688,9 +1691,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 if (!service.inputReadiness.accepts(admission) || hasPendingCandidateCommit ||
                     service.uiState.value.currentSchemaId != schemaId) return@spec
                 // 上文：和抬手时九键 onDigitPressed 读的同一条件（ImeKeyboardCallbacks 的 t9LeftContext）。
-                val context = if (service.candidateState.value.inputText.isNotEmpty() ||
-                    service.t9PartialSegments.isNotEmpty() || service.isSecretEditor()) null
+                val starting = service.candidateState.value.inputText.isEmpty() &&
+                    service.t9PartialSegments.isEmpty() && !service.isSecretEditor()
+                val context = if (!starting) null
                 else runCatching { service.currentInputConnection?.getTextBeforeCursor(16, 0)?.toString() }.getOrNull()
+                if (starting) noteTextAfter(context)
                 service.rimeEngine.speculateT9Digit(key[0].code, schemaId, context)
             }
         }
@@ -2276,6 +2281,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         withEditor {
                             service.lastClearedText = ""
                             service.lastClearedDocument = null
+                            noteRemovedBeforeDelete(clearing = true)
                             rejected = rejectedCommitBefore(clearing = true)
                             service.editorConnection()?.let { ic ->
                                 if (!service.uiState.value.inputTarget.isInternal) service.endComposingInputBox()
@@ -2774,11 +2780,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                 service.rimeEngine.setOption("_cyime_autocap", wordsSentenceCap)
                                 wordsAutoCapped = wordsSentenceCap
                             }
-                            // 上文（同九键 t9LeftContext）：只在屏上没有编码、要开始新一轮组词时读一次光标前 16 个字。
-                            val letterContext = if (isChinese && isLetter && !state.isAsciiMode && candState.inputText.isEmpty() &&
-                                service.t9PartialSegments.isEmpty() && !service.isSecretEditor())
+                            // 上文（同九键 t9LeftContext）：只在屏上没有编码、要开始新一轮组词时读一次光标前 16 个字，
+                            // 光标后面的字同一刻一起读（回头改词时停一下的整理连它一起读）。
+                            val startingComposition = isChinese && isLetter && !state.isAsciiMode && candState.inputText.isEmpty() &&
+                                service.t9PartialSegments.isEmpty() && !service.isSecretEditor()
+                            val letterContext = if (startingComposition)
                                 runCatching { service.currentInputConnection?.getTextBeforeCursor(16, 0)?.toString() }.getOrNull()
                             else null
+                            if (startingComposition) noteTextAfter(letterContext)
                             val result = if (capitalsInRime || wordsSentenceCap) service.rimeEngine.processQueuedKeyAndGetResult(char.uppercase()[0].code, 0)
                                 else if (isChinese && isLetter && candState.inputText.isEmpty())
                                     service.rimeEngine.processQueuedLetterKeyAndGetResult(keyCode, mask, letterContext)
@@ -3457,6 +3466,37 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         return tracker.beforeBackspace(before, selected)
     }
 
+    /** 开始新一轮组词时读光标后面的字，和同一刻的左上文一起交给引擎（回头改词时连它一起读）。 */
+    private fun noteTextAfter(leftContext: String?) {
+        val after = runCatching {
+            service.currentInputConnection?.getTextAfterCursor(16, 0)?.toString()
+        }.getOrNull()
+        service.rimeEngine.noteTextAfter(leftContext, after)
+    }
+
+    /**
+     * 这一下退格（或上滑清空）把 Rime 刚上屏的那段整个删掉时记给引擎：原样再打一遍，
+     * 想要的多半不是它，停一下的整理会把它读轻。和「删掉刚上屏的词不学习」同一个认法，
+     * 但不受那个开关管（[com.kingzcheung.xime.rime.RimeEngine.removedCommit] 单独跟踪）。
+     * 删之前调用。主线程调用。
+     */
+    private fun noteRemovedBeforeDelete(clearing: Boolean) {
+        val tracker = service.rimeEngine.removedCommit
+        val needed = tracker.neededLength()
+        if (needed == 0) return
+        val ic = service.currentInputConnection
+        if (service.uiState.value.inputTarget.isInternal || ic == null ||
+            com.kingzcheung.xime.settings.IncognitoState.active) {
+            tracker.clear()
+            return
+        }
+        val before = runCatching { ic.getTextBeforeCursor(needed, 0) }.getOrNull()
+        val word = if (clearing) tracker.beforeClear(before)
+        else tracker.beforeBackspace(before,
+            runCatching { !ic.getSelectedText(0).isNullOrEmpty() }.getOrDefault(true))
+        word?.let { service.rimeEngine.noteTextRemoved(it) }
+    }
+
     /** 刚上屏的一段被整段删掉：记进「打错的句子」；开着「删掉刚打的词不学习」时在引擎线程上减去这一次学习。 */
     private fun unlearnRejectedCommit(word: String) {
         com.kingzcheung.xime.report.TypoReports.onWholeDeleted(word)
@@ -3698,6 +3738,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         dismissClipboardStrip()
                         return@withEditor null
                     }
+                    noteRemovedBeforeDelete(clearing = false)
                     val word = rejectedCommitBefore(clearing = false)
                     val digitsBefore = if (candState.isDigitPhraseList) digitPhraseContext() else null
                     val offer = SettingsPreferences.isDeleteRecovery(service) &&

@@ -22,16 +22,45 @@ class SentenceModelGuaranteeTest {
             assertFalse(id, SentenceModelGuarantee.keepsTier(required = true, id = id))
     }
 
-    /** 2.0.64：新引擎四档和第二意见不自动下载、不算轻量版必留档，自动保障照旧只认现行三档。 */
+    /** 2.0.64：新引擎四档和第二意见不自动下载；保底按生效组判定，开关关着只保现行三档。 */
     @Test fun newEngineTiersAreNeverAutoDownloaded() {
         val newIds = CandidateModelCatalog.NGRAM_TIERS_V11 + CandidateModelCatalog.SECOND_OPINION
         for (id in newIds) {
             assertFalse(id, id in CandidateModelCatalog.NGRAM_TIERS)
-            assertFalse(id, SentenceModelGuarantee.keepsTier(required = true, id = id))
+            assertFalse(id, SentenceModelGuarantee.keepsTier(required = true, id = id, sentenceEngineV11 = false))
             assertEquals(id, CandidateModelCatalog.NGRAM_LITE, SentenceModelGuarantee.pickTier(id, metered = false))
         }
+        // 开关打开后改保 v11 四档，现行三档变成非生效组存档、不再必留；第二意见永远不算整句档。
+        for (id in CandidateModelCatalog.NGRAM_TIERS_V11)
+            assertTrue(id, SentenceModelGuarantee.keepsTier(required = true, id = id, sentenceEngineV11 = true))
+        for (id in CandidateModelCatalog.NGRAM_TIERS + CandidateModelCatalog.SECOND_OPINION)
+            assertFalse(id, SentenceModelGuarantee.keepsTier(required = true, id = id, sentenceEngineV11 = true))
         assertEquals(CandidateModelCatalog.NGRAM_TIERS + CandidateModelCatalog.NGRAM_TIERS_V11,
             CandidateModelCatalog.ALL_SENTENCE_TIERS)
+    }
+
+    /** 条3：删档保护按生效组——v11 唯一档受保护，非生效组存档可删，同组还有一档也可删。 */
+    @Test fun deleteProtectionFollowsTheEffectiveGroup() {
+        val v11Lite = CandidateModelCatalog.NGRAM_V11_LITE
+        val v11Small = CandidateModelCatalog.NGRAM_V11_SMALL
+        val lite = CandidateModelCatalog.NGRAM_LITE
+        // 开关开、只有一档 v11（旧档存档也在）：v11 删不掉，旧档存档可删。
+        assertTrue(SentenceModelGuarantee.blocksDelete(true, v11Lite, true, setOf(v11Lite)))
+        assertFalse(SentenceModelGuarantee.blocksDelete(true, lite, true, setOf(v11Lite)))
+        // 同组还有一档 v11：可删这一档。
+        assertFalse(SentenceModelGuarantee.blocksDelete(true, v11Lite, true, setOf(v11Lite, v11Small)))
+        // 开关关、只有现行小档：现行档受保护，v11 存档可删。
+        assertTrue(SentenceModelGuarantee.blocksDelete(true, lite, false, setOf(lite)))
+        assertFalse(SentenceModelGuarantee.blocksDelete(true, v11Lite, false, setOf(lite)))
+        // 完整版不强制保底；没下载的档不挡删。
+        assertFalse(SentenceModelGuarantee.blocksDelete(false, v11Lite, true, setOf(v11Lite)))
+        assertFalse(SentenceModelGuarantee.blocksDelete(true, v11Lite, true, emptySet()))
+    }
+
+    /** 条3：开关开没下 v11 时明确提示没有模型，不报 Ready。 */
+    @Test fun missingNewEngineNoticeSaysThereIsNoModel() {
+        val notice = SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.MissingNewEngine)!!
+        assertTrue(notice, "没有整句模型" in notice && "下载" in notice && "关掉新整句引擎" in notice)
     }
 
     @Test fun smallModelUnlessAnotherTierWasChosenOnWifi() {

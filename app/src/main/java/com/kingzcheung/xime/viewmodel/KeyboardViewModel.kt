@@ -300,8 +300,10 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         }
         callbacks.onT9RefreshAfterPreeditEdit = { controller.refreshAfterPreeditEdit() }
         callbacks.onT9RightCandidateWillBeSelected = { pinyin, text, textLength, revision ->
-            if (pinyin.isNullOrBlank()) controller.onRightCandidateSelectedByDirectCommit(revision)
-            else controller.onRightCandidateSelected(pinyin, text, textLength, revision)
+            // 无注释候选只占编码前一段时不能整段上屏：按 partial 选掉前一段，剩下的数字接着选。
+            if (pinyin.isNullOrBlank() && !(text != null && controller.leavesDigits(text, revision)))
+                controller.onRightCandidateSelectedByDirectCommit(revision)
+            else controller.onRightCandidateSelected(pinyin.orEmpty(), text, textLength, revision)
         }
         callbacks.onT9ForceSendToRime = { controller.refreshRemainingInput() }
         callbacks.onT9RunLiteralInput = { controller.enqueueLiteralInput(it) }

@@ -174,11 +174,13 @@ fun SettingsMainContent(
                             icon = Icons.TwoTone.CloudDownload,
                             title = "整句模型还没装好", searchKey = "整句模型还没装好",
                             subtitle = notice,
-                            status = when (val sm = sentenceModel) { is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Downloading -> "下载中"; is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Retrying -> if (sm.waitingWifi) "等 Wi-Fi" else "自动重试"; else -> "自动重试" },
+                            status = when (val sm = sentenceModel) { is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Downloading -> "下载中"; is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Retrying -> if (sm.waitingWifi) "等 Wi-Fi" else "自动重试"; is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.MissingNewEngine -> "没下载"; else -> "自动重试" },
                             statusTone = SettingsStatusTone.WARNING,
                             // 点进整句小模型详情页手动下载/看进度（已安装列表里没装好时没有下载入口）。
                             onClick = { onNavigateToRoute(SettingsRoutes.modelMarketDetail(
-                                com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_LITE)) }
+                                if (sentenceModel is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.MissingNewEngine)
+                                    com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_V11_SMALL
+                                else com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_LITE)) }
                         )
                     })
                 }
