@@ -280,6 +280,13 @@ class RimeEngine {
     private val candidateRevision = java.util.concurrent.atomic.AtomicLong(1L)
     private val candidateRefinements = CandidateRefinements()
 
+    /**
+     * 新整句引擎（v11）开关的引擎侧镜像，由服务层按设置 `sentence_engine_v11` 同步进来（2.0.64）。
+     * 关着时新接线一律不走：awaited 标记不进原生、只按前文重挑（refineWords）和按键/展开页让路通知
+     * 都不调用，行为与 2.0.63 一致。T9InputController 没有 Context，靠这个镜像判断轮询截止。
+     */
+    @Volatile var sentenceEngineV11Enabled: Boolean = false
+
     /** Only a tap may use this hint, and it must still verify the candidate in the new menu. */
     internal fun refinedRevision(revision: Long): Long? =
         candidateRefinements.resolve(revision, candidateRevision.get())
@@ -1661,10 +1668,19 @@ class RimeEngine {
     /** 引擎上次按哪个词组模型文件建的会话（[t9ModelIdentity]）。 */
     @Volatile private var loadedT9Model: String? = null
 
-    /** rime/t9_ngram.lm 现在是哪个文件：大小、修改时间和文件号（换成另一档的硬链接时文件号会变）；没有时为空串。 */
+    /**
+     * rime/ 里现在用的整句模型是哪几个文件：词组模型、停顿重排（模型加词表）和第二意见模型，
+     * 各记大小、修改时间和文件号（换成另一档的硬链接时文件号会变）；没有的文件记空串。
+     * 只看词组模型发现不了换重排或第二模型：几档的词组模型可能是同一个文件，装上/换掉
+     * t9_second.onnx 也必须让会话重开、引擎按现在的文件重新加载（2.0.64）。
+     */
     private fun t9ModelIdentity(): String {
         if (userDataDir.isEmpty()) return ""
-        val file = java.io.File(userDataDir, "t9_ngram.lm")
+        return listOf("t9_ngram.lm", "t9_rerank.onnx", "t9_rerank.vocab", "t9_second.onnx")
+            .joinToString("|") { fileIdentity(java.io.File(userDataDir, it)) }
+    }
+
+    private fun fileIdentity(file: java.io.File): String {
         if (!file.isFile) return ""
         val key = runCatching {
             java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()
@@ -2622,12 +2638,12 @@ class RimeEngine {
         if (!isInitialized || !nativeHasSession()) 0 else nativeT9RefinementState()
     }
 
-    internal fun refineQueuedT9Result(revision: Long): RimeProcessResult? = locked(keepSpeculation = true) {
+    internal fun refineQueuedT9Result(revision: Long, awaited: Boolean = false): RimeProcessResult? = locked(keepSpeculation = true) {
         if (speculationPending()) return@locked null
         settleSpeculation()
         if (!isCandidateRevisionCurrent(revision) || !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked null
         val before = nativeGetProcessResult(true)
-        if (!nativeRefineT9Sentences()) return@locked null
+        if (!awaiting(awaited) { nativeRefineT9Sentences() }) return@locked null
         val after = nativeGetProcessResult(true)
         // 重排没有改变候选与编码时不升版本、不重新发布：此前看到的候选仍然有效，点击不会被当作过期丢弃。
         if (before.preeditText == after.preeditText && before.candidates.contentEquals(after.candidates)) return@locked null
@@ -2638,14 +2654,78 @@ class RimeEngine {
     private external fun nativeT9RefinementState(): Int
     private external fun nativeRefineT9Sentences(): Boolean
     private external fun nativeRefineOmission(): Boolean
+    private external fun nativeRefineWords(): Boolean
+    private external fun nativeKeyWaiting(commit: Boolean)
+    private external fun nativeListWaiting()
+    private external fun nativeRefinementGaveWay(): Boolean
+    private external fun nativeRestSecondModel()
+    private external fun nativeSetRefinementAwaited(awaited: Boolean)
 
-    internal fun refineOmission(revision: Long): Boolean = locked(keepSpeculation = true) {
+    /**
+     * 不加锁，任何线程：有按键排进了队列。停顿后正在找整句的话马上收手，不让这个键等。
+     * [commit]：排进来的是要上屏首选的（空格、标点），值得再等几十毫秒把整句找完。
+     * v11 开关关着时不通知原生，旧整理路径原样（2.0.64）。
+     */
+    internal fun noteKeyWaiting(commit: Boolean) {
+        if (isInitialized && sentenceEngineV11Enabled) nativeKeyWaiting(commit)
+    }
+
+    /** 不加锁，任何线程：打开了展开页，读候选排在整理后面。放宽再拼的那一遍马上收手，头一遍照常拼完。 */
+    internal fun noteListWaiting() {
+        if (isInitialized && sentenceEngineV11Enabled) nativeListWaiting()
+    }
+
+    /**
+     * 系统缺内存：放掉停顿时帮着挑整句的第二个模型（t9_second.onnx，约 60 MB），三分钟后停下来打字再读回，
+     * 这期间照没装它时那样挑。没装就什么都不做。正在读句子时要等它读完，不在主线程调用。
+     * 不看 v11 开关：开关后来关掉、模型还占着内存时，缺内存照样要放。
+     */
+    @androidx.annotation.WorkerThread
+    fun restSecondModel() { if (isInitialized) nativeRestSecondModel() }
+
+    /** 有人等着上屏的整理：后面的键不打断它，找整句的时间短。只在持锁时调用；v11 关着时不进原生。 */
+    private inline fun <T> awaiting(awaited: Boolean, block: () -> T): T {
+        if (!awaited || !sentenceEngineV11Enabled) return block()
+        nativeSetRefinementAwaited(true)
+        try { return block() } finally { nativeSetRefinementAwaited(false) }
+    }
+
+    // 个人学习只走一边（2.0.64 取舍）：新引擎整理时只读已有的 learned 保护（学过的词不被整句顶替），
+    // Kotlin 这边不为新引擎新增学习存储、不写用户词库；学习仍只走原来选词上屏那条路（memorize 等），
+    // 避免两边各记一份、删词/忘词时对不上。
+    internal fun refineOmission(revision: Long, awaited: Boolean = false): Boolean {
+        refinementGaveWay = false
+        return refine(revision) {
+            awaiting(awaited) { nativeRefineOmission() }
+                .also { if (sentenceEngineV11Enabled) refinementGaveWay = nativeRefinementGaveWay() }
+        }
+    }
+
+    /**
+     * 上一次 [refineOmission]、[refineWords] 给按键让了路（做到一半来了键，或者下一个键正按着、已先算），候选还是原来的。
+     * 来的键要是没改编码（滑开取消了），或者它前面还排着空格，这一版要再整理。在按键线程上紧接着读。
+     */
+    @Volatile internal var refinementGaveWay = false
+        private set
+
+    /**
+     * 只按前面已经上屏的字重新挑一次首选（一个字词、两三个字的词），不查漏键和打反；[refineOmission] 里已经包含它。
+     * v11 开关关着时直接不做，调用方照旧走 [refineOmission]。
+     */
+    internal fun refineWords(revision: Long): Boolean {
+        refinementGaveWay = false
+        if (!sentenceEngineV11Enabled) return false
+        return refine(revision) { nativeRefineWords() }
+    }
+
+    private inline fun refine(revision: Long, crossinline native: () -> Boolean): Boolean = locked(keepSpeculation = true) {
         // 停顿补算撞上刚按下、已先算的键（12-08）：不补了，否则先算的结果被撤掉、这一键抬手时还要等补算和重算。
-        if (speculationPending()) return@locked false
+        // 记下来，停一下再问：手指还按着的等它抬起，滑开取消了的由调用方先撤掉。
+        if (speculationPending()) { refinementGaveWay = true; return@locked false }
         settleSpeculation()
         if (!isCandidateRevisionCurrent(revision) || !isInitialized || !nativeHasSession() || nativeIsMaintaining())
             return@locked false
-        if (!nativeRefineOmission()) return@locked false
+        if (!native()) return@locked false
         candidateRefinements.record(revision, candidateRevision.incrementAndGet())
         true
     }

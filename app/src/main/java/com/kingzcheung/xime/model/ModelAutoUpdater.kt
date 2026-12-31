@@ -120,7 +120,7 @@ object ModelAutoUpdater {
      * 更老的（v3/v4 退役版）升到现行代照旧自动换，不在这条里。代际认不出时不算跨代，另走 [autoUpdateBlocked]。
      */
     internal fun isCrossGeneration(model: ModelInfo, candidate: ModelVersion, installed: ModelVersion): Boolean {
-        if (model.id !in CandidateModelCatalog.NGRAM_TIERS) return false
+        if (model.id !in CandidateModelCatalog.ALL_SENTENCE_TIERS) return false
         val from = sentenceGeneration(installed.version) ?: return false
         val to = sentenceGeneration(candidate.version) ?: return false
         return from >= 10 && to > from
@@ -131,7 +131,7 @@ object ModelAutoUpdater {
      * 非整句模型永远不挡，其他模型照常自动换。
      */
     internal fun autoUpdateBlocked(model: ModelInfo, candidate: ModelVersion, installed: ModelVersion): Boolean {
-        if (model.id !in CandidateModelCatalog.NGRAM_TIERS) return false
+        if (model.id !in CandidateModelCatalog.ALL_SENTENCE_TIERS) return false
         val from = sentenceGeneration(installed.version)
         val to = sentenceGeneration(candidate.version)
         if (from == null || to == null) return true
@@ -185,7 +185,7 @@ object ModelAutoUpdater {
         return model.downloadableVersions.firstOrNull {
             it.version != ignored && !autoUpdateBlocked(model, it, synthetic) &&
                 // 装着的版本目录里认不出时只认同代小更新，不把更老一代当更新装回去。
-                (model.id !in CandidateModelCatalog.NGRAM_TIERS ||
+                (model.id !in CandidateModelCatalog.ALL_SENTENCE_TIERS ||
                     sentenceGeneration(it.version) == sentenceGeneration(synthetic.version))
         }
     }

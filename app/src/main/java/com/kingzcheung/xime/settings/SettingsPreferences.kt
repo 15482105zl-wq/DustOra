@@ -14,6 +14,23 @@ object SettingsPreferences {
     fun setSmsCodeSyncEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean("sms_code_sync_enabled", enabled).apply()
     }
+    /**
+     * 新整句引擎（v11 四档，2.0.64）：默认关 = 现行整句模型照旧生效；打开后改用新引擎那组档位
+     * （模型在模型中心按需下载，没下时不装、也不自动下）。生效组判定见 CandidateModelAssets。
+     */
+    const val KEY_SENTENCE_ENGINE_V11 = "sentence_engine_v11"
+    fun sentenceEngineV11(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_SENTENCE_ENGINE_V11, false)
+    fun setSentenceEngineV11(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_SENTENCE_ENGINE_V11, enabled).apply()
+    }
+    /** 长句第二意见（2.0.64）：默认关；只在新整句引擎打开时起作用，关着时第二意见模型不装进 rime/。 */
+    const val KEY_SECOND_OPINION_ENABLED = "second_opinion_enabled"
+    fun secondOpinionEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_SECOND_OPINION_ENABLED, false)
+    fun setSecondOpinionEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_SECOND_OPINION_ENABLED, enabled).apply()
+    }
     private const val PREFS_NAME = "kime_settings"
     const val KEY_ROUNDED_KEYBOARD_BOTTOM = "rounded_keyboard_bottom"
     fun roundedKeyboardBottom(context: Context): Boolean =

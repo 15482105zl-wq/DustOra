@@ -87,6 +87,38 @@ class NgramVariantTest {
         assertEquals("my own model", target.readText())
     }
 
+    /** 2.0.64：生效组由新整句引擎开关决定，非生效组不装 rime/；第二意见两个开关都打开才装。 */
+    @Test fun onlyTheEffectiveGroupInstallsToRuntime() {
+        val assets = CandidateModelAssets
+        for (id in CandidateModelCatalog.NGRAM_TIERS) {
+            assertTrue(id, assets.installsToRuntime(id, sentenceEngineV11 = false, secondOpinionEnabled = false))
+            assertFalse(id, assets.installsToRuntime(id, sentenceEngineV11 = true, secondOpinionEnabled = true))
+        }
+        for (id in CandidateModelCatalog.NGRAM_TIERS_V11) {
+            assertFalse(id, assets.installsToRuntime(id, sentenceEngineV11 = false, secondOpinionEnabled = true))
+            assertTrue(id, assets.installsToRuntime(id, sentenceEngineV11 = true, secondOpinionEnabled = false))
+        }
+        val second = CandidateModelCatalog.SECOND_OPINION
+        assertFalse(assets.installsToRuntime(second, sentenceEngineV11 = false, secondOpinionEnabled = true))
+        assertFalse(assets.installsToRuntime(second, sentenceEngineV11 = true, secondOpinionEnabled = false))
+        assertTrue(assets.installsToRuntime(second, sentenceEngineV11 = true, secondOpinionEnabled = true))
+        assertEquals(CandidateModelCatalog.NGRAM_TIERS, assets.effectiveSentenceTiers(false))
+        assertEquals(CandidateModelCatalog.NGRAM_TIERS_V11, assets.effectiveSentenceTiers(true))
+    }
+
+    /** 组内没在用的档位可删，跨组存着的下载一个也不删。 */
+    @Test fun unusedVariantsStayWithinTheGroup() {
+        val downloaded = CandidateModelCatalog.ALL_SENTENCE_TIERS + CandidateModelCatalog.SECOND_OPINION
+        assertEquals(
+            listOf(CandidateModelCatalog.NGRAM, CandidateModelCatalog.NGRAM_SMALL),
+            CandidateModelAssets.unusedVariantIds(CandidateModelCatalog.NGRAM_LITE, downloaded))
+        assertEquals(
+            CandidateModelCatalog.NGRAM_TIERS_V11 - CandidateModelCatalog.NGRAM_V11_SMALL,
+            CandidateModelAssets.unusedVariantIds(CandidateModelCatalog.NGRAM_V11_SMALL, downloaded))
+        assertTrue(CandidateModelAssets.unusedVariantIds(
+            CandidateModelCatalog.SECOND_OPINION, downloaded).isEmpty())
+    }
+
     @Test fun failureTextTellsWhatToDoNext() {
         assertEquals("连不上下载服务器，请检查网络后点重试",
             modelFailureText(java.io.IOException("x", java.net.UnknownHostException("github.com"))))

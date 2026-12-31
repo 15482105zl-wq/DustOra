@@ -26,6 +26,20 @@ class SetupGuidePlanTest {
     private fun SetupPlan.keepIds() = keep.map { it.id }.toSet()
     private fun SetupPlan.removeIds() = remove.map { it.id }.toSet()
 
+    /** 2.0.64：新引擎四档和第二意见只加名字/整句分类，向导不代管、不改默认推荐。 */
+    @Test fun newEngineTiersOnlyGetNamesAndSentenceKind() {
+        val newIds = CandidateModelCatalog.NGRAM_TIERS_V11 + CandidateModelCatalog.SECOND_OPINION
+        for (id in newIds) {
+            assertTrue(id, SetupGuidePlanner.title(id) != id)
+            assertEquals(id, "整句", SetupGuidePlanner.kind(id))
+            assertFalse(id, id in SetupGuidePlanner.managedIds)
+        }
+        val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.LIGHT),
+            SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false))
+        assertEquals(CandidateModelCatalog.NGRAM_LITE, plan.t9Model)
+        assertTrue(plan.keepIds().none { it in newIds } && plan.removeIds().none { it in newIds })
+    }
+
     @Test fun lightPhoneOnLiteGetsTheSmallestWorkingSet() {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.LIGHT), SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false))
         // 全拼 26 键整句也用词组模型（11-15）：轻量版没带，下小模型（12-02）。X-ASR 不再推荐下载（11-22）。

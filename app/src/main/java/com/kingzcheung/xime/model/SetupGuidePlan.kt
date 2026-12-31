@@ -264,6 +264,12 @@ object SetupGuidePlanner {
         CandidateModelCatalog.NGRAM -> "整句模型（完整版）"
         CandidateModelCatalog.NGRAM_SMALL -> "整句模型（精简版）"
         CandidateModelCatalog.NGRAM_LITE -> "整句模型（轻量版）"
+        // 新引擎四档和第二意见只加名字/分类，向导不推荐、不代管删除（默认推荐照旧，见 plan）。
+        CandidateModelCatalog.NGRAM_V11_LITE -> "整句模型·新引擎（轻量版）"
+        CandidateModelCatalog.NGRAM_V11_SMALL -> "整句模型·新引擎（均衡版）"
+        CandidateModelCatalog.NGRAM_V11_ENHANCED -> "整句模型·新引擎（增强版）"
+        CandidateModelCatalog.NGRAM_V11_FLAGSHIP -> "整句模型·新引擎（旗舰版）"
+        CandidateModelCatalog.SECOND_OPINION -> "长句第二意见模型"
         CandidateModelCatalog.GRAMMAR -> "九键语法增强(旧)"
         HANDWRITING -> "手写识别"
         else -> id
@@ -663,6 +669,11 @@ object SetupGuidePlanner {
         CandidateModelCatalog.NGRAM -> "整句模型（完整版）"
         CandidateModelCatalog.NGRAM_SMALL -> "整句模型（精简版）"
         CandidateModelCatalog.NGRAM_LITE -> "整句模型（轻量版）"
+        CandidateModelCatalog.NGRAM_V11_LITE -> "整句模型·新引擎（轻量版）"
+        CandidateModelCatalog.NGRAM_V11_SMALL -> "整句模型·新引擎（均衡版）"
+        CandidateModelCatalog.NGRAM_V11_ENHANCED -> "整句模型·新引擎（增强版）"
+        CandidateModelCatalog.NGRAM_V11_FLAGSHIP -> "整句模型·新引擎（旗舰版）"
+        CandidateModelCatalog.SECOND_OPINION -> "长句第二意见模型"
         CandidateModelCatalog.GRAMMAR -> "九键语法增强"
         HANDWRITING -> "手写模型"
         else -> ""
@@ -686,7 +697,10 @@ object SetupGuidePlanner {
         SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.XASR, SpeechModelCatalog.QWEN3_ASR_06B, SpeechModelCatalog.ZIPFORMER,
         SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA -> "语音"
         BuiltinModelCatalog.SPEAKER_MODEL -> "字幕"
-        CandidateModelCatalog.NGRAM, CandidateModelCatalog.NGRAM_SMALL, CandidateModelCatalog.NGRAM_LITE, CandidateModelCatalog.GRAMMAR -> "整句"
+        CandidateModelCatalog.NGRAM, CandidateModelCatalog.NGRAM_SMALL, CandidateModelCatalog.NGRAM_LITE,
+        CandidateModelCatalog.NGRAM_V11_LITE, CandidateModelCatalog.NGRAM_V11_SMALL,
+        CandidateModelCatalog.NGRAM_V11_ENHANCED, CandidateModelCatalog.NGRAM_V11_FLAGSHIP,
+        CandidateModelCatalog.SECOND_OPINION, CandidateModelCatalog.GRAMMAR -> "整句"
         HANDWRITING -> "手写"
         else -> ""
     }

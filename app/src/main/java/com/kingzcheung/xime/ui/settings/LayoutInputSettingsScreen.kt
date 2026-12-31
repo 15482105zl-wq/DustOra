@@ -291,6 +291,20 @@ internal fun NeighborCorrectionSection() {
         else "只用于 26 键全拼、双拼、九键、14 键"
     // 强度（11-16）：邻键纠错和九键各一条滑条，每一档下面写实测效果；最后几行是现在这种开关和强度组合测出来的效果。
     val on = typos.filterValues { it }.keys
+    var sentenceEngineV11 by remember { mutableStateOf(SettingsPreferences.sentenceEngineV11(context)) }
+    var secondOpinion by remember { mutableStateOf(SettingsPreferences.secondOpinionEnabled(context)) }
+    // 开关切换后按生效组装卸模型并通知引擎重载（现行机制：installedRevision 触发 reloadT9ModelIfChanged，
+    // 其文件身份已含 t9_second.onnx，装上/撤下第二意见都会让会话重开、按现在的文件重新加载）。
+    // TODO(RimeEngine 配合)：第二意见开关只靠装卸 t9_second.onnx 文件门控，原生侧须确认文件不在时
+    // 不加载第二意见、且硬时限生效；若原生另需开关镜像，再加 secondOpinionEnabled 同步接口。
+    fun applySentenceEngineSwitches() {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                com.kingzcheung.xime.model.CandidateModelAssets.installAvailable(context)
+                com.kingzcheung.xime.model.ModelManager.notifyInstalledModelsChanged()
+            }
+        }
+    }
     var lead by remember { mutableStateOf(TypoStrength.lead(context)) }
     var digit by remember { mutableStateOf(TypoStrength.digit(context)) }
     val effects by produceState<TypoEffects.Table?>(null) {
@@ -361,6 +375,23 @@ internal fun NeighborCorrectionSection() {
                 scope.launch(Dispatchers.IO) { runCatching { SpellingPatches.apply(context) } }
             }
         }
+        HorizontalDivider()
+        SettingsToggleItem(Icons.TwoTone.Spellcheck, "新整句引擎",
+            "默认关。打开后用新一代整句模型，模型在模型中心按需下载一档（推荐均衡档，或增强档配合长句第二意见）；" +
+                "关掉切回现行整句模型。许可照实说：魔搭页面标 Apache-2.0，各档权重未单独标明许可，更细的构成查不到。",
+            checked = sentenceEngineV11, onCheckedChange = {
+                sentenceEngineV11 = it
+                SettingsPreferences.setSentenceEngineV11(context, it)
+                applySentenceEngineSwitches()
+            })
+        HorizontalDivider()
+        SettingsToggleItem(Icons.TwoTone.Spellcheck, "长句第二意见",
+            "默认关。停顿长句候选分差接近时，再用第二意见模型二次判断（模型中心按需下载）；关掉只用整句模型。",
+            checked = secondOpinion, onCheckedChange = {
+                secondOpinion = it
+                SettingsPreferences.setSecondOpinionEnabled(context, it)
+                applySentenceEngineSwitches()
+            }, lockMessage = if (sentenceEngineV11) null else "要先打开「新整句引擎」")
         val summary = if (!support.fullPinyin) emptyList<String>() else effects?.let {
             TypoEffects.summary(it.fullPinyin, settings.neighborCorrection, lead, on)
         }.orEmpty()

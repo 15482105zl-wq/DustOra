@@ -22,6 +22,18 @@ class SentenceModelGuaranteeTest {
             assertFalse(id, SentenceModelGuarantee.keepsTier(required = true, id = id))
     }
 
+    /** 2.0.64：新引擎四档和第二意见不自动下载、不算轻量版必留档，自动保障照旧只认现行三档。 */
+    @Test fun newEngineTiersAreNeverAutoDownloaded() {
+        val newIds = CandidateModelCatalog.NGRAM_TIERS_V11 + CandidateModelCatalog.SECOND_OPINION
+        for (id in newIds) {
+            assertFalse(id, id in CandidateModelCatalog.NGRAM_TIERS)
+            assertFalse(id, SentenceModelGuarantee.keepsTier(required = true, id = id))
+            assertEquals(id, CandidateModelCatalog.NGRAM_LITE, SentenceModelGuarantee.pickTier(id, metered = false))
+        }
+        assertEquals(CandidateModelCatalog.NGRAM_TIERS + CandidateModelCatalog.NGRAM_TIERS_V11,
+            CandidateModelCatalog.ALL_SENTENCE_TIERS)
+    }
+
     @Test fun smallModelUnlessAnotherTierWasChosenOnWifi() {
         assertEquals(CandidateModelCatalog.NGRAM_LITE, SentenceModelGuarantee.pickTier(null, metered = false))
         assertEquals(CandidateModelCatalog.NGRAM_LITE, SentenceModelGuarantee.pickTier(null, metered = true))

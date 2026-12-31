@@ -165,6 +165,10 @@ class OurOpenSourceAppsTest {
 
     @Test fun dustSkipIntroCoversFiveFunctionsAndPrerequisites() {
         val text = OurOpenSourceApps[0].paragraphs.joinToString("\n")
+        assertEquals(
+            "自动跳广告、通知朗读、Dust 岛、来电免打扰、运营商组件静默（部分品牌）。安卓 8.0+；跳广告无障碍，后两项Shizuku、安卓 13+。开源免费",
+            text)
+        assertEquals(75, text.length)
         for (feature in listOf("自动跳广告", "通知朗读", "来电免打扰", "运营商组件静默", "Dust 岛")) {
             assertTrue("DustSkip 介绍缺 $feature", feature in text)
         }

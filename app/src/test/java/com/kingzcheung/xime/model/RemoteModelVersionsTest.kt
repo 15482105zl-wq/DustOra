@@ -142,6 +142,30 @@ class RemoteModelVersionsTest {
         assertFalse(RemoteModelVersions.pinned(ModelVersion("1")))
     }
 
+    /** 2.0.64 代际过滤：远程 v11 不进旧 ID，旧版/下一代不进新引擎 ID，第二意见不按整句代际过滤。 */
+    @Test fun remoteVersionsStayWithinTheirGeneration() {
+        fun remote(id: String, vararg versions: String) = ModelInfo(id, "", "", ModelCategory.CANDIDATE,
+            versions = versions.map { v ->
+                ModelVersion(v, files = listOf(ModelFile("t9_ngram.lm", "https://example.com/$v.lm", sha, 1)))
+            })
+        val out = RemoteModelVersions.merge(BuiltinModelCatalog.models, listOf(
+            remote(CandidateModelCatalog.NGRAM_LITE, "v11b-9m-rs2pro", "v10f-test"),
+            remote(CandidateModelCatalog.NGRAM_V11_SMALL, "v10e-34m-dr5pro", "v11c-test", "v12-test", "custom"),
+            remote(CandidateModelCatalog.SECOND_OPINION, "v2-orth36"),
+        ))
+        val lite = out.first { it.id == CandidateModelCatalog.NGRAM_LITE }
+        assertEquals("v10f-test", lite.versions.first().version)
+        assertFalse(lite.versions.any { it.version.startsWith("v11") })
+        val small = out.first { it.id == CandidateModelCatalog.NGRAM_V11_SMALL }
+        assertEquals(listOf("v11c-test", "v11b-34m-dr6pro"), small.versions.map { it.version })
+        val second = out.first { it.id == CandidateModelCatalog.SECOND_OPINION }
+        assertEquals("v2-orth36", second.versions.first().version)
+        assertFalse(RemoteModelVersions.generationAllowed(CandidateModelCatalog.NGRAM, "v11b-190m-r7pro"))
+        assertTrue(RemoteModelVersions.generationAllowed(CandidateModelCatalog.NGRAM, "v10d-dr5pro"))
+        assertTrue(RemoteModelVersions.generationAllowed(CandidateModelCatalog.NGRAM_V11_FLAGSHIP, "v11b-190m-r7pro"))
+        assertFalse(RemoteModelVersions.generationAllowed(CandidateModelCatalog.NGRAM_V11_FLAGSHIP, "v10d-dr5pro"))
+    }
+
     /** 1.16.11：网上目录还写着只有 .lm 的 v10d，内置的 v10d-dr5pro 带着同一个 .lm 加重排；v10d 不能排到前面当「新版」。 */
     @Test fun remoteVersionWhoseFilesTheAppAlreadyShipsIsNotNewer() {
         val ngram = BuiltinModelCatalog.models.first { it.id == CandidateModelCatalog.NGRAM }

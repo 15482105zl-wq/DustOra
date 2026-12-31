@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.Build
@@ -224,6 +225,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         internal const val CLIPBOARD_TRANSLATE_PLUGIN_ID = "com.kingzcheung.xime.plugin.ai_rewrite"
         /** Built-in toolbar buttons already cover these plugins; old manifests declaring buttons would duplicate. */
         private val HOST_COVERED_PLUGIN_IDS = setOf("com.kingzcheung.xime.plugin.translate", "com.kingzcheung.xime.plugin.caption", "com.cyletix.cyime.plugin.transcribe")
+        /** 实体键盘标点键：和空格一样要上屏首选，停顿整理值得多等它一会儿（noteKeyWaiting commit=true）。 */
+        private val PUNCTUATION_KEYCODES = setOf(
+            KeyEvent.KEYCODE_PERIOD, KeyEvent.KEYCODE_COMMA, KeyEvent.KEYCODE_SEMICOLON,
+            KeyEvent.KEYCODE_APOSTROPHE, KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_MINUS,
+            KeyEvent.KEYCODE_EQUALS, KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.KEYCODE_RIGHT_BRACKET,
+            KeyEvent.KEYCODE_BACKSLASH, KeyEvent.KEYCODE_GRAVE,
+        )
 
     }
 
@@ -5433,6 +5441,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (directBootLocked && !promoteFromDirectBootIfUnlocked("onKeyDown", rebindActiveEditor = true)) {
             return super.onKeyDown(keyCode, event)
         }
+        // 有键排进来了：停顿后正在找整句的马上收手，不让这个键等。空格、标点要上屏首选，
+        // 值得再等几十毫秒把整句找完（commit=true）。v11 开关关着时引擎那边不通知原生。
+        // 软键盘的空格在 ImeSessionController.onSpaceDown 通知；软键盘其余键入队在
+        // InputCommandQueue，没有入队回调可挂（上游靠 onQueued），本路先覆盖实体键盘。
+        rimeEngine.sentenceEngineV11Enabled =
+            SettingsPreferences.sentenceEngineV11(this)
+        rimeEngine.noteKeyWaiting(commit = keyCode == KeyEvent.KEYCODE_SPACE || keyCode in PUNCTUATION_KEYCODES)
         keyRouter.cancelPendingSendFallback()
         inputStallWatchdog?.onInput()
         mouseSideButtonAction(keyCode, event)?.let { action ->
@@ -6934,6 +6949,23 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 内存回收会让词库与语法文件的缓存页失效，之后的按键变慢；记下级别供对照。
         FileLogger.w("InputMemory", "trim level=$level")
         DictionaryPrefetch.onTrimMemory(level)
+        // 系统缺内存：放掉停顿时帮着挑整句的第二个模型（约 60 MB），三分钟后停下来打字再读回。
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE)
+            serviceScope.launch(Dispatchers.IO) { rimeEngine.restSecondModel() }
+    }
+
+    /**
+     * Android 14 起多数系统不再告诉应用缺内存（见 AsrMemoryPressure），收起键盘时自己看一眼。
+     * 第二个模型只有约 60 MB，只在系统真的吃紧时放，不看「低于总内存的 1/8」那条（总内存传 0）。
+     */
+    private fun restSecondModelIfMemoryTight() {
+        val memory = android.app.ActivityManager.MemoryInfo()
+        val manager = getSystemService(android.app.ActivityManager::class.java) ?: return
+        manager.getMemoryInfo(memory)
+        if (com.kingzcheung.xime.speech.AsrMemoryPressure.isTight(memory.availMem, memory.threshold, 0, memory.lowMemory))
+            rimeEngine.restSecondModel()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -6959,7 +6991,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         KeyboardPanelLaunch.previewVisible = false
         DictionaryPrefetch.onHide()
         // 九键换回 26 键后收起：九键词组模型读进来的页不再算在输入法头上。
-        serviceScope.launch(Dispatchers.IO) { rimeEngine.releaseT9ModelIfUnused(rimeEngine.getCurrentSchema()) }
+        serviceScope.launch(Dispatchers.IO) {
+            rimeEngine.releaseT9ModelIfUnused(rimeEngine.getCurrentSchema())
+            restSecondModelIfMemoryTight()
+        }
         if (!lockCompositionSuspended) discardInlinePinyinBeforeFrameworkFinish()
         // The search bar belongs to this keyboard session; leaving restores learning.
         closeClipboardSearch(openBoard = false)

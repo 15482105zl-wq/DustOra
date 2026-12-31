@@ -76,6 +76,15 @@ class ModelAutoUpdaterTest {
             val old = tier(id, "v10d-dr5pro", "v3-ls-tri-c3")
             assertEquals("v10d-dr5pro", ModelAutoUpdater.pendingUpdate(old, old.versions[1], null)?.version)
         }
+        // 新引擎四档同守卫：v11 同代小更新自动换，v12 跨代不静默换。
+        for (id in CandidateModelCatalog.NGRAM_TIERS_V11) {
+            val sameGen = tier(id, "v11c-test", "v11b-test")
+            assertEquals(id, "v11c-test",
+                ModelAutoUpdater.pendingUpdate(sameGen, sameGen.versions[1], null)?.version)
+            val crossGen = tier(id, "v12-test", "v11b-test")
+            assertNull(id, ModelAutoUpdater.pendingUpdate(crossGen, crossGen.versions[1], null))
+            assertTrue(id, ModelAutoUpdater.isCrossGeneration(crossGen, crossGen.versions[0], crossGen.versions[1]))
+        }
         // 非整句模型不受这条影响。
         val other = model(ModelVersion(version = "v11b"), ModelVersion(version = "v10d"))
         assertEquals("v11b", ModelAutoUpdater.pendingUpdate(other, other.versions[1], null)?.version)

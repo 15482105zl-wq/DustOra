@@ -7,8 +7,20 @@ object CandidateModelCatalog {
     const val NGRAM = "t9-ngram"
     const val NGRAM_SMALL = "t9-ngram-small"
     const val NGRAM_LITE = "t9-ngram-lite"
-    /** 整句模型的几档，写同一套 rime/t9_ngram.lm + t9_rerank.onnx + t9_rerank.vocab，只用一档。 */
+    // 2.0.64 新整句引擎（v11）四档用独立 ID，和现行三档分开存、分开更新，开关默认关；
+    // 不复用旧 ID，免得网上目录把 v11 版塞进旧档、Wi-Fi 下静默换代（见 RemoteModelVersions 代际过滤）。
+    const val NGRAM_V11_LITE = "t9-ngram-v11-lite"
+    const val NGRAM_V11_SMALL = "t9-ngram-v11-small"
+    const val NGRAM_V11_ENHANCED = "t9-ngram-v11-enhanced"
+    const val NGRAM_V11_FLAGSHIP = "t9-ngram-v11-flagship"
+    /** 长句第二意见：独立可选组件，只在新整句引擎和第二意见开关都打开时装进 rime/t9_second.onnx。 */
+    const val SECOND_OPINION = "t9-second"
+    /** 现行整句模型的几档，写同一套 rime/t9_ngram.lm + t9_rerank.onnx + t9_rerank.vocab，只用一档。 */
     val NGRAM_TIERS = listOf(NGRAM, NGRAM_SMALL, NGRAM_LITE)
+    /** 新整句引擎的四档，写同一套 rime 文件，只用一档；顺序由小到大。 */
+    val NGRAM_TIERS_V11 = listOf(NGRAM_V11_LITE, NGRAM_V11_SMALL, NGRAM_V11_ENHANCED, NGRAM_V11_FLAGSHIP)
+    /** 两代整句档位全集（不含第二意见，它不是一档整句模型）。 */
+    val ALL_SENTENCE_TIERS = NGRAM_TIERS + NGRAM_TIERS_V11
     private const val RELEASE = "https://github.com/Cyletix/CyIME/releases/download/models/"
     private const val SOURCE = "https://raw.githubusercontent.com/Cyletix/CyIME/6cc85b1c08a90a68eca0bd8d018fdb33e7e3d791/app/src/main/assets/rime_chinese/"
     private fun rerankVocab() = ModelFile(
@@ -88,6 +100,61 @@ object CandidateModelCatalog {
             ModelVersion(version = "v10d-s1", retired = true, size = "16.9 MB", changelog = "旧小模型，已被带树注意力重排的 v10e-17m-rs1 取代。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v10d-s1.lm",
                     "921a684bb6569c343ae897bde7a6e729af3e05756214aa0c4c0a35029417d87b", 17756968L),
+            )))),
+        // 2.0.64 新整句引擎四档 + 第二意见：版本、大小、哈希、线路照上游目录抄，ID 独立（见上方常量说明）。
+        // 开关默认关，四档都上架供选；验收口径：轻量档与现行小档大致持平，增强档不配第二意见时不单独推荐，
+        // 推荐均衡档，或增强档配合长句第二意见。下载只存 models/<id>/，生效组才装进 rime/（CandidateModelAssets）。
+        ModelInfo(NGRAM_V11_LITE, "整句模型·新引擎(轻量，15 MB)", "新整句引擎可选档，开关默认关。与现行小档大致持平，体积更小；推荐均衡档，或增强档配合长句第二意见。几档选一，模型按需下载。", ModelCategory.CANDIDATE,
+            versions = listOf(
+            ModelVersion(version = "v11b-9m-rs2pro", size = "15.4 MB", changelog = "新整句引擎轻量档：9m 词组模型配 4 层树注意力重排（rs2_pro），与现行小档大致持平。", files = listOf(
+                ModelFile("t9_ngram.lm", RELEASE + "t9_ngram_ios-v11b-9m.c3.lm",
+                    "573ebb9bdfd06a78bbb702605d9e99faa0d39cd05bf3fb5585a2f41ab4d7e1e1", 8747320L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_ngram_ios-v11b-9m.c3.lm")),
+                rerankVocab(),
+                ModelFile("t9_rerank.onnx", RELEASE + "t9_rerank-rs2-pro.onnx",
+                    "5803924f19300e4b95a3e6f1f636e628bc013025394646974e13c6568e1f0a79", 7390421L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-rs2-pro.onnx")),
+            )))),
+        ModelInfo(NGRAM_V11_SMALL, "整句模型·新引擎(均衡·推荐，48 MB)", "新整句引擎推荐档，开关默认关：34 MB 词组模型配 6 层树注意力重排，九键、14 键、26 键、双拼通用。几档选一，模型按需下载。", ModelCategory.CANDIDATE,
+            versions = listOf(
+            ModelVersion(version = "v11b-34m-dr6pro", size = "48.5 MB", changelog = "新整句引擎均衡档：v11b-34m 多领域蒸馏词组模型配 dr6_pro 6 层重排，书面与口语均衡提升。", files = listOf(
+                ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v11b-34m-v3.c3.lm",
+                    "d5e3cbb07a6ccf7cf0ee722c1fff75fb87b59f240d04477bfa12dd501fb09855", 33753352L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_ngram-v11b-34m-v3.c3.lm")),
+                rerankVocab(),
+                ModelFile("t9_rerank.onnx", RELEASE + "t9_rerank-dr6-pro.onnx",
+                    "533ae680064dad6572674f9d360a89f1acebb738872b80f1f0d43535a0aaf473", 17021836L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-dr6-pro.onnx")),
+            )))),
+        ModelInfo(NGRAM_V11_ENHANCED, "整句模型·新引擎(增强，96 MB)", "新整句引擎增强档，开关默认关：建议配合长句第二意见一起用；不配第二意见时推荐均衡档。几档选一，模型按需下载。", ModelCategory.CANDIDATE,
+            versions = listOf(
+            ModelVersion(version = "v11b-67m-r7pro", size = "95.8 MB", changelog = "新整句引擎增强档：多领域联合词组模型（v11b-67m）配 8 层树注意力重排（r7_pro），建议配合长句第二意见。", files = listOf(
+                ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v11b-67m-v3.c3.lm",
+                    "aa5cad923d3486de6f4b630d70efe3037aac37a8eec5f6d15ed3677ab105fc71", 66694056L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_ngram-v11b-67m-v3.c3.lm")),
+                rerankVocab(),
+                ModelFile("t9_rerank.onnx", RELEASE + "t9_rerank-r7-pro.onnx",
+                    "a6d042e0c99086bf1bd489dbb7bf49d02b1c9d3f83364e0c3e333a6aa54c9727", 33757851L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-r7-pro.onnx")),
+            )))),
+        ModelInfo(NGRAM_V11_FLAGSHIP, "整句模型·新引擎(旗舰，213 MB)", "新整句引擎旗舰档，开关默认关：190 MB 完整词组模型配 8 层树注意力重排，体积和内存占用最大。几档选一，模型按需下载。", ModelCategory.CANDIDATE,
+            versions = listOf(
+            ModelVersion(version = "v11b-190m-r7pro", size = "213.1 MB", changelog = "新整句引擎旗舰档：v11b 完整多领域词组模型配 r7_pro 8 层树注意力重排。", files = listOf(
+                ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v11b-190m-v3.c3.lm",
+                    "4c2215a1c43bc802a64bc8efdae27251903572d08fed3a21fee158548bcb789f", 189613128L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_ngram-v11b-190m-v3.c3.lm")),
+                rerankVocab(),
+                ModelFile("t9_rerank.onnx", RELEASE + "t9_rerank-r7-pro.onnx",
+                    "a6d042e0c99086bf1bd489dbb7bf49d02b1c9d3f83364e0c3e333a6aa54c9727", 33757851L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-r7-pro.onnx")),
+            )))),
+        // 独立可选第二意见模型（默认不加载）：新整句引擎和第二意见开关都打开、且已下载时，才装进 rime/。
+        ModelInfo(SECOND_OPINION, "长句第二意见模型(可选，53 MB)", "独立可选增强组件，开关默认关：打开新整句引擎和长句第二意见后，停顿长句候选分差接近时用它二次判断。模型按需下载。", ModelCategory.CANDIDATE,
+            versions = listOf(
+            ModelVersion(version = "v2-orth35", size = "52.7 MB", changelog = "异源语料 10 层树注意力模型，仅在高歧义停顿候选间按门控触发。", files = listOf(
+                ModelFile("t9_second.onnx", RELEASE + "t9_second-v2-orth35.onnx",
+                    "6dbb4edcc67457f62ed8fcfeb49be6bec6618185d2316cf88211b0f58cf29b5f", 55188387L,
+                    mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_second-v2-orth35.onnx")),
             )))),
         // 九键词组模型在全部回放测试集上都比它准（t9-ngram-handover-20261010.md），体积不到它的三分之一：不再提供下载。
         // 条目保留：认出已下载的文件；没装词组模型的人它仍在起作用，装了词组模型后由 dropSupersededGrammar 删掉。

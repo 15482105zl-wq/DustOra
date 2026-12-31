@@ -30,6 +30,7 @@ internal object RemoteModelVersions {
             val known = model.versions.mapTo(HashSet()) { it.version }
             val extra = byId[model.id].orEmpty().flatMap { it.versions }
                 .filter { it.version.isNotBlank() && it.version !in known && pinned(it) && !carriesCode(it) &&
+                    generationAllowed(model.id, it.version) &&
                     !coveredByBuiltin(it, model.versions) }
                 .distinctBy { it.version }
             if (extra.isEmpty()) model else model.copy(versions = extra + model.versions)
@@ -46,6 +47,21 @@ internal object RemoteModelVersions {
         val wanted = version.files.map { it.name to it.sha256.lowercase() }
         return builtin.any { known ->
             !known.retired && known.files.map { it.name to it.sha256.lowercase() }.toSet().containsAll(wanted)
+        }
+    }
+
+    /**
+     * 整句模型代际过滤（2.0.64）：现行三档只收 10 代及以前的版本，网上目录把 v11 版写进旧 ID
+     * 也进不来，不会静默换代；新引擎四档只收 11 代，旧版和下一代都不要（下一代等发新版 App 再上）。
+     * 第二意见（v2-orth35）和非整句模型不按整句代际过滤。现行档版本号认不出代际时照旧收，
+     * 自动更新那边另有认不出就不静默换的守卫（ModelAutoUpdater.autoUpdateBlocked）。
+     */
+    internal fun generationAllowed(id: String, version: String): Boolean {
+        val generation = ModelAutoUpdater.sentenceGeneration(version)
+        return when (id) {
+            in CandidateModelCatalog.NGRAM_TIERS -> generation == null || generation <= 10
+            in CandidateModelCatalog.NGRAM_TIERS_V11 -> generation == 11
+            else -> true
         }
     }
 

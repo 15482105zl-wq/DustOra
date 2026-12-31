@@ -366,7 +366,9 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             else -> ModelInstallOrigin.SYSTEM_SELECTED
         }
         // 整句模型自动下载只走 Wi-Fi；用户手动点下载不受此限，但移动数据下先确认流量。
-        if (!meteredConfirmed && modelId in com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS &&
+        if (!meteredConfirmed &&
+            (modelId in com.kingzcheung.xime.model.CandidateModelCatalog.ALL_SENTENCE_TIERS ||
+                modelId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION) &&
             com.kingzcheung.xime.update.AppUpdater.isMeteredNetwork(context)) {
             val item = _uiState.value.models[index]
             // 确认框里的大小按真正要下的那一版算（手动更新是最新可下载版、获取是选择器选的版），
@@ -465,10 +467,15 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                             ignoredVersion = ModelAutoUpdater.ignoredVersion(context, modelId),
                         )
                     }
-                    // 词组模型键盘马上换上（RimeEngine.reloadT9ModelIfChanged），其他候选模型仍要重启输入法。
-                    val ngram = modelId in com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS
+                    // 生效组整句档位键盘马上换上（RimeEngine.reloadT9ModelIfChanged），其他候选模型仍要重启输入法。
+                    // 非生效组下载只存档禁用，明说切开关后才生效，不假报已生效。
+                    val sentence = modelId in com.kingzcheung.xime.model.CandidateModelCatalog.ALL_SENTENCE_TIERS ||
+                        modelId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION
+                    val effective = sentence &&
+                        com.kingzcheung.xime.model.CandidateModelAssets.installsToRuntime(context, modelId)
                     val message = when {
-                        ngram -> "已安装，已生效"
+                        effective -> "已安装，已生效"
+                        sentence -> "已下载保存，切换到对应引擎开关后生效"
                         ModelManager.getModel(modelId)?.category == com.kingzcheung.xime.model.ModelCategory.CANDIDATE ->
                             "已安装，重新启动输入法后生效"
                         else -> "模型下载完成"
@@ -489,6 +496,20 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 withContext(Dispatchers.IO) {
                     MarketVersionStore.removeModelVersion(context, modelId)
                     com.kingzcheung.xime.model.ModelAutoUpdater.onUserDeleted(context, modelId)
+                    // 删掉生效中的新引擎档位、且新引擎再没有别的档位存着：开关自动关掉回退现行整句模型，
+                    // 不留「开关开着却没有模型」的状态；同组还有存档时 installAvailable 装上那一档。
+                    if (modelId in com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS_V11 &&
+                        com.kingzcheung.xime.settings.SettingsPreferences.sentenceEngineV11(context) &&
+                        com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS_V11.none {
+                            ModelManager.isModelDownloaded(context, it)
+                        }) {
+                        com.kingzcheung.xime.settings.SettingsPreferences.setSentenceEngineV11(context, false)
+                    }
+                    if (modelId in com.kingzcheung.xime.model.CandidateModelCatalog.ALL_SENTENCE_TIERS ||
+                        modelId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION) {
+                        com.kingzcheung.xime.model.CandidateModelAssets.installAvailable(context)
+                        ModelManager.notifyInstalledModelsChanged()
+                    }
                 }
                 val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
                 if (index >= 0) {

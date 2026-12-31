@@ -52,6 +52,16 @@ class T9InputController(
         const val CLEAR_COMPOSITION_ONLY = "clear_composition"
         const val CLEAR_ALL = "clear_all"
 
+        /** v11 开时整句打分轮询的截止：从排上那一刻起约 300 ms 还没好就不再问，免得停很久以后首选突然换掉。 */
+        internal const val REFINE_POLL_DEADLINE_MS = 300L
+
+        /**
+         * 轮询到没到截止。v11 开时按时间封顶约 [REFINE_POLL_DEADLINE_MS]；关着时与 2.0.63 一样，
+         * 100 ms 问一次、问满 40 次为止。
+         */
+        internal fun refinementPollExpired(sentenceEngineV11: Boolean, startedAtMs: Long, nowMs: Long, attempt: Int): Boolean =
+            if (sentenceEngineV11) nowMs - startedAtMs >= REFINE_POLL_DEADLINE_MS else attempt >= 40
+
         /** 普通和展开左栏共用同一份点选目标。6464 的 min 既能精确取前三键，也能由 ming 模糊得到。 */
         internal fun railOptions(
             options: List<Pair<String, Int>>, digits: String, fuzzy: NineKeyFuzzyReadings?,
@@ -325,9 +335,12 @@ class T9InputController(
             input.all { it in '2'..'9' }
 
     private fun scheduleRefinement(revision: Long, generation: Long, admission: Long, epoch: Long,
-                                   data: T9RefreshData, attempt: Int = 0) {
+                                   data: T9RefreshData, attempt: Int = 0,
+                                   startedAtMs: Long = android.os.SystemClock.uptimeMillis()) {
         refinementPoll?.let(mainHandler::removeCallbacks)
-        if (attempt >= 40 || !accepts(admission, epoch) || generation != uiGeneration.get()) return
+        if (refinementPollExpired(rimeEngine.sentenceEngineV11Enabled, startedAtMs,
+                android.os.SystemClock.uptimeMillis(), attempt) ||
+            !accepts(admission, epoch) || generation != uiGeneration.get()) return
         val ownerContext = captureInputContext()
         val poll = Runnable {
             if (!accepts(admission, epoch) || generation != uiGeneration.get()) return@Runnable
@@ -336,7 +349,7 @@ class T9InputController(
                     if (!accepts(admission, epoch) || generation != uiGeneration.get() || !rimeEngine.isCandidateRevisionCurrent(revision)) return@withContext
                     val state = rimeEngine.t9RefinementState()
                     if (state == 1) {
-                        mainHandler.post { scheduleRefinement(revision, generation, admission, epoch, data, attempt + 1) }
+                        mainHandler.post { scheduleRefinement(revision, generation, admission, epoch, data, attempt + 1, startedAtMs) }
                         return@withContext
                     }
                     val ranked = if (state == 2) rimeEngine.refineQueuedT9Result(revision) else null

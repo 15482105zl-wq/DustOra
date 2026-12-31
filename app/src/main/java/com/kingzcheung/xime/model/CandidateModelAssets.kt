@@ -21,12 +21,42 @@ internal object CandidateModelAssets {
     private fun catalog(): List<ModelInfo> =
         ModelManager.getAllModels().filter { model -> CandidateModelCatalog.models.any { it.id == model.id } }
 
+    /** 生效的整句档位组：新整句引擎开关打开用 v11 四档，关着用现行三档。 */
+    internal fun effectiveSentenceTiers(sentenceEngineV11: Boolean): List<String> =
+        if (sentenceEngineV11) CandidateModelCatalog.NGRAM_TIERS_V11 else CandidateModelCatalog.NGRAM_TIERS
+
+    /** [id] 属于哪一组整句档位；不是整句档位（第二意见、语法增强等）返回 null。 */
+    internal fun sentenceTierGroup(id: String): List<String>? = when (id) {
+        in CandidateModelCatalog.NGRAM_TIERS -> CandidateModelCatalog.NGRAM_TIERS
+        in CandidateModelCatalog.NGRAM_TIERS_V11 -> CandidateModelCatalog.NGRAM_TIERS_V11
+        else -> null
+    }
+
+    /**
+     * [id] 现在该不该装进 rime/：整句档位只装生效组那组，第二意见要新引擎和第二意见开关都打开；
+     * 其余候选模型（语法增强等）照旧。非生效组下载只存 models/<id>/ 并禁用，不装 rime/、不删跨组下载。
+     */
+    internal fun installsToRuntime(id: String, sentenceEngineV11: Boolean, secondOpinionEnabled: Boolean): Boolean = when {
+        id in CandidateModelCatalog.ALL_SENTENCE_TIERS -> id in effectiveSentenceTiers(sentenceEngineV11)
+        id == CandidateModelCatalog.SECOND_OPINION -> sentenceEngineV11 && secondOpinionEnabled
+        else -> true
+    }
+
+    fun installsToRuntime(context: Context, id: String): Boolean = installsToRuntime(
+        id, SettingsPreferences.sentenceEngineV11(context), SettingsPreferences.secondOpinionEnabled(context))
+
+    /** 组内没在用的档位（下载副本可删）：只算 [activeId] 同组，跨组一律不在里面。 */
+    internal fun unusedVariantIds(activeId: String, downloadedIds: Collection<String>): List<String> =
+        sentenceTierGroup(activeId).orEmpty().filter { it != activeId && it in downloadedIds }
+
     fun setDisabled(context: Context, id: String, disabled: Boolean) {
         SettingsPreferences.getPrefsPublic(context).edit().putBoolean(disabledKey(id), disabled).commit()
     }
 
     fun isDisabledAsset(context: Context, name: String): Boolean = catalog().any { model ->
-        model.files.any { it.name == name } &&
+        // 非生效组存着的下载被禁用，但它和生效组同名（t9_ngram.lm 等）：不能据此把安装包自带的那份也滤掉，
+        // 不然只下载了非生效组一档、生效组靠内置模型时，内置的会被滤没、整句模型整个消失。
+        installsToRuntime(context, model.id) && model.files.any { it.name == name } &&
             SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(model.id), false)
     }
 
@@ -39,7 +69,8 @@ internal object CandidateModelAssets {
 
     /** 用户下载过同名的候选模型（如九键词组模型）时，安装包自带的那份不再同步回 rime/，免得把用户的选择换回去。 */
     private fun hasEnabledDownload(context: Context, name: String): Boolean = catalog().any { model ->
-        model.versions.any { version -> version.files.any { it.name == name } } &&
+        installsToRuntime(context, model.id) &&
+            model.versions.any { version -> version.files.any { it.name == name } } &&
             !SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(model.id), false) &&
             model.versions.any { hasDownloadedModelFiles(ModelStorage.getModelDir(context, model.id), it) }
     }
@@ -52,34 +83,118 @@ internal object CandidateModelAssets {
         return isBundledCopy(manifest, name, file)
     }
 
-    fun existingDirectory(context: Context, model: ModelInfo): File? {
-        if (model.category != ModelCategory.CANDIDATE) return null
-        if (SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(model.id), false)) return null
+    /** rime/ 里现在装的正是 [model] 的某一版（按文件认，认过的大文件不重复算哈希）。 */
+    private fun runtimeMatches(context: Context, model: ModelInfo): Boolean {
         val runtime = File(context.filesDir, "rime")
-        return runtime.takeIf {
-            model.versions.any { version ->
-                if (!hasDownloadedModelFiles(runtime, version)) return@any false
-                val key = "${runtime.absolutePath}/${model.id}/${version.version}"
-                val signature = version.files.map { info ->
-                    val file = modelDownloadFile(runtime, info.name)
-                    "${info.name}:${info.sha256}:${file.length()}:${file.lastModified()}"
-                }
-                if (verifiedRuntime[key] == signature) return@any true
-                runCatching { validateDownloadedModel(runtime, version) }.isSuccess.also { valid ->
-                    if (valid) verifiedRuntime[key] = signature
-                }
+        return model.versions.any { version ->
+            if (!hasDownloadedModelFiles(runtime, version)) return@any false
+            val key = "${runtime.absolutePath}/${model.id}/${version.version}"
+            val signature = version.files.map { info ->
+                val file = modelDownloadFile(runtime, info.name)
+                "${info.name}:${info.sha256}:${file.length()}:${file.lastModified()}"
+            }
+            if (verifiedRuntime[key] == signature) return@any true
+            runCatching { validateDownloadedModel(runtime, version) }.isSuccess.also { valid ->
+                if (valid) verifiedRuntime[key] = signature
             }
         }
     }
 
+    fun existingDirectory(context: Context, model: ModelInfo): File? {
+        if (model.category != ModelCategory.CANDIDATE) return null
+        val runtime = File(context.filesDir, "rime")
+        if (model.id in CandidateModelCatalog.ALL_SENTENCE_TIERS ||
+            model.id == CandidateModelCatalog.SECOND_OPINION) {
+            // 生效且装在 rime/ 里的报 rime/；只存了下载副本的（非生效组、或生效组里没在用的那档）
+            // 报 models/<id>/，模型中心才认得出已下载、能删、能看占多少，不会显示「获取」让人重复下。
+            if (installsToRuntime(context, model.id) &&
+                !SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(model.id), false) &&
+                runtimeMatches(context, model)) return runtime
+            val stored = ModelStorage.getModelDir(context, model.id)
+            return stored.takeIf { dir -> model.versions.any { hasDownloadedModelFiles(dir, it) } }
+        }
+        if (SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(model.id), false)) return null
+        return runtime.takeIf { runtimeMatches(context, model) }
+    }
+
+    /**
+     * 把该生效的候选模型装进 rime/：整句只装生效组里一档（rime/ 里已经是那档就它，否则最近下载的
+     * 那档），第二意见只在两个开关都打开时装；非生效组存着的下载不动、也不装。
+     * 生效组一档都没下载时，把 rime/ 里非生效组那份（认得出且有下载副本的）撤下来，
+     * 安装包自带的那份下次同步时能回来；用户自己放的同名文件不碰。
+     * 开关切换时也走这里装卸，再由调用方通知引擎重载（ModelManager.notifyInstalledModelsChanged）。
+     */
     fun installAvailable(context: Context, models: List<ModelInfo> = catalog()) {
+        val sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context)
+        val secondOpinion = SettingsPreferences.secondOpinionEnabled(context)
+        val runtime = File(context.filesDir, "rime")
+        // 非整句候选模型照旧逐个装（语法增强等）。
         for (model in models) {
+            if (model.id in CandidateModelCatalog.ALL_SENTENCE_TIERS ||
+                model.id == CandidateModelCatalog.SECOND_OPINION) continue
             if (SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(model.id), false)) continue
             val source = ModelStorage.getModelDir(context, model.id)
             val version = model.versions.firstOrNull { hasDownloadedModelFiles(source, it) } ?: continue
             // A user-owned conflicting resource must never prevent ordinary keyboard startup.
-            runCatching { installCandidateModel(source, File(context.filesDir, "rime"), version) }
+            runCatching { installCandidateModel(source, runtime, version) }
                 .onFailure { com.kingzcheung.xime.util.FileLogger.w("CandidateModels", "候选增强未应用：${it.message}") }
+        }
+        // 整句：生效组只装一档。
+        val tiers = effectiveSentenceTiers(sentenceEngineV11)
+        val downloaded = models.filter { it.id in tiers }
+            .mapNotNull { model ->
+                val source = ModelStorage.getModelDir(context, model.id)
+                model.versions.firstOrNull { hasDownloadedModelFiles(source, it) }
+                    ?.let { Triple(model, source, it) }
+            }
+            .sortedBy { tiers.indexOf(it.first.id) }
+        // rime/ 里已经是某档就它；还没装过（刚切组）时用最近下载的那档，用户最后选的为准，
+        // 不按档位顺序挑小档，免得随后组内清理把用户刚下的大档删掉。
+        val chosen = downloaded.firstOrNull { (model, source, _) ->
+            activeVariant(runtime, listOf(model to source)) != null
+        } ?: downloaded.maxByOrNull { it.second.lastModified() }
+        if (chosen != null) {
+            val (model, source, version) = chosen
+            runCatching {
+                installCandidateModel(source, runtime, version) { name, file ->
+                    // 换组时 rime/ 里是非生效组那份、安装包自带的那份，都是自己的文件，直接替换；
+                    // 认不出的用户文件保留（装不上就日志里说，不挡启动）。
+                    knownCatalogOwner(name, file) != null || isBundledCopy(context, name, file) ||
+                        isEarlierBundledCopy(name, file)
+                }
+                setDisabled(context, model.id, false)
+            }.onFailure { com.kingzcheung.xime.util.FileLogger.w("CandidateModels", "整句模型未应用：${it.message}") }
+        } else {
+            // 生效组没下载：撤下 rime/ 里非生效组那份，免得关了开关还用新引擎的模型。
+            for (model in models) {
+                if (model.id !in CandidateModelCatalog.ALL_SENTENCE_TIERS || model.id in tiers) continue
+                if (!model.versions.any { hasDownloadedModelFiles(ModelStorage.getModelDir(context, model.id), it) }) continue
+                if (!runtimeMatches(context, model)) continue
+                setDisabled(context, model.id, true)
+                model.versions.flatMap { it.files }.map { it.name }.distinct().forEach { name ->
+                    val file = modelDownloadFile(runtime, name)
+                    if (file.isFile && matchesAnyVersion(model, name, file)) file.delete()
+                }
+            }
+        }
+        // 第二意见：两个开关都打开且已下载才装；否则撤下 rime/ 里那份（认得出才撤）。
+        models.firstOrNull { it.id == CandidateModelCatalog.SECOND_OPINION }?.let { model ->
+            val source = ModelStorage.getModelDir(context, model.id)
+            val version = model.versions.firstOrNull { hasDownloadedModelFiles(source, it) }
+            if (installsToRuntime(model.id, sentenceEngineV11, secondOpinion) && version != null) {
+                runCatching {
+                    installCandidateModel(source, runtime, version) { name, file ->
+                        knownCatalogOwner(name, file) != null || isBundledCopy(context, name, file)
+                    }
+                    setDisabled(context, model.id, false)
+                }.onFailure { com.kingzcheung.xime.util.FileLogger.w("CandidateModels", "第二意见模型未应用：${it.message}") }
+            } else if (version != null && runtimeMatches(context, model)) {
+                setDisabled(context, model.id, true)
+                model.versions.flatMap { it.files }.map { it.name }.distinct().forEach { name ->
+                    val file = modelDownloadFile(runtime, name)
+                    if (file.isFile && matchesAnyVersion(model, name, file)) file.delete()
+                }
+            }
         }
     }
 
@@ -88,6 +203,12 @@ internal object CandidateModelAssets {
      * 只有模型页的这一步传 true；自动更新、默认模型准备、启动时应用都不替换用户的文件。
      */
     fun installDownloaded(context: Context, model: ModelInfo, version: ModelVersion, replaceUnknown: Boolean = false) {
+        // 非生效组（或第二意见开关没打开）：下载只存 models/<id>/ 并禁用，不装 rime/、不删跨组下载；
+        // 切到生效组时由 installAvailable 装上。用户主动下载也不例外，生效与否只看开关。
+        if (!installsToRuntime(context, model.id)) {
+            setDisabled(context, model.id, true)
+            return
+        }
         // 用户主动安装时，同名文件若是目录里的已知内容（旧格式、或二选一的另一档）、安装包自带的那份，
         // 或以前的安装包带过的那份，属于 CyIME 自己的文件，直接替换。
         installCandidateModel(ModelStorage.getModelDir(context, model.id), File(context.filesDir, "rime"), version) { name, file ->
@@ -96,7 +217,7 @@ internal object CandidateModelAssets {
             owner != null || isBundledCopy(context, name, file) || isEarlierBundledCopy(name, file) || replaceUnknown
         }
         setDisabled(context, model.id, false)
-        if (model.id in CandidateModelCatalog.NGRAM_TIERS) {
+        if (model.id in CandidateModelCatalog.ALL_SENTENCE_TIERS) {
             dropSupersededGrammar(context)
             dropUnusedNgramVariant(context)
         }
@@ -113,17 +234,19 @@ internal object CandidateModelAssets {
     }
 
     /**
-     * 九键词组模型完整版和精简版二选一：rime/ 里的 t9_ngram.lm 是哪一档的硬链接，另一档留在 models/
+     * 生效组内几档选一：rime/ 里的 t9_ngram.lm 是哪一档的硬链接，同组另一档留在 models/
      * 的下载（100~200 MB）就不再起作用，删掉。不是硬链接（拷贝安装）时无法确认归属，保持原样。
      */
     fun dropUnusedNgramVariant(context: Context) {
-        val variants = catalog()
-            .filter { it.id in CandidateModelCatalog.NGRAM_TIERS }
+        // 只清生效组内没在用的档位；非生效组存着的下载是切回去要用的，跨组一个也不删。
+        val tiers = effectiveSentenceTiers(SettingsPreferences.sentenceEngineV11(context))
+        val variants = catalog().filter { it.id in tiers }
         val runtime = File(context.filesDir, "rime")
         val active = activeVariant(runtime, variants.map { it to ModelStorage.getModelDir(context, it.id) })
             ?.takeUnless { SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(it.id), false) } ?: return
-        for (other in variants) {
-            if (other.id == active.id || !ModelStorage.getModelDir(context, other.id).exists()) continue
+        val downloadedIds = variants.filter { ModelStorage.getModelDir(context, it.id).exists() }.map { it.id }
+        for (otherId in unusedVariantIds(active.id, downloadedIds)) {
+            val other = variants.first { it.id == otherId }
             if (!ModelManager.deleteStoredDownload(context, other))
                 com.kingzcheung.xime.util.FileLogger.w("CandidateModels", "${other.id} 已被 ${active.id} 替代，但未能删除")
         }
@@ -153,7 +276,7 @@ internal object CandidateModelAssets {
     fun dropSupersededGrammar(context: Context) {
         val runtime = File(context.filesDir, "rime")
         val ngramInstalled = catalog()
-            .filter { it.id in CandidateModelCatalog.NGRAM_TIERS }
+            .filter { it.id in CandidateModelCatalog.ALL_SENTENCE_TIERS }
             .any { model -> model.versions.any { hasDownloadedModelFiles(runtime, it) } }
         if (!ngramInstalled) return
         val grammar = catalog().firstOrNull { it.id == CandidateModelCatalog.GRAMMAR } ?: return

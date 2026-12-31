@@ -41,6 +41,27 @@ internal fun pauseLookupWanted(
 internal fun pauseInputLetters(input: String, merged14: Boolean): Boolean =
     if (merged14) input.all { it in "QETUOADGJZCBlm" } else input.all { it in 'a'..'z' }
 
+/** 停顿整理算超过这么久就不回填了：人已经看清旧候选，再换首选只会顶替（2.0.64）。空格等着上屏的不受此限。 */
+internal const val REFINE_BACKFILL_DEADLINE_MS = 300L
+
+/** 停一下整理走哪条：三个字母以下只按前文重挑首选（wordsOnly），更长的查漏键、打反并整句重排。开关关时一律旧路。 */
+internal enum class RefineRoute { OMISSION, WORDS_ONLY }
+
+internal fun refineRoute(sentenceEngineV11: Boolean, wordsOnly: Boolean): RefineRoute =
+    if (sentenceEngineV11 && wordsOnly) RefineRoute.WORDS_ONLY else RefineRoute.OMISSION
+
+/** 停顿整理收多长的编码：旧路 4..80；v11 开时 1..80，1..3 个字母走只按前文重挑首选那条。 */
+internal fun pauseRefineLengthAllowed(sentenceEngineV11: Boolean, length: Int): Boolean =
+    length in (if (sentenceEngineV11) 1..80 else 4..80)
+
+/**
+ * 整理结果要不要回填界面。v11 开、不是空格等着上屏、且算了超过 [REFINE_BACKFILL_DEADLINE_MS] 的，
+ * 结果丢弃：不刷新候选栏、不推进 omissionRevision。引擎那边的版本照常升并记进 refinement 链，
+ * 这样界面上还显示着的旧版被点时仍能按文字对到新版的同一候选，不会选错字（会话快照保护）。
+ */
+internal fun shouldBackfillRefinement(sentenceEngineV11: Boolean, forSpace: Boolean, elapsedMs: Long): Boolean =
+    !sentenceEngineV11 || forSpace || elapsedMs <= REFINE_BACKFILL_DEADLINE_MS
+
 /** 方案里也有、但由设置页开关决定的 Rime 开关：不从 user.yaml 恢复，见 [ImeSessionController.applyCandidateOptions]。 */
 private val SETTING_SWITCHES = setOf("traditionalization", "emoji")
 
@@ -70,12 +91,18 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         private set
     private val t9DigitPreeditLog = T9DigitPreeditLog()
 
-    /** 这一版候选还没整理（停顿还没到）。空格先到时由 [refineForSpace] 接着做。只在主线程读写。 */
-    private class Unrefined(val state: CandidateState, val session: Long)
+    /** 这一版候选还没整理（停顿还没到）。空格先到时由 [refineForSpace] 接着做。只在主线程读写。
+     *  [wordsOnly]：三个字母以下，v11 开时只按前文重挑首选，不查漏键和打反。 */
+    private class Unrefined(val state: CandidateState, val session: Long, val wordsOnly: Boolean = false)
     private var unrefined: Unrefined? = null
     private val shownFrame = ShownFrame()
     private val pressCapture = CandidatePressCapture()
     private var spaceDownAt = 0L
+
+    /** 读 v11 开关并同步到引擎镜像（T9 轮询、按键让路通知靠镜像判断）。每次排整理/空格整理前读，设置改了立刻生效。 */
+    private fun sentenceEngineV11(): Boolean =
+        SettingsPreferences.sentenceEngineV11(service)
+            .also { service.rimeEngine.sentenceEngineV11Enabled = it }
 
     /** internal 供集成测试驱动保护帧喂数据；生产只在 applyComposition/updateUIWithResult 里调。
      *  [nowMs] 只供测试注入确定时刻（保护窗口只有 250 ms，靠真实时钟在 CI 上会偶发超窗）。 */
@@ -99,24 +126,35 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         val traits = com.kingzcheung.xime.settings.LayoutTraits.of(profile.layout)
         val merged14 = profile.scheme == com.kingzcheung.xime.settings.InputScheme.PINYIN &&
             traits.tap == com.kingzcheung.xime.settings.TapCode.MERGED_CAPITAL
+        val v11 = sentenceEngineV11()
         if (ascii || !service.isChineseMode || !state.isComposing || state.hasPrevPage ||
             profile.language != InputLanguage.CHINESE ||
             !com.kingzcheung.xime.settings.LayoutFeatures.supports(
                 com.kingzcheung.xime.settings.LayoutFeature.PAUSE_CORRECTION, profile, traits) ||
             profile.mode != com.kingzcheung.xime.settings.InputMode.KEYBOARD ||
-            state.inputText.length !in 4..80 || !pauseInputLetters(state.inputText, merged14)) return
+            !pauseRefineLengthAllowed(v11, state.inputText.length) || !pauseInputLetters(state.inputText, merged14)) return
         // 停顿后只补漏键和打反两种读法（双拼、14 键还有多键）：都关了就不再算一遍（引擎也不查，这里省掉这次调用）。
         // 14 键全拼停一下后引擎还要拿词组模型拼的整句和首选比一次（方案里的 t9/model_sentences_on_pause），纠错都关了也要算。
-        if (!merged14 && !pauseLookupWanted(doublePinyin || merged14, SettingsPreferences.getPrefsPublic(service).getBoolean("neighbor_correction", true)) {
+        // v11 开时同理：纠错都关了，整句重排和第二模型还在停顿这一步里，不能跟着一起不做（关掉的那几种引擎自己不查）。
+        if (!v11 && !merged14 && !pauseLookupWanted(doublePinyin || merged14, SettingsPreferences.getPrefsPublic(service).getBoolean("neighbor_correction", true)) {
                 com.kingzcheung.xime.settings.SpellingPatches.typo(service, it)
             }) return
-        val waiting = Unrefined(state, ui.inputSessionId)
+        // 三个字母以下只按前面的字重挑一次首选（v11 开时）；更长的不管纠错开没开都整理。
+        val waiting = Unrefined(state, ui.inputSessionId, wordsOnly = state.inputText.length < 4)
         unrefined = waiting
         // 停顿按自己的打字节奏算，打字途中不补算；补算占着引擎时退格和下一键都得等（见 OmissionPause）。
         launchOmission(waiting, omissionPause.delayMs())
     }
 
-    private fun launchOmission(waiting: Unrefined, delayMs: Long) {
+    /** 按分流做一次整理。在按键线程上调用。[awaited]：空格等着上屏，后面的键不打断它（v11 开时才进原生）。 */
+    private fun refine(waiting: Unrefined, awaited: Boolean): Boolean =
+        when (refineRoute(sentenceEngineV11(), waiting.wordsOnly)) {
+            RefineRoute.WORDS_ONLY -> service.rimeEngine.refineWords(waiting.state.engineRevision)
+            RefineRoute.OMISSION -> service.rimeEngine.refineOmission(waiting.state.engineRevision, awaited)
+        }
+
+    /** [forSpace]：空格按下时提前整理，抬手就要上屏，按 awaited 算，不受 300 ms 回填门限制。 */
+    private fun launchOmission(waiting: Unrefined, delayMs: Long, forSpace: Boolean = false) {
         val state = waiting.state
         val length = state.inputText.length
         omissionJob = service.serviceScope.launch(Dispatchers.Main.immediate) {
@@ -129,12 +167,14 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             var elapsedMs = -1L
             val changed = withContext(service.keyProcessingDispatcher) {
                 val started = android.os.SystemClock.uptimeMillis()
-                service.rimeEngine.refineOmission(state.engineRevision).also {
+                refine(waiting, awaited = forSpace).also {
                     elapsedMs = android.os.SystemClock.uptimeMillis() - started
                 }
             }
             noteRefined(length, elapsedMs, changed)
-            if (changed && service.uiState.value.inputSessionId == waiting.session &&
+            // 300 ms 回填门：停顿整理算太久，结果丢弃，不回填、不推进 omissionRevision（见 shouldBackfillRefinement）。
+            if (changed && shouldBackfillRefinement(sentenceEngineV11(), forSpace, elapsedMs) &&
+                service.uiState.value.inputSessionId == waiting.session &&
                 service.candidateState.value.engineRevision == state.engineRevision) {
                 omissionRevision = state.engineRevision + 1
                 service.updateUI()
@@ -155,10 +195,13 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
     internal fun onSpaceDown() {
         val now = android.os.SystemClock.uptimeMillis()
         spaceDownAt = now
+        // 空格要上屏首选：正在找整句的停顿整理多等它一会儿（v11 开时才通知原生）。
+        sentenceEngineV11()
+        service.rimeEngine.noteKeyWaiting(commit = true)
         val waiting = unrefined ?: return
         if (shownFrame.wasSeen(waiting.state.engineRevision, now)) return
         omissionJob?.cancel()
-        launchOmission(waiting, 0L)
+        launchOmission(waiting, 0L, forSpace = true)
     }
 
     /** 这次空格是什么时候按下的：按下和抬手分开报的键盘用按下的时刻，别的入口用现在。只在主线程调用。 */
@@ -220,7 +263,8 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
                 }
                 if (waiting != null) {
                     val started = android.os.SystemClock.uptimeMillis()
-                    val changed = engine.refineOmission(shown.engineRevision)
+                    // 空格等着上屏：awaited 照常整理，不受 300 ms 回填门限制；短编码走只按前文重挑。
+                    val changed = refine(waiting, awaited = true)
                     val elapsedMs = android.os.SystemClock.uptimeMillis() - started
                     withContext(Dispatchers.Main) {
                         noteRefined(waiting.state.inputText.length, elapsedMs, changed)
@@ -242,13 +286,16 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
     /** 九键的整句重排在后台线程算，通常打完最后一键几十毫秒内就好；最多等 [T9_SPACE_WAIT_MS]。 */
     private suspend fun refineT9ForSpace(revision: Long) {
         val engine = service.rimeEngine
+        val v11 = sentenceEngineV11()
         val deadline = android.os.SystemClock.uptimeMillis() + T9_SPACE_WAIT_MS
         var state = engine.t9RefinementState()
         while (state == 1 && android.os.SystemClock.uptimeMillis() < deadline) {
             kotlinx.coroutines.delay(5)
             state = engine.t9RefinementState()
         }
-        if (state == 2) engine.refineQueuedT9Result(revision)
+        val ranked = if (state == 2) engine.refineQueuedT9Result(revision, awaited = v11) else null
+        // v11 开时空格上屏前再按前面的字重挑一次首选（打的是一个词时靠这一步）；关着时与 2.0.63 一样到此为止。
+        if (v11) engine.refineWords(ranked?.engineRevision ?: revision)
     }
 
     private companion object {
