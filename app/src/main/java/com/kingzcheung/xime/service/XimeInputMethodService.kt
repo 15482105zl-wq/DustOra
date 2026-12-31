@@ -2724,6 +2724,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 遮罩盖着（输入没就绪）却没有准备在跑：不会再有谁把它撤掉，键盘就一直「正在加载」打不了字，
      * 只有进程重开（重启手机）才好。重新准备一遍。只在主线程调。
      */
+    /** 拼写补丁部署失败：遮罩还盖着就走启动恢复，别让键盘一直停在「正在加载词库」。 */
+    internal fun onSpellingDeployFailed() {
+        serviceScope.launch(Dispatchers.Main) { recoverStrandedOverlay("spelling deploy failed") }
+    }
+
     private fun recoverStrandedOverlay(why: String) {
         if (inputReadiness.ticket() != null || rimeInitializationJob?.isActive == true) return
         // 已经停了自动重试、在用基础键盘：弹出键盘最多一分钟试一次，不在每次弹出都重新准备。

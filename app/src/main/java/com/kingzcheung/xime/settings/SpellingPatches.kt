@@ -246,8 +246,28 @@ object SpellingPatches {
         .let { it.language == InputLanguage.CHINESE && it.layout.kind == LayoutKind.T9 &&
             (it.scheme == InputScheme.PINYIN || it.scheme == InputScheme.DOUBLE_PINYIN) }
 
+    // 滑条来回拖、连点开关时每次都写补丁+完整重新部署，部署排队叠加会把键盘卡在「正在加载词库」甚至崩出设置页
+    // （2026-12-31 真机：九键纠错强度来回滑动崩溃，之后键盘只弹加载词库）。防抖：停手 800ms 才真正 apply 一次，
+    // 期间的新请求只更新待办、不另起一轮；apply 本身也取消待办，避免重复部署。
+    private val debounceExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "spelling-patches-debounce").apply { isDaemon = true }
+    }
+    private var pendingApply: java.util.concurrent.ScheduledFuture<*>? = null
+    private var pendingContext: Context? = null
+
+    /** 防抖版 apply：滑条、连点开关用这个；停手后只部署最后一次。 */
+    @Synchronized fun applyDebounced(context: Context) {
+        pendingContext = context.applicationContext
+        pendingApply?.cancel(false)
+        pendingApply = debounceExecutor.schedule({
+            val ctx = synchronized(this) { val c = pendingContext; pendingContext = null; pendingApply = null; c }
+            if (ctx != null) runCatching { apply(ctx) }
+        }, 800L, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
     /** 设置页改完开关后在后台线程调用：写补丁，有改动就通知输入法重新部署。 */
     @Synchronized fun apply(context: Context) {
+        pendingApply?.cancel(false); pendingApply = null; pendingContext = null
         if (!sync(context)) return
         // 输入法服务没在运行时，下次启动按部署 hash 发现补丁变了再部署，不走“已准备好”的捷径。
         SettingsPreferences.setDeploymentDone(context, false)
@@ -259,7 +279,11 @@ object SpellingPatches {
      * 按当前开关写各方案的补丁；内容没变不写（不触发重新部署）。每次初始化也调用，
      * 新建的布局和随版本更新的方案拼写规则都跟上。返回是否改了文件。
      */
-    @Synchronized fun sync(context: Context, rimeDir: File = SchemaManager.getRimeDir(context)): Boolean {
+    @Synchronized fun sync(context: Context, rimeDir: File = SchemaManager.getRimeDir(context)): Boolean =
+        // 写补丁与 librime 部署互斥：部署读文件时这边改 custom.yaml，会编出不一致的方案甚至原生崩溃。
+        synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) { syncLocked(context, rimeDir) }
+
+    private fun syncLocked(context: Context, rimeDir: File): Boolean {
         val fuzzy = fuzzy(context)
         val correction = doublePinyinCorrection(context)
         val doublePinyinFuzzy = if (fuzzyDoublePinyin(context)) fuzzy else emptySet()

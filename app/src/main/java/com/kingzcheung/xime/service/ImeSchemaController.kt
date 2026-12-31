@@ -257,20 +257,30 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     }
 
     /** 模糊音等拼写补丁已由设置页写好：增量部署改过的方案，再切回当前方案让会话用上新规则。 */
+    // 拼写补丁部署合并：滑条来回拖、连点开关会连发多次 REVISION，以前每次都往按键队列排一轮完整部署，
+    // 键盘长时间卡在「正在加载词库」、设置页被拖崩（2026-12-31 真机）。现在同时只跑一轮，
+    // 跑的过程中再来的请求只记一笔，跑完按最新设置再跑一轮，不排队叠加。
+    private val spellingDeploy = DeployCoalescer()
+
     internal fun applySpellingPatches() {
+        if (!spellingDeploy.request()) return
         // 同 [applyCustomLayouts]：不挂在输入框上，部署中换焦点不会让它半途作废。
         service.inputCommands.submit(kind = "deploy") {
-            try {
-                check(RimeConfigHelper.ensureDeployment(service)) { "方案部署失败" }
-                val id = SettingsPreferences.getCurrentSchema(service)
-                check(service.rimeEngine.switchSchema(id)) { "无法恢复当前输入方案" }
-                withContext(Dispatchers.Main) {
-                    service.sessionController.updateSchemaName()
-                    service.updateUI()
+            do {
+                try {
+                    check(RimeConfigHelper.ensureDeployment(service)) { "方案部署失败" }
+                    val id = SettingsPreferences.getCurrentSchema(service)
+                    check(service.rimeEngine.switchSchema(id)) { "无法恢复当前输入方案" }
+                    withContext(Dispatchers.Main) {
+                        service.sessionController.updateSchemaName()
+                        service.updateUI()
+                    }
+                } catch (e: Exception) {
+                    FileLogger.e(XimeInputMethodService.TAG, "Failed to apply spelling patches", e)
+                    // 部署失败不能让键盘一直停在加载遮罩：交给启动恢复（重试/基础键盘），不再卡死。
+                    service.onSpellingDeployFailed()
                 }
-            } catch (e: Exception) {
-                FileLogger.e(XimeInputMethodService.TAG, "Failed to apply spelling patches", e)
-            }
+            } while (spellingDeploy.finish())
         }
     }
 
@@ -1045,3 +1055,20 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
  */
 internal fun pendingCanResume(applying: Boolean, maintaining: Boolean, deploying: Boolean, inputReady: Boolean): Boolean =
     !applying && !maintaining && !deploying && inputReady
+
+
+/** 部署请求合并器：同时只跑一轮；跑的过程中再来的请求合并成一笔，跑完只重跑一次。纯逻辑，可单测。 */
+internal class DeployCoalescer {
+    private var running = false
+    private var again = false
+    /** 来了一个请求：true 表示要新起一轮，false 表示已合并进正在跑的那轮。 */
+    @Synchronized fun request(): Boolean {
+        if (running) { again = true; return false }
+        running = true; return true
+    }
+    /** 一轮跑完：true 表示期间有新请求、要按最新设置再跑一轮；false 表示收工。 */
+    @Synchronized fun finish(): Boolean {
+        if (again) { again = false; return true }
+        running = false; return false
+    }
+}

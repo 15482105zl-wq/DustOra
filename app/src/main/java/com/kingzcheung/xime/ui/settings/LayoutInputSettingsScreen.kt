@@ -326,7 +326,7 @@ internal fun NeighborCorrectionSection() {
                 tag = "typo-lead-strength") { chosen ->
                 TypoStrength.setLead(context, chosen)
                 lead = chosen
-                scope.launch(Dispatchers.IO) { runCatching { SpellingPatches.apply(context) } }
+                SpellingPatches.applyDebounced(context)
             }
         }
         if (showDouble) {
@@ -372,7 +372,7 @@ internal fun NeighborCorrectionSection() {
                 effect = { level -> effects?.let { TypoEffects.digitText(it.nineKey, level) } }, tag = "typo-t9-strength") { chosen ->
                 TypoStrength.setDigit(context, chosen)
                 digit = chosen
-                scope.launch(Dispatchers.IO) { runCatching { SpellingPatches.apply(context) } }
+                SpellingPatches.applyDebounced(context)
             }
         }
         HorizontalDivider()

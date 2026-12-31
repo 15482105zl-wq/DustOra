@@ -31,7 +31,7 @@ object RimeConfigHelper {
     private const val BUILTIN_PLACEHOLDER_VERSION = "0.0.0"
 
     /** 部署互斥：Application 预初始化与输入法服务初始化可能并发触发部署，串行化避免重复/并发全量编译。 */
-    private val deploymentLock = Any()
+    internal val deploymentLock = Any()
     private val assetInitializationMutex = kotlinx.coroutines.sync.Mutex()
     
     private val preparationMutex = kotlinx.coroutines.sync.Mutex()
