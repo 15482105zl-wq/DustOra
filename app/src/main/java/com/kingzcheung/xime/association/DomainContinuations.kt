@@ -23,6 +23,11 @@ internal class DomainContinuations private constructor(
 
     companion object {
         const val ASSET = "rime_chinese/cyime_word_pairs.tsv"
+        /**
+         * 领域词对自己的平滑分母：样本少时占比不虚高。它和个人学习置信是两回事，
+         * 2.0.62 个人置信 8→3.5 时不跟着动，免得领域先验被顺带放大。
+         */
+        const val DOMAIN_CONFIDENCE_EVENTS = 8f
 
         fun read(reader: Reader): DomainContinuations {
             val rows = HashMap<String, MutableList<AssociationCandidate>>()
@@ -41,7 +46,7 @@ internal class DomainContinuations private constructor(
                 val row = rows.getOrPut(left) { mutableListOf() }
                 require(row.none { it.text == right })
                 // 样本少时，不能让只出现过一次的词因为占比 100% 而排到高频接续前。
-                row += AssociationCandidate(right, count / (total + NgramFusionEngine.USER_CONFIDENCE_EVENTS))
+                row += AssociationCandidate(right, count / (total + DOMAIN_CONFIDENCE_EVENTS))
                 words += left
                 words += right
             }

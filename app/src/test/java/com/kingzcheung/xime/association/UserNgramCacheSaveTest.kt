@@ -73,7 +73,7 @@ class UserNgramCacheSaveTest {
         assertEquals(1, data.bigrams.single { it.tokens == listOf("我", "们") }.count)
         // 整词接续：打完「明天」联想出「开会」。
         assertEquals(listOf("开会"), cache.phraseCandidates("后天我们明天").words.map { it.first })
-        assertEquals(setOf(PersonalContinuation("我们", "明天", 1), PersonalContinuation("明天", "开会", 1)), data.phrases.toSet())
+        assertEquals(setOf(PersonalContinuation("我们", "明天", 1), PersonalContinuation("明天", "开会", 1)), data.phrases.map { it.copy(lastSeenMs = 0) }.toSet())
         cache.flush()
         assertTrue(waitFor(3_000) { file.exists() })
         val saved = PersonalLearningData.decode(file.readText(), storedLocally = true)
@@ -128,7 +128,7 @@ class UserNgramCacheSaveTest {
         cache.save()
         val reopened = UserNgramCache(app)
         reopened.initialize()
-        assertEquals(listOf(PersonalContinuation("明天", "开会", 1)), reopened.snapshot().phrases)
+        assertEquals(listOf(PersonalContinuation("明天", "开会", 1)), reopened.snapshot().phrases.map { it.copy(lastSeenMs = 0) })
         assertTrue(reopened.snapshot().bigrams.all { it.count <= PersonalLearningData.MAX_COUNT })
     }
 

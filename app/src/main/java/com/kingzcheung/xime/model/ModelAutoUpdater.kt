@@ -25,11 +25,21 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 整句版本号认不出代际时同样不自动换。「全部更新」和自动更新同一口径：跨代、已锁定、被忽略的版本不进批量更新，只提示。
  * 新模型在下次加载时生效：手写键盘收起再打开；词组模型装好后键盘马上换上（RimeEngine.reloadT9ModelIfChanged）。
  */
+/**
+ * 这次装的版本是谁选的。只有 [USER_SPECIFIED]（详情页点某个版本、版本选择器选旧版）装好后才锁定；
+ * [SYSTEM_SELECTED]（「全部更新」算出的同代小更新、点「更新」按钮、自动更新）装的不是最新版也不锁，
+ * 不然全部更新装完同代小更新会被误判成手动指定而锁定、之后静默停更。
+ */
+enum class ModelInstallOrigin { SYSTEM_SELECTED, USER_SPECIFIED }
+
 object ModelAutoUpdater {
     private const val TAG = "ModelAutoUpdate"
     private const val PREFS = "model_auto_update"
     private const val KEY_ENABLED = "enabled"
     private const val PIN_PREFIX = "pinned_"
+    /** 锁定来源标记：只有用户在详情页/版本选择器亲手指定的版本才写 [PIN_SOURCE_USER]。 */
+    private const val PIN_SOURCE_PREFIX = "pinned_source_"
+    internal const val PIN_SOURCE_USER = "user"
     private const val IGNORED_PREFIX = "ignored_"
     private const val ATTEMPT_PREFIX = "attempt_"
 
@@ -161,7 +171,8 @@ object ModelAutoUpdater {
     /**
      * 手动点「更新」要装的那一版：最新版没被忽略就装最新版（手动跨代照常）；
      * 最新版被忽略时装同代小更新，绝不把忽略掉的那一版装上、也不清掉忽略。
-     * 详情页手动指定版本不走这里（downloadModel 带 version 时原样装）。
+     * 详情页手动指定版本不走这里（downloadModel 带 version 并标 USER_SPECIFIED 时原样装并锁定；
+     * 「全部更新」带的是系统算出的目标，标 SYSTEM_SELECTED，装完不锁）。
      */
     internal fun manualUpdateTarget(
         model: ModelInfo, installedVersion: String?, ignored: String?,
@@ -254,6 +265,54 @@ object ModelAutoUpdater {
 
     fun pinnedVersion(context: Context, id: String): String? = prefs(context).getString(PIN_PREFIX + id, null)
 
+    /** 锁定来源标记；旧版锁定的没有标记，返回 null（见 [migrateLegacyPin]）。 */
+    fun pinnedSource(context: Context, id: String): String? =
+        prefs(context).getString(PIN_SOURCE_PREFIX + id, null)
+
+    /**
+     * 旧版没有来源标记的锁定是不是「全部更新」误锁的（纯判定）：锁定的正是装着的版本、不是最新版，
+     * 且最新版进不了批量更新（跨代/代际认不出/被忽略）——全部更新当时装的同代小更新正好长这样，
+     * 装完被误判成详情页手动指定而锁定。最新版能正常批量换时旧锁定按用户特意装的算，不解。
+     * 详情页亲手指定同代最新小更新、同时又有跨代新版的，旧记录和误锁分不开，会一并解开：
+     * 解开后也只自动换同代小更新，跨代照常不静默换，用户可在详情页重新指定锁定。
+     */
+    internal fun legacyPinLooksMisLocked(
+        model: ModelInfo, installedVersion: String?, pinned: String?, ignored: String? = null,
+    ): Boolean {
+        if (pinned == null || pinned != installedVersion) return false
+        val latest = latestVersion(model) ?: return false
+        if (pinned == latest.version) return false
+        if (model.downloadableVersions.none { it.version == pinned }) return false
+        if (latest.version == ignored) return true
+        return autoUpdateBlocked(model, latest, ModelVersion(version = pinned))
+    }
+
+    /**
+     * 一次性迁移旧版无来源标记的锁定：像全部更新误锁的解开，其余认作用户指定并补上来源标记，
+     * 之后不再重判（[adoptAsUser] 为 false 时只解误锁、不认领：目录还没刷新到最新时先不下定论，
+     * 等自动更新扫描拉完目录再认领）。没装着的残留锁定直接清掉。返回迁移后还锁着的版本。
+     */
+    fun migrateLegacyPin(
+        context: Context, model: ModelInfo, installedVersion: String?, adoptAsUser: Boolean = true,
+    ): String? {
+        val pinned = pinnedVersion(context, model.id) ?: return null
+        if (pinnedSource(context, model.id) != null) return pinned
+        val editor = prefs(context).edit()
+        return when {
+            (adoptAsUser && installedVersion == null) ||
+                legacyPinLooksMisLocked(model, installedVersion, pinned, ignoredVersion(context, model.id)) -> {
+                editor.remove(PIN_PREFIX + model.id).remove(PIN_SOURCE_PREFIX + model.id).apply()
+                FileLogger.i(TAG, "${model.id} 旧锁定 $pinned 疑似全部更新误锁，已解开")
+                null
+            }
+            adoptAsUser -> {
+                editor.putString(PIN_SOURCE_PREFIX + model.id, PIN_SOURCE_USER).apply()
+                pinned
+            }
+            else -> pinned
+        }
+    }
+
     /** 用户忽略掉的版本（跨代提示上点「忽略此版」）：只忽略这一版，更新的一版出来照常提示。 */
     fun ignoredVersion(context: Context, id: String): String? = prefs(context).getString(IGNORED_PREFIX + id, null)
 
@@ -263,39 +322,34 @@ object ModelAutoUpdater {
     }
 
     /**
-     * 装好后要不要锁定这一版（纯逻辑）：装最新版不锁；点「更新」按钮装的是
-     * [manualUpdateTarget] 算出的同代小更新（最新版被忽略时）不锁，以后同代小更新照常自动换，
-     * 目录里有多个跨代版也不误锁；详情页手动指定旧版一律锁（哪怕正好是那一版同代小更新），
-     * 不误清锁定。更新按钮装的不是目标版（对不上）按特意装旧版锁，宁可锁住。
+     * 装好后要不要锁定这一版（纯逻辑）：只有用户亲手指定的旧版才锁（详情页点某个版本、
+     * 版本选择器选旧版）；系统选定的（全部更新的同代小更新、更新按钮目标、自动更新）
+     * 装的不是最新版也不锁。装最新版不锁（并解除旧锁定）。
      */
     internal fun shouldPinOnUserInstalled(
         model: ModelInfo,
         version: ModelVersion?,
-        installedBefore: String?,
-        ignored: String?,
-        viaUpdateButton: Boolean,
+        origin: ModelInstallOrigin,
     ): Boolean {
+        if (origin != ModelInstallOrigin.USER_SPECIFIED) return false
         val latest = latestVersion(model) ?: return false
-        if (version == null || version.version == latest.version) return false
-        if (viaUpdateButton && ignored != null && version.version != ignored &&
-            version.version == manualUpdateTarget(model, installedBefore, ignored)?.version) return false
-        return true
+        return version != null && version.version != latest.version
     }
 
-    /** 用户在模型中心装好了 [version]：不是最新版就固定在这个版本、不自动换；装的是最新版就解除。 */
+    /** 用户在模型中心装好了 [version]：亲手指定的旧版固定住、不自动换；其余解除锁定。 */
     fun onUserInstalled(
         context: Context,
         model: ModelInfo,
         version: ModelVersion?,
-        installedBefore: String? = null,
-        viaUpdateButton: Boolean = false,
+        origin: ModelInstallOrigin = ModelInstallOrigin.SYSTEM_SELECTED,
     ) {
         val editor = prefs(context).edit().remove(ATTEMPT_PREFIX + model.id)
         val ignored = ignoredVersion(context, model.id)
-        if (shouldPinOnUserInstalled(model, version, installedBefore, ignored, viaUpdateButton)) {
+        if (shouldPinOnUserInstalled(model, version, origin)) {
             editor.putString(PIN_PREFIX + model.id, version!!.version)
+                .putString(PIN_SOURCE_PREFIX + model.id, PIN_SOURCE_USER)
         } else {
-            editor.remove(PIN_PREFIX + model.id)
+            editor.remove(PIN_PREFIX + model.id).remove(PIN_SOURCE_PREFIX + model.id)
         }
         // 手动装了被忽略的那一版，忽略就作废；装别的版本不影响对那一版的忽略。
         if (version != null && version.version == ignored) {
@@ -305,7 +359,7 @@ object ModelAutoUpdater {
     }
 
     fun onUserDeleted(context: Context, id: String) {
-        prefs(context).edit().remove(PIN_PREFIX + id).remove(IGNORED_PREFIX + id)
+        prefs(context).edit().remove(PIN_PREFIX + id).remove(PIN_SOURCE_PREFIX + id).remove(IGNORED_PREFIX + id)
             .remove(ATTEMPT_PREFIX + id).apply()
     }
 
@@ -403,7 +457,9 @@ object ModelAutoUpdater {
             if (!isEnabled(app) || !onUnmeteredNetwork(app)) return
             if (ModelManager.downloadStates.value[model.id] is ModelDownloadState.Downloading) continue
             val installed = ModelManager.installedVersionOf(app, model)
-            val target = pendingUpdate(model, installed, pinnedVersion(app, model.id),
+            // 目录已拉完：旧版无来源标记的锁定在这里一次性迁移，误锁解开后本轮就能继续自动换。
+            val pinned = migrateLegacyPin(app, model, installed?.version, adoptAsUser = true)
+            val target = pendingUpdate(model, installed, pinned,
                 ignoredVersion(app, model.id)) ?: continue
             // 新旧两份要同时放得下，再给手机留点余地；空间不够不算一次尝试。
             val bytes = target.files.sumOf { it.sizeBytes }

@@ -56,15 +56,23 @@ internal fun KeyboardUpdatePrompt(modifier: Modifier = Modifier) {
     val release = prompt ?: return
     val state by AppUpdater.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // 点卡外和「稍后提示」同一口径：下载中/已下好只关卡（各阶段只弹一次，不记稍后），
+    // 失败关掉并清失败态，还没开始下才记 1 天稍后。
+    val dismissLikeSnooze = {
+        when (state) {
+            is AppUpdateState.Failed -> {
+                AppUpdater.dismissFailure(); AppUpdater.dismissKeyboardPrompt()
+            }
+            is AppUpdateState.Downloading, is AppUpdateState.ReadyToInstall ->
+                AppUpdater.dismissKeyboardPrompt()
+            else -> AppUpdater.snoozeKeyboardPrompt(context)
+        }
+    }
     KeyboardUpdatePromptOverlay(
         release = release,
         state = state,
         modifier = modifier,
-        onScrimClick = {
-            if (state is AppUpdateState.Failed) {
-                AppUpdater.dismissFailure(); AppUpdater.dismissKeyboardPrompt()
-            } else AppUpdater.snoozeKeyboardPrompt(context)
-        },
+        onScrimClick = dismissLikeSnooze,
         isMeteredNetwork = { AppUpdater.isMeteredNetwork(context) },
         onDownload = { AppUpdater.download(context, release) },
         onInstall = { file ->
@@ -79,17 +87,7 @@ internal fun KeyboardUpdatePrompt(modifier: Modifier = Modifier) {
             }
             AppUpdater.dismissKeyboardPrompt()
         },
-        onSnooze = {
-            // 下载中/已下好点「稍后提示」只关卡，不记 1 天静默，进度下次弹出照常显示。
-            if (state is AppUpdateState.Failed) {
-                // 失败态不受「稍后」限制，只记稍后关不掉；关闭就清失败态。
-                AppUpdater.dismissFailure(); AppUpdater.dismissKeyboardPrompt()
-            } else if (state is AppUpdateState.Downloading || state is AppUpdateState.ReadyToInstall) {
-                AppUpdater.dismissKeyboardPrompt()
-            } else {
-                AppUpdater.snoozeKeyboardPrompt(context)
-            }
-        },
+        onSnooze = dismissLikeSnooze,
         onNever = { AppUpdater.neverPromptOnKeyboard(context) },
     )
 }

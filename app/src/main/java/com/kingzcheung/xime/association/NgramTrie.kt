@@ -4,13 +4,15 @@ data class TrieNode(
     val children: MutableMap<String, TrieNode> = mutableMapOf(),
     var count: Int = 0,
     var frequency: Float = 0f,
-    var prefixCount: Int = 0
+    var prefixCount: Int = 0,
+    /** 这条接续最近一次打到的时间（毫秒），0 = 旧数据没记；衰减见 [PersonalLearningData.effectiveCount]。 */
+    var lastSeenMs: Long = 0L
 )
 
 class NgramTrie {
     private val root = TrieNode()
     
-    fun insert(ngram: List<String>, count: Int = 1) {
+    fun insert(ngram: List<String>, count: Int = 1, lastSeenMs: Long = 0L) {
         require(count > 0)
         if (ngram.isEmpty()) return
         
@@ -34,6 +36,7 @@ class NgramTrie {
         }
         
         node.count = Math.addExact(node.count, count)
+        if (lastSeenMs > node.lastSeenMs) node.lastSeenMs = lastSeenMs
         updateFrequency(node)
     }
     
@@ -63,19 +66,23 @@ class NgramTrie {
         return frequency.coerceIn(0f, 1f)
     }
 
-    fun next(prefix: List<String>): List<Pair<String, Float>> {
+    /** 接续占比按衰减后的有效次数算：久没打的接续占比自动变小，新习惯顶上来。 */
+    fun next(prefix: List<String>, nowMs: Long = 0L): List<Pair<String, Float>> {
         var node = root
         for (token in prefix) node = node.children[token] ?: return emptyList()
-        val total = node.children.values.sumOf { it.count.toLong() }.toFloat()
-        if (total == 0f) return emptyList()
-        return node.children.map { (token, child) -> token to child.count / total }
+        val weights = node.children.map { (token, child) ->
+            token to PersonalLearningData.effectiveCount(child.count, child.lastSeenMs, nowMs)
+        }
+        val total = weights.sumOf { it.second }
+        if (total == 0.0) return emptyList()
+        return weights.map { (token, weight) -> token to (weight / total).toFloat() }
     }
 
-    /** How many continuations were observed after this prefix (0 when never seen). */
-    fun observations(prefix: List<String>): Long {
+    /** Effective (decayed) observations after this prefix; 0 when never seen. */
+    fun observations(prefix: List<String>, nowMs: Long = 0L): Double {
         var node = root
-        for (token in prefix) node = node.children[token] ?: return 0L
-        return node.children.values.sumOf { it.count.toLong() }
+        for (token in prefix) node = node.children[token] ?: return 0.0
+        return node.children.values.sumOf { PersonalLearningData.effectiveCount(it.count, it.lastSeenMs, nowMs) }
     }
 
     /**
@@ -83,33 +90,35 @@ class NgramTrie {
      * 必须两次以上、第二步至少占四分之三，才允许分出一部分首字概率给整词。
      * 只读两个前缀节点，按两步较少的观测次数封顶，不把推测写入词库。
      */
-    internal fun likelySecond(context: String, first: String): Pair<String, Float>? {
+    internal fun likelySecond(context: String, first: String, nowMs: Long = 0L): Pair<String, Float>? {
         if (context.length != 2 || first.length != 1) return null
         val previous = root.children[context[0].toString()]?.children?.get(context[1].toString()) ?: return null
-        val firstCount = previous.children[first]?.count ?: return null
+        val firstNode = previous.children[first] ?: return null
+        val firstCount = PersonalLearningData.effectiveCount(firstNode.count, firstNode.lastSeenMs, nowMs)
         if (firstCount < 2) return null
         val next = root.children[context[1].toString()]?.children?.get(first)?.children ?: return null
-        val best = next.maxByOrNull { it.value.count } ?: return null
-        val count = best.value.count
+        val weights = next.mapValues { PersonalLearningData.effectiveCount(it.value.count, it.value.lastSeenMs, nowMs) }
+        val best = weights.maxByOrNull { it.value } ?: return null
+        val count = best.value
         if (count < 2) return null
-        val total = next.values.sumOf { it.count.toLong() }
-        if (count * 4L < total * 3L) return null
-        return best.key to count.toFloat() / maxOf(total, firstCount.toLong())
+        val total = weights.values.sum()
+        if (count * 4 < total * 3) return null
+        return best.key to (count / maxOf(total, firstCount)).toFloat()
     }
     
-    fun getAllEntries(): List<Pair<List<String>, Int>> {
-        val entries = mutableListOf<Pair<List<String>, Int>>()
+    fun getAllEntries(): List<LearnedSequence> {
+        val entries = mutableListOf<LearnedSequence>()
         collectEntries(root, emptyList(), entries)
         return entries
     }
-    
+
     private fun collectEntries(
         node: TrieNode,
         path: List<String>,
-        entries: MutableList<Pair<List<String>, Int>>
+        entries: MutableList<LearnedSequence>
     ) {
         if (node.count > 0) {
-            entries.add(path to node.count)
+            entries.add(LearnedSequence(path, node.count, node.lastSeenMs))
         }
         node.children.forEach { (token, childNode) ->
             collectEntries(childNode, path + token, entries)
@@ -121,6 +130,7 @@ class NgramTrie {
         root.count = 0
         root.frequency = 0f
         root.prefixCount = 0
+        root.lastSeenMs = 0L
     }
     
     fun size(): Int {
@@ -135,8 +145,10 @@ class NgramTrie {
 }
 
 /** Prefer the most specific observed context; only back off when it has no observations. */
-internal fun predictLearnedContinuation(bigrams: NgramTrie, trigrams: NgramTrie, tokens: List<String>): List<Pair<String, Float>> {
+internal fun predictLearnedContinuation(
+    bigrams: NgramTrie, trigrams: NgramTrie, tokens: List<String>, nowMs: Long = 0L,
+): List<Pair<String, Float>> {
     if (tokens.isEmpty()) return emptyList()
-    val longer = if (tokens.size >= 2) trigrams.next(tokens.takeLast(2)) else emptyList()
-    return longer.ifEmpty { bigrams.next(tokens.takeLast(1)) }
+    val longer = if (tokens.size >= 2) trigrams.next(tokens.takeLast(2), nowMs) else emptyList()
+    return longer.ifEmpty { bigrams.next(tokens.takeLast(1), nowMs) }
 }

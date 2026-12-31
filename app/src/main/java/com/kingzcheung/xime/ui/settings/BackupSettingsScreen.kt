@@ -78,6 +78,9 @@ fun BackupSettingsContent(onBack: () -> Unit) {
     var pendingKeyImport by remember { mutableStateOf<KeySettingsBackup.Plan?>(null) }
     var keyMessage by remember { mutableStateOf<String?>(null) }
     var pendingPortable by remember { mutableStateOf<PortableBackup.Plan?>(null) }
+    // 导出留底残留清单的刷新计数：提升到顶层，每次导出（ZIP/JSON）结束都刷新，
+    // 不只删除后刷新——导出失败新留的底要立刻出现在清单里，成功清掉的也要立刻消失。
+    var residualTick by remember { mutableStateOf(0) }
     var portableMessage by remember { mutableStateOf<String?>(null) }
 
     pendingKeyImport?.let { plan ->
@@ -114,7 +117,10 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 val reason = e.message ?: "请检查文件后重试"
                 portableMessage = if (operation == "merge") "未全部合并，已导入的内容会保留。$reason" else reason
-            } finally { busyOp = null }
+            } finally {
+                busyOp = null
+                if (operation == "writeJson") residualTick++
+            }
         }
     }
 
@@ -144,8 +150,12 @@ fun BackupSettingsContent(onBack: () -> Unit) {
         busyOp = "export"
         message = null
         scope.launch {
-            val result = withContext(Dispatchers.IO) { BackupManager.exportTo(context, uri, includePersonal, includeClipboardHistory) }
-            busyOp = null
+            val result = try {
+                withContext(Dispatchers.IO) { BackupManager.exportTo(context, uri, includePersonal, includeClipboardHistory) }
+            } finally {
+                busyOp = null
+                residualTick++
+            }
             message = result.fold(
                 onSuccess = { "备份已导出" + if (includePersonal) "(含个人词库与学习数据)" else "" },
                 onFailure = { "导出失败：${it.message ?: "未知错误"}" }
@@ -334,7 +344,6 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        var residualTick by remember { mutableStateOf(0) }
                         val residuals = remember(residualTick) {
                             BackupManager.residualExportSnapshots(context)
                         }

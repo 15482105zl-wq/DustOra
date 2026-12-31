@@ -71,13 +71,13 @@ class NgramFusionPhraseTest {
         val learned = observe("整段四次", engine)
         assertTrue(learned > once)
         assertEquals("联想", engine.fuseCandidates("智能", true).first().text)
-        assertEquals(listOf(PersonalContinuation("智能", "联想", 4)), cache.snapshot().phrases)
+        assertEquals(listOf(PersonalContinuation("智能", "联想", 4)), cache.snapshot().phrases.map { it.copy(lastSeenMs = 0) })
         assertFalse(engine.fuseCandidates("智能", true).any { it.text == "联" })
         // 同一批不依赖特例的搭配。一次上屏也要得到和分两次选词一样的观察次数。
         for ((left, right) in listOf("明天" to "开会", "配置" to "文件", "无线" to "调试", "离线" to "翻译")) {
             engine.recordUserInput(left + right)
             typeWordByWord(cache, left, right)
-            assertTrue("$left → $right", PersonalContinuation(left, right, 2) in cache.snapshot().phrases)
+            assertTrue("$left → $right", PersonalContinuation(left, right, 2) in cache.snapshot().phrases.map { it.copy(lastSeenMs = 0) })
         }
         runBlocking { engine.saveCache() }
         val (restored, _) = this.engine()
@@ -178,8 +178,8 @@ class NgramFusionPhraseTest {
             manager.recordInput("出发")
             val learned = AssociationManager.learningData(app).phrases
             assertFalse(learned.any { it.text == "出发" })
-            assertTrue(PersonalContinuation("明天", "开会", 8) in learned)
-            assertTrue(PersonalContinuation("学校明天", "放假", 2) in learned)
+            assertTrue(PersonalContinuation("明天", "开会", 8) in learned.map { it.copy(lastSeenMs = 0) })
+            assertTrue(PersonalContinuation("学校明天", "放假", 2) in learned.map { it.copy(lastSeenMs = 0) })
             AssociationManager.saveUserData()
             val restored = NgramFusionEngine(app, UserNgramCache(app))
             assertTrue(restored.initialize())
@@ -206,7 +206,7 @@ class NgramFusionPhraseTest {
                 manager.recordInput("联想")
                 manager.clearCommittedText()
             }
-            assertEquals(listOf(PersonalContinuation("智能", "联想", 1)), AssociationManager.learningData(app).phrases)
+            assertEquals(listOf(PersonalContinuation("智能", "联想", 1)), AssociationManager.learningData(app).phrases.map { it.copy(lastSeenMs = 0) })
         } finally {
             AssociationManager.saveUserData()
             AssociationManager.release()
@@ -227,7 +227,7 @@ class NgramFusionPhraseTest {
             assertTrue(AssociationManager.learningData(app).trigrams.isEmpty())
             manager.appendCommittedText("讨论")
             manager.recordInput("讨论")
-            assertEquals(listOf(PersonalContinuation("开会", "讨论", 1)), AssociationManager.learningData(app).phrases)
+            assertEquals(listOf(PersonalContinuation("开会", "讨论", 1)), AssociationManager.learningData(app).phrases.map { it.copy(lastSeenMs = 0) })
         } finally {
             AssociationManager.saveUserData()
             AssociationManager.release()

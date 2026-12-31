@@ -3,8 +3,13 @@ package com.kingzcheung.xime.association
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class LearnedSequence(val tokens: List<String>, val count: Int)
-data class PersonalContinuation(val context: String, val text: String, val count: Int)
+/**
+ * [lastSeenMs] 最近一次打到这条的时间（毫秒）；0 = 旧版文件没记时间。
+ * 联想按半衰期把次数折算成有效次数（见 [PersonalLearningData.effectiveCount]），
+ * 很久没打的习惯慢慢让位给新习惯；旧数据首次读入时补记当时时间（UserNgramCache），不丢不立刻衰减。
+ */
+data class LearnedSequence(val tokens: List<String>, val count: Int, val lastSeenMs: Long = 0L)
+data class PersonalContinuation(val context: String, val text: String, val count: Int, val lastSeenMs: Long = 0L)
 
 /** 选进来的文件根本不是学习文件 (词库、剪贴板备份等)，和学习文件内容有错分开报。 */
 class NotLearningFileException : IllegalArgumentException("不是学习文件")
@@ -22,19 +27,24 @@ data class PersonalLearningData(
     val uniqueSequences get() = bigrams.size + trigrams.size
     val observations get() = (bigrams + trigrams).sumOf { it.count.toLong() }
 
+    private fun continuationJson(row: PersonalContinuation): JSONObject =
+        JSONObject().put("context", row.context).put("text", row.text).put("count", row.count)
+            .apply { if (row.lastSeenMs > 0) put("lastSeen", row.lastSeenMs) }
+
     /** [profileReference]: the observation file names its immutable corpus file instead of embedding it. */
     fun encode(profileReference: String? = null): String {
         fun sequences(rows: List<LearnedSequence>) = JSONArray().apply {
-            rows.forEach { put(JSONObject().put("tokens", JSONArray(it.tokens)).put("count", it.count)) }
+            rows.forEach { put(JSONObject().put("tokens", JSONArray(it.tokens)).put("count", it.count)
+                .apply { if (it.lastSeenMs > 0) put("lastSeen", it.lastSeenMs) }) }
         }
         return JSONObject().put("format", "cyime-personal-learning").put("version", 1)
             .put("bigrams", sequences(bigrams)).put("trigrams", sequences(trigrams))
             .put("recentInputs", JSONArray(recentInputs))
             .put("profile", JSONObject().put("name", profileName).put("entries", JSONArray().apply {
-                continuations.forEach { put(JSONObject().put("context", it.context).put("text", it.text).put("count", it.count)) }
+                continuations.forEach { put(continuationJson(it)) }
             }))
             .put("phrases", JSONArray().apply {
-                phrases.forEach { put(JSONObject().put("context", it.context).put("text", it.text).put("count", it.count)) }
+                phrases.forEach { put(continuationJson(it)) }
             })
             .apply { if (profileReference != null) put("profileReference", profileReference) }.toString()
     }
@@ -47,14 +57,11 @@ data class PersonalLearningData(
         fun lines(rows: List<String>, indent: String) =
             if (rows.isEmpty()) "[]" else rows.joinToString(",\n$indent  ", "[\n$indent  ", "\n$indent]")
         fun sequences(rows: List<LearnedSequence>) = lines(rows.map {
-            JSONObject().put("tokens", JSONArray(it.tokens)).put("count", it.count).toString()
+            JSONObject().put("tokens", JSONArray(it.tokens)).put("count", it.count)
+                .apply { if (it.lastSeenMs > 0) put("lastSeen", it.lastSeenMs) }.toString()
         }, "  ")
-        val entries = lines(continuations.map {
-            JSONObject().put("context", it.context).put("text", it.text).put("count", it.count).toString()
-        }, "    ")
-        val phraseRows = lines(phrases.map {
-            JSONObject().put("context", it.context).put("text", it.text).put("count", it.count).toString()
-        }, "  ")
+        val entries = lines(continuations.map { continuationJson(it).toString() }, "    ")
+        val phraseRows = lines(phrases.map { continuationJson(it).toString() }, "  ")
         return buildString {
             append("{\n  \"format\": \"cyime-personal-learning\",\n  \"version\": 1,\n")
             append("  \"bigrams\": ").append(sequences(bigrams)).append(",\n")
@@ -73,24 +80,31 @@ data class PersonalLearningData(
     fun mergedWith(imported: PersonalLearningData): PersonalLearningData {
         fun merge(local: List<LearnedSequence>, other: List<LearnedSequence>): List<LearnedSequence> {
             if (other.isEmpty()) return local
-            val counts = LinkedHashMap<List<String>, Int>()
-            local.forEach { counts[it.tokens] = it.count }
-            other.forEach { counts.merge(it.tokens, it.count, ::maxOf) }
-            return counts.map { LearnedSequence(it.key, it.value) }
+            val rows = LinkedHashMap<List<String>, LearnedSequence>()
+            local.forEach { rows[it.tokens] = it }
+            // 同一条取次数大的那份（连时间戳一起），次数一样取最近打过的；重复导入不叠次数也不把时间刷成现在。
+            other.forEach { row ->
+                val current = rows[row.tokens]
+                if (current == null || row.count > current.count ||
+                    (row.count == current.count && row.lastSeenMs > current.lastSeenMs)) rows[row.tokens] = row
+            }
+            return rows.values.toList()
+        }
+        fun mergeContinuations(local: List<PersonalContinuation>, other: List<PersonalContinuation>): List<PersonalContinuation> {
+            val rows = LinkedHashMap<Pair<String, String>, PersonalContinuation>()
+            local.forEach { rows[it.context to it.text] = it }
+            other.forEach { row ->
+                val current = rows[row.context to row.text]
+                if (current == null || row.count > current.count ||
+                    (row.count == current.count && row.lastSeenMs > current.lastSeenMs)) rows[row.context to row.text] = row
+            }
+            return rows.values.toList()
         }
         val profile = if (imported.continuations.isEmpty()) continuations else {
-            val counts = LinkedHashMap<Pair<String, String>, Int>()
-            continuations.forEach { counts[it.context to it.text] = it.count }
-            imported.continuations.forEach { counts.merge(it.context to it.text, it.count, ::maxOf) }
-            val rows = counts.map { PersonalContinuation(it.key.first, it.key.second, it.value) }
+            val rows = mergeContinuations(continuations, imported.continuations)
             if (rows.size > MAX_PROFILE_ENTRIES) rows.sortedByDescending { it.count }.take(MAX_PROFILE_ENTRIES) else rows
         }
-        val typed = if (imported.phrases.isEmpty()) phrases else {
-            val counts = LinkedHashMap<Pair<String, String>, Int>()
-            phrases.forEach { counts[it.context to it.text] = it.count }
-            imported.phrases.forEach { counts.merge(it.context to it.text, it.count, ::maxOf) }
-            counts.map { PersonalContinuation(it.key.first, it.key.second, it.value) }
-        }
+        val typed = if (imported.phrases.isEmpty()) phrases else mergeContinuations(phrases, imported.phrases)
         return copy(bigrams = merge(bigrams, imported.bigrams), trigrams = merge(trigrams, imported.trigrams),
             profileName = profileName.ifEmpty { imported.profileName }, continuations = profile, phrases = typed).boundedForStorage()
     }
@@ -115,7 +129,31 @@ data class PersonalLearningData(
         else copy(bigrams = b, trigrams = t, recentInputs = r, phrases = p)
     }
 
+    /** 旧数据（没记时间）首次读入/导入时补记 [nowMs]：次数一条不丢，从补记那天起才开始衰减。 */
+    fun stampedMissing(nowMs: Long): PersonalLearningData {
+        if (nowMs <= 0) return this
+        fun seq(rows: List<LearnedSequence>) =
+            if (rows.none { it.lastSeenMs <= 0 }) rows else rows.map { if (it.lastSeenMs <= 0) it.copy(lastSeenMs = nowMs) else it }
+        fun cont(rows: List<PersonalContinuation>) =
+            if (rows.none { it.lastSeenMs <= 0 }) rows else rows.map { if (it.lastSeenMs <= 0) it.copy(lastSeenMs = nowMs) else it }
+        val b = seq(bigrams); val t = seq(trigrams); val p = cont(phrases)
+        return if (b === bigrams && t === trigrams && p === phrases) this else copy(bigrams = b, trigrams = t, phrases = p)
+    }
+
     companion object {
+        /** 个人习惯半衰期：60 天没打，有效次数减半（回放评测见 eval/：30 天忘太快、90 天旧习惯占位太久）。 */
+        const val HALF_LIFE_DAYS = 60.0
+        private const val DAY_MS = 86_400_000.0
+
+        /**
+         * 次数按距 [nowMs] 的天数折算：count * 0.5^(天数/半衰期)。
+         * 没记时间（0）或时间在将来（时钟回拨）时不衰减，宁可多记也不能把习惯算没。
+         */
+        fun effectiveCount(count: Int, lastSeenMs: Long, nowMs: Long): Double {
+            if (lastSeenMs <= 0 || nowMs <= lastSeenMs) return count.toDouble()
+            return count * Math.pow(0.5, (nowMs - lastSeenMs) / DAY_MS / HALF_LIFE_DAYS)
+        }
+
         const val MAX_BYTES = 32 * 1024 * 1024
         const val MAX_SEQUENCES = 100_000
         const val MAX_COUNT = 1_000_000
@@ -270,6 +308,12 @@ data class PersonalLearningData(
                 require(row.getDouble("count") == value.toDouble()) { "次数必须是整数" }
                 return value.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             }
+            fun lastSeen(row: JSONObject): Long {
+                if (!row.has("lastSeen")) return 0L
+                val value = row.getLong("lastSeen")
+                require(value >= 0 && row.getDouble("lastSeen") == value.toDouble()) { "lastSeen 必须是非负整数毫秒" }
+                return value
+            }
             fun sequences(key: String, size: Int): List<LearnedSequence> {
                 val array = root.getJSONArray(key)
                 require(lenient || array.length() <= MAX_SEQUENCES) { "学习条目过多" }
@@ -280,7 +324,7 @@ data class PersonalLearningData(
                     require(tokens.length() == size) { "无效的 $key 长度" }
                     val values = List(size) { tokens.getString(it).also { token -> require(token.length in 1..2) } }
                     require(seen.add(values)) { "重复的学习条目" }
-                    LearnedSequence(values, count(row))
+                    LearnedSequence(values, count(row), lastSeen(row))
                 }
             }
             val profile = root.optJSONObject("profile")
@@ -293,7 +337,7 @@ data class PersonalLearningData(
                 val next = row.getString("text")
                 require(prefix.length in 1..8 && next.length in 1..24 && prefix.isNotBlank() && next.isNotBlank()) { "无效的联想条目" }
                 require(seen.add(prefix to next)) { "重复的联想条目" }
-                PersonalContinuation(prefix, next, count(row))
+                PersonalContinuation(prefix, next, count(row), lastSeen(row))
             }
             // 旧版本的学习文件没有这一项，当作没学过词组接续。
             val phraseArray = root.optJSONArray("phrases") ?: JSONArray()
@@ -305,7 +349,7 @@ data class PersonalLearningData(
                 val next = row.getString("text")
                 require(TypedPhraseTable.learns(previous, next)) { "无效的词组接续" }
                 require(seenPhrases.add(previous to next)) { "重复的词组接续" }
-                PersonalContinuation(previous, next, count(row))
+                PersonalContinuation(previous, next, count(row), lastSeen(row))
             }
             val recent = root.optJSONArray("recentInputs") ?: JSONArray()
             require(lenient || recent.length() <= MAX_RECENT)

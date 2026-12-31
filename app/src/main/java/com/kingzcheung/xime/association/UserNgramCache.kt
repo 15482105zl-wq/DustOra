@@ -10,7 +10,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-class UserNgramCache(context: Context) {
+class UserNgramCache(context: Context, private val clock: () -> Long = System::currentTimeMillis) {
     private val cacheFile = File(context.filesDir, "user_ngram_cache.json")
     internal fun belongsTo(context: Context): Boolean = cacheFile.parentFile == context.filesDir
     private val bigramTrie = NgramTrie()
@@ -70,7 +70,10 @@ class UserNgramCache(context: Context) {
             root.put("profile", org.json.JSONObject(profile.readText()))
         }
         // 本机文件按存储上限读入：长期使用超过条目或次数上限时裁剪后继续学习，不再读取失败而冻结。
-        val data = PersonalLearningData.decode(root.toString(), storedLocally = true)
+        val decoded = PersonalLearningData.decode(root.toString(), storedLocally = true)
+        // 旧版文件没记时间：补记读入当刻并立刻落盘，次数一条不丢、从今天起才衰减；
+        // 不落盘的话每次启动都重新补记，旧习惯永远不衰减。
+        val data = decoded.stampedMissing(clock())
         replaceInMemory(data)
         // 个人语料已在不可变文件里：记下它，之后的保存只写小的观察文件，
         // 不再把几万条语料整份重新编码、算哈希（旧版内嵌格式仍在首次保存时迁移）。
@@ -78,6 +81,8 @@ class UserNgramCache(context: Context) {
             storedProfileRows = if (reference != null) continuations else null
             storedProfileReference = reference
         }
+        if (data !== decoded) runCatching { write(data) }
+            .onFailure { Log.w("UserNgramCache", "Unable to persist migrated learning timestamps", it) }
     }
 
     /**
@@ -94,19 +99,20 @@ class UserNgramCache(context: Context) {
         if (tokens.none(String::isNotEmpty)) return
         val lead = tokenize(preceding.takeLast(2))
         val all = lead + tokens
+        val now = clock()
         synchronized(stateLock) {
             tokens.filterTo(recentInputs, String::isNotEmpty)
             if (recentInputs.size > 100) recentInputs.subList(0, recentInputs.size - 100).clear()
             // 未收录字符是边界，不能把「智能@联想」前后两个词拼成三元组，再误推整词。
             for (i in maxOf(lead.size, 1) until all.size) {
                 if (all[i].isEmpty() || all[i - 1].isEmpty()) continue
-                bigramTrie.insert(listOf(all[i - 1], all[i]))
-                if (i >= 2 && all[i - 2].isNotEmpty()) trigramTrie.insert(listOf(all[i - 2], all[i - 1], all[i]))
+                bigramTrie.insert(listOf(all[i - 1], all[i]), lastSeenMs = now)
+                if (i >= 2 && all[i - 2].isNotEmpty()) trigramTrie.insert(listOf(all[i - 2], all[i - 1], all[i]), lastSeenMs = now)
             }
-            if (TypedPhraseTable.learns(previousCommit, text)) phrases.record(previousCommit, text)
+            if (TypedPhraseTable.learns(previousCommit, text)) phrases.record(previousCommit, text, lastSeenMs = now)
             // 仅取 LearningHistory 核对过的连续两词，不能从宿主的 preceding 截词。
-            if (wordContext.isNotEmpty() && TypedPhraseTable.learns(wordContext, text)) phrases.record(wordContext, text)
-            withinCommit.forEach { (left, right) -> phrases.record(left, right) }
+            if (wordContext.isNotEmpty() && TypedPhraseTable.learns(wordContext, text)) phrases.record(wordContext, text, lastSeenMs = now)
+            withinCommit.forEach { (left, right) -> phrases.record(left, right, lastSeenMs = now) }
             dirty = true
             // 每次保存都要把全部学习条目（上限 10 万＋10 万条）重新编码、整份写盘，原来每次上屏停顿 0.5 秒就写一次，
             // 打字时 CPU 和存储一直在忙。打字中最多每 [saveDelayMs] 写一次，键盘收起时 [flush] 立刻写。
@@ -141,7 +147,7 @@ class UserNgramCache(context: Context) {
     fun getUserCandidates(context: String, topK: Int = 5): List<Pair<String, Float>> = synchronized(stateLock) {
         val tokens = tokenize(context)
         if (tokens.isEmpty()) return@synchronized emptyList()
-        val results = predictLearnedContinuation(bigramTrie, trigramTrie, tokens)
+        val results = predictLearnedContinuation(bigramTrie, trigramTrie, tokens, clock())
         results.sortedByDescending { it.second }.take(topK)
     }
 
@@ -149,27 +155,27 @@ class UserNgramCache(context: Context) {
 
     /** 打字学到的、上文最后一个词后面接过的词（各自占比）和这个词后面一共接过几次，见 [TypedPhraseTable.predict]。 */
     fun phraseCandidates(context: String, topK: Int = 10): TypedPhraseTable.Prediction =
-        synchronized(stateLock) { phrases.predict(context, topK) }
+        synchronized(stateLock) { phrases.predict(context, topK, clock()) }
 
     internal fun likelySecond(context: String, first: String): Pair<String, Float>? =
-        synchronized(stateLock) { trigramTrie.likelySecond(context, first) }
+        synchronized(stateLock) { trigramTrie.likelySecond(context, first, clock()) }
 
-    /** Observations behind [getUserCandidates] for this context: the trigram node when it has any, else the bigram node. */
-    fun observationCount(context: String): Long = synchronized(stateLock) {
+    /** Effective (decayed) observations behind [getUserCandidates]: trigram node when it has any, else bigram. */
+    fun observationCount(context: String): Double = synchronized(stateLock) {
         val tokens = tokenize(context)
-        if (tokens.isEmpty()) return@synchronized 0L
-        val longer = if (tokens.size >= 2) trigramTrie.observations(tokens.takeLast(2)) else 0L
-        if (longer > 0) longer else bigramTrie.observations(tokens.takeLast(1))
+        if (tokens.isEmpty()) return@synchronized 0.0
+        val now = clock()
+        val longer = if (tokens.size >= 2) trigramTrie.observations(tokens.takeLast(2), now) else 0.0
+        if (longer > 0) longer else bigramTrie.observations(tokens.takeLast(1), now)
     }
     fun snapshot(): PersonalLearningData = synchronized(stateLock) {
-        PersonalLearningData(bigramTrie.getAllEntries().map { LearnedSequence(it.first, it.second) },
-            trigramTrie.getAllEntries().map { LearnedSequence(it.first, it.second) }, recentInputs.toList(), profileName, continuations,
-            phrases.entries())
+        PersonalLearningData(bigramTrie.getAllEntries(), trigramTrie.getAllEntries(),
+            recentInputs.toList(), profileName, continuations, phrases.entries())
     }
     private fun replaceInMemory(data: PersonalLearningData) = synchronized(stateLock) {
         bigramTrie.clear(); trigramTrie.clear()
-        data.bigrams.forEach { bigramTrie.insert(it.tokens, it.count) }
-        data.trigrams.forEach { trigramTrie.insert(it.tokens, it.count) }
+        data.bigrams.forEach { bigramTrie.insert(it.tokens, it.count, it.lastSeenMs) }
+        data.trigrams.forEach { trigramTrie.insert(it.tokens, it.count, it.lastSeenMs) }
         recentInputs.clear(); recentInputs.addAll(data.recentInputs)
         profileName = data.profileName
         continuations = data.continuations
@@ -249,7 +255,8 @@ class UserNgramCache(context: Context) {
             // Keep an exact recoverable pre-import snapshot. Validation happens before this method.
             val before = snapshot()
             File(cacheFile.parentFile, "user_learning_before_import.json").writeText(before.encode())
-            val result = if (merge) before.mergedWith(data) else data
+            // 导入的旧文件没记时间：按导入当刻补记，不丢次数、从导入起衰减（同文件重复导入不刷时间，见 mergedWith）。
+            val result = (if (merge) before.mergedWith(data) else data).stampedMissing(clock())
             write(result)
             replaceInMemory(result)
         }

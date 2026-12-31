@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** 首次打开应用时安装默认模型；与市场共用下载器、版本和目录，不另建模型副本。 */
 object DefaultModelInstaller {
-    internal val modelIds = setOf("ochwpro", SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE)
+    internal val modelIds = setOf("ochwpro", SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE, BuiltinModelCatalog.ASSOCIATION_LARGE)
     private val started = AtomicBoolean(false)
     private val observingNetwork = AtomicBoolean(false)
     @Volatile private var bundledReady = false
@@ -98,6 +98,11 @@ object DefaultModelInstaller {
             val current = dependencies(manager.getSelectedModelId()) + com.kingzcheung.xime.settings.InputLanguage.speech
                 .filter { choices.contains("selected_model_${it.id}") }.flatMap { dependencies(manager.getSelectedModelId(it)) }
             addAll(dependencies(DeviceDefaults.voiceModel(context)).filter { it in current })
+        }
+        // 智能联想增强包：开着智能联想、且「Wi-Fi 下自动下载」开着才自动下（移动数据等 Wi-Fi、装好后删掉不补回，
+        // 与首次默认模型同一套）；开关关着时只在模型中心手动下载，没下载照旧用内置联想表。
+        if (SettingsPreferences.isSmartPredictionEnabled(context) && ModelAutoUpdater.isEnabled(context)) {
+            add(BuiltinModelCatalog.ASSOCIATION_LARGE)
         }
         addAll(guideIds(context))
     }.distinct()

@@ -268,30 +268,55 @@ class ModelAutoUpdaterTest {
             m, "v10x-custom", ignored = "v11b-67m-r7pro")?.version)
     }
 
-    /** 多个跨代版：更新按钮装同代小更新不误锁；详情页手动指定同一版要锁。 */
-    @Test fun pinDecisionDistinguishesUpdateButtonAndManualSpecify() {
+    /** 系统选定不锁、用户指定才锁：全部更新装同代小更新不误锁，详情页指定同一版要锁。 */
+    @Test fun pinDecisionDistinguishesSystemSelectedAndUserSpecified() {
         val m = tier("v12a-67m-r7pro", "v11b-67m-r7pro", "v10e-34m-dr5pro", "v10d-dr5pro")
         val small = m.versions.first { it.version == "v10e-34m-dr5pro" }
-        // 最新版 v12 被忽略，目录里还有 v11 跨代版：更新按钮目标是 v10e，装好不锁定。
-        assertEquals("v10e-34m-dr5pro", ModelAutoUpdater.manualUpdateTarget(
-            m, "v10d-dr5pro", ignored = "v12a-67m-r7pro")?.version)
-        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
-            m, small, installedBefore = "v10d-dr5pro",
-            ignored = "v12a-67m-r7pro", viaUpdateButton = true))
-        // 详情页手动指定 v10e：特意装旧版，锁定，不误清。
-        assertTrue(ModelAutoUpdater.shouldPinOnUserInstalled(
-            m, small, installedBefore = "v10d-dr5pro",
-            ignored = "v12a-67m-r7pro", viaUpdateButton = false))
-        // 装最新版不锁；手动指定被忽略版也锁（忽略另行作废）。
-        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
-            m, m.versions.first(), installedBefore = "v10d-dr5pro",
-            ignored = "v12a-67m-r7pro", viaUpdateButton = false))
-        // 装着的版本认不出：更新按钮同代小更新不锁，全部更新也够得到。
-        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
-            m, small, installedBefore = "v10x-custom",
-            ignored = "v12a-67m-r7pro", viaUpdateButton = true))
+        // 全部更新目标是同代小更新（跨代版不进批量）：系统选定，装完不锁定，不静默停更。
         assertEquals("v10e-34m-dr5pro", ModelAutoUpdater.bulkUpdateTarget(
-            m, "v10x-custom", null, ignored = "v12a-67m-r7pro")?.version)
+            m, "v10d-dr5pro", null)?.version)
+        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, small, ModelInstallOrigin.SYSTEM_SELECTED))
+        // 最新版被忽略时更新按钮装同代小更新：同样系统选定，不锁。
+        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, small, ModelInstallOrigin.SYSTEM_SELECTED))
+        // 详情页手动指定 v10e：特意装旧版，锁定。
+        assertTrue(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, small, ModelInstallOrigin.USER_SPECIFIED))
+        // 装最新版不锁；没装成（版本为空）不锁。
+        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, m.versions.first(), ModelInstallOrigin.USER_SPECIFIED))
+        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(
+            m, null, ModelInstallOrigin.USER_SPECIFIED))
+    }
+
+    /** 旧版无来源标记的锁定：全部更新误锁的样子能解开，用户特意装旧版的样子不解。 */
+    @Test fun legacyPinMigrationUnlocksOnlyBulkMisLockShape() {
+        // 跨代新版在前、装着同代小更新且被锁：全部更新误锁，解开。
+        val cross = tier("v11b-67m-r7pro", "v10e-34m-dr5pro", "v10d-dr5pro")
+        assertTrue(ModelAutoUpdater.legacyPinLooksMisLocked(
+            cross, "v10e-34m-dr5pro", pinned = "v10e-34m-dr5pro"))
+        // 之后又有同代小更新时误锁仍解得开（不然永远停更）。
+        val newerSmall = tier("v11b-67m-r7pro", "v10f-34m-dr5pro", "v10e-34m-dr5pro")
+        assertTrue(ModelAutoUpdater.legacyPinLooksMisLocked(
+            newerSmall, "v10e-34m-dr5pro", pinned = "v10e-34m-dr5pro"))
+        // 最新版被忽略、装着次新版被锁：全部更新装次新版误锁，解开。
+        val other = model(v3, v2, v1)
+        assertTrue(ModelAutoUpdater.legacyPinLooksMisLocked(
+            other, "v2", pinned = "v2", ignored = "v3"))
+        // 最新版能正常更新、装着旧版被锁：用户特意装的，不解。
+        assertFalse(ModelAutoUpdater.legacyPinLooksMisLocked(
+            other, "v2", pinned = "v2"))
+        // 跨代在前、装着更旧的同代版被锁：同样是误锁形状（解开后只自动换同代）。
+        assertTrue(ModelAutoUpdater.legacyPinLooksMisLocked(
+            cross, "v10d-dr5pro", pinned = "v10d-dr5pro"))
+        // 锁定与装着的对不上、没锁定、锁的正是最新版：都不按误锁解。
+        assertFalse(ModelAutoUpdater.legacyPinLooksMisLocked(
+            cross, "v10d-dr5pro", pinned = "v10e-34m-dr5pro"))
+        assertFalse(ModelAutoUpdater.legacyPinLooksMisLocked(
+            cross, "v10e-34m-dr5pro", pinned = null))
+        assertFalse(ModelAutoUpdater.legacyPinLooksMisLocked(
+            cross, "v11b-67m-r7pro", pinned = "v11b-67m-r7pro"))
     }
 
     @Test fun scansAtMostEverySixHoursAcrossRestarts() {

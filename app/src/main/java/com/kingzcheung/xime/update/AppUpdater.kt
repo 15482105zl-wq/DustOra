@@ -247,26 +247,72 @@ object AppUpdater {
         return true
     }
 
+    /** 键盘提示所处阶段：还没下、下载中、已下好、下载失败。 */
+    internal enum class KeyboardPromptPhase { AVAILABLE, DOWNLOADING, READY, FAILED }
+
     /**
      * 打开键盘这一刻该弹哪一版（纯判定，单测覆盖）：只认打开之前就已查到并落盘的 [pending]；
      * 打开后后台检查查到的新版不走这里，要等下次打开键盘再弹。
-     * [progressState] 为正在下载/已下好/下载失败时照常显示，不受稍后/不再提示限制。
+     * 下载中/已下好/下载失败每个阶段只弹一次（[alreadyShown] 为这一阶段已经弹过）：
+     * 以前这三态绕过稍后/不再提示，每次打开输入法都弹「正在下载…已下载 28%」（boss 真机）。
+     * 进度随时能在设置更新页看；下好提示安装也只弹一次。
+     * 敏感输入框和「不再提示」对所有阶段都生效；稍后/跳过只挡还没开始下的提示，
+     * 用户已经点了下载的，下好/失败那一次照常弹。
      */
     internal fun promptForKeyboardOpen(
         pending: AppRelease?,
-        progressState: Boolean,
+        phase: KeyboardPromptPhase,
         sensitiveEditor: Boolean,
         skipped: String?,
         neverPrompt: String?,
         snoozeVersion: String?,
         snoozeUntilMs: Long,
         nowMs: Long,
-    ): AppRelease? = pending?.takeIf {
-        progressState || shouldPromptOnKeyboard(
-            it, autoEnabled = true, sensitiveEditor = sensitiveEditor, skipped = skipped,
-            neverPrompt = neverPrompt, snoozeVersion = snoozeVersion,
-            snoozeUntilMs = snoozeUntilMs, nowMs = nowMs,
-        )
+        alreadyShown: Boolean = false,
+    ): AppRelease? {
+        val release = pending ?: return null
+        if (sensitiveEditor) return null
+        if (neverPrompt != null && AppUpdateCatalog.compareVersions(release.version, neverPrompt) <= 0) return null
+        if (alreadyShown) return null
+        return when (phase) {
+            KeyboardPromptPhase.AVAILABLE -> release.takeIf {
+                shouldPromptOnKeyboard(
+                    it, autoEnabled = true, sensitiveEditor = false, skipped = skipped,
+                    neverPrompt = neverPrompt, snoozeVersion = snoozeVersion,
+                    snoozeUntilMs = snoozeUntilMs, nowMs = nowMs,
+                )
+            }
+            KeyboardPromptPhase.DOWNLOADING,
+            KeyboardPromptPhase.READY,
+            KeyboardPromptPhase.FAILED -> release
+        }
+    }
+
+    /**
+     * 键盘上已经弹过/被压下的「版本|阶段」：下载中、下好、失败各记一次，弹过不再弹；
+     * 取消下载、关掉失败提示时记 AVAILABLE，免得刚关掉下次打开又弹「发现新版本」。
+     * 只记内存：进程重启后下载任务也已不在，状态回到未下载，按稍后/不再提示的落盘记录走。
+     */
+    private val shownKeyboardPrompts = mutableSetOf<String>()
+
+    private fun keyboardPromptKey(version: String, phase: KeyboardPromptPhase) = "$version|${phase.name}"
+
+    private fun markKeyboardPromptShown(version: String, phase: KeyboardPromptPhase) {
+        synchronized(shownKeyboardPrompts) { shownKeyboardPrompts += keyboardPromptKey(version, phase) }
+    }
+
+    private fun keyboardPromptAlreadyShown(version: String, phase: KeyboardPromptPhase): Boolean =
+        synchronized(shownKeyboardPrompts) { keyboardPromptKey(version, phase) in shownKeyboardPrompts }
+
+    private fun clearKeyboardPromptShown(version: String) {
+        synchronized(shownKeyboardPrompts) {
+            shownKeyboardPrompts.removeAll { it.startsWith("$version|") }
+        }
+    }
+
+    /** 状态变到 [phase] 时提示卡正开着：这一阶段算已弹过，关掉键盘再打开不重弹。 */
+    private fun markShownIfPromptOpen(version: String, phase: KeyboardPromptPhase) {
+        if (_keyboardPrompt.value?.version == version) markKeyboardPromptShown(version, phase)
     }
 
     /**
@@ -290,17 +336,29 @@ object AppUpdater {
             is AppUpdateState.Failed -> current.release
             else -> loadPersistedLatest(app)?.also { _state.value = AppUpdateState.Available(it) }
         }
+        val phase = when (_state.value) {
+            is AppUpdateState.Downloading -> KeyboardPromptPhase.DOWNLOADING
+            is AppUpdateState.ReadyToInstall -> KeyboardPromptPhase.READY
+            is AppUpdateState.Failed -> KeyboardPromptPhase.FAILED
+            else -> KeyboardPromptPhase.AVAILABLE
+        }
         val p = prefs(app)
-        _keyboardPrompt.value = promptForKeyboardOpen(
+        val prompt = promptForKeyboardOpen(
             pending = pending,
-            // 正在下载/已下好/下载失败的是用户已经点了更新的，照常显示进度，不受稍后/不再提示限制。
-            progressState = _state.value !is AppUpdateState.Available,
+            phase = phase,
             sensitiveEditor = sensitiveEditor, skipped = _skipped.value,
             neverPrompt = p.getString(KEY_NEVER_PROMPT, null),
             snoozeVersion = p.getString(KEY_SNOOZE_VERSION, null),
             snoozeUntilMs = p.getLong(KEY_SNOOZE_UNTIL, 0L),
             nowMs = System.currentTimeMillis(),
+            alreadyShown = pending != null && keyboardPromptAlreadyShown(pending.version, phase),
         )
+        _keyboardPrompt.value = prompt
+        // 下载中/下好/失败这一阶段弹过就记下，下次打开键盘不重弹；还没开始下的不记，
+        // 没做选择关掉键盘，下次打开照常提示，直到点了稍后/不再提示/立即更新。
+        if (prompt != null && phase != KeyboardPromptPhase.AVAILABLE) {
+            markKeyboardPromptShown(prompt.version, phase)
+        }
         checkIfDue(app)
     }
 
@@ -385,6 +443,13 @@ object AppUpdater {
                     _state.value is AppUpdateState.ReadyToInstall ||
                     _state.value is AppUpdateState.Failed
                 if (manual || !busy) {
+                    // 手动检查是用户主动问的：之前取消/关失败压下的这一版提示恢复。
+                    if (manual && newer != null) {
+                        synchronized(shownKeyboardPrompts) {
+                            shownKeyboardPrompts.remove(
+                                keyboardPromptKey(newer.version, KeyboardPromptPhase.AVAILABLE))
+                        }
+                    }
                     _state.value = if (newer != null) AppUpdateState.Available(newer)
                         else AppUpdateState.UpToDate(latest?.version)
                     // 已是最新（比如刚更新完）：键盘提示撤掉。
@@ -486,6 +551,10 @@ object AppUpdater {
         val asset = release.asset ?: return
         if (downloadJob?.isActive == true) return
         val app = context.applicationContext
+        // 新一轮下载：这一版各阶段的「已弹过」清掉重新计；提示卡正开着点的下载，
+        // 下载中这一阶段就算弹过了，关掉键盘再打开不重弹进度。
+        clearKeyboardPromptShown(release.version)
+        markShownIfPromptOpen(release.version, KeyboardPromptPhase.DOWNLOADING)
         downloadJob = scope.launch {
             val dir = updatesDir(app).apply { mkdirs() }
             // 只留这一个版本的文件。
@@ -504,28 +573,40 @@ object AppUpdater {
                 verifyApk(app, target)?.let { problem ->
                     target.delete()
                     _state.value = AppUpdateState.Failed(problem, release)
+                    markShownIfPromptOpen(release.version, KeyboardPromptPhase.FAILED)
                     return@launch
                 }
                 _state.value = AppUpdateState.ReadyToInstall(release, target)
+                // 下好时提示卡正开着：安装提示算已弹过这一次，之后打开键盘不重弹。
+                markShownIfPromptOpen(release.version, KeyboardPromptPhase.READY)
             } catch (e: CancellationException) {
                 _state.value = AppUpdateState.Available(release)
                 throw e
             } catch (e: Exception) {
                 FileLogger.w(TAG, "下载更新失败：${e.message}")
                 _state.value = failedState(app, e, UpdateFailureStage.DOWNLOAD, release)
+                markShownIfPromptOpen(release.version, KeyboardPromptPhase.FAILED)
             }
         }
     }
 
     /** 用户点了失败提示的「关闭」：清掉失败状态，回到未检查；下次手动检查照常。 */
     fun dismissFailure() {
-        if (_state.value is AppUpdateState.Failed) _state.value = AppUpdateState.Idle
+        val failed = _state.value as? AppUpdateState.Failed ?: return
+        // 关掉失败提示后别在下次打开键盘时又弹「发现新版本」；手动检查或新版出来再提示。
+        failed.release?.let { markKeyboardPromptShown(it.version, KeyboardPromptPhase.AVAILABLE) }
+        _state.value = AppUpdateState.Idle
     }
 
     fun cancelDownload() {
         val current = _state.value
         downloadJob?.cancel()
-        if (current is AppUpdateState.Downloading) _state.value = AppUpdateState.Available(current.release)
+        if (current is AppUpdateState.Downloading) {
+            _state.value = AppUpdateState.Available(current.release)
+            // 刚取消下载，下次打开键盘别马上又弹「发现新版本」；手动检查或新版出来再提示。
+            markKeyboardPromptShown(current.release.version, KeyboardPromptPhase.AVAILABLE)
+            if (_keyboardPrompt.value?.version == current.release.version) _keyboardPrompt.value = null
+        }
     }
 
     /**

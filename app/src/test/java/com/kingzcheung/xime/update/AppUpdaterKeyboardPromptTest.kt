@@ -69,15 +69,18 @@ class AppUpdaterKeyboardPromptTest {
 
     private fun openPrompt(
         pending: AppRelease?,
-        progressState: Boolean = false,
+        phase: AppUpdater.KeyboardPromptPhase = AppUpdater.KeyboardPromptPhase.AVAILABLE,
         sensitiveEditor: Boolean = false,
         neverPrompt: String? = null,
         snoozeVersion: String? = null,
         snoozeUntilMs: Long = 0L,
         nowMs: Long = 1_000_000L,
+        alreadyShown: Boolean = false,
+        skipped: String? = null,
     ) = AppUpdater.promptForKeyboardOpen(
-        pending, progressState, sensitiveEditor, skipped = null, neverPrompt = neverPrompt,
+        pending, phase, sensitiveEditor, skipped = skipped, neverPrompt = neverPrompt,
         snoozeVersion = snoozeVersion, snoozeUntilMs = snoozeUntilMs, nowMs = nowMs,
+        alreadyShown = alreadyShown,
     )
 
     @Test
@@ -103,8 +106,6 @@ class AppUpdaterKeyboardPromptTest {
         assertEquals(pending, openPrompt(pending, snoozeVersion = "2.0.7", snoozeUntilMs = now, nowMs = now))
         assertNull(openPrompt(pending, neverPrompt = "2.0.7"))
         assertNull(openPrompt(pending, sensitiveEditor = true))
-        // 正在下载/已下好是用户已点的更新，打开照常显示进度。
-        assertEquals(pending, openPrompt(pending, progressState = true, sensitiveEditor = true))
     }
 
     @Test
@@ -112,4 +113,39 @@ class AppUpdaterKeyboardPromptTest {
         assertFalse(should(version = "2.0.6", skipped = "2.0.6"))
         assertTrue(should(version = "2.0.7", skipped = "2.0.6"))
     }
+    @Test
+    fun progressPhasesPromptOnceOnly() {
+        val pending = release("2.0.61")
+        val now = 1_000_000L
+        // 下载中：第一次打开弹，弹过后每次打开都不再弹（boss 真机：每次开输入法都弹 28%）。
+        assertEquals(pending, openPrompt(pending,
+            phase = AppUpdater.KeyboardPromptPhase.DOWNLOADING))
+        assertNull(openPrompt(pending,
+            phase = AppUpdater.KeyboardPromptPhase.DOWNLOADING, alreadyShown = true))
+        // 下好提示安装：只弹一次。
+        assertEquals(pending, openPrompt(pending,
+            phase = AppUpdater.KeyboardPromptPhase.READY))
+        assertNull(openPrompt(pending,
+            phase = AppUpdater.KeyboardPromptPhase.READY, alreadyShown = true))
+        // 下载失败：只弹一次。
+        assertEquals(pending, openPrompt(pending,
+            phase = AppUpdater.KeyboardPromptPhase.FAILED))
+        assertNull(openPrompt(pending,
+            phase = AppUpdater.KeyboardPromptPhase.FAILED, alreadyShown = true))
+        // 稍后/跳过挡不住已开始下载的下好/失败那一次；敏感框和不再提示全阶段都挡。
+        for (phase in listOf(AppUpdater.KeyboardPromptPhase.DOWNLOADING,
+            AppUpdater.KeyboardPromptPhase.READY, AppUpdater.KeyboardPromptPhase.FAILED)) {
+            assertEquals(pending, openPrompt(pending, phase = phase,
+                snoozeVersion = "2.0.61", snoozeUntilMs = now + AppUpdater.SNOOZE_MS, nowMs = now,
+                skipped = "2.0.61"))
+            assertNull(openPrompt(pending, phase = phase, sensitiveEditor = true))
+            assertNull(openPrompt(pending, phase = phase, neverPrompt = "2.0.61"))
+        }
+        // 还没开始下：稍后/跳过/不再提示/敏感框照旧挡；取消下载后压下的也不弹。
+        assertNull(openPrompt(pending, snoozeVersion = "2.0.61",
+            snoozeUntilMs = now + AppUpdater.SNOOZE_MS, nowMs = now))
+        assertNull(openPrompt(pending, skipped = "2.0.61"))
+        assertNull(openPrompt(pending, alreadyShown = true))
+    }
+
 }

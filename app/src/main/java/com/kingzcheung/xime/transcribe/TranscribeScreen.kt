@@ -23,10 +23,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -118,6 +122,8 @@ fun TranscribeScreen(
     var editingSegment by remember { mutableStateOf<TranscribeSegment?>(null) }
     var editingText by remember { mutableStateOf("") }
     var pendingExportContent by remember { mutableStateOf<String?>(null) }
+    // 导出失败的完整错误：弹窗显示、点了才关（以前长 Toast 一闪而过，旧内容恢复了没有都看不清）。
+    var exportFailure by remember { mutableStateOf<String?>(null) }
     var deleteConfirmTask by remember { mutableStateOf<TranscribeTask?>(null) }
     // 新任务会抢占正在转写的任务（之后自动续跑）：动手前先问一句，不一声不响地暂停人家。
     var pendingBusyConfirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
@@ -189,13 +195,15 @@ fun TranscribeScreen(
                         context, uri, content.toByteArray(Charsets.UTF_8))
                 }
                 withContext(Dispatchers.Main) {
-                    // 失败把完整错误说出来：旧内容恢复了没有、另存在哪里都在里面。
-                    val message = result.fold(
-                        onSuccess = { "导出成功" },
-                        onFailure = { "导出失败：${it.message ?: it.javaClass.simpleName}" },
+                    // 失败把完整错误弹窗说出来：旧内容恢复了没有、另存在哪里都在里面，点了才关。
+                    result.fold(
+                        onSuccess = {
+                            UiToast.makeText(context, "导出成功", Toast.LENGTH_SHORT).show()
+                        },
+                        onFailure = {
+                            exportFailure = "导出失败：${it.message ?: it.javaClass.simpleName}"
+                        },
                     )
-                    UiToast.makeText(context, message,
-                        if (result.isSuccess) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -443,6 +451,10 @@ fun TranscribeScreen(
                 TextButton(onClick = { deleteConfirmTask = null }) { Text("取消") }
             },
         )
+    }
+
+    exportFailure?.let { failure ->
+        TranscribeExportFailureDialog(failure) { exportFailure = null }
     }
 
     val busyConfirm = pendingBusyConfirm
@@ -1232,4 +1244,31 @@ private fun copyFullText(context: Context, task: TranscribeTask) {
         if (task.isUnfinished) "已复制已出的文字（转写还没完成）" else "已复制全文到剪贴板",
         Toast.LENGTH_SHORT,
     ).show()
+}
+
+/**
+ * 转写导出失败弹窗：完整错误长文可滚动、可选中复制；点「知道了」才关，
+ * 点弹窗外/返回不关，免得没看清就没了。
+ */
+@Composable
+internal fun TranscribeExportFailureDialog(message: String, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("导出失败") },
+        text = {
+            SelectionContainer {
+                Column(
+                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())
+                        .testTag("transcribe-export-failure"),
+                ) {
+                    Text(message, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose, modifier = Modifier.testTag("transcribe-export-failure-close")) {
+                Text("知道了")
+            }
+        },
+    )
 }

@@ -22,6 +22,17 @@ object BuiltinModelCatalog {
     /** 智能整理语言模型（Qwen3-0.6B GGUF Q4_K_M）。推理在 :inference 进程跑，见 TidyLlmEngine。 */
     const val TIDY_MODEL = "tidy-qwen3-0.6b"
     const val TIDY_MODEL_FILE = "Qwen3-0.6B-Q4_K_M.gguf"
+    /** 智能联想增强包（LCCC-large 统计派生联想表）：开着智能联想时 Wi-Fi 下自动下载，没下载用内置表。 */
+    const val ASSOCIATION_LARGE = "association-large"
+    const val ASSOCIATION_BASE_FILE = "lccc-large-base-v2.bin"
+    const val ASSOCIATION_COMPLETIONS_FILE = "lccc-large-base-v2.completions.gz"
+    const val ASSOCIATION_WORDS_FILE = "lccc-large-words-v2.gz"
+    const val ASSOCIATION_TWO_WORDS_FILE = "lccc-large-two-words-v2.gz"
+    // 增强包文件放在自有仓库的 association-pack 孤儿分支 v2/ 下（Release 资产上传通道不通时的同路托管，
+    // 与 DustGo 分块包一个口径）：jsDelivr 为主、fastly 和 raw 为备用，三条线路文件逐字节相同、下载后按 sha256 校验。
+    private const val ASSOC_PACK = "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustOra@association-pack/v2/"
+    private const val ASSOC_PACK_FASTLY = "https://fastly.jsdelivr.net/gh/15482105zl-wq/DustOra@association-pack/v2/"
+    private const val ASSOC_PACK_RAW = "https://raw.githubusercontent.com/15482105zl-wq/DustOra/association-pack/v2/"
 
     val models = com.kingzcheung.xime.speech.SpeechModelCatalog.models + CandidateModelCatalog.models + listOf(
         ModelInfo("ochwpro", "手写模型", "本地手写识别模型。", ModelCategory.HANDWRITING,
@@ -211,6 +222,22 @@ object BuiltinModelCatalog {
                         "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a", 396705472L),
                 ))),
             size = "约 397 MB"),
+        // 智能联想增强包：LCCC-large 对话语料统计派生的联想表（只含上文/接续计数，不含原文，已过滤脏词；
+        // 词尾补全标记按 jieba 词典 MIT 规则生成；LCCC 数据集原作者声明仅限科研用途）。
+        // 整套替换内置联想表并多一张前两词表；没下载、下载不全或解析失败时照旧用内置表（association/AssociationPack.kt）。
+        // 开着智能联想、且「Wi-Fi 下自动下载」开着时自动下载（DefaultModelInstaller），也可在这里手动下载/删除。
+        ModelInfo(ASSOCIATION_LARGE, "智能联想增强包", "更大的联想表，打完词猜下一个词更准。开着智能联想时连 Wi-Fi 自动下载，下载后下次打开键盘生效；不下载照旧用内置联想表。", ModelCategory.OTHER,
+            versions = listOf(ModelVersion(version = "v2", size = "8.6 MB",
+                files = listOf(
+                    ModelFile(ASSOCIATION_BASE_FILE, ASSOC_PACK + ASSOCIATION_BASE_FILE, "99a6e866c9d815929e8ca723ddd1450c6064d39c1869e96a1da89d407b0ac22f", 3028480L,
+                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_BASE_FILE, ASSOC_PACK_RAW + ASSOCIATION_BASE_FILE)),
+                    ModelFile(ASSOCIATION_COMPLETIONS_FILE, ASSOC_PACK + ASSOCIATION_COMPLETIONS_FILE, "2f1f26c8f9510b767d29c3f482b7bb9c57f413e779d27e06acc9a9bd0514d8c7", 267112L,
+                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_COMPLETIONS_FILE, ASSOC_PACK_RAW + ASSOCIATION_COMPLETIONS_FILE)),
+                    ModelFile(ASSOCIATION_WORDS_FILE, ASSOC_PACK + ASSOCIATION_WORDS_FILE, "fc844051cac0e1a6d4ad47c16d6f4ce3ea8a0574c478f76aa7005f7453413110", 1438929L,
+                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_WORDS_FILE, ASSOC_PACK_RAW + ASSOCIATION_WORDS_FILE)),
+                    ModelFile(ASSOCIATION_TWO_WORDS_FILE, ASSOC_PACK + ASSOCIATION_TWO_WORDS_FILE, "2457807436a52691b67e0d06eedae31f583f4e7ea44c15b0b6e0a6a26c31f3d2", 4257356L,
+                        mirrors = listOf(ASSOC_PACK_FASTLY + ASSOCIATION_TWO_WORDS_FILE, ASSOC_PACK_RAW + ASSOCIATION_TWO_WORDS_FILE)),
+                )))),
         // 字母逐字上屏的语言（LetterLanguage）的补全词表：不进安装包，开启语言时下载。
         // 源文件在 tools/wordlists（build_words.py 生成，来源见 NOTICE），原样传到 Release `models` 和魔搭。
         ModelInfo("words-es", "西班牙语补全词表", "西班牙语键盘的单词补全，约 4 万个常用词。不打重音也能补全：cancion → canción、ano → año。", ModelCategory.LANGUAGE,

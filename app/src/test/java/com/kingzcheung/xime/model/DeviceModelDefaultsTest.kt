@@ -184,7 +184,8 @@ class DeviceModelDefaultsTest {
                 assertEquals(tier, com.kingzcheung.xime.settings.PerformanceProfile.matching(performance))
             assertEquals(hardware.maxCpuKHz, stores.values()["device_initial_max_cpu_khz"])
             assertFalse(stores.values("asr_model").containsKey("selected_model"))
-            val expected = setOf("ochwpro", SpeechModelCatalog.SENSEVOICE)
+            // 智能联想默认开、「Wi-Fi 下自动下载」默认开：增强包也进首次自动下载清单。
+            val expected = setOf("ochwpro", SpeechModelCatalog.SENSEVOICE, BuiltinModelCatalog.ASSOCIATION_LARGE)
             assertEquals(expected, DefaultModelInstaller.requestedModelIds(context).toSet())
         }
     }
@@ -289,5 +290,27 @@ class DeviceModelDefaultsTest {
             { DefaultModelInstaller.isPendingDefault(context, SpeechModelCatalog.SENSEVOICE) }) { fail("must not install") })
         assertEquals("preserve", java.io.File(destination, "existing").readText())
         assertTrue(staging.exists())
+    }
+
+    /** 智能联想增强包的自动下载门：智能联想开 +「Wi-Fi 下自动下载」开才自动下；装好后删掉不补回。 */
+    @Test fun associationPackAutoDownloadNeedsSmartPredictionAndWifiSwitch() {
+        val stores = Stores()
+        val context = stores.context
+        val id = BuiltinModelCatalog.ASSOCIATION_LARGE
+        // 两个开关默认都开。
+        assertTrue(id in DefaultModelInstaller.requestedModelIds(context))
+        assertTrue(DefaultModelInstaller.isPendingDefault(context, id))
+        // 关「Wi-Fi 下自动下载」：不自动下，只在模型中心手动下。
+        stores.values("model_auto_update")["enabled"] = false
+        assertFalse(id in DefaultModelInstaller.requestedModelIds(context))
+        stores.values("model_auto_update")["enabled"] = true
+        // 关智能联想：不自动下。
+        SettingsPreferences.setSmartPredictionEnabled(context, false)
+        assertFalse(id in DefaultModelInstaller.requestedModelIds(context))
+        SettingsPreferences.setSmartPredictionEnabled(context, true)
+        assertTrue(id in DefaultModelInstaller.requestedModelIds(context))
+        // 装好（markHandled）后不再自动补回，用户删掉也是有效选择。
+        DefaultModelInstaller.markHandled(context, id)
+        assertFalse(DefaultModelInstaller.isPendingDefault(context, id))
     }
 }

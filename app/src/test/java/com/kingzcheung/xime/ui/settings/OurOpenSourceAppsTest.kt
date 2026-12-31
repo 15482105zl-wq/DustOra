@@ -153,37 +153,36 @@ class OurOpenSourceAppsTest {
         }
     }
 
-    @Test fun dustSkipIntroCoversFourFunctionsAndIslandTesting() {
-        val text = OurOpenSourceApps[0].paragraphs.joinToString("\n")
-        for (feature in listOf("自动跳过开屏广告", "通知朗读", "来电免打扰", "运营商组件静默")) {
-            assertTrue("DustSkip 介绍缺 $feature", feature in text)
+    /** 介绍照 DustSkip 现行弹窗版式：每款一段短介绍（boss 2026-12-31：太长了，照 DustSkip 改短），前提压缩保留。 */
+    @Test fun introsAreShortSingleParagraphLikeDustSkip() {
+        for (app in OurOpenSourceApps) {
+            assertEquals("${app.name} 介绍应只有一段", 1, app.paragraphs.size)
+            assertTrue("${app.name} 介绍太长：${app.paragraphs[0].length} 字",
+                app.paragraphs[0].length <= 120)
+            assertTrue("${app.name} 介绍应以开源免费收尾", app.paragraphs[0].endsWith("开源免费"))
         }
-        // 运营商静默对外口径逐字用，不说全品牌通用。
-        assertTrue(
-            "支持部分品牌的运营商组件静默：vivo、OPPO、一加、realme、魅族，以及联通 SystemHelper；" +
-                "另支持小米两个厂商数据组件。部分机型未实机验证，华为、荣耀专属组件暂不支持。" in text)
-        // Dust 岛已进正式版，介绍里写清。
-        assertTrue("五项功能" in text && "Dust 岛" in text && "岛形卡片" in text)
-        assertTrue("安卓 8.0" in text && "无障碍" in text && "Shizuku" in text && "安卓 13" in text && "二选一" in text)
-        assertTrue("开源免费，无广告、无内购" in text && "15482105zl-wq/DustSkip" in text)
     }
 
-    @Test fun dustGoIntroCoversFrameworkDetectionAndBrands() {
-        val text = OurOpenSourceApps[1].paragraphs.joinToString("\n")
-        assertTrue("谷歌框架助手" in text)
-        for (part in listOf("谷歌服务框架", "Google Play 服务", "Google Play 商店")) {
-            assertTrue("DustGo 介绍缺 $part", part in text)
+    @Test fun dustSkipIntroCoversFiveFunctionsAndPrerequisites() {
+        val text = OurOpenSourceApps[0].paragraphs.joinToString("\n")
+        for (feature in listOf("自动跳广告", "通知朗读", "来电免打扰", "运营商组件静默", "Dust 岛")) {
+            assertTrue("DustSkip 介绍缺 $feature", feature in text)
         }
-        assertTrue("vivo、iQOO" in text && "华为" in text && "GBox" in text)
+        assertTrue("部分品牌" in text)
+        assertTrue("安卓 8.0" in text && "无障碍" in text && "Shizuku" in text && "安卓 13" in text)
+    }
+
+    @Test fun dustGoIntroCoversFrameworkDetectionAndPrerequisite() {
+        val text = OurOpenSourceApps[1].paragraphs.joinToString("\n")
+        assertTrue("谷歌框架助手" in text && "谷歌三件套" in text)
+        assertTrue("华为" in text && "GBox" in text && "GSpace" in text)
         assertTrue("安卓 12" in text)
-        assertTrue("开源免费，无广告、无内购" in text && "Apache-2.0" in text && "15482105zl-wq/DustGo" in text && "GSpace" in text)
     }
 
     @Test fun dustSpeakIntroCoversNotificationReading() {
         val text = OurOpenSourceApps[2].paragraphs.joinToString("\n")
         assertTrue("通知朗读" in text && "只念勾选的应用" in text)
-        assertTrue("通知读取权限" in text && "安卓 8.0" in text)
-        assertTrue("开源免费，无广告、无内购" in text && "15482105zl-wq/DustSpeak" in text && "二选一" in text)
+        assertTrue("通知读取权限" in text && "安卓 8.0" in text && "二选一" in text)
     }
 
     @Test fun introHasNoSalesWording() {
@@ -212,4 +211,14 @@ class OurOpenSourceAppsTest {
         assertTrue(searchSettings("DustGo").any { it.title == "我们的开源应用" })
         assertTrue(searchSettings("谷歌框架").any { it.title == "我们的开源应用" })
     }
+    /** 取消下载时 disconnect 抛 IOException：按取消算，不显示下载失败；真失败原样。 */
+    @Test fun cancelledDownloadErrorIsCancellationNotFailure() {
+        val io = java.io.IOException("Socket closed")
+        assertTrue(ourAppDownloadError(io, cancelled = true)
+            is kotlinx.coroutines.CancellationException)
+        assertEquals(io, ourAppDownloadError(io, cancelled = false))
+        val cancelled = kotlinx.coroutines.CancellationException("已取消")
+        assertEquals(cancelled, ourAppDownloadError(cancelled, cancelled = true))
+    }
+
 }

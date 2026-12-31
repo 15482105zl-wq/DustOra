@@ -896,4 +896,48 @@ class BackupManagerTest {
         // 恢复成功也算落定，留底可以删；进程被杀没走到这里的留底下次启动提示。
         assertEquals(2, settled)
     }
+    @Test
+    fun `same target keeps only the newest residual and kept file`() {
+        val dir = tempDir.newFolder("export-same-target")
+        val keep = File(dir, "exports").apply { mkdirs() }
+        val keyA = BackupManager.exportTargetKey("content://downloads/字幕.txt")
+        val keyB = BackupManager.exportTargetKey("content://downloads/别的.txt")
+        assertTrue(keyA != keyB)
+        assertEquals(keyA, BackupManager.exportTargetKey("content://downloads/字幕.txt"))
+        // 同目标旧留底两份、别的目标一份、没嵌目标键的旧版一份。
+        val old1 = File(keep, BackupManager.residualSnapshotName(keyA, 1)).apply { writeText("旧1") }
+        val old2 = File(keep, BackupManager.residualSnapshotName(keyA, 2)).apply { writeText("旧2") }
+        val other = File(keep, BackupManager.residualSnapshotName(keyB, 1)).apply { writeText("别的") }
+        val legacy = File(keep, BackupManager.RESIDUAL_PREFIX + "123.bak").apply { writeText("旧版") }
+        val newest = File(keep, BackupManager.residualSnapshotName(keyA, 3)).apply { writeText("新") }
+        // 先有新再删旧：只删同目标同类的旧份，别的目标和旧版文件不动。
+        BackupManager.pruneStaleSameTarget(keep, BackupManager.RESIDUAL_PREFIX, keyA, keepName = newest.name)
+        assertFalse(old1.exists()); assertFalse(old2.exists())
+        assertTrue(newest.exists()); assertTrue(other.exists()); assertTrue(legacy.exists())
+        // 残留清单仍认得新命名。
+        assertEquals(setOf(newest.name, other.name, legacy.name),
+            BackupManager.residualSnapshotsIn(keep).map { it.name }.toSet())
+    }
+
+    @Test
+    fun `repeated restore failure keeps only the newest kept file per target`() {
+        val dir = tempDir.newFolder("export-kept-prune")
+        val keepDir = File(dir, "exports").apply { mkdirs() }
+        val key = BackupManager.exportTargetKey("content://downloads/字幕.txt")
+        // 上一轮失败保留的旧文件。
+        val previousKept = File(keepDir, BackupManager.keptExportName(key, 1)).apply { writeText("更旧") }
+        val source = File(dir, "new.txt").apply { writeBytes(ByteArray(100) { 7 }) }
+        val snapshot = File(dir, "old.bak").apply { writeText("旧内容") }
+        val doc = FakeDocument("旧内容".toByteArray(), failAfter = 0)
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            BackupManager.replaceExportedFile(source, snapshot, doc::openOutput, doc::openInput,
+                keepDir, targetKey = key)
+        }
+        // 新保留文件落盘后，同一目标的旧保留文件被删，只留最新一份。
+        assertFalse(previousKept.exists())
+        val kept = BackupManager.residualSnapshotsIn(keepDir).single()
+        assertEquals("旧内容", kept.readText())
+        assertTrue(kept.name.startsWith(BackupManager.KEPT_PREFIX + key + "-"))
+    }
+
 }

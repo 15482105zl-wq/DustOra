@@ -10,7 +10,7 @@ import java.io.Reader
  * （厄尔尼诺现象 = 厄尔尼诺 + 现象），记一行「厄尔尼诺 → 现象」，分数 = 长词的词频 ÷（开头那个词自己的词频 +
  * 所有以它开头的长词的词频），和联想表一样是「上文后面接它」的概率。怎么并进联想见 [mergeWordContinuations]。
  *
- * 文件是 gzip 文本：文件头一行，然后每行 `上文\t接续\t词频\t总数`；上文 2–4 个汉字，按 String 顺序升序，
+ * 文件是 gzip 文本：文件头一行，然后每行 `上文\t接续\t词频\t总数`；上文 2–8 个汉字，按 String 顺序升序，
  * 同一个上文的行连在一起、按词频从大到小，最多 [MAX_PER_CONTEXT] 行。
  */
 class WordContinuationTable private constructor(
@@ -34,7 +34,7 @@ class WordContinuationTable private constructor(
     internal fun hasContext(word: String): Boolean =
         word.length in MIN_CONTEXT_LENGTH..MAX_CONTEXT_LENGTH && find(word, 0) >= 0
 
-    /** The longest word (4 down to 2 characters) the context ends with that has a row, and what follows it. */
+    /** The longest word (8 down to 2 characters) the context ends with that has a row, and what follows it. */
     fun lookup(context: String, topK: Int = MAX_PER_CONTEXT): Match? {
         if (topK <= 0) return null
         val tail = context.takeLastWhile { it in '一'..'鿿' }.takeLast(MAX_CONTEXT_LENGTH)
@@ -125,7 +125,8 @@ class WordContinuationTable private constructor(
         const val NEXT_WORD_ASSET = "association/lccc-words-v1.gz"
         const val HEADER = "# cyime-dict-word-continuations-v1"
         const val MIN_CONTEXT_LENGTH = 2
-        const val MAX_CONTEXT_LENGTH = 4
+        // 整词表上文 2–6 字、前两词表 3–8 字（增强包）；内置词库表只有 2–4 字，放宽上限不影响它。
+        const val MAX_CONTEXT_LENGTH = 8
         const val MAX_PER_CONTEXT = 4
 
         fun read(reader: Reader): WordContinuationTable {
@@ -202,6 +203,23 @@ internal fun mergeWordContinuations(
     if (words == null || words.contextLength <= baseContextLength) return
     for (candidate in words.candidates) {
         val score = weight * candidate.score
+        if (score > (scores[candidate.text] ?: 0f)) scores[candidate.text] = score
+    }
+}
+
+/**
+ * 把「整词后面接什么 / 前两词后面接什么」的接续并进联想的分数表 [scores]：上文长度大于等于已经匹配到的
+ * 长度（[matchedLength]）就并，同一个候选取大的，不重复加分。整词表和前两词表都走这一条（评测口径：
+ * 前两词表 >= 已匹配就并，top1/top3 都比 > 才并好）。[scale] 是个人学习已占的份额折扣（整词表用，
+ * 前两词表传 1）。
+ */
+internal fun mergeNextWordContinuations(
+    scores: MutableMap<String, Float>, matchedLength: Int, words: WordContinuationTable.Match?,
+    weight: Float, scale: Float = 1f,
+) {
+    if (words == null || words.contextLength < matchedLength) return
+    for (candidate in words.candidates) {
+        val score = weight * candidate.score * scale
         if (score > (scores[candidate.text] ?: 0f)) scores[candidate.text] = score
     }
 }

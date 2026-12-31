@@ -2,18 +2,28 @@ package com.kingzcheung.xime.association
 
 import android.content.Context
 import android.util.Log
+import com.kingzcheung.xime.model.BuiltinModelCatalog
+import com.kingzcheung.xime.model.ModelStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class NgramFusionEngine(private val context: Context, private val userNgramCache: UserNgramCache = UserNgramCache(context)) {
     companion object {
         private const val TAG = "NgramFusionEngine"
-        private const val DEFAULT_LAMBDA = 0.7f
-        /** Mixture weights over probabilities: bundled n-gram table, personal data. */
-        const val BASE_WEIGHT = 0.7f
-        const val USER_WEIGHT = 0.15f
-        /** Typed observations reach full weight after this many events on the same context. */
-        const val USER_CONFIDENCE_EVENTS = 8f
+        private const val DEFAULT_LAMBDA = 0.75f
+        /**
+         * Mixture weights over probabilities: bundled n-gram table, personal data.
+         * 原为底表 0.7 + 神经模型 0.15 + 个人 0.15；神经模型 11-02 移除后空出的 0.15 一直没补，
+         * 总权重只有 0.85。2.0.62 回放评测（eval/）后把空出权重分给两边：底表 0.75 + 个人 0.25 = 1.0，
+         * 个人习惯顶得上来、普通联想不被挤坏（调参集 top1 20.4%→22.8%，测试集 21.4%→26.5%）。
+         */
+        const val BASE_WEIGHT = 0.75f
+        const val USER_WEIGHT = 0.25f
+        /**
+         * Typed (effective, decayed) observations reach full weight after this many events on the same context.
+         * 原 8 次才满权：打过两三次的习惯只有四分之一权重，基本顶不上来；回放网格 3/3.5/4 接近，取中值 3.5。
+         */
+        const val USER_CONFIDENCE_EVENTS = 3.5f
 
         /**
          * 打包时 .gz 资源会被解压、去掉 .gz 后缀放进安装包（AssetManager 只认去掉后缀的名字），
@@ -39,6 +49,8 @@ class NgramFusionEngine(private val context: Context, private val userNgramCache
     // A word boundary and the middle of a word have different next-token
     // distributions. This table counts only adjacent, complete corpus tokens.
     private var nextWordTable: WordContinuationTable? = null
+    /** 前两词后面常接什么（智能联想增强包才有，内置表没有这一张）；没下载增强包时为 null。 */
+    private var twoWordTable: WordContinuationTable? = null
     internal var learningLexicon = LearningLexicon()
         private set
 
@@ -46,7 +58,18 @@ class NgramFusionEngine(private val context: Context, private val userNgramCache
         if (isInitialized) return true
         
         val result = userNgramCache.initialize()
-        baseModel = withContext(Dispatchers.IO) {
+        // 智能联想增强包下载齐全就整套替换内置联想表（底表+整词表+前两词表），
+        // 没下载或解析失败整套回退内置表（AssociationPack.load 返回 null）。
+        val pack = withContext(Dispatchers.IO) {
+            AssociationPack.load(ModelStorage.getModelDir(context, BuiltinModelCatalog.ASSOCIATION_LARGE))
+        }
+        if (pack != null) {
+            baseModel = pack.base
+            nextWordTable = pack.nextWord
+            twoWordTable = pack.twoWords
+            Log.i(TAG, "Using downloaded association pack (large)")
+        }
+        baseModel = baseModel ?: withContext(Dispatchers.IO) {
             // Without the marks the table still works; after a whole word it then behaves as before.
             val wordCompletions = try {
                 openTextAsset(BaseAssociationModel.WORD_COMPLETIONS_ASSET).use(BaseAssociationModel::readWordCompletions)
@@ -73,7 +96,7 @@ class NgramFusionEngine(private val context: Context, private val userNgramCache
                 null
             }
         }
-        nextWordTable = withContext(Dispatchers.IO) {
+        nextWordTable = nextWordTable ?: withContext(Dispatchers.IO) {
             try {
                 openTextAsset(WordContinuationTable.NEXT_WORD_ASSET).use(WordContinuationTable::read)
             } catch (error: Exception) {
@@ -121,17 +144,15 @@ class NgramFusionEngine(private val context: Context, private val userNgramCache
         mergeWordContinuations(allCandidates, baseLength, whole, BASE_WEIGHT)
         val matched = maxOf(baseLength, whole?.contextLength ?: 0)
         val phrases = userNgramCache.phraseCandidates(context)
-        val phraseConfidence = minOf(1f, phrases.observations / USER_CONFIDENCE_EVENTS)
+        val phraseConfidence = minOf(1.0, phrases.observations / USER_CONFIDENCE_EVENTS).toFloat()
         if (afterWholeWord) {
             // The same chat can occur in both tables. Use the stronger estimate,
             // never sum it twice. Preserve the existing personalized distribution.
             val next = nextWordTable?.lookup(context)
-            if (next != null && next.contextLength >= matched) {
-                for (candidate in next.candidates) {
-                    val score = BASE_WEIGHT * candidate.score * (1f - phraseConfidence)
-                    if (score > (allCandidates[candidate.text] ?: 0f)) allCandidates[candidate.text] = score
-                }
-            }
+            mergeNextWordContinuations(allCandidates, matched, next, BASE_WEIGHT, 1f - phraseConfidence)
+            // 前两词表（增强包）：上文长度大于等于已经匹配到的长度就并，同候选取大（评测口径）。
+            val matchedNow = maxOf(matched, next?.contextLength ?: 0)
+            mergeNextWordContinuations(allCandidates, matchedNow, twoWordTable?.lookup(context), BASE_WEIGHT)
         }
         learningLexicon.domain?.merge(allCandidates, context, matched)
         // 联想诗词：打完名句上句，出下句（整句才接，平时查不到）。
@@ -153,10 +174,10 @@ class NgramFusionEngine(private val context: Context, private val userNgramCache
         }
         val userCandidates = userNgramCache.getUserCandidates(context, 10)
         val observations = userNgramCache.observationCount(context)
-        val confidence = minOf(1f, observations / USER_CONFIDENCE_EVENTS)
+        val confidence = minOf(1.0, observations / USER_CONFIDENCE_EVENTS).toFloat()
         // 短上下文仅用于扣掉已经学成整词的单字次数，不给整词再加一次分。
         for ((first, count) in phrases.shorterInitialCounts) {
-            val covered = USER_WEIGHT * (count.toFloat() / maxOf(observations.toFloat(), USER_CONFIDENCE_EVENTS))
+            val covered = USER_WEIGHT * (count / maxOf(observations, USER_CONFIDENCE_EVENTS.toDouble())).toFloat()
             explainedByWords[first] = maxOf(covered, explainedByWords[first] ?: 0f)
         }
         val previous = context.takeLast(2).takeIf { userCandidates.isNotEmpty() && knownWord(it) }

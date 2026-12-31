@@ -10,39 +10,49 @@ package com.kingzcheung.xime.association
 class TypedPhraseTable {
     data class Prediction(
         val words: List<Pair<String, Float>>,
-        val observations: Long,
-        val shorterInitialCounts: Map<String, Long> = emptyMap(),
+        /** 衰减后的有效观测数（融合按它算置信）。 */
+        val observations: Double,
+        val shorterInitialCounts: Map<String, Double> = emptyMap(),
     ) {
-        companion object { val EMPTY = Prediction(emptyList(), 0L) }
+        companion object { val EMPTY = Prediction(emptyList(), 0.0) }
     }
 
-    private val rows = HashMap<String, HashMap<String, Int>>()
+    private class Row(var count: Int, var lastSeenMs: Long)
+
+    private val rows = HashMap<String, HashMap<String, Row>>()
     var size = 0
         private set
 
-    fun record(previous: String, text: String, count: Int = 1) {
+    fun record(previous: String, text: String, count: Int = 1, lastSeenMs: Long = 0L) {
         require(count > 0)
         val group = rows.getOrPut(previous) { HashMap() }
         val before = group[text]
-        if (before == null) size++
-        group[text] = if (before == null) count else Math.addExact(before, count)
+        if (before == null) {
+            size++
+            group[text] = Row(count, lastSeenMs)
+        } else {
+            before.count = Math.addExact(before.count, count)
+            if (lastSeenMs > before.lastSeenMs) before.lastSeenMs = lastSeenMs
+        }
     }
 
     /**
      * 上文结尾最长的、学过的词后面接过的词，按次数占比排；[Prediction.observations] 是那个词后面一共接过几次，
      * 融合时按它慢慢加权（和打字学到的字一样，见 NgramFusionEngine.USER_CONFIDENCE_EVENTS），打过一次不会直接排第一。
      */
-    fun predict(context: String, topK: Int = 10): Prediction {
+    fun predict(context: String, topK: Int = 10, nowMs: Long = 0L): Prediction {
         if (topK <= 0 || rows.isEmpty()) return Prediction.EMPTY
         var single: Prediction? = null
         for (length in minOf(context.length, MAX_LENGTH) downTo 1) {
             val group = rows[context.takeLast(length)] ?: continue
-            val total = group.values.sumOf { it.toLong() }
-            if (total == 0L) continue
-            val words = group.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-                .take(topK).map { it.key to (it.value / total.toFloat()) }
+            val weights = group.mapValues { PersonalLearningData.effectiveCount(it.value.count, it.value.lastSeenMs, nowMs) }
+            val total = weights.values.sum()
+            if (total == 0.0) continue
+            val words = weights.entries.sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key })
+                .take(topK).map { it.key to (it.value / total).toFloat() }
             // 一次偶然的长搭配不挤掉反复用过的短搭配。只取一组，长短记录不重复计分。
-            if (total >= 2L) return Prediction(words, total, shorterInitialCounts(context, length, group))
+            // 衰减后有效次数不足 2 的旧搭配同样只作兜底，不挤掉还热乎的短搭配。
+            if (total >= 2.0) return Prediction(words, total, shorterInitialCounts(context, length, group, nowMs))
             if (single == null) single = Prediction(words, total)
         }
         return single ?: Prediction.EMPTY
@@ -50,14 +60,17 @@ class TypedPhraseTable {
 
     // 词组按「学校明天」预测，字却只按「明天」统计。找到同时记录的短词组，
     // 标出其中已归入整词的首字，避免其他场景的「开会」以单字「开」抢占「放假」。
-    private fun shorterInitialCounts(context: String, length: Int, longer: Map<String, Int>): Map<String, Long> {
+    private fun shorterInitialCounts(
+        context: String, length: Int, longer: Map<String, Row>, nowMs: Long,
+    ): Map<String, Double> {
         for (n in length - 2 downTo 2) {
             val shorter = rows[context.takeLast(n)] ?: continue
             if (longer.keys.none { it in shorter }) continue
-            val counts = HashMap<String, Long>()
-            for ((word, count) in shorter) {
+            val counts = HashMap<String, Double>()
+            for ((word, row) in shorter) {
                 val first = word.substring(0, word.offsetByCodePoints(0, 1))
-                counts[first] = (counts[first] ?: 0L) + count
+                counts[first] = (counts[first] ?: 0.0) +
+                    PersonalLearningData.effectiveCount(row.count, row.lastSeenMs, nowMs)
             }
             return counts
         }
@@ -65,12 +78,14 @@ class TypedPhraseTable {
     }
 
     fun entries(): List<PersonalContinuation> =
-        rows.flatMap { (previous, group) -> group.map { (text, count) -> PersonalContinuation(previous, text, count) } }
+        rows.flatMap { (previous, group) ->
+            group.map { (text, row) -> PersonalContinuation(previous, text, row.count, row.lastSeenMs) }
+        }
 
     fun replaceWith(entries: List<PersonalContinuation>) {
         rows.clear()
         size = 0
-        entries.forEach { record(it.context, it.text, it.count) }
+        entries.forEach { record(it.context, it.text, it.count, it.lastSeenMs) }
     }
 
     companion object {

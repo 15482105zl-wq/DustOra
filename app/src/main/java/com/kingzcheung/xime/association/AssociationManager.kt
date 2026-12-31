@@ -136,7 +136,10 @@ object AssociationManager {
             null
         }
         // prepareWordAssociations 会跳过基础表已有的二字上文。少了它们，「明天开会」会被切成「明天开 / 会」。
-        val knownPair = try {
+        // 增强包下载了就用它的底表二字上文，和联想实际用的表一致；没下载用内置表。
+        val knownPair = AssociationPack.twoCharacterContexts(
+            com.kingzcheung.xime.model.ModelStorage.getModelDir(
+                ctx.applicationContext, com.kingzcheung.xime.model.BuiltinModelCatalog.ASSOCIATION_LARGE)) ?: try {
             NgramFusionEngine.openTextAsset(ctx.applicationContext, BaseAssociationModel.ASSET)
                 .use(BaseAssociationModel::readTwoCharacterContexts)
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled

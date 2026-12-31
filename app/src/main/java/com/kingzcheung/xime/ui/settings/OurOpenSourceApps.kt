@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.ui.settings
 
 import android.content.Intent
+import android.os.Build
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,14 +78,7 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
         name = "DustSkip",
         packageName = "com.dustan.skipread",
         paragraphs = listOf(
-            "五项功能：自动跳广告、通知朗读、来电免打扰、运营商组件静默（支持部分品牌）、Dust 岛。Dust 岛让通知、来电、听歌、充电都能上岛显示，岛默认关闭。五项功能各自独立开关，可按需要分别启用。",
-            "自动跳过开屏广告：应用启动出现开屏广告时，自动点击跳过按钮，规则持续维护。",
-            "通知朗读：收到通知时朗读通知内容，只朗读用户勾选的应用，可随时停止。",
-            "来电免打扰：来电时按设定处理，减少来电打扰。",
-            "运营商组件静默：支持部分品牌的运营商组件静默：vivo、OPPO、一加、realme、魅族，以及联通 SystemHelper；另支持小米两个厂商数据组件。部分机型未实机验证，华为、荣耀专属组件暂不支持。",
-            "Dust 岛：通知、来电、音乐与充电状态以岛形卡片呈现，常驻形象可选，默认关闭。",
-            "使用前提：安卓 8.0 及以上，自动跳广告需开启无障碍服务；来电免打扰与运营商静默需要 Shizuku、安卓 13 以上，默认关闭，按应用内引导授权。通知朗读与 DustSpeak 二选一，不要两个同时开。",
-            "开源免费，无广告、无内购。源码公开于 GitHub 仓库 15482105zl-wq/DustSkip，发布版本与更新说明在仓库的 Releases 页面。",
+            "自动跳广告、通知朗读、来电免打扰、运营商组件静默（部分品牌）、Dust 岛，五项各自独立开关。安卓 8.0 及以上，跳广告需开无障碍，来电免打扰与运营商静默需 Shizuku、安卓 13 以上。开源免费",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSkip",
         fallbackVersion = "1.7.23",
@@ -98,11 +92,7 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
         name = "DustGo",
         packageName = "com.dustan.go",
         paragraphs = listOf(
-            "谷歌框架助手：一键检测谷歌三件套缺哪个、装得对不对，一步步引导安装，装完自检打勾；华为鸿蒙有 GBox / GSpace 方案。检测的是谷歌服务框架、Google Play 服务与 Google Play 商店，缺少哪一项、安装是否可用逐项显示，安装完成后重新检测确认。",
-            "不同品牌处理方式不同：vivo、iQOO 机型先检查系统设置中的 Google 入口，有入口时只需安装 Google Play 商店；华为鸿蒙机型提供 GBox / GSpace 方案；其他机型按服务框架、Google Play 服务、Google Play 商店的顺序安装。",
-            "应用内提供安装包下载与进度显示，并可检测谷歌服务的连通情况。",
-            "使用前提：安卓 12 及以上。",
-            "开源免费，无广告、无内购。源码公开于 GitHub 仓库 15482105zl-wq/DustGo，采用 Apache-2.0 许可证，发布版本与更新说明在仓库的 Releases 页面。",
+            "谷歌框架助手：一键检测谷歌三件套缺哪个、装得对不对，一步步引导安装，装完自检打勾；华为鸿蒙有 GBox / GSpace 方案。安卓 12 及以上。开源免费",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustGo",
         fallbackVersion = "1.0.30",
@@ -116,12 +106,7 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
         name = "DustSpeak",
         packageName = "com.dustan.speak",
         paragraphs = listOf(
-            "通知朗读：来通知就念给你听，只念勾选的应用，开车或忙时不用看手机；最近通知记录只存在本机。开启通知读取权限，勾选想听的应用，之后这些应用来通知时手机会把通知内容念出来，其他一律安静；锁屏时也能念，重启后自动恢复工作。",
-            "念法为「应用名。发送人。内容」，念多少可选；长消息只念开头，带不想听的词的通知不念；重复的只念一次。",
-            "什么时候念可逐项开关：亮屏时也念、静音时不念、夜里不打扰、勿扰时不念；通话时自动停止，念的时候压低音乐。停止朗读可点首页圆圈、摇一摇或按音量键。",
-            "最近的通知只保留 24 小时、最多 50 条，仅存在本机，可一键清空；某条没念，可以在里面看原因。所有设置和记录只保存在手机本地，通知内容不上传。",
-            "使用前提：安卓 8.0 及以上；首次使用按应用内引导解除设置限制并开启通知读取权限，再勾选要念的应用。与 DustSkip 的通知朗读二选一，不要两个同时开。",
-            "开源免费，无广告、无内购。源码公开于 GitHub 仓库 15482105zl-wq/DustSpeak，采用 Apache-2.0 许可证，发布版本与更新说明在仓库的 Releases 页面。",
+            "通知朗读：来通知就念给你听，只念勾选的应用，开车或忙时不用看手机；最近通知记录只存在本机。安卓 8.0 及以上，需开通知读取权限。与 DustSkip 的通知朗读二选一，不要两个同时开。开源免费",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSpeak",
         fallbackVersion = "1.0.20",
@@ -260,7 +245,8 @@ internal suspend fun fetchOurAppLatest(app: OurOpenSourceApp): ResolvedOurApp? =
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
             val json = connection.inputStream.bufferedReader().use { it.readText() }
-            parseOurAppLatest(app, json)
+            // 按本机架构选变体，不用默认顺序（x86 设备别下到 arm 包）。
+            parseOurAppLatest(app, json, Build.SUPPORTED_ABIS.toList())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -386,6 +372,13 @@ internal fun releaseOurAppDownload(id: String) {
  *  读阻塞时协程结束不了，取消等于没取消，所以取消入口直接断这里登记的连接。 */
 private val activeOurAppConnections = mutableMapOf<String, HttpURLConnection>()
 
+/**
+ * 下载抛错时按什么算（纯判定）：用户已取消时，disconnect 打断阻塞读抛的是 IOException，
+ * 不是真失败，按取消算；没取消的真失败原样抛，照常显示下载失败。
+ */
+internal fun ourAppDownloadError(error: Throwable, cancelled: Boolean): Throwable =
+    if (cancelled && error !is CancellationException) CancellationException("下载已取消") else error
+
 internal fun disconnectOurAppDownload(id: String) {
     val connection = synchronized(activeOurAppConnections) { activeOurAppConnections[id] }
     runCatching { connection?.disconnect() }
@@ -458,7 +451,8 @@ internal suspend fun downloadOurApp(
         target
     } catch (error: Throwable) {
         part.delete()
-        throw error
+        // 取消时 disconnect 抛的 IOException 按取消算，不显示成下载失败；真失败原样。
+        throw ourAppDownloadError(error, cancelled = job?.isActive == false)
     } finally {
         releaseOurAppDownload(resolved.app.id)
     }
@@ -475,7 +469,7 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
 
     // 关弹窗取消所有下载：断开连接、删 .part，不在后台偷偷下完。
     DisposableEffect(Unit) {
-        onDispose { OurOpenSourceApps.forEach { disconnectOurAppDownload(it.id) }; jobs.values.forEach { it.cancel() } }
+        onDispose { jobs.values.forEach { it.cancel() }; OurOpenSourceApps.forEach { disconnectOurAppDownload(it.id) } }
     }
 
     // 打开弹窗先查最新正式版；查不到明说并退回内置兜底版。
@@ -531,14 +525,8 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
                 Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())
                     .testTag("our-open-source-apps"),
             ) {
-                Text(
-                    "以下应用与 DustOra 由同一作者开发维护，源码公开在 GitHub，可查看源码、发布记录与更新说明。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 OurOpenSourceApps.forEachIndexed { index, app ->
                     val resolved = resolvedApps[app.id]
-                    Spacer(Modifier.height(16.dp))
                     if (index > 0) {
                         HorizontalDivider()
                         Spacer(Modifier.height(16.dp))
@@ -602,7 +590,7 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
                     Row {
                         when (state) {
                             is OurAppDownloadState.Downloading -> TextButton(
-                                onClick = { disconnectOurAppDownload(app.id); jobs[app.id]?.cancel() },
+                                onClick = { jobs[app.id]?.cancel(); disconnectOurAppDownload(app.id) },
                                 modifier = Modifier.testTag("our-app-cancel:${app.name}"),
                             ) { Text("取消下载") }
                             is OurAppDownloadState.Ready -> TextButton(

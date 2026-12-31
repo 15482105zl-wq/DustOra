@@ -3,6 +3,7 @@ package com.kingzcheung.xime.ui.settings
 import com.kingzcheung.xime.model.CandidateModelCatalog
 import com.kingzcheung.xime.model.ModelCategory
 import com.kingzcheung.xime.model.ModelInfo
+import com.kingzcheung.xime.model.ModelInstallOrigin
 import com.kingzcheung.xime.model.ModelVersion
 import com.kingzcheung.xime.viewmodel.ModelItemState
 import com.kingzcheung.xime.viewmodel.PendingMeteredDownload
@@ -98,4 +99,17 @@ class ModelVersionActionTest {
         assertNull(next3)
         assertTrue(rest3.isEmpty())
     }
+    /** 全部更新排队等移动数据确认：确认完来源仍是系统选定，不被误判手动指定而锁定。 */
+    @Test fun meteredQueueKeepsInstallOrigin() {
+        val bulk = PendingMeteredDownload("a", "a", 1L, model.versions[1], false,
+            ModelInstallOrigin.SYSTEM_SELECTED)
+        val detail = PendingMeteredDownload("b", "b", 1L, model.versions[2], false,
+            ModelInstallOrigin.USER_SPECIFIED)
+        val (shown, queue) = enqueueMetered(null, emptyList(), bulk)
+        val (_, queue2) = enqueueMetered(shown, queue, detail)
+        assertEquals(ModelInstallOrigin.SYSTEM_SELECTED, shown?.origin)
+        val (next, _) = dequeueMetered(queue2)
+        assertEquals(ModelInstallOrigin.USER_SPECIFIED, next?.origin)
+    }
+
 }

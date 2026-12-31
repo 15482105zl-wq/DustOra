@@ -414,7 +414,10 @@ object BackupManager {
         // 留底放持久目录不放缓存：写到一半进程被杀，缓存可能被清、没人恢复；
         // 持久留底下次启动能发现并提示用户（见 residualExportSnapshots）。
         val keepDir = File(context.filesDir, "exports").apply { mkdirs() }
-        val snapshot = File(keepDir, "$RESIDUAL_PREFIX${System.currentTimeMillis()}.bak")
+        // 文件名里嵌目标键：同一目标持续失败（字幕自动保存反复写同一文件）时只留最新一份，
+        // 不越积越多。先把新留底写完整，再删同目标的旧留底（见 pruneStaleSameTarget）。
+        val targetKey = exportTargetKey(uri.toString())
+        val snapshot = File(keepDir, residualSnapshotName(targetKey, System.currentTimeMillis()))
         var settled = false
         try {
             // 留底阶段失败时原文件还没动过，半截留底直接删，不留残留误报「导出被中断」；
@@ -425,11 +428,14 @@ object BackupManager {
                 snapshot.delete()
                 throw failure
             }
+            // 新留底已完整落盘，这才删同目标旧留底；留底阶段失败时旧的还在，不先删后写。
+            pruneStaleSameTarget(keepDir, RESIDUAL_PREFIX, targetKey, keepName = snapshot.name)
             replaceExportedFile(source, snapshot,
                 openOutput = { context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入所选位置") },
                 openInput = { context.contentResolver.openInputStream(uri) },
                 keepDir = keepDir,
-                onSettled = { settled = true })
+                onSettled = { settled = true },
+                targetKey = targetKey)
         } finally {
             // 只有写成/恢复成/旧内容已另行保留时才删留底；其余情况留着，下次启动提示。
             if (settled) snapshot.delete()
@@ -441,6 +447,34 @@ object BackupManager {
 
     /** 恢复失败时另存的旧文件前缀：同样要在残留清单里看得见、删得掉。 */
     internal const val KEPT_PREFIX = "导出失败保留的旧文件-"
+
+    /** 导出目标的键（Uri 的哈希前段）：嵌进留底文件名，同目标的新旧留底认得出来。 */
+    internal fun exportTargetKey(target: String): String =
+        "t" + java.security.MessageDigest.getInstance("SHA-256")
+            .digest(target.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }.take(24)
+
+    internal fun residualSnapshotName(targetKey: String, nowMs: Long): String =
+        "$RESIDUAL_PREFIX$targetKey-$nowMs.bak"
+
+    internal fun keptExportName(targetKey: String, nowMs: Long): String =
+        "$KEPT_PREFIX$targetKey-$nowMs.bak"
+
+    /**
+     * 同一目标、同一类（留底/保留）里该删的旧文件（纯逻辑）：只留 [keepName] 这一份最新。
+     * 没嵌目标键的旧版文件认不出目标，不碰（残留清单里用户自己删）。
+     */
+    internal fun staleSameTarget(
+        files: List<File>, prefix: String, targetKey: String, keepName: String,
+    ): List<File> = files.filter {
+        it.isFile && it.name != keepName && it.name.startsWith("$prefix$targetKey-")
+    }
+
+    /** 新的一份已落盘后，删同目标同类的旧文件；删不掉不影响本次导出，下次成功再清。 */
+    internal fun pruneStaleSameTarget(dir: File, prefix: String, targetKey: String, keepName: String) {
+        val files = dir.listFiles()?.toList() ?: return
+        staleSameTarget(files, prefix, targetKey, keepName).forEach { runCatching { it.delete() } }
+    }
 
     /** [dir] 里的导出中途留底（纯逻辑，便于单测）。 */
     internal fun residualSnapshotsIn(dir: File): List<File> =
@@ -524,6 +558,7 @@ object BackupManager {
         openInput: () -> java.io.InputStream?,
         keepDir: File,
         onSettled: () -> Unit = {},
+        targetKey: String? = null,
     ) {
         fun writeAndVerify(file: File) {
             openOutput().use { out -> file.inputStream().use { it.copyTo(out) } }
@@ -541,9 +576,17 @@ object BackupManager {
                 writeAndVerify(snapshot)
             } catch (restoreFailure: Exception) {
                 keepDir.mkdirs()
-                val kept = File(keepDir, "$KEPT_PREFIX${System.currentTimeMillis()}.bak")
+                val kept = File(keepDir,
+                    if (targetKey != null) keptExportName(targetKey, System.currentTimeMillis())
+                    else "$KEPT_PREFIX${System.currentTimeMillis()}.bak")
                 val keptOk = runCatching { snapshot.copyTo(kept, overwrite = true) }.isSuccess
-                if (keptOk) onSettled()
+                if (keptOk) {
+                    onSettled()
+                    // 新保留文件已完整落盘，再删同目标旧保留文件：持续失败也只留最新一份。
+                    if (targetKey != null) {
+                        pruneStaleSameTarget(keepDir, KEPT_PREFIX, targetKey, keepName = kept.name)
+                    }
+                }
                 Log.e(TAG, "export restore failed, old content kept=${kept.absolutePath} ok=$keptOk", restoreFailure)
                 throw java.io.IOException(
                     "导出失败（${failure.message ?: failure.javaClass.simpleName}），" +

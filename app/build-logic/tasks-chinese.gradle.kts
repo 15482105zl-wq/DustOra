@@ -4,8 +4,8 @@ import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 // Pinned upstream dictionaries; local schema/filter adaptations are recorded below.
-val chineseRevision = "9e66b0729083b37d217312294f6d516c8d7234be"
-val chineseArchiveSha = "85c66668255de755b51d3513ecdc612eada0e0b8d4ea27716a046257f17464e0"
+val chineseRevision = "1b6b7d8f02889df9a7fb17e6597bcb4b3835c8f9"
+val chineseArchiveSha = "c06d86bb818d9f47f4697f24165586c8d79970daf2dc9c38f817c603e07df652"
 val chineseRoot = layout.buildDirectory.dir("generated/chinese-assets/rime_ice")
 val chineseTopFiles = setOf("LICENSE", "README.md", "rime_ice.schema.yaml", "rime_ice.dict.yaml",
     "double_pinyin_flypy.schema.yaml", "melt_eng.schema.yaml", "melt_eng.dict.yaml",
