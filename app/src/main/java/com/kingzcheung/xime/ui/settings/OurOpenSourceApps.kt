@@ -87,10 +87,10 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
             "开源免费，无广告、无内购。源码公开于 GitHub 仓库 15482105zl-wq/DustSkip，发布版本与更新说明在仓库的 Releases 页面。",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSkip",
-        fallbackVersion = "1.7.20",
-        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.20/dustskip-v1.7.20.apk",
-        fallbackSizeBytes = 5_350_262,
-        fallbackSha256 = "d95501b88de4b53a3dd5d7de8d1d33b1f747bcd60468987026916b3cc90e0efa",
+        fallbackVersion = "1.7.23",
+        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.23/dustskip-v1.7.23.apk",
+        fallbackSizeBytes = 5_351_546,
+        fallbackSha256 = "ea766e3886f4c3ac5ceac4bf65008855172310684fb5b7570c319d50ad38eff6",
         certSha256 = setOf("a33024ce21dbac49fc7c23da9f1c7d1fbde188770b3bf24be6311c056fc6770e"),
     ),
     OurOpenSourceApp(
@@ -105,10 +105,10 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
             "开源免费，无广告、无内购。源码公开于 GitHub 仓库 15482105zl-wq/DustGo，采用 Apache-2.0 许可证，发布版本与更新说明在仓库的 Releases 页面。",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustGo",
-        fallbackVersion = "1.0.28",
-        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.28/DustGo-v1.0.28.apk",
+        fallbackVersion = "1.0.30",
+        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.30/DustGo-v1.0.30.apk",
         fallbackSizeBytes = 1_734_920,
-        fallbackSha256 = "f83a6631534c983af75eca86bc030bb19506f92e3432c5378a97d0286a6ba518",
+        fallbackSha256 = "2401a575c9d31cb3fc6109937a019b48a1edaf0dad27be3012d019d92dded6d9",
         certSha256 = setOf("d869fc8a31bb996645310fe93855f2cb8a802254fcdf8f7b1d43ee0d44c06d49"),
     ),
     OurOpenSourceApp(
@@ -124,10 +124,10 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
             "开源免费，无广告、无内购。源码公开于 GitHub 仓库 15482105zl-wq/DustSpeak，采用 Apache-2.0 许可证，发布版本与更新说明在仓库的 Releases 页面。",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSpeak",
-        fallbackVersion = "1.0.18",
-        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.18/DustSpeak-1.0.18.apk",
-        fallbackSizeBytes = 6_681_859,
-        fallbackSha256 = "05974bc0a522f7c509d50a308d2bb3a9992127e274ca7e4dc324ea0d02ebac0c",
+        fallbackVersion = "1.0.20",
+        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.20/DustSpeak-1.0.20.apk",
+        fallbackSizeBytes = 6_710_531,
+        fallbackSha256 = "c3877719e04fe248bd350afae317e25e533f3b7a1f856e9dec2226d532e1e293",
         certSha256 = setOf("8526a9d3ef728d0952caf56f946a420be48e082cca55025f712a418f47c6af71"),
     ),
 )
@@ -176,7 +176,7 @@ internal fun isSha256Hex(s: String?): Boolean =
  * 资产名带应用 id 与版本号且不是测试包、大小为正、带 sha256 摘要、
  * 下载地址正好是本仓库该标签下该资产。任何一项对不上返回 null，调用方退回兜底并明说。
  */
-/** 文件名里版本号整段匹配：v1.7.2 不能匹配到 1.7.20 的包（子串匹配会误认）。 */
+/** 文件名里版本号整段匹配：v1.7.2 不能匹配到 1.7.23 的包（子串匹配会误认）。 */
 internal fun ourAppNameHasVersion(name: String, version: String): Boolean {
     val tokens = name.lowercase().split('-', '_', '.', ' ')
     val want = version.lowercase().split('.')
@@ -220,7 +220,7 @@ internal fun parseOurAppLatest(
                 if (!lower.endsWith(".apk")) continue
                 if (Regex("(^|[-_.])(test|debug|beta|rc|alpha|preview|snapshot|plugin|dev)\\d*([-_.]|$)")
                         .containsMatchIn(lower)) continue
-                // 应用 id 与版本号都整段匹配，不用子串（v1.7.2 不能认成 1.7.20 的包）。
+                // 应用 id 与版本号都整段匹配，不用子串（v1.7.2 不能认成 1.7.23 的包）。
                 val tokens = lower.split('-', '_', '.', ' ')
                 if (app.id !in tokens || !ourAppNameHasVersion(name, version)) continue
                 val size = a.optLong("size")
