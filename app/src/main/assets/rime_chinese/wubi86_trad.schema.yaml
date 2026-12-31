@@ -54,7 +54,6 @@ engine:
     # 日文汉字、韩文汉字、粤语字（设置 › 中文输入，默认关）：五笔码表里也有（沢 伝 佢 …约 700 个），关着时不出，同仓颉、笔画，见 lua/cyime_char_lists.lua。
     - lua_filter@*cyime_char_lists
     - cyime_datetime
-    - simplifier@cyime_emoji_all
     - simplifier@emoji
     - simplifier@cyime_symbols
     - simplifier@cyime_chemistry
@@ -79,7 +78,6 @@ translator:
 #    - xform/.+//
   comment_format:                       # 提示码自定义
     - xform/.+//                        # 当前默认不提示编码，消除所有候选词后的提示码
-
 
 # 简入繁出 通过 OpenCC 支持 github地址：https://github.com/BYVoid/OpenCC
 # 已集成在输入法程序中，在输入法程序目录的 opencc 目录下
@@ -130,11 +128,6 @@ recognizer:
 emoji:
   option_name: emoji
   opencc_config: emoji.json
-  inherit_comment: false
-
-cyime_emoji_all:
-  option_name: cyime_emoji_all
-  opencc_config: cyime_emoji_all.json
   inherit_comment: false
 
 cyime_symbols:

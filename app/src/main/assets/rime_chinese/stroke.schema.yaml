@@ -60,7 +60,6 @@ engine:
     # 设置 › 中文输入 › 中文输出 的几项（时间日期、表情、符号名、化学式、繁体输出）笔画也要生效（12-13 他：设置写什么就做到什么；
     # GitHub 1002 笔画开了繁体输出打字时还是简体）。表按简体词查，所以放在转繁体之前；同注音、九键。
     - cyime_datetime
-    - simplifier@cyime_emoji_all
     - simplifier@emoji
     - simplifier@cyime_symbols
     - simplifier@cyime_chemistry
@@ -127,11 +126,6 @@ recognizer:
 emoji:
   option_name: emoji
   opencc_config: emoji.json
-  inherit_comment: false
-
-cyime_emoji_all:
-  option_name: cyime_emoji_all
-  opencc_config: cyime_emoji_all.json
   inherit_comment: false
 
 cyime_symbols:

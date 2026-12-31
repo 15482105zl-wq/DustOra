@@ -59,7 +59,6 @@ engine:
     # 生僻字接在同读音最少见的规范字后面（12-14，lua/cyime_rare_order.lua）。
     - lua_filter@*cyime_rare_order
     - cyime_datetime
-    - simplifier@cyime_emoji_all
     - simplifier@emoji
     - simplifier@cyime_symbols
     - simplifier@cyime_chemistry
@@ -212,11 +211,6 @@ zhuyin_simplified:
 emoji:
   option_name: emoji
   opencc_config: emoji.json
-  inherit_comment: false
-
-cyime_emoji_all:
-  option_name: cyime_emoji_all
-  opencc_config: cyime_emoji_all.json
   inherit_comment: false
 
 cyime_symbols:

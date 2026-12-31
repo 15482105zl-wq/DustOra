@@ -126,13 +126,16 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         val traits = com.kingzcheung.xime.settings.LayoutTraits.of(profile.layout)
         val merged14 = profile.scheme == com.kingzcheung.xime.settings.InputScheme.PINYIN &&
             traits.tap == com.kingzcheung.xime.settings.TapCode.MERGED_CAPITAL
-        val v11 = sentenceEngineV11()
+        // 不用整理就早退的先判完，再读 v11 开关：ascii 等路径在 2.0.63 不碰设置和引擎，
+        // 保护帧已在上面喂好（ShownFrameTest 的 mock 服务没有 prefs/引擎，提前读会 NPE）。
         if (ascii || !service.isChineseMode || !state.isComposing || state.hasPrevPage ||
             profile.language != InputLanguage.CHINESE ||
             !com.kingzcheung.xime.settings.LayoutFeatures.supports(
                 com.kingzcheung.xime.settings.LayoutFeature.PAUSE_CORRECTION, profile, traits) ||
             profile.mode != com.kingzcheung.xime.settings.InputMode.KEYBOARD ||
-            !pauseRefineLengthAllowed(v11, state.inputText.length) || !pauseInputLetters(state.inputText, merged14)) return
+            !pauseInputLetters(state.inputText, merged14)) return
+        val v11 = sentenceEngineV11()
+        if (!pauseRefineLengthAllowed(v11, state.inputText.length)) return
         // 停顿后只补漏键和打反两种读法（双拼、14 键还有多键）：都关了就不再算一遍（引擎也不查，这里省掉这次调用）。
         // 14 键全拼停一下后引擎还要拿词组模型拼的整句和首选比一次（方案里的 t9/model_sentences_on_pause），纠错都关了也要算。
         // v11 开时同理：纠错都关了，整句重排和第二模型还在停顿这一步里，不能跟着一起不做（关掉的那几种引擎自己不查）。

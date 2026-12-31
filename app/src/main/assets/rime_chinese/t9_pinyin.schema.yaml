@@ -290,7 +290,6 @@ engine:
     - t9_filter
     # 时间、日期、星期后面接当前时间和日期（设置 › 语言与方案 › 中文输出，默认关）。
     - cyime_datetime
-    - simplifier@cyime_emoji_all
     - simplifier@emoji
     # 打符号名出符号（设置 › 语言与方案 › 中文输出，默认关）：加号后面多出 +。
     - simplifier@cyime_symbols
@@ -431,11 +430,6 @@ t9_english:
 emoji:
   option_name: emoji
   opencc_config: emoji.json
-  inherit_comment: false
-
-cyime_emoji_all:
-  option_name: cyime_emoji_all
-  opencc_config: cyime_emoji_all.json
   inherit_comment: false
 
 # 打符号名出符号（默认关）：打「加号」「问号」「括号」时词后面多出 +、？ ?、（） ()；词本身位置不变。
