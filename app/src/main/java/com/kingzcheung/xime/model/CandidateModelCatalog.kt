@@ -46,7 +46,7 @@ object CandidateModelCatalog {
                     "2755e269e578482e6c826a7d9e2316e50782d966ed150d234e69df1418110a06", 17021836L,
                     mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-dr5-pro.onnx")),
             )),
-            ModelVersion(version = "v10d-r6pro", size = "213.6 MB", changelog = "完整 v10d 词组模型配 8 层树注意力神经重排，适合高配设备追求极限长句准确率。", files = listOf(
+            ModelVersion(version = "v10d-r6pro", variantOf = "v10d-dr5pro", size = "213.6 MB", changelog = "与默认版 v10d-dr5pro 同代的可选增强版：同一完整 v10d 词组模型配 8 层树注意力神经重排（默认版 6 层），适合高配设备追求极限长句准确率。不是旧版，装了它不会再提示更新到默认版。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-model-v10d-p1e-08.c3.lm",
                     "1e213c5513247a14eac69d4c18e1d14838caba7700840ffbf8ada6635e8ce751", 190158296L,
                     mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_ngram-model-v10d-p1e-08.c3.lm")),

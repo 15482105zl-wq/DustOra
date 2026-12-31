@@ -100,8 +100,13 @@ object ModelAutoUpdater {
     /** 模型目录里可下载的最新版本（目录里第一个没退役的）。 */
     internal fun latestVersion(model: ModelInfo): ModelVersion? = model.downloadableVersions.firstOrNull()
 
-    /** [candidate] 比 [installed] 新：目录里越靠前越新；认不出的版本不算更新的。 */
+    /** 同代可选变体与它的默认版：只是配置不同（如 8 层/6 层重排），互不算新旧。 */
+    internal fun isVariantSibling(candidate: ModelVersion, installed: ModelVersion): Boolean =
+        candidate.variantOf == installed.version || installed.variantOf == candidate.version
+
+    /** [candidate] 比 [installed] 新：目录里越靠前越新；认不出的版本不算更新的；同代变体互不算更新。 */
     internal fun isNewer(model: ModelInfo, candidate: ModelVersion, installed: ModelVersion): Boolean {
+        if (isVariantSibling(candidate, installed)) return false
         val c = model.versions.indexOfFirst { it.version == candidate.version }
         val i = model.versions.indexOfFirst { it.version == installed.version }
         return c >= 0 && i >= 0 && c < i
@@ -178,8 +183,12 @@ object ModelAutoUpdater {
         model: ModelInfo, installedVersion: String?, ignored: String?,
     ): ModelVersion? {
         val latest = latestVersion(model) ?: return null
+        val installedKnown = installedVersion?.let { v -> model.versions.firstOrNull { it.version == v } }
+        // 装着同代变体（如 8 层版）、目录第一是它的默认版（6 层）：不是更新，别把人「更新」回默认版。
+        if (installedKnown != null && isVariantSibling(latest, installedKnown))
+            return pendingUpdate(model, installedKnown, null, ignored)
         if (latest.version != ignored) return latest
-        val installed = installedVersion?.let { v -> model.versions.firstOrNull { it.version == v } }
+        val installed = installedKnown
         if (installed != null) return pendingUpdate(model, installed, null, ignored)
         val synthetic = ModelVersion(version = installedVersion ?: return null)
         return model.downloadableVersions.firstOrNull {
@@ -296,6 +305,11 @@ object ModelAutoUpdater {
         context: Context, model: ModelInfo, installedVersion: String?, adoptAsUser: Boolean = true,
     ): String? {
         val pinned = pinnedVersion(context, model.id) ?: return null
+        // 旧版把同代变体当旧版锁定过：解开，不然真有新版也永远不自动换。
+        if (model.versions.firstOrNull { it.version == pinned }?.variantOf != null) {
+            prefs(context).edit().remove(PIN_PREFIX + model.id).remove(PIN_SOURCE_PREFIX + model.id).apply()
+            return null
+        }
         if (pinnedSource(context, model.id) != null) return pinned
         val editor = prefs(context).edit()
         return when {
@@ -332,6 +346,8 @@ object ModelAutoUpdater {
         origin: ModelInstallOrigin,
     ): Boolean {
         if (origin != ModelInstallOrigin.USER_SPECIFIED) return false
+        // 同代可选变体不是旧版：装它不锁定，以后真有新版照常自动换。
+        if (version?.variantOf != null) return false
         val latest = latestVersion(model) ?: return false
         return version != null && version.version != latest.version
     }

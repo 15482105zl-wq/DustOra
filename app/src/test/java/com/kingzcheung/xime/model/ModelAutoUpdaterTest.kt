@@ -49,9 +49,28 @@ class ModelAutoUpdaterTest {
             assertEquals("v1.2", ModelAutoUpdater.pendingUpdate(hand, hand.versions.first { it.version == old }, null)?.version)
         val ngram = CandidateModelCatalog.models.first { it.id == CandidateModelCatalog.NGRAM }
         val latest = ModelAutoUpdater.latestVersion(ngram)!!
-        for (old in ngram.versions.drop(1)) assertEquals(latest.version, ModelAutoUpdater.pendingUpdate(ngram, old, null)?.version)
+        for (old in ngram.versions.drop(1).filter { it.variantOf == null })
+            assertEquals(latest.version, ModelAutoUpdater.pendingUpdate(ngram, old, null)?.version)
         val grammar = CandidateModelCatalog.models.first { it.id == CandidateModelCatalog.GRAMMAR }
         assertNull(ModelAutoUpdater.pendingUpdate(grammar, grammar.versions.last(), null))
+    }
+
+    /** 完整档 8 层 v10d-r6pro 与默认 6 层 v10d-dr5pro 同代可选变体：互不算更新、不推「更新」、装变体不锁定。 */
+    @Test fun sameGenerationVariantIsNotAnUpdate() {
+        val ngram = CandidateModelCatalog.models.first { it.id == CandidateModelCatalog.NGRAM }
+        val dr5 = ngram.versions.first { it.version == "v10d-dr5pro" }
+        val r6 = ngram.versions.first { it.version == "v10d-r6pro" }
+        assertFalse(ModelAutoUpdater.isNewer(ngram, dr5, r6))
+        assertFalse(ModelAutoUpdater.isNewer(ngram, r6, dr5))
+        assertNull(ModelAutoUpdater.pendingUpdate(ngram, r6, null))
+        assertNull(ModelAutoUpdater.manualUpdateTarget(ngram, "v10d-r6pro", null))
+        assertNull(ModelAutoUpdater.bulkUpdateTarget(ngram, "v10d-r6pro", null))
+        assertNull(ModelAutoUpdater.updateNoteText("v10d-dr5pro", false, true)
+            .takeIf { ModelAutoUpdater.isNewer(ngram, dr5, r6) })
+        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(ngram, r6, ModelInstallOrigin.USER_SPECIFIED))
+        // 真有同代新版排在前面时，装变体的照常能更新过去。
+        val withNewer = ngram.copy(versions = listOf(ModelVersion(version = "v10e-dr5pro")) + ngram.versions)
+        assertEquals("v10e-dr5pro", ModelAutoUpdater.pendingUpdate(withNewer, r6, null)?.version)
     }
 
     /** 目录跟上游合并后 v11b 排最前：装着 v10 的不静默自动换，手动仍可选；同代小更新照常自动。 */

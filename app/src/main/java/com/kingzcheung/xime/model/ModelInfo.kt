@@ -36,6 +36,9 @@ data class ModelVersion(
     val archiveMirrors: List<String> = emptyList(),
     /** 已退役：只用来认出、删除设备上的旧文件，商店不再提供下载。 */
     val retired: Boolean = false,
+    /** 同代可选变体指向的默认版（如整句完整档 8 层 v10d-r6pro 之于 6 层 v10d-dr5pro）：
+     * 两者同代、只是配置不同，互不算更新，装变体也不锁定。null 表示普通版本。 */
+    val variantOf: String? = null,
 )
 
 data class ModelInfo(
