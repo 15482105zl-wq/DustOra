@@ -256,6 +256,8 @@ class LayoutGeometryGateTest {
             MaterialTheme {
                 KeyboardView(vm, KeyboardUiState(currentSchemaId = schema.value),
                     KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}),
+                    // 瞬时缺模型提示盖工具栏 5 秒（可点掉），不是常驻几何；fixture 按模型已装好测。
+                    missingModelNoticeEnabled = false,
                     modifier = Modifier.requiredSize(size.value.first.dp, size.value.second.dp).testTag("keyboard-family"))
             }
         } }

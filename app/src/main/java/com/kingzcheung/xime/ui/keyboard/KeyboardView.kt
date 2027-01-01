@@ -277,6 +277,9 @@ fun KeyboardView(
     dockTarget: KeyboardDockTarget? = null,
     onPreviewArrangePositioned: ((android.graphics.Rect) -> Unit)? = null,
     previewLetterLayout: Boolean = false,
+    // 缺模型一行提示是盖在工具栏上的瞬时覆盖层（5 秒收起、可点掉，和语音/撤销提示同类）；
+    // 几何门禁 fixture 代表模型已装好的键盘，关掉它免得瞬时提示被当成常驻控件重叠。
+    missingModelNoticeEnabled: Boolean = true,
     // Older hosts can discard the separate window touch region when the lock moves into the footer.
     onFloatingLockPositioned: ((android.graphics.Rect?) -> Unit)? = null,
 ) {
@@ -3385,7 +3388,7 @@ fun KeyboardView(
             voiceCleanupState.value, keyTextColor, keyboardBgColor, callbacks)
         // 轻量版整句模型没装好：不打字时键盘顶上一行进度（12-14 他）。同上，单独一个函数。
         KeyboardSentenceModelNoticeLayer(candidateState, state.inputSessionId,
-            !previewLetterLayout && !inSettingsPreview && !state.isVoiceMode && state.voiceNotice == null && state.forgetUndoMessage == null,
+            missingModelNoticeEnabled && !previewLetterLayout && !inSettingsPreview && !state.isVoiceMode && state.voiceNotice == null && state.forgetUndoMessage == null,
             keyTextColor, keyboardBgColor, keyboardContext)
 
         // 点了还在部署的方案：这块键盘就是那个方案在加载，和「正在加载词库」同一个样子，好了自动换上。
