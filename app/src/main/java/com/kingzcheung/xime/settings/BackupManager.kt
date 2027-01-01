@@ -752,7 +752,14 @@ object BackupManager {
      * 现在写进去之前的文件和设置留一份（[BackupRestoreTransaction.Receipt]），加载或部署失败就整份退回去再部署一次，
      * 报「恢复失败，已退回恢复前的设置」。全部成功才算恢复完成。
      */
-    suspend fun importBackup(context: Context, bytes: ByteArray): Result<Unit> {
+    /**
+     * 恢复成功后顺带做缺模型对账（2.0.70 条 9）：本地文件和网盘（WebDAV）两条路都走这里，
+     * 对账不再只挂在本地恢复的界面上。结果带缺失清单/关了哪些开关，界面据此弹窗；
+     * 对账本身失败不算恢复失败，失败原因在结果里明说（条 13）。
+     */
+    suspend fun importBackup(
+        context: Context, bytes: ByteArray,
+    ): Result<com.kingzcheung.xime.model.MissingModels.ReconcileResult> {
         val receipt = restoreArchiveKeepingUndo(context, bytes).getOrElse { return Result.failure(it) }
         val reloadFailure = runCatching { reloadAfterRestore(context, bytes) }.exceptionOrNull()
         val deployed = reloadFailure == null &&
@@ -760,7 +767,18 @@ object BackupManager {
         if (reloadFailure == null && deployed) {
             receipt.discard()
             mergeClipboardAfterRestore(context, bytes)
-            return Result.success(Unit)
+            val reconcile = runCatching {
+                com.kingzcheung.xime.model.MissingModels.reconcileAfterBackupImport(context)
+            }.onFailure { Log.w(TAG, "missing model reconcile after restore failed", it) }
+                .getOrElse {
+                    com.kingzcheung.xime.model.MissingModels.ReconcileResult(
+                        missing = runCatching {
+                            com.kingzcheung.xime.model.MissingModels.missing(context)
+                        }.getOrDefault(emptyList()),
+                        failure = "缺模型对账没完成，请在设置首页检查模型下载",
+                    )
+                }
+            return Result.success(reconcile)
         }
         val why = reloadFailure?.let { "布局或按键配置加载失败：${it.message ?: it.javaClass.simpleName}" } ?: "输入方案重新部署失败"
         Log.w(TAG, "restore rolled back: $why", reloadFailure)

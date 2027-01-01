@@ -171,24 +171,43 @@ object ModelDownloader {
      * 不让同版本号重新导出的文件被旧缓存顶掉。
      */
     internal fun cacheInstalledVersion(context: Context, modelId: String, version: ModelVersion) {
-        runCatching {
-            val archive = ModelStorage.getModelDir(context, modelId)
-            val runtime = File(context.filesDir, "rime")
-            val cache = versionCacheDir(context, modelId, version.version)
-            version.files.forEach { info ->
+        cacheVersionFiles(
+            archive = ModelStorage.getModelDir(context, modelId),
+            runtime = File(context.filesDir, "rime"),
+            cache = versionCacheDir(context, modelId, version.version),
+            version = version,
+        )
+    }
+
+    /**
+     * 把 [version] 的文件逐个留进版本缓存：某个文件失败只记日志跳过，不连累其它文件
+     * （2.0.70 条 14；以前整段一个 runCatching，第一个文件链不上后面全不留，
+     * 切回这一版还要重下）。返回成功留下的文件名。
+     */
+    internal fun cacheVersionFiles(archive: File, runtime: File, cache: File, version: ModelVersion): Set<String> {
+        val cached = mutableSetOf<String>()
+        version.files.forEach { info ->
+            runCatching {
                 val source = listOf(findModelFile(archive, version, info.name),
                     runCatching { modelDownloadFile(runtime, info.name) }.getOrNull())
                     .firstOrNull { it != null && it.isFile &&
-                        (info.sizeBytes <= 0 || it.length() == info.sizeBytes) } ?: return@forEach
+                        (info.sizeBytes <= 0 || it.length() == info.sizeBytes) } ?: return@runCatching
                 val target = modelDownloadFile(cache, info.name)
                 if (target.isFile && target.length() == source.length() &&
                     (runCatching { java.nio.file.Files.isSameFile(target.toPath(), source.toPath()) }
                         .getOrDefault(false) ||
                         info.sha256.isBlank() ||
-                        runCatching { verifyModelDigest(target, info.sha256) }.isSuccess)) return@forEach
+                        runCatching { verifyModelDigest(target, info.sha256) }.isSuccess)) {
+                    cached += info.name
+                    return@runCatching
+                }
                 linkOrCopy(source, target)
+                cached += info.name
+            }.onFailure {
+                FileLogger.w(TAG, "版本缓存留存失败 ${version.version}/${info.name}：${it.message}")
             }
-        }.onFailure { FileLogger.w(TAG, "版本缓存留存失败 $modelId ${version.version}：${it.message}") }
+        }
+        return cached
     }
 
     /**

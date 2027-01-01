@@ -106,11 +106,13 @@ internal object DeploymentFallback {
     /** 部署一轮成功：清零计数，存一份当前 custom.yaml。计数读写与存副本都在部署锁内，计数 commit 落盘。 */
     fun recordSuccess(context: Context) {
         synchronized(RimeConfigHelper.deploymentLock) {
+            // 先存副本再清计数（2.0.70 条 14）：清完计数进程被杀、副本没存上，
+            // 下一轮失败又从零数，回退永远凑不满。
+            runCatching { snapshotCurrent(rimeDir(context), snapshotDir(context)) }
+                .onFailure { FileLogger.w(TAG, "保存配置副本失败：${it.message}") }
             if (!SettingsPreferences.getPrefsPublic(context).edit().remove(KEY_FAILURES).commit()) {
                 FileLogger.w(TAG, "部署失败计数清零落盘失败")
             }
-            runCatching { snapshotCurrent(rimeDir(context), snapshotDir(context)) }
-                .onFailure { FileLogger.w(TAG, "保存配置副本失败：${it.message}") }
         }
     }
 
@@ -125,12 +127,12 @@ internal object DeploymentFallback {
         val restored = synchronized(RimeConfigHelper.deploymentLock) {
             val prefs = SettingsPreferences.getPrefsPublic(context)
             failures = prefs.getInt(KEY_FAILURES, 0) + 1
-            if (!shouldRestore(failures)) {
-                if (!prefs.edit().putInt(KEY_FAILURES, failures).commit()) {
-                    FileLogger.w(TAG, "部署失败计数落盘失败")
-                }
-                return@synchronized false
+            // 先把计数存下再试回退、回退成功才清（条 14）：回退中途进程被杀，
+            // 计数还在，下次启动接着数、继续试回退，不从头来。
+            if (!prefs.edit().putInt(KEY_FAILURES, failures).commit()) {
+                FileLogger.w(TAG, "部署失败计数落盘失败")
             }
+            if (!shouldRestore(failures)) return@synchronized false
             val done = runCatching {
                 if (!restoreSnapshot(rimeDir(context), snapshotDir(context))) return@runCatching false
                 SettingsPreferences.setDeploymentHash(context, "")
@@ -138,9 +140,9 @@ internal object DeploymentFallback {
                 true
             }.onFailure { FileLogger.w(TAG, "配置回退失败：${it.message}") }
                 .getOrDefault(false)
-            val editor = prefs.edit()
-            if (done) editor.remove(KEY_FAILURES) else editor.putInt(KEY_FAILURES, failures)
-            if (!editor.commit()) FileLogger.w(TAG, "部署失败计数落盘失败")
+            if (done && !prefs.edit().remove(KEY_FAILURES).commit()) {
+                FileLogger.w(TAG, "部署失败计数清零落盘失败")
+            }
             done
         }
         if (restored) {

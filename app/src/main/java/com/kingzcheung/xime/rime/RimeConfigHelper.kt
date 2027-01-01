@@ -47,9 +47,21 @@ object RimeConfigHelper {
      * 部署整轮 try/finally（5.1）：出错、取消都走 finally 收尾，取消异常照常往外抛，
      * 下一次部署能正常跑。收尾只做状态复位，不吞异常。
      */
-    internal suspend fun <T> deploymentRound(cleanup: () -> Unit, block: suspend () -> T): T {
+    internal suspend fun <T> deploymentRound(
+        cleanup: () -> Unit,
+        // 部署抛异常也要记账（2.0.70 条 2）：非取消异常先记一次失败再抛出，
+        // 不然连续抛异常的部署永远凑不满回退计数。取消不记（不是部署失败）。
+        onException: (Throwable) -> Unit = {},
+        block: suspend () -> T,
+    ): T {
         try {
             return block()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            runCatching { onException(failure) }
+                .onFailure { FileLogger.w(TAG, "部署异常记账失败：${it.message}") }
+            throw failure
         } finally {
             runCatching { cleanup() }
                 .onFailure { FileLogger.w(TAG, "部署收尾失败：${it.message}") }
@@ -86,7 +98,9 @@ object RimeConfigHelper {
     /** Share the entire copy/init/deploy operation, not just the final compilation lock. */
     suspend fun prepareEngine(context: Context): Boolean = preparationMutex.withLock {
         var success = false
-        deploymentRound(cleanup = { if (!success) preparedInProcess = false }) {
+        var noted = false
+        deploymentRound(cleanup = { if (!success) preparedInProcess = false },
+            onException = { if (!noted) { noted = true; DeploymentFallback.noteResult(context, false) } }) {
         if (readyInProcess(context)) { success = true; return@deploymentRound true }
         preparedInProcess = false
         // 每步用时进共享日志：用户报「键盘加载半分钟」时一眼看出慢在拷资源、起引擎还是重新编译。
@@ -104,7 +118,7 @@ object RimeConfigHelper {
         val usable = ensureDeployment(context, noteRoundResult = false) ||
             (retryWithoutCellEnglish(context) && ensureDeployment(context, noteRoundResult = false)) ||
             (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context, noteRoundResult = false))
-        DeploymentFallback.noteResult(context, usable)
+        DeploymentFallback.noteResult(context, usable); noted = true
         FileLogger.w(TAG, "prepareEngine: data=${t1 - t0}ms init=${t2 - t1}ms deploy=${android.os.SystemClock.elapsedRealtime() - t2}ms usable=$usable")
         if (usable) PreparationProgress.enter(PreparationProgress.Step.DONE)
         preparedInProcess = usable
@@ -123,8 +137,10 @@ object RimeConfigHelper {
         val wasDone = SettingsPreferences.isDeploymentDone(context)
         val startedAt = android.os.SystemClock.elapsedRealtime()
         var roundSuccess = false
+        var noted = false
         val usable = preparationMutex.withLock {
-          deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false }) {
+          deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false },
+            onException = { if (!noted) { noted = true; DeploymentFallback.noteResult(context, false) } }) {
             val lockedAt = android.os.SystemClock.elapsedRealtime()
             preparedInProcess = false
             // 也报给 PreparationProgress：设置向导这时在等这把锁，不报的话只看到一根不动的进度条、不知道在等什么。
@@ -139,7 +155,7 @@ object RimeConfigHelper {
             val usable = ensureDeployment(context, noteRoundResult = false) ||
             (retryWithoutCellEnglish(context) && ensureDeployment(context, noteRoundResult = false)) ||
             (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context, noteRoundResult = false))
-            DeploymentFallback.noteResult(context, usable)
+            DeploymentFallback.noteResult(context, usable); noted = true
             // 进共享日志：用户说「启停方案、部署要等很久」时，看是等锁、准备文件、起引擎还是编译慢（12-08 群友）。
             FileLogger.w(TAG, "applySchemaChanges: wait=${lockedAt - startedAt}ms data=${dataAt - lockedAt}ms " +
                 "init=${initAt - dataAt}ms deploy=${android.os.SystemClock.elapsedRealtime() - initAt}ms usable=$usable")
@@ -223,7 +239,9 @@ object RimeConfigHelper {
     /** Explicit repair from settings: initialize first, then validate both files and the live session. */
     suspend fun redeploy(context: Context): Boolean = preparationMutex.withLock {
         var roundSuccess = false
-        deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false }) {
+        var noted = false
+        deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false },
+            onException = { if (!noted) { noted = true; DeploymentFallback.noteResult(context, false) } }) {
         preparedInProcess = false
         SettingsPreferences.setDeploymentDone(context, false)
         recordProblem(context, "", usable = false)
@@ -252,7 +270,7 @@ object RimeConfigHelper {
             val prefs = SettingsPreferences.getPrefsPublic(context)
             prefs.edit().putLong(DEPLOYMENT_REVISION, prefs.getLong(DEPLOYMENT_REVISION, 0L) + 1L).apply()
         }
-        DeploymentFallback.noteResult(context, success)
+        DeploymentFallback.noteResult(context, success); noted = true
         roundSuccess = success
         success
         }
@@ -346,7 +364,9 @@ object RimeConfigHelper {
     /** Apply the selected supplemental dictionaries through the same serialized deployment path. */
     suspend fun applyCellDictionaries(context: Context): Boolean = preparationMutex.withLock {
         var roundSuccess = false
-        deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false }) {
+        var noted = false
+        deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false },
+            onException = { if (!noted) { noted = true; DeploymentFallback.noteResult(context, false) } }) {
         val manager = com.kingzcheung.xime.settings.CellDictionaryManager
         val store = manager.store(context)
         val selected = store.read()
@@ -375,7 +395,7 @@ object RimeConfigHelper {
         }
         val prefs = SettingsPreferences.getPrefsPublic(context)
         prefs.edit().putLong(DEPLOYMENT_REVISION, prefs.getLong(DEPLOYMENT_REVISION, 0L) + 1L).apply()
-        DeploymentFallback.noteResult(context, true)
+        DeploymentFallback.noteResult(context, true); noted = true
         roundSuccess = true
         true
         }
@@ -504,7 +524,14 @@ object RimeConfigHelper {
      * 直接调用的（自定义布局、拼写补丁合并器每跑一轮）默认记账。
      */
     fun ensureDeployment(context: Context, noteRoundResult: Boolean = true): Boolean {
-        val success = ensureDeploymentLocked(context)
+        val success = try {
+            ensureDeploymentLocked(context)
+        } catch (failure: Throwable) {
+            // 直接调用这一轮抛异常同样记一次失败再抛出（条 2）；轮内调用 noteRoundResult=false
+            // 由整轮记账，不在这里重复记。
+            if (noteRoundResult) runCatching { DeploymentFallback.noteResult(context, false) }
+            throw failure
+        }
         if (noteRoundResult) DeploymentFallback.noteResult(context, success)
         return success
     }
@@ -1209,7 +1236,12 @@ object RimeConfigHelper {
      *
      * @return 覆盖（含新增）的文件数。
      */
-    private fun updateBuiltinAssets(context: Context, targetDir: File): Int {
+    private fun updateBuiltinAssets(context: Context, targetDir: File): Int =
+        // 读 registry/manifest、改文件、写回清单整段进部署锁（2.0.70 条 1）：
+        // 以前不持锁、清单 writeText 直写，部署/卸载并发时能读到半截或互相覆盖。
+        synchronized(deploymentLock) { updateBuiltinAssetsLocked(context, targetDir) }
+
+    private fun updateBuiltinAssetsLocked(context: Context, targetDir: File): Int {
         var updated = 0
         val registryFile = SchemaManifestManager.getRegistryFile(context)
         val manifestFile = SchemaManifestManager.getManifestFile(context, "builtin")
@@ -1249,8 +1281,8 @@ object RimeConfigHelper {
         sync("", targetDir)
         if (repairWubi86SortOrder(targetDir, RimePaths.candidateBuild(context))) updated++
         if (updated > 0) {
-            if (registry != null) registryFile.writeText(registry.toString(2))
-            if (manifest != null) manifestFile.writeText(manifest.toString(2))
+            if (registry != null) SchemaManifestManager.writeJsonAtomic(registryFile, registry.toString(2))
+            if (manifest != null) SchemaManifestManager.writeJsonAtomic(manifestFile, manifest.toString(2))
         }
         return updated
     }
@@ -1278,7 +1310,7 @@ object RimeConfigHelper {
             .replaceFirst("sort: by_weight", "sort: original")
             .replaceFirst("version: \"4.3\"", "version: \"4.4\"")
         if (patchedHead == yamlHead) return false
-        dictFile.writeText(patchedHead + full.substring(dotEnd), Charsets.UTF_8)
+        com.kingzcheung.xime.settings.CellDictionaryStore.writeAtomic(dictFile, patchedHead + full.substring(dotEnd))
         File(buildDir, "wubi86.table.bin").delete()
         File(buildDir, "wubi86.prism.bin").delete()
         File(buildDir, "wubi86.reverse.bin").delete()

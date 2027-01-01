@@ -402,89 +402,121 @@ object SchemaManifestManager {
     /** 逐文件移除所有权；恢复被覆盖版本，保留共有文件与个人配置。 */
     suspend fun uninstallWithManifest(context: Context, schemeId: String): UninstallResult =
         packageMutex.withLock {
-            withContext(Dispatchers.IO) {
-                if (schemeId == BUILTIN_PACKAGE_ID) return@withContext UninstallResult(false, message = "内置方案不可卸载")
-                val manifest = loadManifest(context, schemeId)
-                    ?: return@withContext UninstallResult(false, manifestExisted = false, message = "方案清单不存在")
-                try {
-                    val registry = loadRegistry(context)
-                    val registryBefore = registry.toString()
-                    val entries = registry.optJSONObject("files") ?: JSONObject()
-                    val files = manifest.optJSONObject("files") ?: JSONObject()
-                    var deleted = 0
-                    val changes = linkedMapOf<String, String?>()
-                    val backups = linkedMapOf<String, String?>()
-                    for (name in files.keys()) {
-                        val entry = entries.optJSONObject(name) ?: continue
-                        val target = safeTarget(SchemaManager.getRimeDir(context), name)
-                        val owners = jsonArrayToList(entry.optJSONArray("claimedBy") ?: JSONArray()) - schemeId
-                        val history = entry.optJSONArray("previous") ?: JSONArray()
-                        val kept = mutableListOf<JSONObject>()
-                        for (i in 0 until history.length()) {
-                            val layer = history.getJSONObject(i)
-                            val layerOwners = jsonArrayToList(layer.optJSONArray("claimedBy") ?: JSONArray()) - schemeId
-                            if (layerOwners.isNotEmpty()) kept.add(JSONObject(layer.toString()).put("claimedBy", JSONArray(layerOwners)))
-                        }
-                        val modified = target.isFile && fileSha256(target) != entry.optString("sha256")
-                        if (isUserDataFile(name) || modified) {
-                            entry.put("claimedBy", JSONArray(owners + LOCAL_OWNER))
-                            entry.put("previous", JSONArray(kept))
-                            if (target.isFile) entry.put("sha256", fileSha256(target))
-                        } else if (owners.isNotEmpty()) {
-                            entry.put("claimedBy", JSONArray(owners))
-                            entry.put("previous", JSONArray(kept))
-                        } else if (kept.isNotEmpty()) {
-                            val restored = kept.removeAt(kept.lastIndex)
-                            val hash = restored.getString("sha256")
-                            val backup = versionFile(context, hash)
-                            check(backup.isFile && fileSha256(backup) == hash) { "恢复文件缺失: $name" }
-                            changes[name] = hash
-                            restored.put("previous", JSONArray(kept))
-                            entries.put(name, restored)
-                        } else {
-                            changes[name] = null
-                            entries.remove(name)
-                        }
-                    }
-                    // 所有恢复来源先校验，再写入；失败不留下半卸载状态。
-                    // 写 rime/ 与删 build 产物整段与部署同一把锁，恢复文件原子复制不截断原文件。
-                    try {
-                        CustomYamlLock.locked {
-                        for ((name, hash) in changes) {
-                            val target = safeTarget(SchemaManager.getRimeDir(context), name)
-                            backups[name] = if (target.isFile) keepVersion(context, target) else null
-                            if (hash == null) { if (target.exists() && target.delete()) deleted++ }
-                            else { target.parentFile!!.mkdirs(); CellDictionaryStore.copyAtomic(versionFile(context, hash), target) }
-                        }
-                        registry.put("files", entries)
-                        // 锁内同步原子写（saveRegistry 是 suspend，进不了非挂起的 locked）。
-                        writeJsonAtomic(getRegistryFile(context), registry.toString(2))
-                        getManifestFile(context, schemeId).delete()
-                        // 删掉的方案、词库在 build 里的编译产物一起删（11-17 平板卸载万象后 build 里还剩 17 个）。
-                        val cleaned = removeBuildArtifacts(SchemaManager.getRimeDir(context),
-                            com.kingzcheung.xime.rime.RimePaths.candidateBuild(context), changes.filterValues { it == null }.keys)
-                        if (cleaned > 0) Log.i(TAG, "Removed $cleaned build artifacts of $schemeId")
-                        }
-                    } catch (failure: Exception) {
-                        // 回滚文件与 registry/manifest 的 save 同一段在部署锁内、原子写。
-                        CustomYamlLock.locked {
-                            for ((name, hash) in backups) {
-                                val target = safeTarget(SchemaManager.getRimeDir(context), name)
-                                if (hash == null) target.delete()
-                                else CellDictionaryStore.copyAtomic(versionFile(context, hash), target)
-                            }
-                            saveRegistryLocked(context, JSONObject(registryBefore))
-                            saveManifestLocked(context, schemeId, manifest)
-                        }
-                        throw failure
-                    }
-                    UninstallResult(true, deletedFiles = deleted, message = "已卸载，其他模式与个人配置已保留")
-                } catch (e: Exception) {
-                    Log.e(TAG, "uninstall failed for $schemeId", e)
-                    UninstallResult(false, message = "卸载失败: ${e.message}")
-                }
-            }
+            withContext(Dispatchers.IO) { uninstallWithManifestLocked(context, schemeId) }
         }
+
+    /**
+     * 同 [uninstallWithManifest]，调用方已持 [packageMutex]（卸载收尾要在同一把锁内做完，条 4）。
+     * 读清单/注册表、判定、写文件、删清单整段进部署锁（[CustomYamlLock] 就是 deploymentLock
+     * 的 synchronized，嵌套可重入，锁内再调 saveRegistryLocked 等不会死锁）：以前读和判定在
+     * 锁外，部署/安装并发改了注册表，这边还按旧判定删文件、写回旧注册表。
+     * 清单里的文件在注册表里缺条目、或文件/清单删不掉，一律报失败并回滚，不报成功。
+     */
+    internal fun uninstallWithManifestLocked(context: Context, schemeId: String): UninstallResult {
+        if (schemeId == BUILTIN_PACKAGE_ID) return UninstallResult(false, message = "内置方案不可卸载")
+        return try {
+            CustomYamlLock.locked {
+                val manifestFile = getManifestFile(context, schemeId)
+                if (!manifestFile.isFile) return@locked UninstallResult(
+                    false, manifestExisted = false, message = "方案清单不存在")
+                val manifest = runCatching { JSONObject(manifestFile.readText()) }.getOrNull()
+                    ?: return@locked UninstallResult(false, message = "方案清单已损坏，无法卸载")
+                val registryFile = getRegistryFile(context)
+                val registry = if (registryFile.isFile)
+                    runCatching { JSONObject(registryFile.readText()) }.getOrNull() ?: JSONObject()
+                        .apply { put("version", REGISTRY_VERSION); put("files", JSONObject()) }
+                else JSONObject().apply { put("version", REGISTRY_VERSION); put("files", JSONObject()) }
+                val registryBefore = registry.toString()
+                val entries = registry.optJSONObject("files") ?: JSONObject()
+                val files = manifest.optJSONObject("files") ?: JSONObject()
+                var deleted = 0
+                val changes = linkedMapOf<String, String?>()
+                val backups = linkedMapOf<String, String?>()
+                val missingEntries = mutableListOf<String>()
+                for (name in files.keys()) {
+                    val entry = entries.optJSONObject(name)
+                    if (entry == null) { missingEntries += name; continue }
+                    val target = safeTarget(SchemaManager.getRimeDir(context), name)
+                    val owners = jsonArrayToList(entry.optJSONArray("claimedBy") ?: JSONArray()) - schemeId
+                    val history = entry.optJSONArray("previous") ?: JSONArray()
+                    val kept = mutableListOf<JSONObject>()
+                    for (i in 0 until history.length()) {
+                        val layer = history.getJSONObject(i)
+                        val layerOwners = jsonArrayToList(layer.optJSONArray("claimedBy") ?: JSONArray()) - schemeId
+                        if (layerOwners.isNotEmpty()) kept.add(JSONObject(layer.toString()).put("claimedBy", JSONArray(layerOwners)))
+                    }
+                    val modified = target.isFile && fileSha256(target) != entry.optString("sha256")
+                    if (isUserDataFile(name) || modified) {
+                        entry.put("claimedBy", JSONArray(owners + LOCAL_OWNER))
+                        entry.put("previous", JSONArray(kept))
+                        if (target.isFile) entry.put("sha256", fileSha256(target))
+                    } else if (owners.isNotEmpty()) {
+                        entry.put("claimedBy", JSONArray(owners))
+                        entry.put("previous", JSONArray(kept))
+                    } else if (kept.isNotEmpty()) {
+                        val restored = kept.removeAt(kept.lastIndex)
+                        val hash = restored.getString("sha256")
+                        val backup = versionFile(context, hash)
+                        check(backup.isFile && fileSha256(backup) == hash) { "恢复文件缺失: $name" }
+                        changes[name] = hash
+                        restored.put("previous", JSONArray(kept))
+                        entries.put(name, restored)
+                    } else {
+                        changes[name] = null
+                        entries.remove(name)
+                    }
+                }
+                // 缺条目不许报成功：清单说这个包装了这些文件，注册表却没有，
+                // 按缺失跳过会把文件留在盘上、清单却删了，再也卸不掉。
+                check(missingEntries.isEmpty()) {
+                    "注册表缺条目，无法确认文件归属：${missingEntries.joinToString("、")}"
+                }
+                try {
+                    for ((name, hash) in changes) {
+                        val target = safeTarget(SchemaManager.getRimeDir(context), name)
+                        backups[name] = if (target.isFile) keepVersion(context, target) else null
+                        if (hash == null) {
+                            if (target.exists()) {
+                                check(target.delete()) { "文件删不掉: $name" }
+                                deleted++
+                            }
+                        } else {
+                            target.parentFile!!.mkdirs()
+                            CellDictionaryStore.copyAtomic(versionFile(context, hash), target)
+                        }
+                    }
+                    registry.put("files", entries)
+                    writeJsonAtomic(registryFile, registry.toString(2))
+                    check(manifestFile.delete()) { "方案清单删不掉: $schemeId" }
+                    // 删掉的方案、词库在 build 里的编译产物一起删（11-17 平板卸载万象后 build 里还剩 17 个）。
+                    val cleaned = removeBuildArtifacts(SchemaManager.getRimeDir(context),
+                        com.kingzcheung.xime.rime.RimePaths.candidateBuild(context),
+                        changes.filterValues { it == null }.keys)
+                    if (cleaned > 0) Log.i(TAG, "Removed $cleaned build artifacts of $schemeId")
+                } catch (failure: Exception) {
+                    // 回滚：已删/已换的文件按备份恢复，注册表和清单写回卸载前；
+                    // 回滚本身某一步失败记 suppressed，不盖掉原始失败。
+                    for ((name, hash) in backups) {
+                        runCatching {
+                            val target = safeTarget(SchemaManager.getRimeDir(context), name)
+                            if (hash == null) {
+                                if (target.exists()) check(target.delete()) { "回滚时删不掉: $name" }
+                            } else CellDictionaryStore.copyAtomic(versionFile(context, hash), target)
+                        }.onFailure { failure.addSuppressed(it) }
+                    }
+                    runCatching { saveRegistryLocked(context, JSONObject(registryBefore)) }
+                        .onFailure { failure.addSuppressed(it) }
+                    runCatching { saveManifestLocked(context, schemeId, manifest) }
+                        .onFailure { failure.addSuppressed(it) }
+                    throw failure
+                }
+                UninstallResult(true, deletedFiles = deleted, message = "已卸载，其他模式与个人配置已保留")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "uninstall failed for $schemeId", e)
+            UninstallResult(false, message = "卸载失败: ${e.message}")
+        }
+    }
 
     /**
      * [removedSources] 是卸载时删掉的源文件（rime 目录下的相对路径）。按文件名去掉 .schema.yaml / .dict.yaml / .yaml
@@ -506,7 +538,11 @@ object SchemaManifestManager {
             if (stem.isEmpty() || stem == "default" || listOf(".schema.yaml", ".dict.yaml", ".yaml").any { File(rimeDir, stem + it).exists() }) continue
             for (suffix in listOf(".schema.yaml", ".yaml", ".prism.bin", ".table.bin", ".reverse.bin")) {
                 val artifact = File(build, stem + suffix)
-                if (artifact.isFile && artifact.delete()) removed++
+                if (artifact.isFile) {
+                    // 删不掉要报出来（条 3）：静默留下旧编译产物，卸载报了成功键盘还读旧的。
+                    check(artifact.delete()) { "编译产物删不掉: ${artifact.name}" }
+                    removed++
+                }
             }
         }
         return removed
@@ -752,10 +788,14 @@ object SchemaManifestManager {
 
     /** 备份文件到 market/builtin/，确保嵌套路径的父目录存在（如 lua/t9_preedit.lua）。 */
     internal fun copyToBuiltinBackup(src: File, builtinDir: File, relPath: String) {
-        if (!src.exists()) return
-        val dest = File(builtinDir, relPath)
-        dest.parentFile?.mkdirs()
-        src.copyTo(dest, overwrite = true)
+        // 与部署同一把锁、原子复制（2.0.70 条 4）：以前锁外 copyTo 直写截断，
+        // 并发读备份（恢复/迁移）能读到半截；调用方已持锁时 synchronized 可重入。
+        CustomYamlLock.locked {
+            if (!src.exists()) return@locked
+            val dest = File(builtinDir, relPath)
+            dest.parentFile?.mkdirs()
+            CellDictionaryStore.copyAtomic(src, dest)
+        }
     }
 
     /**

@@ -75,10 +75,11 @@ fun BackupSettingsContent(onBack: () -> Unit) {
     val busy = busyOp != null
     var message by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<ByteArray?>(null) }
-    // 条 13：导入备份后缺的模型清单（弹窗列出，现在下载 / 以后再说）。
+    // 条 9/11：导入备份后缺模型对账结果（importBackup 里已做，弹窗列出，现在下载逐个下完 / 以后再说）。
     var missingAfterImport by remember {
-        mutableStateOf<List<com.kingzcheung.xime.model.MissingModels.Missing>>(emptyList())
+        mutableStateOf<com.kingzcheung.xime.model.MissingModels.ReconcileResult?>(null)
     }
+    var downloadingMissing by remember { mutableStateOf(false) }
     var pendingKeyImport by remember { mutableStateOf<KeySettingsBackup.Plan?>(null) }
     var keyMessage by remember { mutableStateOf<String?>(null) }
     var pendingPortable by remember { mutableStateOf<PortableBackup.Plan?>(null) }
@@ -234,15 +235,9 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                             onSuccess = { "恢复完成，设置已生效" },
                             onFailure = { "恢复失败：${it.message ?: "未知错误"}" }
                         )
-                        // 条 13：恢复成功后查缺哪些模型，开关开着但模型不在的先关掉，
-                        // 再弹窗列清单问现在下载还是以后再说（不静默留着开开关没模型）。
-                        if (result.isSuccess) {
-                            missingAfterImport = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    com.kingzcheung.xime.model.MissingModels.reconcileAfterBackupImport(context)
-                                }.getOrDefault(emptyList())
-                            }
-                        }
+                        // 对账已在 importBackup 里做完（条 9）：缺模型就弹窗列清单，
+                        // 现在下载逐个下完，以后再说记下待下载清单继续提醒（条 10/11）。
+                        missingAfterImport = result.getOrNull()?.takeIf { it.missing.isNotEmpty() }
                     }
                 }) { Text("覆盖并恢复") }
             },
@@ -250,27 +245,22 @@ fun BackupSettingsContent(onBack: () -> Unit) {
         )
     }
 
-    if (missingAfterImport.isNotEmpty()) {
-        val missing = missingAfterImport
-        AlertDialog(
-            onDismissRequest = { missingAfterImport = emptyList() },
-            title = { Text("还缺这些模型") },
-            text = {
-                Text("备份已恢复，但下面模型还没下载：\n" +
-                    missing.joinToString("\n") { "· " + it.title } +
-                    "\n相关开关已先关掉，下载好后再打开。现在下载吗？")
+    missingAfterImport?.let { result ->
+        MissingModelsAfterImportDialog(
+            result = result,
+            downloading = downloadingMissing,
+            onDownload = {
+                downloadingMissing = true
+                scope.launch {
+                    val outcome = withContext(Dispatchers.IO) {
+                        com.kingzcheung.xime.model.MissingModels.downloadMissing(context, result.missing)
+                    }
+                    downloadingMissing = false
+                    missingAfterImport = null
+                    message = outcome.message()
+                }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    missingAfterImport = emptyList()
-                    // 现在下载：直达第一个缺的模型下载页，其余在设置首页模型下载卡片里逐个下。
-                    context.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(context,
-                        SettingsRoutes.modelMarketDetail(missing.first().modelId)))
-                }) { Text("现在下载") }
-            },
-            dismissButton = {
-                TextButton(onClick = { missingAfterImport = emptyList() }) { Text("以后再说") }
-            },
+            onLater = { missingAfterImport = null },
         )
     }
 
@@ -490,4 +480,34 @@ internal object BackupChoices {
         com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).edit()
             .putBoolean(KEY_INCLUDE_CLIPBOARD_HISTORY, include).apply()
     }
+}
+
+/**
+ * 导入备份后缺模型弹窗（条 11，本地/网盘恢复共用）：缺什么、关了什么按对账结果写，
+ * 「现在下载」逐个下完（下载中按钮禁用），「以后再说」关掉弹窗——待下载清单已记下，
+ * 首页和键盘继续提醒（条 10），不重复追问。
+ */
+@Composable
+internal fun MissingModelsAfterImportDialog(
+    result: com.kingzcheung.xime.model.MissingModels.ReconcileResult,
+    downloading: Boolean,
+    onDownload: () -> Unit,
+    onLater: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!downloading) onLater() },
+        title = { Text("还缺这些模型") },
+        text = {
+            Text(
+                if (downloading) "正在逐个下载缺的模型，下完自动生效…"
+                else com.kingzcheung.xime.model.MissingModels.importDialogText(result)
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = !downloading, onClick = onDownload) { Text("现在下载") }
+        },
+        dismissButton = {
+            TextButton(enabled = !downloading, onClick = onLater) { Text("以后再说") }
+        },
+    )
 }

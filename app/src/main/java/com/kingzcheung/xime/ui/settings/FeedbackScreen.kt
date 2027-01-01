@@ -112,14 +112,23 @@ fun FeedbackScreen(onBack: () -> Unit) {
     var crashNoticeAt by remember {
         mutableStateOf(com.kingzcheung.xime.feedback.CrashRecords.noticeAt(app))
     }
-    val crashMarkerSyncFailed = remember {
-        com.kingzcheung.xime.feedback.CrashRecords.markerSyncFailed(app)
+    var crashMarkerSyncFailed by remember {
+        mutableStateOf(com.kingzcheung.xime.feedback.CrashRecords.markerSyncFailed(app))
     }
     var formIds by remember { mutableStateOf<List<String>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // 崩溃提示状态返回页面时刷新（条 15）：去别处回来、填写页返回后，提示时间和
+    // 标记同步状态按最新值显示，不停在第一次打开页面时记下的旧值。
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            crashNoticeAt = com.kingzcheung.xime.feedback.CrashRecords.noticeAt(app)
+            crashMarkerSyncFailed = com.kingzcheung.xime.feedback.CrashRecords.markerSyncFailed(app)
+            Feedbacks.refresh(app)
+        }
+    }
     LaunchedEffect(lifecycle, live) {
         if (live != null) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             while (true) { now = System.currentTimeMillis(); delay(1000) }

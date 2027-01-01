@@ -111,6 +111,15 @@ fun SettingsMainContent(
     var pluginUpdateCount by remember { mutableStateOf(0) }
     // 返回首页重查：模型/插件在子页更新完、更新内容看过之后，回到首页旧提醒
     // 要自己消失，所以每次回到前台都重查一遍，不只首页第一次出现时查。
+    // 缺模型卡返回时刷新（条 14）：子页下载完返回首页 lifecycle 没变，光靠 RESUMED
+    // 重查不够；模型装卸/下载状态一变就重算缺失清单，下完那行自己消失。
+    val installedRevision by com.kingzcheung.xime.model.ModelManager.installedRevision.collectAsState()
+    val downloadStates by com.kingzcheung.xime.model.ModelManager.downloadStates.collectAsState()
+    LaunchedEffect(installedRevision, downloadStates) {
+        missingModels = withContext(Dispatchers.IO) {
+            runCatching { com.kingzcheung.xime.model.MissingModels.missing(context) }.getOrDefault(emptyList())
+        }
+    }
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             modelUpdateCount = withContext(Dispatchers.IO) {

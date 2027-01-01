@@ -107,17 +107,6 @@ internal fun dequeueMetered(
 ): Pair<PendingMeteredDownload?, List<PendingMeteredDownload>> =
     queued.firstOrNull() to queued.drop(1)
 
-/**
- * 模型下载同步占位：点击当下就占住这个模型，状态还没异步置上时第二次点击（另一版）直接拒绝，
- * 不排队下另一版。占位不靠界面状态，列表重载也不会丢；下载结束（成功/失败/取消）释放。
- */
-internal class ModelDownloadClaims {
-    private val claimed = mutableSetOf<String>()
-    @Synchronized fun tryClaim(modelId: String): Boolean = claimed.add(modelId)
-    @Synchronized fun release(modelId: String) { claimed.remove(modelId) }
-    @Synchronized fun isClaimed(modelId: String): Boolean = modelId in claimed
-}
-
 sealed interface ModelCheckState {
     data object Idle : ModelCheckState
     data object Checking : ModelCheckState
@@ -163,13 +152,18 @@ data class ModelManagementUiState(
 /** 获取 [modelId] 前要替换的认不出版本的文件 [files]；[version] 为空时装默认版本。 */
 data class PendingReplace(val modelId: String, val modelName: String, val files: List<String>, val version: ModelVersion?,
     /** 版本是谁选的，确认后原样透传：全部更新排队确认完仍是系统选定，不误锁。 */
-    val origin: ModelInstallOrigin? = null)
+    val origin: ModelInstallOrigin? = null,
+    /** 等确认期间占着的下载位（条 6 同理）：确认后凭令牌下，取消/卸载释放或作废。 */
+    val claim: com.kingzcheung.xime.model.ModelDownloadClaims.Claim? = null)
 
 /** 移动数据下手动下载整句模型前的确认：[bytes] 为要下载的总大小。 */
 data class PendingMeteredDownload(val modelId: String, val modelName: String, val bytes: Long,
+    /** 点击当下解析出的版本（条 6）：确认后就下这一版，不按确认时的选择器/更新状态重算。 */
     val version: ModelVersion?, val replaceUnknown: Boolean,
     /** 版本是谁选的，排队确认后原样透传：全部更新排队确认完仍是系统选定，不误锁。 */
-    val origin: ModelInstallOrigin? = null)
+    val origin: ModelInstallOrigin? = null,
+    /** 弹窗期间占着的下载位（条 6）：别人点另一版直接拒绝；取消释放，确认凭令牌下。 */
+    val claim: com.kingzcheung.xime.model.ModelDownloadClaims.Claim? = null)
 
 class ModelManagementViewModel(application: Application) : AndroidViewModel(application) {
     private val context = application.applicationContext
@@ -186,9 +180,6 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
 
     /** 移动数据确认排队等着的（当前显示的在 uiState.pendingMetered）。 */
     private var meteredQueue: List<PendingMeteredDownload> = emptyList()
-
-    /** 已点击、正在下的模型同步占位（见 [ModelDownloadClaims]）。 */
-    private val downloadClaims = ModelDownloadClaims()
 
     init {
         viewModelScope.launch {
@@ -387,21 +378,49 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
      * 返回是否已开始下载；等确认（移动数据/替换）时返回 false，「全部更新」靠它分开计数。
      */
     fun downloadModel(modelId: String, version: ModelVersion? = null, replaceUnknown: Boolean = false,
-                      meteredConfirmed: Boolean = false, origin: ModelInstallOrigin? = null): Boolean {
+                      meteredConfirmed: Boolean = false, origin: ModelInstallOrigin? = null,
+                      preClaimed: com.kingzcheung.xime.model.ModelDownloadClaims.Claim? = null): Boolean {
         val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
-        if (index < 0) { refreshDownloadedState(); return false }
-        // 这个模型已经有一版在下：不再排队下另一版，点哪版就只下哪版，
-        // 不让 8 层和 6 层一起下、后下的还覆盖先下的。占位在点击当下同步拿（见下方），
-        // 这里先看占位和全局状态，不只看界面状态——状态还没置上时第二次点击也要挡住。
-        if (downloadClaims.isClaimed(modelId) ||
-            _uiState.value.models[index].downloadState is ModelDownloadState.Downloading ||
-            ModelManager.downloadStates.value[modelId] is ModelDownloadState.Downloading) return false
+        if (index < 0) {
+            preClaimed?.let { ModelManager.releaseDownloadClaim(it) }
+            refreshDownloadedState(); return false
+        }
+        val item = _uiState.value.models[index]
+        // 点击当下就把要下的版本解析定死（条 6）：移动数据/替换确认后下的就是这一版，
+        // 不按确认时的选择器残留或更新状态重算。手动点「更新」直达要装的那一版：
+        // 最新版被忽略时装同代小更新；没装时「获取」才按选择器选的版本下。
+        val target = version
+            ?: if (item.hasUpdate) ModelAutoUpdater.manualUpdateTarget(
+                item.model, item.installedVersion, item.ignoredVersion)
+            else _uiState.value.selectedVersions[modelId]?.let { versionStr ->
+                item.model.versions.firstOrNull { it.version == versionStr }
+            } ?: ModelAutoUpdater.latestVersion(item.model)
+        // 占位在 ModelManager（条 5）：这个模型已有一版在下/等确认，手动点另一版
+        // 直接拒绝并说明，不排队连下。自己确认弹窗占的位凭令牌进来，不算重复。
+        if (preClaimed != null && !ModelManager.isDownloadClaimHeld(preClaimed)) {
+            _uiState.update { it.copy(toastMessage = "「${item.model.name}」的下载已取消") }
+            return false
+        }
+        val claimedVersion = ModelManager.claimedDownloadVersion(modelId)
+        if (preClaimed == null && (claimedVersion != null ||
+                item.downloadState is ModelDownloadState.Downloading ||
+                ModelManager.downloadStates.value[modelId] is ModelDownloadState.Downloading)) {
+            _uiState.update { it.copy(toastMessage = ModelManager.downloadClaimRejection(
+                item.model.name, claimedVersion ?: ModelManager.downloadingVersions.value[modelId],
+                target?.version.orEmpty())) }
+            return false
+        }
+        if (target == null) {
+            preClaimed?.let { ModelManager.releaseDownloadClaim(it) }
+            _uiState.update { it.copy(toastMessage = "「${item.model.name}」暂无可下载版本") }
+            return false
+        }
         // 版本是谁选的：调用方明说的为准；没明说时，带 version 是详情页亲手指定，
         // 没装时版本选择器选了旧版也是亲手指定；点「更新」/「获取」最新版是系统选定。
         val effectiveOrigin = origin ?: when {
             version != null -> ModelInstallOrigin.USER_SPECIFIED
-            !_uiState.value.models[index].hasUpdate &&
-                _uiState.value.selectedVersions[modelId] != null -> ModelInstallOrigin.USER_SPECIFIED
+            !item.hasUpdate && _uiState.value.selectedVersions[modelId] != null ->
+                ModelInstallOrigin.USER_SPECIFIED
             else -> ModelInstallOrigin.SYSTEM_SELECTED
         }
         // 整句模型自动下载只走 Wi-Fi；用户手动点下载不受此限，但移动数据下先确认流量。
@@ -409,48 +428,50 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             (modelId in com.kingzcheung.xime.model.CandidateModelCatalog.ALL_SENTENCE_TIERS ||
                 modelId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION) &&
             com.kingzcheung.xime.update.AppUpdater.isMeteredNetwork(context)) {
-            val item = _uiState.value.models[index]
-            // 确认框里的大小按真正要下的那一版算（手动更新是最新可下载版、获取是选择器选的版），
-            // 不按目录第一版算，第一版退役时大小会对不上。
-            val target = version
-                ?: if (item.hasUpdate) ModelAutoUpdater.manualUpdateTarget(
-                    item.model, item.installedVersion, item.ignoredVersion)
-                else _uiState.value.selectedVersions[modelId]?.let { versionStr ->
-                    item.model.versions.firstOrNull { it.version == versionStr }
-                } ?: ModelAutoUpdater.latestVersion(item.model)
-            val bytes = target?.files?.sumOf { it.sizeBytes } ?: 0L
+            // 弹窗期间就要占位（条 6）：确认前别人点另一版直接拒绝；大小和版本都按
+            // 点击当下解析出的 target，确认后下这一版。
+            val claim = preClaimed ?: ModelManager.tryClaimDownload(modelId, target.version)
+            if (claim == null) {
+                _uiState.update { it.copy(toastMessage = ModelManager.downloadClaimRejection(
+                    item.model.name, ModelManager.claimedDownloadVersion(modelId), target.version)) }
+                return false
+            }
+            val bytes = target.files.sumOf { it.sizeBytes }
             // 几档一起等确认时排队逐个弹，不互相覆盖。
             val (shown, queued) = enqueueMetered(_uiState.value.pendingMetered, meteredQueue,
-                PendingMeteredDownload(modelId, item.model.name, bytes, version, replaceUnknown, effectiveOrigin))
+                PendingMeteredDownload(modelId, item.model.name, bytes, target, replaceUnknown,
+                    effectiveOrigin, claim))
             meteredQueue = queued
             _uiState.update { it.copy(pendingMetered = shown) }
             refreshDownloadedState()
             return false
         }
-        val unknown = _uiState.value.models[index].unknownFiles
+        val unknown = item.unknownFiles
         if (!replaceUnknown && unknown.isNotEmpty()) {
+            val claim = preClaimed ?: ModelManager.tryClaimDownload(modelId, target.version)
+            if (claim == null) {
+                _uiState.update { it.copy(toastMessage = ModelManager.downloadClaimRejection(
+                    item.model.name, ModelManager.claimedDownloadVersion(modelId), target.version)) }
+                return false
+            }
             _uiState.update { it.copy(pendingReplace = PendingReplace(modelId,
-                it.models[index].model.name, unknown, version, effectiveOrigin)) }
+                item.model.name, unknown, target, effectiveOrigin, claim)) }
             refreshDownloadedState()
             return false
         }
 
         // 点击当下同步占位：协程还没跑、界面状态还没置上时，第二次点击另一版也直接拒绝不排队。
-        if (!downloadClaims.tryClaim(modelId)) return false
-        val item = _uiState.value.models[index]
-        val selectedVersion = version
-            // 手动点「更新」（有新版时）直达要装的那一版：最新版被忽略时装同代小更新，
-            // 不把忽略掉的跨代版装上；没被忽略时手动跨代照常。不被版本选择器里残留的旧选择带偏；
-            // 没装时「获取」才按选择器选的版本下。都不落到目录第一版，免得第一版退役时装退役版。
-            ?: if (item.hasUpdate) ModelAutoUpdater.manualUpdateTarget(
-                item.model, item.installedVersion, item.ignoredVersion)
-            else _uiState.value.selectedVersions[modelId]?.let { versionStr ->
-                ModelManager.getModel(modelId)?.versions?.firstOrNull { it.version == versionStr }
-            } ?: ModelAutoUpdater.latestVersion(item.model)
+        val claim = preClaimed ?: ModelManager.tryClaimDownload(modelId, target.version)
+        if (claim == null) {
+            _uiState.update { it.copy(toastMessage = ModelManager.downloadClaimRejection(
+                item.model.name, ModelManager.claimedDownloadVersion(modelId), target.version)) }
+            return false
+        }
+        val selectedVersion = target
         // 同步把进度挂到点的这一版，别的版本卡片不显示百分比。
         updateModelState(index) {
             it.copy(downloadState = ModelDownloadState.Downloading(0f, 0, -1),
-                downloadingVersion = selectedVersion?.version)
+                downloadingVersion = selectedVersion.version)
         }
         viewModelScope.launch {
           try {
@@ -468,7 +489,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     }
                     else -> {}
                 }
-            }, selectedVersion, replaceUnknown = replaceUnknown)
+            }, selectedVersion, replaceUnknown = replaceUnknown, preClaimed = claim)
 
             if (downloadError != null) {
                 // 失败原因留在按钮和详情页上，再弹一句：以前这里改回空闲，按钮回到「获取」，看不出发生了什么。
@@ -532,7 +553,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 }
             }
           } finally {
-            downloadClaims.release(modelId)
+            // 下载任务结束 ModelManager 已释放占位；这里兜底释放（令牌对不上不动别人的位）。
+            ModelManager.releaseDownloadClaim(claim)
           }
         }
         return true
@@ -547,7 +569,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         val item = _uiState.value.models.firstOrNull { it.model.id == modelId } ?: return
         if (!item.isDownloaded) return
         _uiState.update { it.copy(switchingTierId = modelId) }
-        // 切档请求单独排队、回调必达（见 SentenceEngineSwitches.switchToTier），不用定时兜底解灰。
+        // 切档与开关同一带序号队列、回调必达（条 7），被盖掉的回调 applied=false 解灰，不用定时兜底。
         com.kingzcheung.xime.model.SentenceEngineSwitches.switchToTier(context, modelId) { outcome ->
             viewModelScope.launch {
                 _uiState.update {
@@ -562,9 +584,24 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
     fun deleteModel(modelId: String) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                ModelManager.deleteModelResult(context, modelId)
+                ModelManager.deleteModelResult(context, modelId, userUninstall = true)
             }
             if (result.success) {
+                // 卸载后等确认的弹窗作废（条 8）：占位令牌已失效，弹窗和排队里这一档的都清掉。
+                meteredQueue.filter { it.modelId == modelId }
+                    .forEach { it.claim?.let { claim -> ModelManager.releaseDownloadClaim(claim) } }
+                meteredQueue = meteredQueue.filterNot { it.modelId == modelId }
+                _uiState.update { state ->
+                    val pending = state.pendingMetered
+                    state.copy(
+                        pendingMetered = if (pending?.modelId == modelId) {
+                            val (next, queued) = dequeueMetered(meteredQueue)
+                            meteredQueue = queued
+                            next
+                        } else pending,
+                        pendingReplace = state.pendingReplace?.takeUnless { it.modelId == modelId },
+                    )
+                }
                 withContext(Dispatchers.IO) {
                     MarketVersionStore.removeModelVersion(context, modelId)
                     com.kingzcheung.xime.model.ModelAutoUpdater.onUserDeleted(context, modelId)
@@ -593,10 +630,12 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
     fun confirmReplace() {
         val pending = _uiState.value.pendingReplace ?: return
         _uiState.update { it.copy(pendingReplace = null) }
-        downloadModel(pending.modelId, pending.version, replaceUnknown = true, origin = pending.origin)
+        downloadModel(pending.modelId, pending.version, replaceUnknown = true, origin = pending.origin,
+            preClaimed = pending.claim)
     }
 
     fun dismissReplace() {
+        _uiState.value.pendingReplace?.claim?.let { ModelManager.releaseDownloadClaim(it) }
         _uiState.update { it.copy(pendingReplace = null) }
     }
 
@@ -606,12 +645,14 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         val (next, queued) = dequeueMetered(meteredQueue)
         meteredQueue = queued
         _uiState.update { it.copy(pendingMetered = next) }
+        // 确认后下点击当下解析出的那一版（pending.version），凭弹窗期间占的位下（条 6）。
         downloadModel(pending.modelId, pending.version, pending.replaceUnknown, meteredConfirmed = true,
-            origin = pending.origin)
+            origin = pending.origin, preClaimed = pending.claim)
     }
 
     fun dismissMeteredDownload() {
-        // 取消这一档，排队的下一档照常弹出来问。
+        // 取消这一档：释放弹窗期间占的位，排队的下一档照常弹出来问。
+        _uiState.value.pendingMetered?.claim?.let { ModelManager.releaseDownloadClaim(it) }
         val (next, queued) = dequeueMetered(meteredQueue)
         meteredQueue = queued
         _uiState.update { it.copy(pendingMetered = next) }

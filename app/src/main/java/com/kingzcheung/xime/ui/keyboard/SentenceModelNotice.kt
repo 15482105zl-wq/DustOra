@@ -34,10 +34,26 @@ import kotlinx.coroutines.delay
 private const val NOTICE_MS = 5_000L
 
 /**
+ * 缺模型提示同一项每次开机只提示一次（2.0.70 条 14）：进程内记下提示过的项，
+ * 每次打开键盘不再重复弹同一条；缺的项变了（新缺一项）那一项照常提示一次。
+ * 下载进度提示不在此列（下完就没了）。
+ */
+internal object MissingNoticeOncePerBoot {
+    private val shown = mutableSetOf<MissingModels.Kind>()
+    /** 挑第一个这次开机还没提示过的缺项并记下；都提示过返回 null。 */
+    @Synchronized fun pick(missing: List<MissingModels.Missing>): MissingModels.Missing? {
+        val next = missing.firstOrNull { it.kind !in shown } ?: return null
+        shown += next.kind
+        return next
+    }
+    @Synchronized fun shownKinds(): Set<MissingModels.Kind> = shown.toSet()
+}
+
+/**
  * 缺模型时键盘顶上一行短提示（2.0.69 条 10：整句、第二意见、语音都算，一行短话如
  * 「缺语音模型，点这里下载」；点了直达对应模型下载页；右边 ✕ 可点掉；只占顶上一行、不盖按键）。
  *
- * 每次打开键盘显示 [NOTICE_MS] 毫秒就收起，点掉后这次打开不再出现，下次打开再提醒：
+ * 同一项每次开机只提示一次（条 14），显示 [NOTICE_MS] 毫秒就收起、点掉也算提示过：
  * 它盖在工具栏上，一直挂着工具栏就一直点不到。正在下载整句模型时显示下载进度一行。
  * 这一行有候选、联想或剪贴板内容时不显示；和语音提示、「已忘记…撤销」同一个位置，那两条在时让给它们。
  * 所有布局（九键、14 键、26 键、双拼、手写、英文）都显示。
@@ -69,17 +85,25 @@ internal fun BoxScope.KeyboardSentenceModelNoticeLayer(
         }
     }
     val downloading = status as? SentenceModelGuarantee.Status.Downloading
+    // 同一项每次开机只提示一次（条 14）：挑还没提示过的第一项；真正显示出来才记下，
+    // 被候选行挡住没显示的不算提示过，下次打开键盘还能提醒。
+    val missingNotice = missing.firstOrNull { it.kind !in MissingNoticeOncePerBoot.shownKinds() }
     val notice = when {
         downloading != null -> SentenceModelGuarantee.noticeText(downloading)
-        else -> missing.firstOrNull()?.shortText
+        else -> missingNotice?.shortText
     } ?: return
     val targetModelId = when {
         downloading != null -> com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_LITE
-        else -> missing.firstOrNull()?.modelId
+        else -> missingNotice?.modelId
     } ?: return
     val rowInUse = candidateState.value.let { it.isComposing || it.inputText.isNotEmpty() ||
         it.candidates.isNotEmpty() || it.associationCandidates.isNotEmpty() }
-    if (!allowed || !fresh || dismissed || rowInUse) return
+    val visible = allowed && fresh && !dismissed && !rowInUse
+    LaunchedEffect(visible, missingNotice?.kind, inputSessionId) {
+        if (visible && downloading == null && missingNotice != null)
+            MissingNoticeOncePerBoot.pick(listOf(missingNotice))
+    }
+    if (!visible) return
     Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopCenter) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

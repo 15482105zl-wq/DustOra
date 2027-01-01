@@ -59,7 +59,14 @@ class XimeApplication : Application(), ImageLoaderFactory {
         )
         // 语音、联想、文字识别进程也记崩溃：以前只有主进程登记，模型进程闪退时日志里什么都没有。
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+        // 重入保护用原子操作（条 15）：几个线程同时崩、或记日志本身再崩，只让第一个
+        // 进来记，其余直接交默认处理器，不互相踩日志文件、不无限重入。
+        val crashHandling = java.util.concurrent.atomic.AtomicBoolean(false)
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            if (!crashHandling.compareAndSet(false, true)) {
+                defaultHandler?.uncaughtException(thread, throwable)
+                return@setDefaultUncaughtExceptionHandler
+            }
             try {
                 FileLogger.e("CrashHandler", "Uncaught exception on thread: ${thread.name}", throwable)
                 FileLogger.flushNow()

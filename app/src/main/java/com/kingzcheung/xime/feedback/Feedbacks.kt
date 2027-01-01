@@ -41,6 +41,8 @@ object Feedbacks {
     private const val RECENT_MS = 30 * 60 * 1000L
     private const val LOGCAT_CHARS = 1_000_000
     private const val ANR_TRACE_CHARS = 200_000
+    /** 查原生崩溃/ANR 时看多少条退出记录（条 15 放宽，原来 20 条容易被挤出去漏报）。 */
+    internal const val EXIT_REASONS_LIMIT = 100
     private const val PREFS = "feedback"
     private const val TAG = "Feedbacks"
 
@@ -238,7 +240,8 @@ object Feedbacks {
     @RequiresApi(Build.VERSION_CODES.R)
     private fun nativeOrAnrSince(context: Context, since: Long): String? {
         val am = context.getSystemService(ActivityManager::class.java) ?: return null
-        val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 20)
+        // 上限放宽（条 15）：只看最近 20 条时，中间退出次数多会把要找的原生崩溃/ANR 挤出去漏报。
+        val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, EXIT_REASONS_LIMIT)
         // 旧版原生处理器重发信号后系统只记 SIGNALED：与 native_crash.log
         // 同一时段配上的 SIGNALED 也算原生崩溃（口径与 CrashRecords 一致），
         // 单纯 SIGNALED 不算，免得被系统结束也自动存一段。

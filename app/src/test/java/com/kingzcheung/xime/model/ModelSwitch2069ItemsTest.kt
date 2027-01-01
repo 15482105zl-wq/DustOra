@@ -3,7 +3,6 @@ package com.kingzcheung.xime.model
 import android.content.Context
 import android.content.SharedPreferences
 import com.kingzcheung.xime.settings.MarketVersionStore
-import com.kingzcheung.xime.viewmodel.ModelDownloadClaims
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -161,16 +160,20 @@ class ModelSwitch2069ItemsTest {
         assertEquals("engine", File(ModelStorage.getModelDir(context, model.id), "engine.bin").readText())
     }
 
-    /** 第6条：同一模型第二次占位直接拒绝，释放后可再占；别的模型不受影响。 */
+    /** 第6条：同一模型第二次占位直接拒绝，释放后可再占；别的模型不受影响。
+     * 2.0.70 条 5：占位下沉 ModelManager 并带版本号，另一版同样拒绝。 */
     @Test fun downloadClaimRejectsSecondClickUntilReleased() {
         val claims = ModelDownloadClaims()
-        assertTrue(claims.tryClaim("model-a"))
-        assertFalse(claims.tryClaim("model-a"))
+        val first = claims.tryClaim("model-a", "v1")
+        assertNotNull(first)
+        assertNull(claims.tryClaim("model-a", "v1"))
+        assertNull(claims.tryClaim("model-a", "v2"))
         assertTrue(claims.isClaimed("model-a"))
-        assertTrue(claims.tryClaim("model-b"))
-        claims.release("model-a")
+        assertEquals("v1", claims.claimedVersion("model-a"))
+        assertNotNull(claims.tryClaim("model-b", "v1"))
+        claims.release(first!!)
         assertFalse(claims.isClaimed("model-a"))
-        assertTrue(claims.tryClaim("model-a"))
+        assertNotNull(claims.tryClaim("model-a", "v2"))
     }
 
     /** 第8条：切档后马上切开关，切档回调不被合并覆盖；两个切档请求也都回调。 */

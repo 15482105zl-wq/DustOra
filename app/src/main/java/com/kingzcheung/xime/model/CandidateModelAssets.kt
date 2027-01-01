@@ -768,8 +768,9 @@ internal fun installCandidateModel(
         // 全部发布成功才真删旧文件备份；删不掉的 .installing 残留由下次装卸清理。
         backups.forEach { it.first.deleteRecursively() }
         return true
-    } catch (error: Exception) {
-        // 收尾：撤掉已发布的新文件，旧文件备份挪回原处，恢复发布前状态再报错。
+    } catch (error: Throwable) {
+        // 收尾（条 15：Error 也一样）：撤掉已发布的新文件，旧文件备份挪回原处，
+        // 恢复发布前状态再把原异常抛出去，不留新旧混合。
         for (destination in published.asReversed()) destination.delete()
         for ((backup, destination) in backups.asReversed()) {
             if (backup.exists() && runCatching {

@@ -1232,29 +1232,40 @@ object SchemaManager {
         return schemaId in getEnabledSchemas(context)
     }
 
-    /** 两个卸载入口使用同一个结果，失败时不改启用列表、下载文件或市场标记。 */
-    suspend fun uninstallPackage(context: Context, packageId: String): UninstallResult {
-        val result = SchemaManifestManager.uninstallWithManifest(context, packageId)
-        if (!result.success) return result
-        SettingsPreferences.removeInstalledMarketId(context, packageId)
-        // 包的标点表随包删了：去掉指向它的补丁；同一方案还在别的包里的，改指那个包的。
-        runCatching { PackageDefaults.sync(context) }
-            .onFailure { FileLogger.e(TAG, "uninstallPackage: package punctuation failed", it) }
-        val available = discoverSchemas(context).map { it.schemaId }.toSet()
-        val previous = getEnabledSchemas(context)
-        val remaining = previous.filter { it in available }
-        if (remaining != previous) setEnabledSchemas(context, remaining)
-        val current = SettingsPreferences.getCurrentSchema(context)
-        if (current !in available) {
-            val fallback = remaining.firstOrNull() ?: fallbackNativeSchema(available).firstOrNull()
-            if (fallback != null) {
-                SettingsPreferences.setCurrentSchema(context, fallback)
-                // 下次启动按「该语言选中的方案」恢复（InputProfile），只回退 currentSchema 会继续指向已删的包。
-                InputModes.selectProfile(context, fallback)
+    /**
+     * 两个卸载入口使用同一个结果，失败时不改启用列表、下载文件或市场标记。
+     * 卸载和收尾（市场标记、标点、启用列表、当前方案）在同一把 packageMutex 内做完
+     * （2.0.70 条 4，安装也持这把锁）：以前收尾在锁外，刚卸载完同包被重装进来，
+     * 收尾按旧状态把重装的方案从启用列表滤掉、市场标记也删掉。收尾读写 custom.yaml
+     * 的部分再进部署锁，和部署编译串行。
+     */
+    suspend fun uninstallPackage(context: Context, packageId: String): UninstallResult =
+        SchemaManifestManager.packageMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val result = SchemaManifestManager.uninstallWithManifestLocked(context, packageId)
+                if (!result.success) return@withContext result
+                CustomYamlLock.locked {
+                    SettingsPreferences.removeInstalledMarketId(context, packageId)
+                    // 包的标点表随包删了：去掉指向它的补丁；同一方案还在别的包里的，改指那个包的。
+                    runCatching { PackageDefaults.sync(context) }
+                        .onFailure { FileLogger.e(TAG, "uninstallPackage: package punctuation failed", it) }
+                    val available = discoverSchemas(context).map { it.schemaId }.toSet()
+                    val previous = getEnabledSchemas(context)
+                    val remaining = previous.filter { it in available }
+                    if (remaining != previous) setEnabledSchemas(context, remaining)
+                    val current = SettingsPreferences.getCurrentSchema(context)
+                    if (current !in available) {
+                        val fallback = remaining.firstOrNull() ?: fallbackNativeSchema(available).firstOrNull()
+                        if (fallback != null) {
+                            SettingsPreferences.setCurrentSchema(context, fallback)
+                            // 下次启动按「该语言选中的方案」恢复（InputProfile），只回退 currentSchema 会继续指向已删的包。
+                            InputModes.selectProfile(context, fallback)
+                        }
+                    }
+                }
+                result
             }
         }
-        return result
-    }
 
     suspend fun deleteSchemaFiles(context: Context, schemaId: String): Boolean =
         uninstallPackage(context, schemaId).success

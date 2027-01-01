@@ -74,6 +74,11 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
     var pendingRestore by remember { mutableStateOf<String?>(null) }
     var pendingPortable by remember { mutableStateOf<PortableBackup.Plan?>(null) }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
+    // 条 9：网盘恢复同样做缺模型对账（在 importBackup 里），结果弹窗和本地恢复共用。
+    var missingAfterImport by remember {
+        mutableStateOf<com.kingzcheung.xime.model.MissingModels.ReconcileResult?>(null)
+    }
+    var downloadingMissing by remember { mutableStateOf(false) }
 
     fun run(op: String, block: suspend () -> String) {
         busy = op
@@ -118,6 +123,24 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
                 }) { Text("覆盖并恢复") }
             },
             dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("取消") } },
+        )
+    }
+    missingAfterImport?.let { result ->
+        MissingModelsAfterImportDialog(
+            result = result,
+            downloading = downloadingMissing,
+            onDownload = {
+                downloadingMissing = true
+                scope.launch {
+                    val outcome = withContext(Dispatchers.IO) {
+                        com.kingzcheung.xime.model.MissingModels.downloadMissing(context, result.missing)
+                    }
+                    downloadingMissing = false
+                    missingAfterImport = null
+                    message = outcome.message()
+                }
+            },
+            onLater = { missingAfterImport = null },
         )
     }
     pendingDelete?.let { name ->

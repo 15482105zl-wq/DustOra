@@ -208,11 +208,11 @@ class ModelArchiveAndSwitchTest {
         assertTrue(failed.message!!.contains("已恢复"))
     }
 
-    /** 条4：快切只执行最后一次，回调一次。 */
+    /** 条4+2.0.70 条7：快切只执行最后一次；被盖掉的回调 applied=false，不报成功。 */
     @Test fun rapidSwitchRequestsCoalesceToTheLastOne() {
         val context = Stores(temporary.newFolder()).context()
         val outcomes = CopyOnWriteArrayList<SentenceEngineSwitches.Outcome>()
-        val done = CountDownLatch(1)
+        val done = CountDownLatch(3)
         repeat(3) { index ->
             SentenceEngineSwitches.request(context, sentenceEngineV11 = index != 1, secondOpinion = index == 0) {
                 outcomes += it
@@ -221,10 +221,11 @@ class ModelArchiveAndSwitchTest {
         }
         assertTrue(done.await(5, TimeUnit.SECONDS))
         Thread.sleep(500)
-        assertEquals(1, outcomes.size)
-        assertTrue(outcomes.single().applied)
-        assertTrue(outcomes.single().sentenceEngineV11)
-        assertFalse(outcomes.single().secondOpinion)
+        assertEquals(3, outcomes.size)
+        assertEquals(2, outcomes.count { !it.applied })
+        val last = outcomes.single { it.applied }
+        assertTrue(last.sentenceEngineV11)
+        assertFalse(last.secondOpinion)
         assertTrue(SettingsPreferences.sentenceEngineV11(context))
         assertFalse(SettingsPreferences.secondOpinionEnabled(context))
     }

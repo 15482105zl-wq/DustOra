@@ -21,16 +21,15 @@ object SettingsPreferences {
     const val KEY_SENTENCE_ENGINE_V11 = "sentence_engine_v11"
     fun sentenceEngineV11(context: Context): Boolean =
         getPrefs(context).getBoolean(KEY_SENTENCE_ENGINE_V11, false)
-    fun setSentenceEngineV11(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_SENTENCE_ENGINE_V11, enabled).apply()
-    }
+    /** 开关落盘用 commit（2.0.70 条 13）：对账/切换后进程被杀也不能带着旧开关重启；返回是否落盘成功。 */
+    fun setSentenceEngineV11(context: Context, enabled: Boolean): Boolean =
+        getPrefs(context).edit().putBoolean(KEY_SENTENCE_ENGINE_V11, enabled).commit()
     /** 长句第二意见（2.0.64）：默认关；只在新整句引擎打开时起作用，关着时第二意见模型不装进 rime/。 */
     const val KEY_SECOND_OPINION_ENABLED = "second_opinion_enabled"
     fun secondOpinionEnabled(context: Context): Boolean =
         getPrefs(context).getBoolean(KEY_SECOND_OPINION_ENABLED, false)
-    fun setSecondOpinionEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_SECOND_OPINION_ENABLED, enabled).apply()
-    }
+    fun setSecondOpinionEnabled(context: Context, enabled: Boolean): Boolean =
+        getPrefs(context).edit().putBoolean(KEY_SECOND_OPINION_ENABLED, enabled).commit()
     /**
      * 用户选定的整句档位（2.0.68 点「使用这一档」或下载某一档时记下），两代各记一档：
      * 切开关回另一代时装回上次选的那档，不按下载时间猜。没选过为 null，

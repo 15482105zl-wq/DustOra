@@ -267,7 +267,7 @@ object SetupGuide {
             }
             // 换档（如能省就省换小模型）：手机上这一档先留着，新的一档下好装上时自动替换、删掉它，中间不会一档都没有。
             if (SentenceModelGuarantee.blocksDelete(app, item.id)) { deferred += item.title; continue }
-            if (ModelManager.deleteModel(app, item.id)) { freed += item.bytes; removedCount++ }
+            if (ModelManager.deleteModel(app, item.id, userUninstall = true)) { freed += item.bytes; removedCount++ }
             else failed += item.title
         }
 

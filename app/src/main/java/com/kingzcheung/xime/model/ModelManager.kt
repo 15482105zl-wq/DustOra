@@ -314,6 +314,27 @@ object ModelManager {
         downloadModel(context, model, onProgress)
     }
 
+    /** 下载占位（条 5）：界面点击、移动数据确认弹窗都先在这里占，下载任务结束释放。 */
+    private val downloadClaims = ModelDownloadClaims()
+    private val downloadClaimLock = Any()
+
+    /** 这个模型正被哪一版占着（下载中或等确认）；没占为 null。界面拒绝第二版时说明用。 */
+    fun claimedDownloadVersion(modelId: String): String? = downloadClaims.claimedVersion(modelId)
+
+    /** 点击当下同步占位；已被另一版（或同版等确认）占着返回 null，调用方拒绝并说明。 */
+    internal fun tryClaimDownload(modelId: String, version: String): ModelDownloadClaims.Claim? =
+        downloadClaims.tryClaim(modelId, version)
+
+    internal fun releaseDownloadClaim(claim: ModelDownloadClaims.Claim) = downloadClaims.release(claim)
+
+    internal fun isDownloadClaimHeld(claim: ModelDownloadClaims.Claim): Boolean = downloadClaims.isHeld(claim)
+
+    /** 拒绝第二版时的人话说明（条 5：直接拒绝并说明，不静默排队）。 */
+    internal fun downloadClaimRejection(modelName: String, claimedVersion: String?, wantedVersion: String): String =
+        if (claimedVersion != null && claimedVersion != wantedVersion)
+            "「$modelName」正在下载 $claimedVersion 版，等这一版下完再点其他版本"
+        else "「$modelName」$wantedVersion 版已经在下载或等确认，不重复下载"
+
     fun downloadModelInBackground(context: Context, model: ModelInfo,
         onProgress: (ModelDownloadState) -> Unit = {}, version: ModelVersion? = null,
         onlyIfDefaultPending: Boolean = false,
@@ -323,13 +344,50 @@ object ModelManager {
          * 自动更新传：下载中变成 false（切到移动网络、关掉自动更新、旧版被锁定）就停下，
          * 已下的暂存不装、旧版不覆盖。手动下载不传，照常下完。
          */
-        stillWanted: (() -> Boolean)? = null): kotlinx.coroutines.Deferred<Unit> {
+        stillWanted: (() -> Boolean)? = null,
+        /** 点击/确认弹窗时已经占好的位（条 6）；令牌失效（期间卸载过）直接拒绝，不重新占。 */
+        preClaimed: ModelDownloadClaims.Claim? = null): kotlinx.coroutines.Deferred<Unit> {
         val app = context.applicationContext
-        val key = "${model.id}:${(version ?: defaultDownloadVersion(model))?.version.orEmpty()}" + if (replaceUnknown) ":replace" else "" + if (stillWanted != null) ":auto" else ""
-        return downloads.start(key) {
-            if (!installFromPackage(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted))
-                performDownload(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted)
+        val targetVersion = (version ?: defaultDownloadVersion(model))?.version.orEmpty()
+        synchronized(downloadClaimLock) {
+            val claim = when {
+                preClaimed != null -> preClaimed.takeIf {
+                    it.modelId == model.id && it.version == targetVersion && downloadClaims.isHeld(it)
+                } ?: run {
+                    onProgress(ModelDownloadState.Error("「${model.name}」的下载已取消"))
+                    return kotlinx.coroutines.CompletableDeferred(Unit)
+                }
+                else -> downloadClaims.tryClaim(model.id, targetVersion) ?: run {
+                    // 同版已经在下：并到那个任务等它下完，不重复下、也不报错。
+                    if (downloadClaims.claimedVersion(model.id) == targetVersion)
+                        downloads.peek(model.id)?.let { return it }
+                    // 同一模型已有一版在下/排队/等确认：第二版直接拒绝并说明（条 5），
+                    // 不进下载锁排队连下两版。自动下载同样拒绝，下轮扫描再试。
+                    onProgress(ModelDownloadState.Error(
+                        downloadClaimRejection(model.name, downloadClaims.claimedVersion(model.id), targetVersion)))
+                    return kotlinx.coroutines.CompletableDeferred(Unit)
+                }
+            }
+            if (claim.started) {
+                // 同版重复请求（占位令牌同一份）：并到正在下的任务，不新开一份。
+                downloads.peek(model.id)?.let { return it }
+            }
+            claim.started = true
+            val job = downloads.start(model.id) {
+                if (!installFromPackage(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted))
+                    performDownload(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted)
+            }
+            job.invokeOnCompletion { downloadClaims.release(claim) }
+            return job
         }
+    }
+
+    /** 卸载时停下载并作废占位（条 8）：下载中的任务取消，等确认的令牌失效。 */
+    internal fun cancelDownload(modelId: String) {
+        downloads.cancel(modelId)
+        downloadClaims.invalidate(modelId)
+        if (_downloadStates.value[modelId] is ModelDownloadState.Downloading)
+            publishDownloadState(modelId, ModelDownloadState.Idle)
     }
 
     /**
@@ -375,8 +433,10 @@ object ModelManager {
     suspend fun downloadModel(context: Context, model: ModelInfo,
         onProgress: (ModelDownloadState) -> Unit, version: ModelVersion? = null,
         onlyIfDefaultPending: Boolean = false, replaceUnknown: Boolean = false,
-        stillWanted: (() -> Boolean)? = null) {
-        downloadModelInBackground(context, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted).await()
+        stillWanted: (() -> Boolean)? = null,
+        preClaimed: ModelDownloadClaims.Claim? = null) {
+        downloadModelInBackground(context, model, onProgress, version, onlyIfDefaultPending,
+            replaceUnknown, stillWanted, preClaimed).await()
     }
 
     private suspend fun performDownload(
@@ -494,6 +554,7 @@ object ModelManager {
 
     /** 只删 models/ 里的下载副本，不碰 rime/ 里正在用的同名文件；用于被另一档替代的模型。 */
     internal fun deleteStoredDownload(context: Context, model: ModelInfo): Boolean {
+        cancelDownload(model.id)
         val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
         // 锁序 guard → 部署锁（见 CandidateModelAssets.installLock），和删模型、下载一致。
         return synchronized(guard) {
@@ -516,16 +577,23 @@ object ModelManager {
     /** 删除结果：失败带人话原因（界面直接显示，不许只弹「删除失败」）。 */
     data class DeleteResult(val success: Boolean, val message: String)
 
-    fun deleteModel(context: Context, id: String): Boolean = deleteModelResult(context, id).success
+    fun deleteModel(context: Context, id: String, userUninstall: Boolean = false): Boolean =
+        deleteModelResult(context, id, userUninstall).success
 
-    fun deleteModelResult(context: Context, id: String): DeleteResult {
+    fun deleteModelResult(context: Context, id: String, userUninstall: Boolean = false): DeleteResult {
         val model = getModel(id) ?: return DeleteResult(false, "没有这个模型，无法卸载")
-        return deleteModelResult(context, model)
+        return deleteModelResult(context, model, userUninstall)
     }
 
-    fun deleteModel(context: Context, model: ModelInfo): Boolean = deleteModelResult(context, model).success
+    fun deleteModel(context: Context, model: ModelInfo, userUninstall: Boolean = false): Boolean =
+        deleteModelResult(context, model, userUninstall).success
 
-    fun deleteModelResult(context: Context, model: ModelInfo): DeleteResult {
+    /**
+     * [userUninstall]：用户亲手卸载（模型页/存储清理/设置向导）。这类卸载要取消待执行的
+     * 开关/切档请求（条 8），不许 300ms 后待办又把开关顶回打开；装卸内部删被替代的档
+     * 不传，免得把正在执行的开关切换误判成被覆盖。
+     */
+    fun deleteModelResult(context: Context, model: ModelInfo, userUninstall: Boolean = false): DeleteResult {
         // 开关、删除、部署同一串行域（5.6/5.8）：保底判定在锁内重算，并发删两档不会删光，
         // 删一半失败留下的残留下次还能重试（整目录删，不要求文件齐全）。
         // 锁序 guard → 部署锁（见 CandidateModelAssets.installLock）：下载持 guard 装模型时
@@ -538,6 +606,10 @@ object ModelManager {
                 FileLogger.i(TAG, "拒删模型 ${model.id} 文件=${model.files.joinToString(",") { it.name }} 规则=${decision.rule}：${decision.message}")
                 return@synchronized DeleteResult(false, decision.message)
             }
+            // 真要删了：先取消待执行的开关/切档请求和这个模型正在下的任务（条 8），
+            // 不让待办 300ms 后把开关顶回打开、也不让下载下完又装回来。
+            if (userUninstall) SentenceEngineSwitches.cancelPending()
+            cancelDownload(model.id)
             val wasDisabled = model.category == ModelCategory.CANDIDATE &&
                 CandidateModelAssets.isDisabled(context, model.id)
             var failure: String? = null
@@ -634,3 +706,37 @@ internal fun switchesToTurnOffAfterDelete(
     deletedId in CandidateModelCatalog.NGRAM_TIERS_V11 && sentenceEngineV11 && !anyV11Downloaded,
     deletedId == CandidateModelCatalog.SECOND_OPINION && secondOpinion && !secondOpinionDownloaded,
 )
+
+/**
+ * 模型下载占位（2.0.70 条 5：从界面下沉到 ModelManager，按模型 id）：
+ * 同一模型同时只许一个版本下载或排队等确认（移动数据弹窗期间也占着，条 6），
+ * 第二版直接拒绝、不排队连下。占位带版本号和令牌：释放/确认时认令牌，
+ * 卸载取消后旧令牌失效，确认弹窗再点也不会把删掉的模型下回来（条 8）。
+ */
+class ModelDownloadClaims {
+    data class Claim(val modelId: String, val version: String, val token: Long) {
+        /** 下载任务真开始了没有：等确认的占位还没开始，别人同版点击也不能绕过确认直接下。 */
+        @Volatile var started: Boolean = false
+    }
+
+    private val claimed = mutableMapOf<String, Claim>()
+    private var nextToken = 0L
+
+    @Synchronized fun tryClaim(modelId: String, version: String): Claim? {
+        if (modelId in claimed) return null
+        return Claim(modelId, version, ++nextToken).also { claimed[modelId] = it }
+    }
+
+    @Synchronized fun claimedVersion(modelId: String): String? = claimed[modelId]?.version
+
+    @Synchronized fun isClaimed(modelId: String): Boolean = modelId in claimed
+
+    @Synchronized fun isHeld(claim: Claim): Boolean = claimed[claim.modelId]?.token == claim.token
+
+    @Synchronized fun release(claim: Claim) {
+        if (claimed[claim.modelId]?.token == claim.token) claimed.remove(claim.modelId)
+    }
+
+    /** 卸载时作废这个模型的占位（等确认的、下载中的都算），旧令牌从此无效。 */
+    @Synchronized fun invalidate(modelId: String) { claimed.remove(modelId) }
+}

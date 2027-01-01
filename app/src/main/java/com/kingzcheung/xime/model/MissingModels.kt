@@ -3,6 +3,7 @@ package com.kingzcheung.xime.model
 import android.content.Context
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.speech.SpeechModelCatalog
+import com.kingzcheung.xime.util.FileLogger
 
 /**
  * 缺哪些模型（2.0.69 条 10/11/13 共用一份判定）：键盘上方一行短提示、设置首页每缺一个一行、
@@ -12,9 +13,12 @@ import com.kingzcheung.xime.speech.SpeechModelCatalog
  * - 整句：生效组一档都没有。开关开着缺的是新引擎模型（推荐均衡档）；开关关着、轻量版缺的是
  *   现行整句模型（小档，Wi-Fi 下本来就会自动下载，提示只是让用户看得见、点得进）。
  *   完整版安装包自带现行整句模型，不算缺。
- * - 长句第二意见：开关开着、模型没下载才算缺（开关关着没下载是正常状态，不催）。
+ * - 长句第二意见：新整句引擎开着、第二意见开关开着、模型没下载才算缺（2.0.70 条 12：
+ *   新引擎关着时第二意见不起作用，不催下载；开关留着，打开新引擎时再提醒）。
  * - 语音：一个语音识别模型都没下载才算缺，推荐下 X-ASR（与语音页推荐一致）；
  *   下过任意一款（Paraformer/SenseVoice/X-ASR/Zipformer）就不算缺。
+ * - 待下载清单（条 10）：导入备份后点「以后再说」的缺失项记下来，开关被对账关掉后
+ *   首页和键盘仍继续提醒，直到真下载好才清掉，不因为开关关了提醒就消失。
  */
 object MissingModels {
     enum class Kind { SENTENCE, NEW_ENGINE, SECOND_OPINION, VOICE }
@@ -28,53 +32,122 @@ object MissingModels {
         SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA,
     )
 
+    private fun missingOf(kind: Kind): Missing = when (kind) {
+        Kind.NEW_ENGINE -> Missing(kind, CandidateModelCatalog.NGRAM_V11_SMALL,
+            "缺新引擎整句模型", "缺新引擎模型，点这里下载")
+        Kind.SENTENCE -> Missing(kind, CandidateModelCatalog.NGRAM_LITE,
+            "缺整句模型", "缺整句模型，点这里下载")
+        Kind.SECOND_OPINION -> Missing(kind, CandidateModelCatalog.SECOND_OPINION,
+            "缺第二意见模型", "缺第二意见模型，点这里下载")
+        Kind.VOICE -> Missing(kind, SpeechModelCatalog.XASR,
+            "缺语音模型", "缺语音模型，点这里下载")
+    }
+
     internal fun missing(
         sentencePresent: Boolean, sentenceEngineV11: Boolean, v11Present: Boolean,
         secondOpinion: Boolean, secondOpinionPresent: Boolean,
         voicePresent: Boolean, bundledModels: Boolean,
     ): List<Missing> = buildList {
-        if (sentenceEngineV11 && !v11Present) add(Missing(
-            Kind.NEW_ENGINE, CandidateModelCatalog.NGRAM_V11_SMALL,
-            "缺新引擎整句模型", "缺新引擎模型，点这里下载"))
-        else if (!sentenceEngineV11 && !bundledModels && !sentencePresent) add(Missing(
-            Kind.SENTENCE, CandidateModelCatalog.NGRAM_LITE,
-            "缺整句模型", "缺整句模型，点这里下载"))
-        if (secondOpinion && !secondOpinionPresent) add(Missing(
-            Kind.SECOND_OPINION, CandidateModelCatalog.SECOND_OPINION,
-            "缺第二意见模型", "缺第二意见模型，点这里下载"))
-        if (!voicePresent) add(Missing(
-            Kind.VOICE, SpeechModelCatalog.XASR,
-            "缺语音模型", "缺语音模型，点这里下载"))
+        if (sentenceEngineV11 && !v11Present) add(missingOf(Kind.NEW_ENGINE))
+        else if (!sentenceEngineV11 && !bundledModels && !sentencePresent) add(missingOf(Kind.SENTENCE))
+        // 条 12：新整句引擎关着时不催第二意见模型。
+        if (sentenceEngineV11 && secondOpinion && !secondOpinionPresent) add(missingOf(Kind.SECOND_OPINION))
+        if (!voicePresent) add(missingOf(Kind.VOICE))
     }
 
-    /** 按手机上实际文件判定（只看大小、不算哈希，主线程可调）。 */
-    fun missing(context: Context): List<Missing> = missing(
-        sentencePresent = CandidateModelAssets.hasSentenceModelFiles(context, sentenceEngineV11 = false),
-        sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context),
-        v11Present = CandidateModelAssets.hasSentenceModelFiles(context, sentenceEngineV11 = true),
-        secondOpinion = SettingsPreferences.secondOpinionEnabled(context),
-        secondOpinionPresent = CandidateModelAssets.hasSecondOpinionFiles(context),
-        voicePresent = VOICE_MODEL_IDS.any { ModelManager.isModelDownloaded(context, it) },
-        bundledModels = com.kingzcheung.xime.BuildConfig.BUNDLED_MODELS,
-    )
+    /** 待下载项现在是不是真还缺（开关关了也算，条 10）；下好了返回 false 并从清单清掉。 */
+    internal fun pendingStillMissing(
+        kind: Kind, sentencePresent: Boolean, v11Present: Boolean,
+        secondOpinionPresent: Boolean, voicePresent: Boolean, bundledModels: Boolean,
+    ): Boolean = when (kind) {
+        Kind.NEW_ENGINE -> !v11Present
+        Kind.SENTENCE -> !bundledModels && !sentencePresent
+        Kind.SECOND_OPINION -> !secondOpinionPresent
+        Kind.VOICE -> !voicePresent
+    }
+
+    private const val KEY_PENDING = "missing_models_pending"
+
+    /** 记下待下载清单（条 10）：和已有的合并，不重复。 */
+    fun recordPending(context: Context, missing: List<Missing>) {
+        if (missing.isEmpty()) return
+        val prefs = SettingsPreferences.getPrefsPublic(context)
+        val merged = (prefs.getStringSet(KEY_PENDING, emptySet()).orEmpty() +
+            missing.map { it.kind.name }).toSet()
+        prefs.edit().putStringSet(KEY_PENDING, merged).commit()
+    }
+
+    internal fun pendingKinds(context: Context): List<Kind> =
+        SettingsPreferences.getPrefsPublic(context).getStringSet(KEY_PENDING, emptySet()).orEmpty()
+            .mapNotNull { name -> Kind.entries.firstOrNull { it.name == name } }
+            .sortedBy { it.ordinal }
+
+    private fun clearPending(context: Context, kinds: Collection<Kind>) {
+        if (kinds.isEmpty()) return
+        val prefs = SettingsPreferences.getPrefsPublic(context)
+        val left = prefs.getStringSet(KEY_PENDING, emptySet()).orEmpty() - kinds.map { it.name }.toSet()
+        prefs.edit().putStringSet(KEY_PENDING, left).commit()
+    }
+
+    /** 按手机上实际文件判定（只看大小、不算哈希，主线程可调）；待下载清单里的继续提醒（条 10）。 */
+    fun missing(context: Context): List<Missing> {
+        val sentencePresent = CandidateModelAssets.hasSentenceModelFiles(context, sentenceEngineV11 = false)
+        val v11 = SettingsPreferences.sentenceEngineV11(context)
+        val v11Present = CandidateModelAssets.hasSentenceModelFiles(context, sentenceEngineV11 = true)
+        val secondPresent = CandidateModelAssets.hasSecondOpinionFiles(context)
+        val voicePresent = VOICE_MODEL_IDS.any { ModelManager.isModelDownloaded(context, it) }
+        val bundled = com.kingzcheung.xime.BuildConfig.BUNDLED_MODELS
+        val current = missing(
+            sentencePresent = sentencePresent,
+            sentenceEngineV11 = v11,
+            v11Present = v11Present,
+            secondOpinion = SettingsPreferences.secondOpinionEnabled(context),
+            secondOpinionPresent = secondPresent,
+            voicePresent = voicePresent,
+            bundledModels = bundled,
+        )
+        val pending = pendingKinds(context)
+        if (pending.isEmpty()) return current
+        val stillMissing = pending.filter {
+            pendingStillMissing(it, sentencePresent, v11Present, secondPresent, voicePresent, bundled)
+        }
+        // 已经下好的待下载项清掉，不再提醒。
+        clearPending(context, pending - stillMissing.toSet())
+        val extra = stillMissing.filter { kind -> current.none { it.kind == kind } }.map { missingOf(it) }
+        return (current + extra).sortedBy { it.kind.ordinal }
+    }
 
     /**
      * 导入备份后开关对账（条 13）：开关开着但对应模型不在的先关掉，下好再打开，
      * 不留「开关开着、模型没有」的干等状态。返回 (关新引擎, 关第二意见)。
+     * 新引擎关着时第二意见开关不动（条 12：不催、也不替用户关）。
      */
     internal fun switchesToTurnOff(
         sentenceEngineV11: Boolean, v11Present: Boolean,
         secondOpinion: Boolean, secondOpinionPresent: Boolean,
     ): Pair<Boolean, Boolean> = Pair(
         sentenceEngineV11 && !v11Present,
-        secondOpinion && !secondOpinionPresent,
+        sentenceEngineV11 && secondOpinion && !secondOpinionPresent,
     )
 
     /**
-     * 导入备份成功后调用：先把缺模型的开关关掉并装卸到位，再返回缺失清单给界面弹窗
+     * 对账结果（条 11/13）：[missing] 缺什么全列出；[turnedOffV11]/[turnedOffSecond]
+     * 只在开关真关掉并装卸到位时才为 true，弹窗文案按它写，不假报已关；
+     * 装卸/落盘失败进 [failure] 明说，不吞掉。
+     */
+    data class ReconcileResult(
+        val missing: List<Missing>,
+        val turnedOffV11: Boolean = false,
+        val turnedOffSecond: Boolean = false,
+        val failure: String? = null,
+    )
+
+    /**
+     * 导入备份成功后调用（条 9：下沉到 BackupManager.importBackup，本地和网盘两条路共用）：
+     * 先把缺模型的开关关掉（commit 落盘）并装卸到位，记下待下载清单，再返回结果给界面弹窗
      * （现在下载 / 以后再说）。清单按关开关之前的状态算，用户看得到原来缺的是哪个。
      */
-    fun reconcileAfterBackupImport(context: Context): List<Missing> {
+    fun reconcileAfterBackupImport(context: Context): ReconcileResult {
         val before = missing(context)
         val (turnOffV11, turnOffSecond) = switchesToTurnOff(
             sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context),
@@ -82,13 +155,107 @@ object MissingModels {
             secondOpinion = SettingsPreferences.secondOpinionEnabled(context),
             secondOpinionPresent = CandidateModelAssets.hasSecondOpinionFiles(context),
         )
-        if (turnOffV11) SettingsPreferences.setSentenceEngineV11(context, false)
-        if (turnOffSecond) SettingsPreferences.setSecondOpinionEnabled(context, false)
-        if (turnOffV11 || turnOffSecond) {
-            runCatching { CandidateModelAssets.installAvailable(context) }
+        recordPending(context, before)
+        if (!turnOffV11 && !turnOffSecond) return ReconcileResult(before)
+        var failure: String? = null
+        val v11Committed = !turnOffV11 || SettingsPreferences.setSentenceEngineV11(context, false)
+        val secondCommitted = !turnOffSecond || SettingsPreferences.setSecondOpinionEnabled(context, false)
+        if (!v11Committed || !secondCommitted) {
+            failure = "开关关闭没能保存，请在设置里手动确认新整句引擎和长句第二意见开关"
+            FileLogger.w("MissingModels", "对账关开关落盘失败 v11=$v11Committed second=$secondCommitted")
+        }
+        // 装卸失败不吞（条 13）：明说未到位，标记同步再试一次，结果也查。
+        val installed = runCatching { CandidateModelAssets.installAvailable(context) }
+            .onFailure { FileLogger.w("MissingModels", "对账装卸出错：${it.message}") }
+            .getOrDefault(false)
+        if (!installed) {
+            val markersOk = runCatching { CandidateModelAssets.syncSwitchMarkers(context) }
+                .getOrDefault(false)
+            failure = listOfNotNull(failure,
+                "模型装卸未到位" + if (markersOk) "，请在模型中心检查整句模型" else "，开关标记也没同步上，请重启应用后在模型中心检查")
+                .joinToString("；")
+        }
+        ModelManager.notifyInstalledModelsChanged()
+        SentenceModelGuarantee.ensure(context)
+        val done = failure == null
+        return ReconcileResult(
+            missing = before,
+            turnedOffV11 = turnOffV11 && done,
+            turnedOffSecond = turnOffSecond && done,
+            failure = failure,
+        )
+    }
+
+    /** 导入弹窗文案（条 11）：按实际缺什么、关了什么写；没关开关就不提开关，失败明说。 */
+    internal fun importDialogText(result: ReconcileResult): String = buildString {
+        append("备份已恢复，但下面模型还没下载：\n")
+        append(result.missing.joinToString("\n") { "· " + it.title })
+        val turnedOff = listOfNotNull(
+            if (result.turnedOffV11) "新整句引擎" else null,
+            if (result.turnedOffSecond) "长句第二意见" else null,
+        )
+        if (turnedOff.isNotEmpty()) {
+            append("\n${turnedOff.joinToString("和")}开关已先关掉，下载好后会自动打开。")
+        }
+        result.failure?.let { append("\n$it。") }
+        append("\n现在下载吗？")
+    }
+
+    data class DownloadOutcome(val downloaded: List<Missing>, val failed: List<Missing>, val failure: String? = null) {
+        fun message(): String = when {
+            failed.isEmpty() && failure == null ->
+                "缺的模型已下载好" + if (downloaded.isEmpty()) "" else "（${downloaded.size} 个）"
+            downloaded.isEmpty() -> "下载没成功：${failed.joinToString("、") { it.title }}" +
+                (failure?.let { "。$it" } ?: "，可在设置首页模型下载里重试")
+            else -> "已下好 ${downloaded.size} 个，还缺 ${failed.joinToString("、") { it.title }}" +
+                (failure?.let { "。$it" } ?: "，可在设置首页模型下载里重试")
+        }
+    }
+
+    /**
+     * 「现在下载」逐个下完（条 11）：清单里缺的逐个下载，不只下第一个、不重复追问；
+     * 下好的从待下载清单清掉，对应开关自动打开并装卸。单个失败不挡后面的。
+     */
+    suspend fun downloadMissing(context: Context, missing: List<Missing>): DownloadOutcome {
+        val downloaded = mutableListOf<Missing>()
+        val failed = mutableListOf<Missing>()
+        for (item in missing) {
+            val model = ModelManager.getModel(item.modelId)
+            if (model == null) { failed += item; continue }
+            var error: String? = null
+            var complete = false
+            ModelManager.downloadModel(context, model, { state ->
+                when (state) {
+                    is ModelDownloadState.Error -> error = state.message
+                    ModelDownloadState.Complete -> complete = true
+                    else -> {}
+                }
+            })
+            if (complete && error == null) downloaded += item else failed += item
+        }
+        clearPending(context, downloaded.map { it.kind })
+        var failure: String? = null
+        // 下载好后再打开开关（条 11/13）：新引擎下好开新引擎，第二意见下好且新引擎开着才开。
+        val reopenV11 = downloaded.any { it.kind == Kind.NEW_ENGINE }
+        val reopenSecond = downloaded.any { it.kind == Kind.SECOND_OPINION }
+        if (reopenV11 && !SettingsPreferences.setSentenceEngineV11(context, true)) {
+            failure = "新整句引擎开关没能保存，请在设置里手动打开"
+        }
+        if (reopenSecond && SettingsPreferences.sentenceEngineV11(context) &&
+            !SettingsPreferences.setSecondOpinionEnabled(context, true)) {
+            failure = listOfNotNull(failure, "长句第二意见开关没能保存，请在设置里手动打开").joinToString("；")
+        }
+        if (reopenV11 || reopenSecond) {
+            val installed = runCatching { CandidateModelAssets.installAvailable(context) }
+                .onFailure { FileLogger.w("MissingModels", "下载后装卸出错：${it.message}") }
+                .getOrDefault(false)
+            if (!installed) {
+                failure = listOfNotNull(failure, "模型已下载，但装卸未到位，请在模型中心检查整句模型")
+                    .joinToString("；")
+            }
             ModelManager.notifyInstalledModelsChanged()
             SentenceModelGuarantee.ensure(context)
         }
-        return before
+        return DownloadOutcome(downloaded, failed, failure)
     }
 }
