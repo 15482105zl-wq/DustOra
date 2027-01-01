@@ -15,7 +15,6 @@ internal object SettingsSearchExempt {
         "个人数据" to "跨端备份恢复时弹出的对话框里的选项，不在设置页上",
         "已更新提示" to "更新后首页临时出现的提示，看过就没了；更新内容搜「更新内容」",
         "等连上 Wi-Fi 再下载模型" to "首页临时提示，只在有模型等 Wi-Fi 时出现",
-        "整句模型还没装好" to "首页临时提示，只在轻量版还没装好整句模型时出现，装好就没了",
         // 精简改版入口已砍、页面与路由保留的行：搜不到是故意的，页面还在、以后可能恢复。
         "启用" to "每个插件自己页面上的开关，插件名才是搜索词；插件页从「已安装的插件」进",
         "分组" to "剪贴板分组页的列表标题，整页「剪贴板分组」能搜到",
@@ -73,6 +72,7 @@ internal object SettingsSearchExempt {
         "AppUpdateSettings.kt: \"DustOra \${release.version} 可以更新\"" to "有新版本时才出现的提示",
         "LanguageSettingsScreen.kt: \"导入方案的语言:\${schema.schemaId}\"" to "每个导入的方案一行，名字是用户自己的方案；搜「导入方案的语言」到语言与方案页",
         "ClipboardGroupSettingsScreen.kt: tab.label" to "用户自己建的剪贴板分组，名字是用户起的",
+        "SettingsMainScreen.kt: missing.title" to "首页模型下载卡片临时行，只在缺模型时出现、下完就没了；搜「模型管理」到模型页下载",
         "SettingsMainScreen.kt: row.title" to "首页临时提示，只在有模型或插件更新时出现；搜「模型管理」到模型页更新、搜「扩展管理」到插件更新",
         "ExternalGlideSettings.kt: \"导入方案滑行 \$id\"" to "每个导入方案一行，名字来自方案",
     )

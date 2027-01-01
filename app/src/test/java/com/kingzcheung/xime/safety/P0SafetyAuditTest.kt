@@ -84,6 +84,8 @@ class P0SafetyAuditTest {
             "com/kingzcheung/xime/model/ModelManager.kt" to listOf("staging.deleteRecursively()", "dir.deleteRecursively()",
                 "\".version-cache/\${model.id}\").deleteRecursively()"),
             "com/kingzcheung/xime/rime/RimeConfigHelper.kt" to listOf("buildDir.deleteRecursively()"),
+            // 配置回退暂存/备份：createTempDirectory 自建的临时目录，换入后整份清掉，不碰用户文件
+            "com/kingzcheung/xime/rime/DeploymentFallback.kt" to listOf("staging.deleteRecursively()", "backup.deleteRecursively()"),
             "com/kingzcheung/xime/service/DevLearningReceiver.kt" to listOf("dir.deleteRecursively()"),
             "com/kingzcheung/xime/settings/BackupRestoreTransaction.kt" to listOf("staging.deleteRecursively()"),
             // 备份导出暂存：cacheDir 下 UUID 临时目录，拷选词记录核对后整份清掉，不碰用户文件
@@ -97,7 +99,9 @@ class P0SafetyAuditTest {
             "com/kingzcheung/xime/settings/StorageHousekeeping.kt" to listOf("file.deleteRecursively()"),
             "com/kingzcheung/xime/settings/StorageStats.kt" to listOf("dir.deleteRecursively()", "legacyAsrModelsDir(context).deleteRecursively()", "f.deleteRecursively()",
                 // 「导出快照与临时数据」只删 DEV_EXPORT_ENTRIES 写明的几样（P0 0002，取代 exportTarget 那一版）
-                "target.deleteRecursively()"),
+                "target.deleteRecursively()",
+                // 版本缓存孤儿清理：只删 models/.version-cache 下不在保留名单的模型子目录，保底档缓存保留
+                "cache.deleteRecursively()"),
             "com/kingzcheung/xime/settings/XimeIndexSource.kt" to listOf("schemeDir.deleteRecursively()"),
             "com/kingzcheung/xime/speech/AsrModelManager.kt" to listOf("ModelStorage.getModelDir(context, it).deleteRecursively()"),
             "com/kingzcheung/xime/speech/OptimizedEncoder.kt" to listOf("cacheDir(context, modelId).deleteRecursively()"),
