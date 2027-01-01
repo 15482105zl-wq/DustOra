@@ -96,7 +96,7 @@ object SentenceModelGuarantee {
     /**
      * 只有正在用的那一档不能卸，其余已装档都能卸（2.0.67，老板真机四档全装却一档都卸不掉）：
      * 非生效组的档随时能卸；生效组里正在用的那一档不能卸，开关开、关都是这个规矩；
-     * 认不出在用档时，只有它是生效组唯一已装档才不给卸；完整版自带整句模型，不归保底管。
+     * 认不出在用档时，只有它是生效组唯一已装档才不给卸。完整版同样这个规矩（[required] 不再放行）。
      * 几档可以并存：下载新档不会自动删掉旧档，不在用的档由用户自己卸载。
      */
     internal fun deleteDecision(
@@ -104,7 +104,6 @@ object SentenceModelGuarantee {
         downloadedIds: Set<String>, activeId: String?,
     ): DeleteDecision {
         val tiers = CandidateModelAssets.effectiveSentenceTiers(sentenceEngineV11)
-        if (!required) return DeleteDecision(false, "bundled", "")
         if (id !in tiers) return DeleteDecision(false, "non-effective-group", "")
         if (id == activeId) return DeleteDecision(true, "in-use-tier",
             "这一档正在用，不能卸载。先下载并启用别的档，或切换新整句引擎开关后再卸载。")

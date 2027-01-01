@@ -34,10 +34,11 @@ class SentenceModelGuaranteeTest {
         // 只装一档（认不出在用档）：不能删；装了两档认不出：都能删（删掉一档后剩下的成唯一档再受保护）。
         assertTrue(SentenceModelGuarantee.deleteDecision(true, v11[0], true, setOf(v11[0]), null).blocked)
         assertFalse(SentenceModelGuarantee.deleteDecision(true, v11[0], true, setOf(v11[0], v11[1]), null).blocked)
-        // 非整句模型与完整版不归保底管。
+        // 非整句模型不归保底管；完整版同样只有在用档不能卸。
         for (id in listOf("ochwpro", CandidateModelCatalog.GRAMMAR, CandidateModelCatalog.SENTENCE))
             assertFalse(id, SentenceModelGuarantee.deleteDecision(true, id, true, v11.toSet(), active).blocked)
-        assertFalse(SentenceModelGuarantee.deleteDecision(false, active, true, v11.toSet(), active).blocked)
+        assertTrue(SentenceModelGuarantee.deleteDecision(false, active, true, v11.toSet(), active).blocked)
+        assertFalse(SentenceModelGuarantee.deleteDecision(false, v11[0], true, v11.toSet(), active).blocked)
     }
 
     /** 2.0.64：新引擎四档和第二意见不自动下载；保底按生效组判定。 */
@@ -64,8 +65,8 @@ class SentenceModelGuaranteeTest {
         // 开关关、只有现行小档：现行档受保护，v11 存档可删。
         assertTrue(SentenceModelGuarantee.blocksDelete(true, lite, false, setOf(lite)))
         assertFalse(SentenceModelGuarantee.blocksDelete(true, v11Lite, false, setOf(lite)))
-        // 完整版不强制保底；没下载的档不挡删。
-        assertFalse(SentenceModelGuarantee.blocksDelete(false, v11Lite, true, setOf(v11Lite)))
+        // 完整版同样：唯一已装档不给卸；没下载的档不挡删。
+        assertTrue(SentenceModelGuarantee.blocksDelete(false, v11Lite, true, setOf(v11Lite)))
         assertFalse(SentenceModelGuarantee.blocksDelete(true, v11Lite, true, emptySet()))
     }
 

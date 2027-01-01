@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.annotation.WorkerThread
 import com.kingzcheung.xime.model.CandidateModelAssets
+import com.kingzcheung.xime.platform.AndroidPlatform
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.util.FileLogger
 import java.io.File
@@ -57,7 +58,7 @@ object CrashRecords {
      * 留提示。返回是否触发。只读退出记录列表，不读 trace，不挡启动太久。
      */
     fun protectIfRepeatedCrashes(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        if (AndroidPlatform.sdk < Build.VERSION_CODES.R) return false
         val app = context.applicationContext ?: context
         val exits = runCatching { exitInfos(app).map { Exit(it.timestamp, it.reason) } }
             .getOrDefault(emptyList())
@@ -103,7 +104,7 @@ object CrashRecords {
      */
     @WorkerThread
     fun collect(context: Context): Int {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0
+        if (AndroidPlatform.sdk < Build.VERSION_CODES.R) return 0
         val app = context.applicationContext ?: context
         val infos = runCatching { exitInfos(app) }.getOrDefault(emptyList())
             .filter {

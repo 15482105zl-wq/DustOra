@@ -137,7 +137,7 @@ object CandidateModelCatalog {
                     "a6d042e0c99086bf1bd489dbb7bf49d02b1c9d3f83364e0c3e333a6aa54c9727", 33757851L,
                     mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "models/sentence/t9_rerank-r7-pro.onnx")),
             )))),
-        ModelInfo(NGRAM_V11_FLAGSHIP, "整句模型·新引擎(旗舰，213 MB)", "新整句引擎旗舰档，开关默认关：190 MB 完整词组模型配 8 层树注意力重排，体积和内存占用最大。旗舰档尚未真机验收。效果数字是电脑上测的，不是真机。几档选一，模型按需下载。许可照实：魔搭页标 Apache-2.0、权重未单独标明，语料 LCCC 两处说法不一致（HF 数据卡标 MIT、原作者 README 声明仅限科研）。", ModelCategory.CANDIDATE,
+        ModelInfo(NGRAM_V11_FLAGSHIP, "整句模型·新引擎(旗舰，213 MB)", "新整句引擎旗舰档，开关默认关：190 MB 完整词组模型配 8 层树注意力重排，体积和内存占用最大。旗舰档未验收，尚未真机验收。效果数字是电脑上测的，不是真机。几档选一，模型按需下载。许可照实：魔搭页标 Apache-2.0、权重未单独标明，语料 LCCC 两处说法不一致（HF 数据卡标 MIT、原作者 README 声明仅限科研）。", ModelCategory.CANDIDATE,
             versions = listOf(
             ModelVersion(version = "v11b-190m-r7pro", size = "213.1 MB", changelog = "新整句引擎旗舰档：v11b 完整多领域词组模型配 r7_pro 8 层树注意力重排。", files = listOf(
                 ModelFile("t9_ngram.lm", RELEASE + "t9_ngram-v11b-190m-v3.c3.lm",
