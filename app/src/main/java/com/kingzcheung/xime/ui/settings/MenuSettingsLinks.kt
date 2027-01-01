@@ -25,9 +25,9 @@ internal val MenuSettingsTitles: Map<ToolbarButton, String> = mapOf(
     ToolbarButton.TRADITIONAL to "繁体输出",
     ToolbarButton.T9_FLICK to "拂动选字母",
     ToolbarButton.FLICK_DISC to "拂动时显示方向圆盘",
-    ToolbarButton.FEEDBACK_LOG to "问题反馈",
+    ToolbarButton.FEEDBACK_LOG to "反馈给GitHub问题",
     // HELP 点开也是问题反馈页（KeyboardView.kt），长按同去。
-    ToolbarButton.HELP to "问题反馈",
+    ToolbarButton.HELP to "反馈给GitHub问题",
     ToolbarButton.SMART_TIDY to "智能整理",
     // 合并 1.16.12 补回的入口：单手在键盘尺寸页，滑行/14 键滑选在「键上滑动」那几行。
     ToolbarButton.ONE_HANDED to "键盘尺寸与位置",

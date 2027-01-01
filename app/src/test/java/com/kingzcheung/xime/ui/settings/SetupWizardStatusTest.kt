@@ -34,6 +34,6 @@ class SetupWizardStatusTest {
 
         // 被拦下没删的单独写明，不算已删除。
         val deferred = ok.copy(removed = 0, freedBytes = 0, deferred = listOf("整句模型（完整版）"))
-        assertTrue(setupResultLines(deferred).any { "这次没有删除" in it && "自动替换删除" in it })
+        assertTrue(setupResultLines(deferred).any { "这次没有删除" in it && "手动卸载" in it })
     }
 }

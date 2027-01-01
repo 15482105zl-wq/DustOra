@@ -129,6 +129,7 @@ internal const val OFFICIAL_SITE_URL = "https://dustan.lovable.app"
 /** 搜索结果点开是外链、不是设置内路由时的 target 前缀（40）。 */
 internal const val SEARCH_TARGET_EXTERNAL_PREFIX = "external:"
 internal const val SEARCH_TARGET_OFFICIAL_SITE = SEARCH_TARGET_EXTERNAL_PREFIX + OFFICIAL_SITE_URL
+internal const val SEARCH_TARGET_FORUM = SEARCH_TARGET_EXTERNAL_PREFIX + "https://dustan.lovable.app/vip?forum=1"
 /** 搜索结果点开是设置首页弹窗、不是设置内路由时的 target 前缀。 */
 internal const val SEARCH_TARGET_DIALOG_PREFIX = "dialog:"
 /** 「我们的开源应用」弹窗：设置首页行和搜索结果共用，点开直接弹介绍。 */
@@ -207,6 +208,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("版本更新", main, SettingsRoutes.About, "版本 更新 检查更新", anchor = null),
         SettingsSearchEntry("我们的开源应用", main, SEARCH_TARGET_OUR_OPEN_SOURCE_APPS, "开源应用 DustSkip DustGo 跳广告 通知朗读 谷歌框架助手 GitHub 源码", anchor = null),
         SettingsSearchEntry("官方网站", main, SEARCH_TARGET_OFFICIAL_SITE, "官网 网站 官方网站 Dustan 数字站", anchor = null),
+        SettingsSearchEntry("问题反馈", main, SEARCH_TARGET_FORUM, "问题反馈 互助专区 发帖 人工客服 报错 闪退 卡死", anchor = null),
         SettingsSearchEntry("本地模型", "$voiceMore › 本地模型", SettingsRoutes.ModelLocal, "本地模型 模型下载 语音模型 模型管理", anchor = null),
         SettingsSearchEntry("键盘大小", keyboardMore, SettingsRoutes.KeyboardResize, "键盘大小 尺寸 悬浮 位置", anchor = null),
         SettingsSearchEntry("工具栏", keyboardMore, SettingsRoutes.ToolbarArrange, "工具栏 菜单 排列", anchor = null),

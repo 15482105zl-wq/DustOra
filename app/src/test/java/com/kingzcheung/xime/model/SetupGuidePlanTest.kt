@@ -524,7 +524,7 @@ class SetupGuidePlanTest {
     @Test fun selectedFreedBytesFollowsSelectionAndExcludesBlocked() {
         val installed = setOf(SpeechModelCatalog.SENSEVOICE, BuiltinModelCatalog.SPEAKER_MODEL,
             CandidateModelCatalog.NGRAM, "ochwpro")
-        val facts = facts(DeviceModelTier.ENHANCED, installed = installed).copy(sentenceModelRequired = true)
+        val facts = facts(DeviceModelTier.ENHANCED, installed = installed).copy(sentenceModelRequired = true, downloadedSentenceTierIds = setOf(CandidateModelCatalog.NGRAM), activeSentenceTierId = CandidateModelCatalog.NGRAM)
         // 省内存换轻量版：完整版整句模型进待删，但它是唯一一档，这次删不掉。
         val plan = SetupGuidePlanner.plan(facts,
             SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false, memorySaver = true))
@@ -540,8 +540,9 @@ class SetupGuidePlanTest {
         assertEquals(plan.selectedFreedBytes(all, blocked) - sizes.getValue(speaker),
             plan.selectedFreedBytes(all - speaker, blocked))
         assertEquals(0L, plan.selectedFreedBytes(emptySet(), blocked))
-        // 完整版（不拦）没有被拦项。
-        assertTrue(SetupGuidePlanner.blockedRemoveIds(facts.copy(sentenceModelRequired = false), plan).isEmpty())
+        // 完整版同一规矩：正在用的那一档也不能卸。
+        assertEquals(setOf(CandidateModelCatalog.NGRAM),
+            SetupGuidePlanner.blockedRemoveIds(facts.copy(sentenceModelRequired = false), plan))
     }
 
     // 36：安装包带着的和自己下载的分开说，自己下载的删了只能重新下载。
