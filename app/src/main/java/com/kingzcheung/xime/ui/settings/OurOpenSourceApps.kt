@@ -392,7 +392,9 @@ internal fun disconnectOurAppDownload(id: String) {
 internal suspend fun downloadOurApp(
     context: android.content.Context,
     resolved: ResolvedOurApp,
-    onProgress: (downloaded: Long, total: Long) -> Unit,
+    // 进度回调在 IO 线程被调：做成挂起函数，调用方切回主线程再改界面状态，
+    // 顺序也保得住（不会下载完了迟到的进度又把状态改回下载中）。
+    onProgress: suspend (downloaded: Long, total: Long) -> Unit,
 ): File = withContext(Dispatchers.IO) {
     if (!tryClaimOurAppDownload(resolved.app.id)) throw IOException("正在下载，请稍候")
     val job = currentCoroutineContext()[Job]
@@ -478,22 +480,22 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
         val resolvedList = OurOpenSourceApps.map { app ->
             (fetchOurAppLatest(app) ?: fallbackResolved(app)).also { resolvedApps[app.id] = it }
         }
-        withContext(Dispatchers.IO) {
+        // 清理/校验在 IO 线程，界面状态回主线程再写。
+        val readyIds = withContext(Dispatchers.IO) {
             // 快速关开弹窗时清理/校验可能撞上正在写的文件，异常只算没缓存，不许闪退。
             runCatching {
                 cleanupOurAppDir(ourAppDownloadDir(context), resolvedList.map { it.apkFileName }.toSet())
-                for (resolved in resolvedList) {
+                resolvedList.mapNotNull { resolved ->
                     val file = ourAppApkFile(context, resolved)
-                    if (file.isFile) {
-                        if (verifyOurAppFile(context, resolved, file)) {
-                            states[resolved.app.id] = OurAppDownloadState.Ready
-                        } else {
-                            file.delete()
-                        }
+                    when {
+                        !file.isFile -> null
+                        verifyOurAppFile(context, resolved, file) -> resolved.app.id
+                        else -> { file.delete(); null }
                     }
                 }
-            }
+            }.getOrDefault(emptyList())
         }
+        readyIds.forEach { states[it] = OurAppDownloadState.Ready }
     }
 
     fun startDownload(resolved: ResolvedOurApp) {
@@ -503,8 +505,11 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
         jobs[resolved.app.id] = scope.launch {
             try {
                 downloadOurApp(context, resolved) { downloaded, total ->
-                    if (jobs[resolved.app.id]?.isActive == true) {
-                        states[resolved.app.id] = OurAppDownloadState.Downloading(downloaded, total)
+                    // 回调在 IO 线程：切回主线程再改界面状态。
+                    withContext(Dispatchers.Main) {
+                        if (jobs[resolved.app.id]?.isActive == true) {
+                            states[resolved.app.id] = OurAppDownloadState.Downloading(downloaded, total)
+                        }
                     }
                 }
                 states[resolved.app.id] = OurAppDownloadState.Ready

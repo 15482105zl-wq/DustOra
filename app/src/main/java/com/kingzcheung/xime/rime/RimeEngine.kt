@@ -305,7 +305,8 @@ class RimeEngine {
         override fun input(): String = nativeGetInput().orEmpty()
         override fun process(keycode: Int): RimeProcessResult {
             nativeSaveKeySpeculation()
-            return nativeProcessKeyAndGetResult(keycode, 0)
+            // 原生构造结果失败回 null：按没收这个键兜底，先算逻辑会恢复按下前编码。
+            return nativeProcessKeyAndGetResult(keycode, 0) ?: emptyProcessResult()
         }
         override fun processed(result: RimeProcessResult): Boolean = result.processed
         override fun committed(result: RimeProcessResult): String = result.committedText
@@ -327,8 +328,8 @@ class RimeEngine {
     private val t9Speculation = KeySpeculation(object : KeySpeculation.Ops<RimeProcessResult> {
         override fun input(): String = nativeGetInput().orEmpty()
         override fun process(keycode: Int): RimeProcessResult =
-            if (nativeT9SpeculateDigit(keycode)) nativeGetProcessResult(true)
-            else RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)
+            if (nativeT9SpeculateDigit(keycode)) nativeGetProcessResult(true) ?: emptyProcessResult()
+            else emptyProcessResult()
         override fun processed(result: RimeProcessResult): Boolean = result.processed
         override fun committed(result: RimeProcessResult): String = result.committedText
         override fun restore(input: String): Boolean {
@@ -573,6 +574,7 @@ class RimeEngine {
 
     fun initialize(userDataDir: String, sharedDataDir: String) {
         if (!isInitialized) {
+            var justInitialized = false
             synchronized(initLock) {
                 if (!isInitialized) {
                     try {
@@ -581,7 +583,7 @@ class RimeEngine {
                         mergedEditReading = null
                         this.userDataDir = userDataDir
                         this.sharedDataDir = sharedDataDir
-                        nativeInstallSignalHandler(userDataDir)
+                        nativeInstallSignalHandler(userDataDir, com.kingzcheung.xime.BuildConfig.VERSION_NAME)
                         notifyDeploymentStatus(true, "正在加载输入法引擎...")
                         nativeSetDistributionVersion(com.kingzcheung.xime.BuildConfig.VERSION_NAME)
                         nativeInitialize(userDataDir, sharedDataDir)
@@ -589,22 +591,25 @@ class RimeEngine {
                         sessionReplaced()
                         loadedT9Model = t9ModelIdentity()
                         isInitialized = true
-
-                        // 部署后主动触发：为已部署目录中所有 T9 方案打九键特有补丁
-                        // （t9 四要素 + 个人词库 packs 兜底），保证第三方九键方案
-                        // 首次使用前 custom.yaml 健康、用户词典生效。
-                        ensureT9SchemaPatchesForDeployedSchemas(userDataDir)
+                        justInitialized = true
 
                         // startup 只初始化引擎，不创建 session
                         // session 在第一次使用时延迟创建（ensureSession）
                         // 部署在后台异步运行，不阻塞
-
-                        notifyDeploymentStatus(false, "")
                     } catch (e: Exception) {
                         FileLogger.e(TAG, "Error during Rime initialization", e)
                         notifyDeploymentStatus(false, "初始化失败")
                     }
                 }
+            }
+            if (justInitialized) {
+                // 为已部署目录中所有 T9 方案打九键特有补丁（t9 四要素 + 个人词库 packs 兜底），
+                // 保证第三方九键方案首次使用前 custom.yaml 健康、用户词典生效。
+                // 放在 initLock 外：补丁写 custom.yaml 要拿 deploymentLock，
+                // 而备份恢复是 deploymentLock → initLock 的顺序，嵌套拿会死锁。
+                // 这期间别的线程先部署/换方案也无碍：那两条路自己会确保补丁（同一把锁串行）。
+                ensureT9SchemaPatchesForDeployedSchemas(userDataDir)
+                notifyDeploymentStatus(false, "")
             }
         }
     }
@@ -679,7 +684,7 @@ class RimeEngine {
             if (!nativeHasSession() && !createSession())
                 return@tryMutating RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)
             enforceAsciiWidth()
-            withDisplayPreedit(nativeProcessKeyAndGetResult(keycode, mask))
+            withDisplayPreedit(nativeProcessKeyAndGetResult(keycode, mask) ?: emptyProcessResult())
         }
     }
 
@@ -853,7 +858,7 @@ class RimeEngine {
         // 释放旧 translations）并发会导致悬空 → ScriptTranslation::Peek 空指针崩溃。
         // 部署/编译持锁期间拿不到锁直接返回空结果（不进 native），避免阻塞调用线程。
         return tryLocked(RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)) {
-            withDisplayPreedit(nativeGetProcessResult(processed))
+            withDisplayPreedit(nativeGetProcessResult(processed) ?: emptyProcessResult(processed))
         }
     }
 
@@ -1037,6 +1042,13 @@ class RimeEngine {
         preeditText = displayPreedit(result.inputText, result.preeditText, result.candidates),
         engineRevision = candidateRevision.get()).also { noteTypoView(it.inputText, it.candidates); noteCommit(it.committedText) }
 
+    /** 原生结果构造失败（ensureJniCache 对不上类/构造器）时回 null 的兜底空结果。 */
+    private fun emptyProcessResult(processed: Boolean = false): RimeProcessResult =
+        RimeProcessResult(processed, "", "", "", emptyArray(), false, false, false)
+
+    private fun emptyComposition(): RimeComposition =
+        RimeComposition("", "", "", emptyArray(), false, false, false)
+
     /** For destructive routing: null means busy/unavailable, never an empty composition. */
     internal fun compositionActiveForDeletion(): Boolean? {
         if (!isInitialized) return null
@@ -1061,7 +1073,7 @@ class RimeEngine {
      */
     fun getComposition(): RimeComposition {
         return tryLocked(RimeComposition("", "", "", emptyArray(), false, false, false)) {
-            nativeGetComposition().let { result -> result.copy(preedit = displayPreedit(
+            (nativeGetComposition() ?: emptyComposition()).let { result -> result.copy(preedit = displayPreedit(
                 result.input, result.preedit, result.candidates), engineRevision = candidateRevision.get()) }
                 .also { noteTypoView(it.input, it.candidates); noteCommit(it.committedText) }
         }
@@ -1204,7 +1216,7 @@ class RimeEngine {
         if (!isInitialized || !nativeHasSession() || candidateRevision.get() != expectedRevision || nativeIsAsciiMode()) return@locked null
         if (!nativeRestoreClearUndo()) return@locked null
         candidateRevision.incrementAndGet()
-        withDisplayPreedit(nativeGetProcessResult(true))
+        nativeGetProcessResult(true)?.let { withDisplayPreedit(it) }
     }
 
     internal fun discardClearUndo() = locked { nativeDiscardClearUndo() }
@@ -1551,15 +1563,17 @@ class RimeEngine {
     }
 
     private fun switchSchemaLocked(schemaId: String): Boolean {
+        // 在切换方案前，确保 T9 方案的 schema 补丁已注入
+        // 这会在 user_data_dir 中创建 {schemaId}.custom.yaml 文件，
+        // RIME 引擎加载方案时会自动应用 custom.yaml 中的 patch 补丁。
+        // 原生侧写 custom.yaml 与 Kotlin 写者、部署同一把 deploymentLock；
+        // 放在 rimeLock 外面拿，避免和部署路（deploymentLock → rimeLock）锁序反转死锁。
+        synchronized(RimeConfigHelper.deploymentLock) { nativeEnsureT9SchemaPatches(schemaId) }
         mutateLocked {
             if (!nativeHasSession()) {
                 FileLogger.w(TAG, "switchSchema($schemaId) failed: no rime session")
                 return false
             }
-            // 在切换方案前，确保 T9 方案的 schema 补丁已注入
-            // 这会在 user_data_dir 中创建 {schemaId}.custom.yaml 文件，
-            // RIME 引擎加载方案时会自动应用 custom.yaml 中的 patch 补丁
-            nativeEnsureT9SchemaPatches(schemaId)
             phraseReadings = null
             mergedEditReading = null
             val switched = nativeSwitchSchema(schemaId)
@@ -1973,7 +1987,7 @@ class RimeEngine {
     private external fun nativeInitialize(userDataDir: String, sharedDataDir: String)
     /** 方案 Lua 看到的平台版本（万象输入统计「平台：CyIME 1.16.0」），在 [nativeInitialize] 之前设。 */
     private external fun nativeSetDistributionVersion(version: String)
-    private external fun nativeInstallSignalHandler(userDataDir: String)
+    private external fun nativeInstallSignalHandler(userDataDir: String, version: String)
     private external fun nativeSetVerboseLogging(enabled: Boolean)
     private external fun nativeCreateSession(): Boolean
     private external fun nativeHasSession(): Boolean
@@ -1984,13 +1998,14 @@ class RimeEngine {
     private external fun nativeForgetT9Models()
     private external fun nativeGetCurrentSchema(): String?
     private external fun nativeProcessKey(keycode: Int, mask: Int): Boolean
-    private external fun nativeProcessKeyAndGetResult(keycode: Int, mask: Int): RimeProcessResult
-    private external fun nativeGetProcessResult(processed: Boolean): RimeProcessResult
+    // 原生构造结果失败（类/构造器对不上）回 null，调用方必须兜底，不能按非空接。
+    private external fun nativeProcessKeyAndGetResult(keycode: Int, mask: Int): RimeProcessResult?
+    private external fun nativeGetProcessResult(processed: Boolean): RimeProcessResult?
     private external fun nativeGetCandidates(): Array<String>?
     private external fun nativeGetCandidatesWithComments(): Array<Array<String>>?
     private external fun nativeGetAllCandidates(maxCount: Int): Array<Array<String>>?
     private external fun nativeGetInput(): String?
-    private external fun nativeGetComposition(): RimeComposition
+    private external fun nativeGetComposition(): RimeComposition?
     private external fun nativeSelectCandidate(index: Int): Boolean
     private external fun nativeSelectCandidateByGlobalIndex(index: Int): Boolean
     private external fun nativeDeleteCandidateOnCurrentPage(index: Int): Boolean
@@ -2046,14 +2061,20 @@ class RimeEngine {
      * 引导页/设置页的部署流程（build 缺失或用户显式部署）负责。
      */
     private fun ensureT9SchemaPatchesForDeployedSchemas(userDataDir: String) {
-        val schemas = File(userDataDir).listFiles { f ->
-            f.isFile && f.name.endsWith(".schema.yaml")
-        }?.map { it.name.removeSuffix(".schema.yaml") } ?: return
-        for (schemaId in schemas) {
-            try {
-                nativeEnsureT9SchemaPatches(schemaId)
-            } catch (_: Throwable) {
-                // 单个方案补丁失败不阻断引擎初始化
+        // 原生侧写 *.custom.yaml：与 Kotlin 写者、部署同一把 deploymentLock。
+        // deploy/deployIncremental/deploySchemaListChange 的调用方（RimeConfigHelper
+        // 的 ensureDeploymentLocked/redeploy/applyCellDictionaries）已持这把锁，重入无碍；
+        // initialize 那条路没持，在这里补上。
+        synchronized(RimeConfigHelper.deploymentLock) {
+            val schemas = File(userDataDir).listFiles { f ->
+                f.isFile && f.name.endsWith(".schema.yaml")
+            }?.map { it.name.removeSuffix(".schema.yaml") } ?: return
+            for (schemaId in schemas) {
+                try {
+                    nativeEnsureT9SchemaPatches(schemaId)
+                } catch (_: Throwable) {
+                    // 单个方案补丁失败不阻断引擎初始化
+                }
             }
         }
     }
@@ -2243,7 +2264,8 @@ class RimeEngine {
             t9LeftContext = null
             nativeSetT9LeftContext(null)
         }
-        T9KeyResult(withDisplayPreedit(nativeGetProcessResult(processed)), before, undone)
+        val result = nativeGetProcessResult(processed) ?: return@locked null
+        T9KeyResult(withDisplayPreedit(result), before, undone)
     }
 
     /** 拂动固定字母：并入当前数字串；数字串为空时返回 null，由上层按普通字母输入处理。 */
@@ -2252,7 +2274,7 @@ class RimeEngine {
         if (!isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@mutateLocked null
         if (!nativeT9FixLetter(letter)) return@mutateLocked null
         nativeT9FlushRimeInput()
-        withDisplayPreedit(nativeGetProcessResult(true))
+        nativeGetProcessResult(true)?.let { withDisplayPreedit(it) }
     }
 
     @androidx.annotation.WorkerThread
@@ -2260,7 +2282,7 @@ class RimeEngine {
         if (!isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@mutateLocked null
         val processed = nativeT9SelectPinyinDirect(pinyin, digitLength)
         nativeT9FlushRimeInput()
-        withDisplayPreedit(nativeGetProcessResult(processed))
+        nativeGetProcessResult(processed)?.let { withDisplayPreedit(it) }
     }
 
     @androidx.annotation.WorkerThread
@@ -2282,7 +2304,8 @@ class RimeEngine {
         t9ReadingAfterChoice = t9CaretReading?.takeIf { t9CaretKeysAfterChoice > 0 && it.first == before }
             ?.let { dropReadingKeys(it.second, consumed) }.orEmpty()
         nativeT9FlushRimeInput()
-        full to withDisplayPreedit(nativeGetProcessResult(true))
+        val result = nativeGetProcessResult(true) ?: return@locked null
+        full to withDisplayPreedit(result)
     }
 
     /** Validate identity and consume this selection's commit while holding the same lock. */
@@ -2295,7 +2318,7 @@ class RimeEngine {
         candidateRevision.incrementAndGet()
         val caret = reselectCaret.also { reselectCaret = -1 }
         if (caret > 0) resumeCaretAfterPartialReselect(caret, reselectInput)
-        withDisplayPreedit(nativeGetProcessResult(true))
+        nativeGetProcessResult(true)?.let { withDisplayPreedit(it) }
     }
 
     @androidx.annotation.WorkerThread
@@ -2778,9 +2801,9 @@ class RimeEngine {
         if (speculationPending()) return@locked null
         settleSpeculation()
         if (!isCandidateRevisionCurrent(revision) || !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked null
-        val before = nativeGetProcessResult(true)
+        val before = nativeGetProcessResult(true) ?: return@locked null
         if (!awaiting(awaited) { nativeRefineT9Sentences() }) return@locked null
-        val after = nativeGetProcessResult(true)
+        val after = nativeGetProcessResult(true) ?: return@locked null
         // 重排没有改变候选与编码时不升版本、不重新发布：此前看到的候选仍然有效，点击不会被当作过期丢弃。
         if (before.preeditText == after.preeditText && before.candidates.contentEquals(after.candidates)) return@locked null
         candidateRefinements.record(revision, candidateRevision.incrementAndGet())
@@ -2869,7 +2892,7 @@ class RimeEngine {
     @androidx.annotation.WorkerThread
     internal fun readQueuedResult(): RimeProcessResult? = locked {
         if (!isInitialized || !nativeHasSession() || nativeIsMaintaining()) null
-        else withDisplayPreedit(nativeGetProcessResult(true))
+        else nativeGetProcessResult(true)?.let { withDisplayPreedit(it) }
     }
 
     /**
@@ -2891,7 +2914,7 @@ class RimeEngine {
     @androidx.annotation.WorkerThread
     internal fun readQueuedComposition(): RimeComposition? = locked {
         if (!isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked null
-        val result = nativeGetComposition()
+        val result = nativeGetComposition() ?: return@locked null
         noteCommit(result.committedText)
         result.copy(preedit = displayPreedit(result.input, result.preedit, result.candidates),
             engineRevision = candidateRevision.get())

@@ -36,7 +36,7 @@ data class ModelVersion(
     val archiveMirrors: List<String> = emptyList(),
     /** 已退役：只用来认出、删除设备上的旧文件，商店不再提供下载。 */
     val retired: Boolean = false,
-    /** 同代可选变体指向的默认版（如整句完整档 8 层 v10d-r6pro 之于 6 层 v10d-dr5pro）：
+    /** 同代可选变体指向的推荐版（如整句完整档 6 层旧版 v10d-dr5pro 之于最新 8 层 v10d-r6pro）：
      * 两者同代、只是配置不同，互不算更新，装变体也不锁定。null 表示普通版本。 */
     val variantOf: String? = null,
 )
@@ -58,6 +58,19 @@ data class ModelInfo(
 
     /** 商店里可下载的版本；全部退役的条目不在商店出现，只在模型管理里供删除。 */
     val downloadableVersions: List<ModelVersion> get() = versions.filterNot { it.retired }
+
+    /** 默认推荐版：可下载列表第一版（目录越靠前越新，如完整档最新 8 层 v10d-r6pro）。 */
+    fun recommendedVersion(): ModelVersion? = downloadableVersions.firstOrNull()
+
+    /**
+     * 详情页/卡片默认打勾的版本：默认推荐最新版（boss 2027-01-01：默认打勾还是 6 层旧的，
+     * 用户只下打勾的，会下错）；只有用户亲手锁定了装着的旧版才打勾那一版，尊重他的选择。
+     * 装着推荐版时打勾推荐版（退出重进不跳回旧版）。
+     */
+    fun defaultSelectedVersion(installedVersion: String?, pinnedVersion: String?): String =
+        pinnedVersion?.takeIf {
+            it == installedVersion && downloadableVersions.any { v -> v.version == it }
+        } ?: recommendedVersion()?.version ?: installedVersion.orEmpty()
 }
 
 sealed class ModelDownloadState {

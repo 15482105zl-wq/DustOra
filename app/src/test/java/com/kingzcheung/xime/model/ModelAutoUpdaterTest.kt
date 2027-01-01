@@ -55,7 +55,7 @@ class ModelAutoUpdaterTest {
         assertNull(ModelAutoUpdater.pendingUpdate(grammar, grammar.versions.last(), null))
     }
 
-    /** 完整档 8 层 v10d-r6pro 与默认 6 层 v10d-dr5pro 同代可选变体：互不算更新、不推「更新」、装变体不锁定。 */
+    /** 完整档最新 8 层 v10d-r6pro（默认推荐）与 6 层旧版变体 v10d-dr5pro 同代：互不算更新、不推「更新」、装变体不锁定。 */
     @Test fun sameGenerationVariantIsNotAnUpdate() {
         val ngram = CandidateModelCatalog.models.first { it.id == CandidateModelCatalog.NGRAM }
         val dr5 = ngram.versions.first { it.version == "v10d-dr5pro" }
@@ -68,6 +68,7 @@ class ModelAutoUpdaterTest {
         assertNull(ModelAutoUpdater.updateNoteText("v10d-dr5pro", false, true)
             .takeIf { ModelAutoUpdater.isNewer(ngram, dr5, r6) })
         assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(ngram, r6, ModelInstallOrigin.USER_SPECIFIED))
+        assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(ngram, dr5, ModelInstallOrigin.USER_SPECIFIED))
         // 真有同代新版排在前面时，装变体的照常能更新过去。
         val withNewer = ngram.copy(versions = listOf(ModelVersion(version = "v10e-dr5pro")) + ngram.versions)
         assertEquals("v10e-dr5pro", ModelAutoUpdater.pendingUpdate(withNewer, r6, null)?.version)

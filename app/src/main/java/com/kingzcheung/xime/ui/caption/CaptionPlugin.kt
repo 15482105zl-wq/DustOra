@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
  * 所以和通讯录插件一样：插件包只声明 `capabilities.caption`，字幕本身还在宿主里。
  * 插件装着并启用时才放出字幕的入口（键盘菜单「字幕」、下拉快捷开关、通话字幕、桌面图标、设置里的字幕），
  * 停用或卸载就全部收起，不留空入口。插件包随安装包带在插件市场目录里，装它不用联网。
+ * 跟上游一样不内置预装（boss 令，并进 2.0.68）：启动时不自动装，已经装了的保留、不自动卸载；
+ * 想用的人去插件市场手动安装，或在按设备推荐配置里自己选「用字幕」时装。
  */
 object CaptionPlugin {
     const val ID = "com.kingzcheung.xime.plugin.caption"
@@ -26,8 +28,6 @@ object CaptionPlugin {
 
     private const val TAG = "CaptionPlugin"
     private const val KEY_ACTIVE = "caption_plugin_active"
-    private const val KEY_MIGRATED = "caption_plugin_migrated"
-    private const val CAPTION_PREFS = "caption_mode"
 
     /**
      * 字幕插件装着并启用。键盘菜单每次排按钮都会问，所以只读一个偏好（由 [sync] 维护），不碰插件管理器。
@@ -51,7 +51,11 @@ object CaptionPlugin {
         if (was != active || !prefs.contains(KEY_ACTIVE)) prefs.edit().putBoolean(KEY_ACTIVE, active).apply()
         setComponents(app, active)
         if (active) SettingsPreferences.placeNewPluginButtons(app, listOf(BUTTON_ID))
-        else if (was) runCatching { CaptionLauncherIcon.setEnabled(app, false) }
+        // 没装/停用就不留桌面图标：以前开着的（was）关掉；老人包新装先开图标、插件又不内置，
+        // 图标开着但插件没装的也关掉，不留点了没用的入口。
+        else if (was || runCatching { CaptionLauncherIcon.isEnabled(app) }.getOrDefault(false)) {
+            runCatching { CaptionLauncherIcon.setEnabled(app, false) }
+        }
     }
 
     /** 下拉快捷开关（字幕、悬浮字幕）和通话字幕（无障碍服务）跟着插件出现、消失。 */
@@ -67,8 +71,8 @@ object CaptionPlugin {
     }
 
     /**
-     * 从随包的插件市场目录装上字幕插件并启用（不联网）。按设备推荐配置选「用字幕」、老用户升级时用。
-     * 已经装着的不重装。返回装好没有。
+     * 从随包的插件市场目录装上字幕插件并启用（不联网）。只在用户自己选「用字幕」时用
+     * （按设备推荐配置），启动时不自动装。已经装着的不重装。返回装好没有。
      */
     suspend fun install(context: Context): Boolean = withContext(Dispatchers.IO) {
         val app = context.applicationContext ?: context
@@ -87,27 +91,11 @@ object CaptionPlugin {
     }
 
     /**
-     * 用过字幕：打开过字幕页或改过字幕设置、桌面字幕图标开着、系统无障碍里开着「通话字幕」、
-     * 自己把「字幕」放到了工具栏，或者是老人包。菜单里默认放进去的「字幕」不算。
-     */
-    internal fun usedCaption(context: Context): Boolean =
-        com.kingzcheung.xime.BuildConfig.ELDER ||
-            context.getSharedPreferences(CAPTION_PREFS, Context.MODE_PRIVATE).all.isNotEmpty() ||
-            runCatching { CaptionLauncherIcon.isEnabled(context) }.getOrDefault(false) ||
-            runCatching { CallCaptionService.isEnabled(context) }.getOrDefault(false) ||
-            BUTTON_ID in SettingsPreferences.getToolbarButtons(context)
-
-    /**
-     * 启动时调用（插件管理器装好内置插件之后）：升级到插件版时只做一次，用过字幕的人自动装上，入口和设置照旧；
-     * 没用过的不装，菜单里默认放进去的「字幕」随之不显示。之后每次启动对一遍入口。
+     * 启动时调用（插件管理器装好预装插件之后）：只按插件现在装没装、开没开对一遍入口。
+     * 不再自动装字幕插件（跟上游一样不内置，boss 令并进 2.0.68；以前「用过字幕就自动装」
+     * 的迁移已取消）：已经装了的保留、入口照旧，没装的入口不出现，想用去插件市场手动安装。
      */
     suspend fun migrateOnce(context: Context) {
-        val app = context.applicationContext ?: context
-        val prefs = SettingsPreferences.getPrefsPublic(app)
-        if (!prefs.getBoolean(KEY_MIGRATED, false)) {
-            if (!installed() && usedCaption(app)) install(app)
-            prefs.edit().putBoolean(KEY_MIGRATED, true).apply()
-        }
-        sync(app)
+        sync(context.applicationContext ?: context)
     }
 }

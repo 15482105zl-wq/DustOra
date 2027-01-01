@@ -143,7 +143,29 @@ object SentenceModelGuarantee {
     fun hasTier(context: Context): Boolean =
         CandidateModelAssets.effectiveSentenceTiers(SettingsPreferences.sentenceEngineV11(context))
             .any { ModelManager.isModelDownloaded(context, it) } ||
+            // 存档没了、disabled 残留时 rime/ 里装的生效档也算（开关关掉后认 runtime 里的模型）。
+            CandidateModelAssets.hasRuntimeSentenceModel(context) ||
             CandidateModelAssets.hasCustomRuntimeSentenceModel(context)
+
+    /**
+     * 同步重算提示状态（只看文件大小、不算哈希，主线程可调）：开关切换后立刻调用，
+     * 状态按现在的开关和文件重算，旧提示不残留。生效组文件在（存档或 rime/）报 Ready；
+     * 新引擎开着没文件报 MissingNewEngine；新引擎关着、完整版靠安装包自带报 Ready；
+     * 轻量版没文件时把残留的 MissingNewEngine 换成重试提示，下载/等网络细节由循环接着更新。
+     */
+    internal fun refreshStatus(context: Context) {
+        val v11 = SettingsPreferences.sentenceEngineV11(context)
+        val present = CandidateModelAssets.hasSentenceModelFiles(context) ||
+            // 新引擎关着时 rime/ 里用户自己放的整句模型引擎照样读，算有模型。
+            (!v11 && java.io.File(context.filesDir, "rime/t9_ngram.lm").let { it.isFile && it.length() > 0 })
+        _status.value = when {
+            present -> Status.Ready
+            v11 -> Status.MissingNewEngine
+            !required() -> Status.Ready
+            _status.value == Status.MissingNewEngine -> Status.Retrying(0, offline = false)
+            else -> _status.value
+        }
+    }
 
     /**
      * 现在下哪一档：推荐配置里选了别的档、还在排队，就下那一档；否则下小模型。
@@ -177,6 +199,9 @@ object SentenceModelGuarantee {
     /** 查一次：没有整句模型就开始下（已经在下、在等重试时只是提前叫醒）。可以随便多叫，不会重复下。 */
     fun ensure(context: Context) {
         val app = context.applicationContext
+        // 先同步重算状态：开关关掉后 MissingNewEngine 提示立刻消失，不等后台循环；
+        // 完整版不自动下载也要重算，不然关掉新引擎后提示一直残留。
+        refreshStatus(app)
         // 完整版不自动下载；但新引擎开关开着没下 v11 时同样要提示没有模型，不能一直报 Ready。
         if (!required() && !SettingsPreferences.sentenceEngineV11(app)) return
         started = true

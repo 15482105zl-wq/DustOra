@@ -304,7 +304,7 @@ object SpellingPatches {
                 // 不然已落盘的那部分补丁永远没人部署。脏标记由 syncLocked 按本轮结果重算。
                 val wasDirty = patchSyncDirty
                 try {
-                    syncLocked(context, rimeDir) || wasDirty
+                    syncLocked(context, rimeDir, wasDirty)
                 } catch (e: Exception) {
                     // 写到一半抛错：前面已落盘的补丁不能没人部署。标脏、记日志，按要部署返回，
                     // 不把异常抛给调用方后就当没事（防抖那条路以前直接吞掉）。
@@ -315,7 +315,7 @@ object SpellingPatches {
             }
         }
 
-    private fun syncLocked(context: Context, rimeDir: File): Boolean {
+    private fun syncLocked(context: Context, rimeDir: File, wasDirty: Boolean): Boolean {
         val fuzzy = fuzzy(context)
         val correction = doublePinyinCorrection(context)
         val doublePinyinFuzzy = if (fuzzyDoublePinyin(context)) fuzzy else emptySet()
@@ -326,7 +326,7 @@ object SpellingPatches {
         val typos = enabledTypos(context)
         val lead = TypoStrength.lead(context)
         val digit = TypoStrength.digit(context)
-        val outcome = PatchSyncOutcome()
+        val outcome = PatchSyncOutcome(wasDirty)
         val fullPinyin = fullPinyinSchemas(context)
         for (id in fullPinyin) {
             outcome.record(id) { write(rimeDir, id) { schema ->
@@ -654,11 +654,12 @@ object SpellingPatches {
     internal fun syncNeedsDeployment(changed: Boolean, failed: Boolean, wasDirty: Boolean): Boolean =
         changed || failed || wasDirty
 
-    internal class PatchSyncOutcome {
+    /** [wasDirty]：上一轮部分写失败标的脏。这一轮哪怕没改、没失败，也要部署一次把已落盘的补丁编进去。 */
+    internal class PatchSyncOutcome(private val wasDirty: Boolean = false) {
         var changed: Boolean = false
             private set
         val failures: MutableList<String> = mutableListOf()
-        val needsDeployment: Boolean get() = syncNeedsDeployment(changed, failures.isNotEmpty(), wasDirty = false)
+        val needsDeployment: Boolean get() = syncNeedsDeployment(changed, failures.isNotEmpty(), wasDirty)
 
         fun record(id: String, block: () -> WriteOutcome) {
             try {

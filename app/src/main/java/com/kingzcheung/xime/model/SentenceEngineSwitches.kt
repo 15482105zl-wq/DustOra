@@ -20,13 +20,40 @@ import java.util.concurrent.TimeUnit
  * 回调在后台线程，界面收到后切回主线程刷新开关和提示。
  */
 object SentenceEngineSwitches {
-    /** [applied] 为 false 时两个开关值是回滚后的值，界面照它刷新并显示 [message]。 */
+    /**
+     * [applied] 为 false 时两个开关值是回滚后的值，界面照它刷新并显示 [message]。
+     * [missingModelId] 非空：开关开着但对应模型还没下载，界面要引导去下载这一档
+     * （跳模型详情页），不能只开开关没模型干等（boss 2027-01-01 截图问的正是这个）。
+     */
     data class Outcome(
         val sentenceEngineV11: Boolean,
         val secondOpinion: Boolean,
         val applied: Boolean,
         val message: String?,
+        val missingModelId: String? = null,
     )
+
+    /**
+     * 开关开着却没模型时该引导下载哪一档：新引擎一档 v11 都没有先下推荐均衡档；
+     * v11 有了、第二意见开着却没下第二意见模型，引导下第二意见。都有模型或开关关着返回 null。
+     */
+    internal fun missingDownloadTarget(
+        sentenceEngineV11: Boolean, secondOpinion: Boolean,
+        v11Present: Boolean, secondOpinionPresent: Boolean,
+    ): String? = when {
+        sentenceEngineV11 && !v11Present -> CandidateModelCatalog.NGRAM_V11_SMALL
+        sentenceEngineV11 && secondOpinion && !secondOpinionPresent -> CandidateModelCatalog.SECOND_OPINION
+        else -> null
+    }
+
+    /** 同上，按手机上实际文件判定（存档或 rime/ 都算有，只看大小）。 */
+    fun missingDownloadTarget(context: Context, sentenceEngineV11: Boolean, secondOpinion: Boolean): String? =
+        missingDownloadTarget(
+            sentenceEngineV11, secondOpinion,
+            v11Present = !sentenceEngineV11 ||
+                CandidateModelAssets.hasSentenceModelFiles(context, sentenceEngineV11 = true),
+            secondOpinionPresent = CandidateModelAssets.hasSecondOpinionFiles(context),
+        )
 
     private data class Request(
         val context: Context,
@@ -75,7 +102,18 @@ object SentenceEngineSwitches {
             if (ok) {
                 ModelManager.notifyInstalledModelsChanged()
                 SentenceModelGuarantee.ensure(context)
-                return@synchronized Outcome(sentenceEngineV11, secondOpinion, applied = true, message = null)
+                // 开关打开但模型没下载：装卸本身算成功（没东西可装），但不能干等——
+                // 报出缺哪一档，界面跳模型详情页引导下载，开关保持打开、下完自动生效。
+                val missing = missingDownloadTarget(context, sentenceEngineV11, secondOpinion)
+                return@synchronized Outcome(sentenceEngineV11, secondOpinion, applied = true,
+                    message = when (missing) {
+                        CandidateModelCatalog.NGRAM_V11_SMALL ->
+                            "新整句引擎已打开，但还没下载新引擎整句模型。去下载一档（推荐均衡档），下完自动生效。"
+                        CandidateModelCatalog.SECOND_OPINION ->
+                            "长句第二意见已打开，但还没下载第二意见模型。去下载，下完自动生效。"
+                        else -> null
+                    },
+                    missingModelId = missing)
             }
             // 装卸没到位：开关回滚到切换前并按旧开关重新装卸，标记随 installAvailable 同步。
             SettingsPreferences.setSentenceEngineV11(context, previousV11)

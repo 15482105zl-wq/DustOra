@@ -50,6 +50,8 @@ int T9CylmForget(const std::string& text, int wait_ms);
 #include <string>
 #include <vector>
 #include <unistd.h>  // for usleep
+#include <cerrno>    // errno/EEXIST（WriteFileAtomic）
+#include <cstdlib>   // mkstemp（WriteFileAtomic）
 #include <cstring>   // for strcmp
 #include <utility>   // for std::pair
 #include <ctime>     // for time
@@ -3815,6 +3817,38 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeSwitchSchema(
     return result ? JNI_TRUE : JNI_FALSE;
 }
 
+// 原子写文件：同目录临时文件写完 fsync 再 rename 覆盖。
+// 直接 fopen(path, "w") 会先截断原文件，中途被杀/断电就留一份空的或半截的 custom.yaml。
+// 调用方（Kotlin 侧）持 deploymentLock，这里只管单次写的原子性。
+static bool WriteFileAtomic(const std::string& path, const std::string& content,
+                            bool only_if_absent = false) {
+    std::string temp = path + ".tmpXXXXXX";
+    int fd = mkstemp(temp.data());
+    if (fd < 0) return false;
+    bool ok = true;
+    size_t written = 0;
+    while (ok && written < content.size()) {
+        ssize_t n = write(fd, content.data() + written, content.size() - written);
+        if (n <= 0) ok = false;
+        else written += static_cast<size_t>(n);
+    }
+    if (ok && fsync(fd) != 0) ok = false;
+    if (close(fd) != 0) ok = false;
+    if (ok) {
+        // only_if_absent 用 link：目标已存在就失败，不覆盖别人刚写好的文件。
+        ok = only_if_absent ? (link(temp.c_str(), path.c_str()) == 0 || errno == EEXIST)
+                            : (rename(temp.c_str(), path.c_str()) == 0);
+    }
+    unlink(temp.c_str());
+    if (ok) {
+        // 目录项也落盘，断电后改名不丢。
+        std::string dir = path.substr(0, path.find_last_of('/'));
+        int dir_fd = open(dir.empty() ? "." : dir.c_str(), O_RDONLY);
+        if (dir_fd >= 0) { fsync(dir_fd); close(dir_fd); }
+    }
+    return ok;
+}
+
 // 确保个人词库源文件存在（pack_name 形如 user_t9 → user_t9.dict.yaml）。
 // 与 Kotlin PersonalDictManager.DEFAULT_HEADER 的 dict 头保持一致，
 // 供 librime 编译 translator/packs 引用的用户词典。
@@ -3827,11 +3861,6 @@ static void EnsureT9PackDictFile(const std::string& user_data_dir,
         fclose(f);
         return;
     }
-    f = fopen(path.c_str(), "w");
-    if (!f) {
-        LOGE("T9Patches: failed to create pack dict file '%s'", path.c_str());
-        return;
-    }
     const std::string header =
         "# Rime dict\n"
         "---\n"
@@ -3840,8 +3869,11 @@ static void EnsureT9PackDictFile(const std::string& user_data_dir,
         "sort: original\n"
         "use_preset_vocabulary: false\n"
         "...\n";
-    fwrite(header.c_str(), 1, header.size(), f);
-    fclose(f);
+    // 临时文件+link 原子创建：已存在就不覆盖，中途被杀也不留半截词库头。
+    if (!WriteFileAtomic(path, header, /*only_if_absent=*/true)) {
+        LOGE("T9Patches: failed to create pack dict file '%s'", path.c_str());
+        return;
+    }
     LOGI("T9Patches: created pack dict file '%s'", path.c_str());
 }
 
@@ -4100,13 +4132,12 @@ static jboolean DoEnsureT9SchemaPatches(
         new_content += "\n\npatch:\n" + patch_content;
     }
 
-    FILE* f = fopen(custom_path.c_str(), "w");
-    if (!f) {
+    // 临时文件+原子改名：不先截断原 custom.yaml，中途被杀原文件还在。
+    // 与 Kotlin 侧写 custom.yaml 同一把 deploymentLock（调用方持锁，见 RimeEngine）。
+    if (!WriteFileAtomic(custom_path, new_content)) {
         LOGE("T9Patches: failed to write custom.yaml '%s'", custom_path.c_str());
         return JNI_FALSE;
     }
-    fwrite(new_content.c_str(), 1, new_content.size(), f);
-    fclose(f);
 
     // 写入合法 packs 补丁后，确保对应个人词库文件存在（否则 librime 编译时 pack 源缺失）。
     if (need_packs_patch) {
@@ -4895,13 +4926,28 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9GetFirstSyllableOptions(
 // ===== Native 崩溃捕获 =====
 // librime 部署/编译发生在 native 层，SIGSEGV 等信号崩溃不经过 Java 的
 // UncaughtExceptionHandler，日志文件里不会留下任何痕迹。这里在进程内注册
-// 信号处理器，把信号号、出错地址和 native 调用栈写入预打开的文件描述符。
-// 信号处理函数内只使用异步信号安全的调用（write / _Unwind_Backtrace /
-// 手工格式化），不触碰 Java（JNI/ART 均非信号安全）、不调用 malloc。
-// 写入后恢复默认处理器并 re-raise，保证系统 tombstone 照常生成。
+// 信号处理器，把时间、版本号、信号号、出错地址、native 调用栈和各 .so 的
+// 加载地址（/proc/self/maps 里带 .so 的映射行，行首就是该段的起始地址，
+// 同一 .so 第一段的起始地址即加载基址）写入预打开的文件描述符。
+// 信号处理函数内只使用异步信号安全的调用（write / open / read /
+// clock_gettime / _Unwind_Backtrace / 手工格式化），不触碰 Java
+// （JNI/ART 均非信号安全）、不调用 malloc。
+// 写入后恢复安装前保存的原处理器再 re-raise：原处理器是安卓运行时注册的
+// debuggerd 处理器，它生成 tombstone，系统记 CRASH_NATIVE。以前恢复成
+// SIG_DFL 再 raise，系统只记 REASON_SIGNALED、不生成 tombstone，连崩
+// 保护认不出这类闪退（2.0.68 第 1 条）。
 
 static int g_native_crash_fd = -1;
 static bool g_signal_handler_installed = false;
+// 安装时传入的版本号，处理器里只读。固定缓冲，不在处理器内分配。
+static char g_native_crash_version[64] = "unknown";
+// 每个信号安装前的原处理器，崩溃写完日志后原样恢复再重发。
+static const int kXimeCrashSignals[] = {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL};
+static const int kXimeCrashSignalCount =
+    (int)(sizeof(kXimeCrashSignals) / sizeof(kXimeCrashSignals[0]));
+static struct sigaction g_prev_crash_handlers[5];
+static bool g_prev_crash_handler_valid[5] = {false, false, false, false, false};
+static volatile sig_atomic_t g_in_native_crash_handler = 0;
 
 static void xime_safe_write(const char* s) {
     if (g_native_crash_fd < 0 || !s) return;
@@ -4932,6 +4978,21 @@ static void xime_safe_write_hex(uintptr_t v) {
     xime_safe_write(buf);
 }
 
+static void xime_safe_write_dec(unsigned long long v) {
+    char buf[24];
+    size_t n = 0;
+    if (v == 0) buf[n++] = '0';
+    char tmp[24];
+    int t = 0;
+    while (v) {
+        tmp[t++] = (char)('0' + (v % 10));
+        v /= 10;
+    }
+    while (t) buf[n++] = tmp[--t];
+    buf[n] = '\0';
+    xime_safe_write(buf);
+}
+
 struct XimeBacktraceState {
     uintptr_t frames[32];
     int count;
@@ -4945,42 +5006,151 @@ static _Unwind_Reason_Code xime_trace_fn(struct _Unwind_Context* ctx, void* data
     return _URC_NO_REASON;
 }
 
+// 把 /proc/self/maps 里带 .so 的行原样写进日志（每行行首是映射起始地址，
+// 含路径和偏移，够算出每个 .so 的加载基址、把调用栈地址换算成文件偏移）。
+// dl_iterate_phdr 不是异步信号安全的（可能拿锁），所以读 maps 文件。
+static void xime_write_so_maps() {
+    int maps_fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+    if (maps_fd < 0) {
+        xime_safe_write("so_maps=unavailable\n");
+        return;
+    }
+    xime_safe_write("so_maps:\n");
+    char chunk[1024];
+    char line[512];
+    size_t line_len = 0;
+    bool line_truncated = false;
+    size_t written = 0;
+    const size_t kMaxWritten = 64 * 1024;
+    ssize_t n;
+    while (written < kMaxWritten && (n = read(maps_fd, chunk, sizeof(chunk))) > 0) {
+        for (ssize_t i = 0; i < n; i++) {
+            char c = chunk[i];
+            if (c == '\n') {
+                line[line_len] = '\0';
+                bool has_so = false;
+                for (size_t j = 0; j + 3 < line_len; j++) {
+                    if (line[j] == '.' && line[j + 1] == 's' && line[j + 2] == 'o' &&
+                        (line[j + 3] == '\0' || line[j + 3] == '.' || line[j + 3] == ' ')) {
+                        has_so = true;
+                        break;
+                    }
+                }
+                if (has_so) {
+                    xime_safe_write("map=");
+                    xime_safe_write(line);
+                    if (line_truncated) xime_safe_write("...(truncated)");
+                    xime_safe_write("\n");
+                    written += line_len + 5;
+                }
+                line_len = 0;
+                line_truncated = false;
+            } else if (line_len + 1 < sizeof(line)) {
+                line[line_len++] = c;
+            } else {
+                line_truncated = true;
+            }
+        }
+    }
+    close(maps_fd);
+}
+
+static int xime_crash_signal_index(int sig) {
+    for (int i = 0; i < kXimeCrashSignalCount; i++) {
+        if (kXimeCrashSignals[i] == sig) return i;
+    }
+    return -1;
+}
+
+// 恢复安装前的原处理器并重发信号，让系统（debuggerd）生成 tombstone。
+// 原处理器是 SIG_IGN 时不能原样恢复（重发会被忽略、回到出错指令死循环），
+// 改恢复默认；没有保存到原处理器时同样恢复默认。
+static void xime_restore_prev_and_reraise(int sig) {
+    int idx = xime_crash_signal_index(sig);
+    bool restored = false;
+    if (idx >= 0 && g_prev_crash_handler_valid[idx] &&
+        g_prev_crash_handlers[idx].sa_handler != SIG_IGN) {
+        restored = sigaction(sig, &g_prev_crash_handlers[idx], nullptr) == 0;
+    }
+    if (!restored) {
+        struct sigaction dfl;
+        memset(&dfl, 0, sizeof(dfl));
+        dfl.sa_handler = SIG_DFL;
+        sigaction(sig, &dfl, nullptr);
+    }
+    // 处理器执行期间该信号被屏蔽，先解除屏蔽再重发，保证立刻交给原处理器。
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, sig);
+    sigprocmask(SIG_UNBLOCK, &set, nullptr);
+    raise(sig);
+    // 原处理器不该返回；真返回了也不能回到出错指令，兜底退出。
+    _exit(128 + sig);
+}
+
 static void xime_native_crash_handler(int sig, siginfo_t* info, void* /*uctx*/) {
+    if (g_in_native_crash_handler) {
+        // 写日志途中又崩：不再写，直接交还原处理器。
+        xime_restore_prev_and_reraise(sig);
+    }
+    g_in_native_crash_handler = 1;
     if (g_native_crash_fd >= 0) {
-        xime_safe_write("\n==== NATIVE CRASH ====\nsignal=");
-        xime_safe_write_hex((uintptr_t)sig);
+        struct timespec ts;
+        unsigned long long time_ms = 0;
+        if (clock_gettime(CLOCK_REALTIME, &ts) == 0) {
+            time_ms = (unsigned long long)ts.tv_sec * 1000ULL +
+                      (unsigned long long)(ts.tv_nsec / 1000000);
+        }
+        xime_safe_write("\n==== NATIVE CRASH ====\ntime=");
+        xime_safe_write_dec(time_ms);
+        xime_safe_write(" version=");
+        xime_safe_write(g_native_crash_version);
+        xime_safe_write(" pid=");
+        xime_safe_write_dec((unsigned long long)getpid());
+        xime_safe_write(" signal=");
+        xime_safe_write_dec((unsigned long long)sig);
         xime_safe_write(" fault_addr=");
-        xime_safe_write_hex((uintptr_t)info->si_addr);
+        xime_safe_write_hex(info ? (uintptr_t)info->si_addr : (uintptr_t)0);
         xime_safe_write("\nbacktrace:\n");
         XimeBacktraceState bt;
         bt.count = 0;
         _Unwind_Backtrace(xime_trace_fn, &bt);
         for (int i = 0; i < bt.count; i++) {
             xime_safe_write("  #");
-            xime_safe_write_hex((uintptr_t)i);
+            xime_safe_write_dec((unsigned long long)i);
             xime_safe_write(" ");
             xime_safe_write_hex(bt.frames[i]);
             xime_safe_write("\n");
         }
+        xime_write_so_maps();
         xime_safe_write("==== END ====\n");
         fsync(g_native_crash_fd);
     }
-    // 恢复默认处理器后重发信号，交还系统生成 tombstone
-    signal(sig, SIG_DFL);
-    raise(sig);
+    xime_restore_prev_and_reraise(sig);
 }
 
 // 预打开崩溃日志文件并注册信号处理器。fd 在初始化期打开（而非 handler 内），
-// 避免 signal-unsafe 的 open 调用。
+// 避免 signal-unsafe 的 open 调用。version 写进每条崩溃记录。
 JNIEXPORT void JNICALL
 Java_com_kingzcheung_xime_rime_RimeEngine_nativeInstallSignalHandler(
     JNIEnv* env,
     jobject thiz,
-    jstring user_data_dir
+    jstring user_data_dir,
+    jstring version
 ) {
     if (g_signal_handler_installed) return;
     const char* user_dir = env->GetStringUTFChars(user_data_dir, nullptr);
     if (!user_dir) return;
+    if (version) {
+        const char* v = env->GetStringUTFChars(version, nullptr);
+        if (v) {
+            size_t len = strlen(v);
+            if (len >= sizeof(g_native_crash_version)) len = sizeof(g_native_crash_version) - 1;
+            memcpy(g_native_crash_version, v, len);
+            g_native_crash_version[len] = '\0';
+            env->ReleaseStringUTFChars(version, v);
+        }
+    }
 
     // 崩溃日志与 FileLogger 同放 {filesDir}/logs/（rime 目录的上一级）
     std::string logs_dir = std::string(user_dir) + "/../logs";
@@ -5003,11 +5173,11 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeInstallSignalHandler(
     memset(&sa, 0, sizeof(sa));
     sa.sa_sigaction = xime_native_crash_handler;
     sa.sa_flags = SA_SIGINFO;
-    sigaction(SIGSEGV, &sa, nullptr);
-    sigaction(SIGABRT, &sa, nullptr);
-    sigaction(SIGBUS, &sa, nullptr);
-    sigaction(SIGFPE, &sa, nullptr);
-    sigaction(SIGILL, &sa, nullptr);
+    // 保存每个信号的原处理器，崩溃时恢复它再重发（见文件头说明）。
+    for (int i = 0; i < kXimeCrashSignalCount; i++) {
+        g_prev_crash_handler_valid[i] =
+            sigaction(kXimeCrashSignals[i], &sa, &g_prev_crash_handlers[i]) == 0;
+    }
 
     g_signal_handler_installed = true;
     LOGI("native crash signal handler installed, log: %s", log_path.c_str());

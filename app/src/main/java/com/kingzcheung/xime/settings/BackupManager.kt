@@ -764,7 +764,10 @@ object BackupManager {
         }
         val why = reloadFailure?.let { "布局或按键配置加载失败：${it.message ?: it.javaClass.simpleName}" } ?: "输入方案重新部署失败"
         Log.w(TAG, "restore rolled back: $why", reloadFailure)
-        val undone = com.kingzcheung.xime.rime.RimeEngine.getInstance().restoreUserData { receipt.rollback() }
+        // 退回会整份覆盖 *.custom.yaml，和恢复时一样与部署同一把锁（5.4）。
+        val undone = synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) {
+            com.kingzcheung.xime.rime.RimeEngine.getInstance().restoreUserData { receipt.rollback() }
+        }
         val rollbackReloadOk = runCatching { reloadAfterRestore(context, bytes) }
             .onFailure { Log.w(TAG, "reload after rollback failed", it) }
             .isSuccess

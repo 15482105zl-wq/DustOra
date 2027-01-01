@@ -99,8 +99,12 @@ object RimeConfigHelper {
         RimeEngine.getInstance().initialize(user, shared)
         val t2 = android.os.SystemClock.elapsedRealtime()
         PreparationProgress.enter(PreparationProgress.Step.COMPILE, "正在检查哪些词库要重新编译")
-        val usable = ensureDeployment(context) || (retryWithoutCellEnglish(context) && ensureDeployment(context)) ||
-            (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context))
+        // 轮内重试（去英文词库、补内置方案）不单独记账：整轮结果在下面记一次，
+        // 不然一轮失败就凑满 2 次、直接回退（配置回退按轮计数）。
+        val usable = ensureDeployment(context, noteRoundResult = false) ||
+            (retryWithoutCellEnglish(context) && ensureDeployment(context, noteRoundResult = false)) ||
+            (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context, noteRoundResult = false))
+        DeploymentFallback.noteResult(context, usable)
         FileLogger.w(TAG, "prepareEngine: data=${t1 - t0}ms init=${t2 - t1}ms deploy=${android.os.SystemClock.elapsedRealtime() - t2}ms usable=$usable")
         if (usable) PreparationProgress.enter(PreparationProgress.Step.DONE)
         preparedInProcess = usable
@@ -131,8 +135,11 @@ object RimeConfigHelper {
             RimeEngine.getInstance().initialize(user, shared)
             val initAt = android.os.SystemClock.elapsedRealtime()
             PreparationProgress.enter(PreparationProgress.Step.COMPILE, "正在检查哪些词库要重新编译")
-            val usable = ensureDeployment(context) || (retryWithoutCellEnglish(context) && ensureDeployment(context)) ||
-            (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context))
+            // 同 prepareEngine：轮内重试不单独记账，整轮记一次。
+            val usable = ensureDeployment(context, noteRoundResult = false) ||
+            (retryWithoutCellEnglish(context) && ensureDeployment(context, noteRoundResult = false)) ||
+            (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context, noteRoundResult = false))
+            DeploymentFallback.noteResult(context, usable)
             // 进共享日志：用户说「启停方案、部署要等很久」时，看是等锁、准备文件、起引擎还是编译慢（12-08 群友）。
             FileLogger.w(TAG, "applySchemaChanges: wait=${lockedAt - startedAt}ms data=${dataAt - lockedAt}ms " +
                 "init=${initAt - dataAt}ms deploy=${android.os.SystemClock.elapsedRealtime() - initAt}ms usable=$usable")
@@ -483,10 +490,14 @@ object RimeConfigHelper {
      * 该入口被 Application 预初始化与输入法服务共享，配合 deploymentLock
      * 避免两者并发触发两次全量编译。
      */
-    fun ensureDeployment(context: Context): Boolean {
+    /**
+     * [noteRoundResult]：这次调用本身就是一整轮部署时记账（配置回退按轮计数）；
+     * prepareEngine/applySchemaChanges 轮内重试传 false，由它们按整轮结果记一次。
+     * 直接调用的（自定义布局、拼写补丁合并器每跑一轮）默认记账。
+     */
+    fun ensureDeployment(context: Context, noteRoundResult: Boolean = true): Boolean {
         val success = ensureDeploymentLocked(context)
-        // 配置回退记账（第二件 C）：成功存副本，连续 2 次失败换回副本并提示。
-        DeploymentFallback.noteResult(context, success)
+        if (noteRoundResult) DeploymentFallback.noteResult(context, success)
         return success
     }
 

@@ -542,8 +542,10 @@ object SchemaManager {
                     name.endsWith(".tar.gz", ignoreCase = true) || name.endsWith(".tgz", ignoreCase = true) ->
                         importTarGzFromFile(file, rimeDir, onPackageDefaults)
                     else -> {
+                        // 原子复制（临时文件+改名）：destination 生产上是暂存目录，
+                        // 真正发布进 rime/ 在 SchemaManifestManager.installStagedFiles（部署锁内）。
                         val target = File(rimeDir, file.name)
-                        file.copyTo(target, overwrite = true)
+                        CellDictionaryStore.copyAtomic(file, target)
                         FileLogger.i(TAG, "Copied ${file.name} to rime dir")
                         true
                     }
@@ -1205,9 +1207,10 @@ object SchemaManager {
     /** 复制 app 固定的 assets/default.custom.yaml 模板（assets 根与 rime 目录同名，与 RimeConfigHelper 同步的是同一份）。 */
     private fun copyBuiltinDefaultCustom(context: Context, target: File): Boolean {
         return try {
-            context.assets.open(CUSTOM_YAML).use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
-            }
+            // 调用方 setEnabledSchemasLocked 已持部署锁；writeAtomic 再原子改名，
+            // 不直写截断 default.custom.yaml。
+            val text = context.assets.open(CUSTOM_YAML).bufferedReader().use { it.readText() }
+            CellDictionaryStore.writeAtomic(target, text)
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to copy builtin $CUSTOM_YAML", e)
@@ -1361,14 +1364,22 @@ object SchemaManager {
                 ImportResult(false)
             }
         } else {
-            // 非压缩包：直接放入 rime/ 目录，不经过 market
+            // 非压缩包：直接放入 rime/ 目录，不经过 market。
+            // 先写同目录临时文件再原子发布：导进来的可能是 *.custom.yaml，
+            // 直写目标会先截断原文件，部署读到写一半的配置、中途被杀原文件也丢了。
             val rimeDir = getRimeDir(context)
             try {
                 rimeDir.mkdirs()
                 val target = File(rimeDir, name)
-                inputStream.use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                }
+                val temp = File.createTempFile(".import-", ".tmp", rimeDir)
+                try {
+                    inputStream.use { input ->
+                        java.io.FileOutputStream(temp).use { output ->
+                            input.copyTo(output); output.fd.sync()
+                        }
+                    }
+                    CustomYamlLock.publishAtomic(temp, target)
+                } finally { temp.delete() }
                 // 如果是 .schema.yaml 文件，自动启用
                 if (autoEnable && name.endsWith(".schema.yaml")) {
                     val schemaId = name.removeSuffix(".schema.yaml")

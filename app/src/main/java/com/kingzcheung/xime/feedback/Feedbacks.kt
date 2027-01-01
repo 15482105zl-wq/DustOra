@@ -238,8 +238,19 @@ object Feedbacks {
     @RequiresApi(Build.VERSION_CODES.R)
     private fun nativeOrAnrSince(context: Context, since: Long): String? {
         val am = context.getSystemService(ActivityManager::class.java) ?: return null
-        val hit = am.getHistoricalProcessExitReasons(context.packageName, 0, 20).firstOrNull {
-            it.timestamp > since && (it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || it.reason == ApplicationExitInfo.REASON_ANR)
+        val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 20)
+        // 旧版原生处理器重发信号后系统只记 SIGNALED：与 native_crash.log
+        // 同一时段配上的 SIGNALED 也算原生崩溃（口径与 CrashRecords 一致），
+        // 单纯 SIGNALED 不算，免得被系统结束也自动存一段。
+        val signaledCrashes = CrashRecords.crashExits(
+            infos.map { CrashRecords.Exit(it.timestamp, it.reason, it.pid) },
+            CrashRecords.nativeCrashTimes(context))
+            .filter { it.reason == ApplicationExitInfo.REASON_SIGNALED }
+            .map { it.timestamp to it.pid }.toSet()
+        val hit = infos.firstOrNull {
+            it.timestamp > since && (it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                it.reason == ApplicationExitInfo.REASON_ANR ||
+                (it.timestamp to it.pid) in signaledCrashes)
         } ?: return null
         val what = if (hit.reason == ApplicationExitInfo.REASON_ANR) "无响应（ANR）" else "原生代码崩溃"
         return "$what（进程 ${hit.processName.substringAfter(':', "main")}）"

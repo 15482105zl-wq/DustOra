@@ -142,6 +142,81 @@ object ModelDownloader {
         .followRedirects(true)
         .build()
 
+    /**
+     * 已下载版本的本地文件缓存：models/.version-cache/<模型>/<版本>/。
+     * 存档目录 models/<模型>/ 只装得下一版，8 层/6 层来回切换时另一版的重排文件
+     * 原来每次都重下；装好一版就把它的文件硬链接进缓存（共用文件同一份，不占双份），
+     * 切回去直接复用。删模型时整份清掉（ModelManager.deleteModelResult）。
+     */
+    internal fun versionCacheDir(context: Context, modelId: String, version: String): File =
+        File(ModelStorage.getModelsRoot(context), ".version-cache/$modelId/$version")
+
+    /** 硬链接优先（共用文件不占双份、不复制几百 MB），链不上才复制。 */
+    internal fun linkOrCopy(source: File, target: File) {
+        target.parentFile?.mkdirs()
+        if (target.exists()) target.delete()
+        val linked = runCatching {
+            android.system.Os.link(source.absolutePath, target.absolutePath); true
+        }.getOrDefault(false)
+        if (!linked) source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+    }
+
+    /** 装好 [version] 后把存档文件留一份进版本缓存，下次切回这一版不重下。 */
+    internal fun cacheInstalledVersion(context: Context, modelId: String, version: ModelVersion) {
+        runCatching {
+            val archive = ModelStorage.getModelDir(context, modelId)
+            val cache = versionCacheDir(context, modelId, version.version)
+            version.files.forEach { info ->
+                val source = modelDownloadFile(archive, info.name)
+                if (!source.isFile || (info.sizeBytes > 0 && source.length() != info.sizeBytes)) return@forEach
+                val target = modelDownloadFile(cache, info.name)
+                if (target.isFile && target.length() == source.length()) return@forEach
+                linkOrCopy(source, target)
+            }
+        }.onFailure { FileLogger.w(TAG, "版本缓存留存失败 $modelId ${version.version}：${it.message}") }
+    }
+
+    /**
+     * 下载前先在本机找内容完全相同的文件复用（同名、大小、sha256 都对上才用）：
+     * 版本缓存、当前存档、rime/ 正在用的、其他模型存档。8 层/6 层共用的
+     * t9_ngram.lm（190 MB）和词表切版时不重复下载，只下真正不同的重排文件；
+     * 已下载的档切回去文件全在缓存里，一字节都不用下。返回复用到的文件名。
+     */
+    internal fun seedReusableFiles(
+        target: ModelVersion,
+        staging: File,
+        sources: List<File>,
+    ): Set<String> {
+        val reused = mutableSetOf<String>()
+        target.files.forEach { info ->
+            if (info.sha256.isBlank()) return@forEach
+            val candidate = sources.asSequence()
+                .map { dir -> runCatching { modelDownloadFile(dir, info.name) }.getOrNull() }
+                .firstOrNull { file ->
+                    file != null && file.isFile &&
+                        (info.sizeBytes <= 0 || file.length() == info.sizeBytes) &&
+                        runCatching { verifyModelDigest(file, info.sha256) }.isSuccess
+                } ?: return@forEach
+            runCatching { linkOrCopy(candidate, modelDownloadFile(staging, info.name)) }
+                .onSuccess { reused += info.name }
+                .onFailure { FileLogger.w(TAG, "复用本地文件失败 ${info.name}：${it.message}") }
+        }
+        if (reused.isNotEmpty()) FileLogger.i(TAG, "复用本地已有文件 ${reused.size}/${target.files.size}：$reused")
+        return reused
+    }
+
+    private fun reusableSources(context: Context, modelInfo: ModelInfo, target: ModelVersion): List<File> {
+        val root = ModelStorage.getModelsRoot(context)
+        val others = root.listFiles()?.filter {
+            it.isDirectory && !it.name.startsWith(".") && it.name != modelInfo.id
+        }.orEmpty()
+        return listOf(
+            versionCacheDir(context, modelInfo.id, target.version),
+            ModelStorage.getModelDir(context, modelInfo.id),
+            File(context.filesDir, "rime"),
+        ) + others
+    }
+
     suspend fun downloadModel(
         context: Context,
         modelInfo: ModelInfo,
@@ -168,7 +243,9 @@ object ModelDownloader {
                 downloadAndExtractArchive(context, DownloadMirrors.candidates(context, target.archiveUrl, target.archiveMirrors),
                     staging, onProgress, target.sha256)
             } else {
-                downloadFiles(context, target.files, staging, onProgress)
+                // 本机已有内容相同的文件（共用文件/已下载的档）直接复用，只下缺的。
+                val reused = seedReusableFiles(target, staging, reusableSources(context, modelInfo, target))
+                downloadFiles(context, target.files, staging, onProgress, reused)
             }
             validateDownloadedModel(staging, target)
             currentCoroutineContext().ensureActive()
@@ -197,11 +274,15 @@ object ModelDownloader {
         context: Context,
         files: List<ModelFile>,
         targetDir: File,
-        onProgress: (ModelDownloadState) -> Unit
+        onProgress: (ModelDownloadState) -> Unit,
+        reused: Set<String> = emptySet(),
     ) {
         val totalFiles = files.size
+        if (reused.isNotEmpty() && totalFiles > 0)
+            onProgress(ModelDownloadState.Downloading(reused.size.toFloat() / totalFiles, 0, -1))
 
         files.forEachIndexed { index, file ->
+            if (file.name in reused) return@forEachIndexed
             FileLogger.i(TAG, "Downloading ${file.name} (${index + 1}/$totalFiles)")
             val target = modelDownloadFile(targetDir, file.name)
             val urls = DownloadMirrors.candidates(context, file.downloadUrl, file.mirrors)

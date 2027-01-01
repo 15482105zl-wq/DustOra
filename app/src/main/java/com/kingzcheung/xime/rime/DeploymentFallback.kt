@@ -9,7 +9,9 @@ import java.nio.file.StandardCopyOption
 
 /**
  * 配置回退（2.0.67 第二件 C）：每次部署成功存一份 custom.yaml（rime/ 下全部 *.custom.yaml），
- * 连续 2 次部署失败就换回这份并提示。成功一次清零失败计数。
+ * 连续 2 轮部署失败就换回这份并提示。成功一轮清零失败计数。
+ * 计数按「轮」记：调用方一轮部署只记一次（见 RimeConfigHelper.prepareEngine 等），
+ * 轮内重试（换英文词库、补内置方案再编）不重复计数。
  */
 internal object DeploymentFallback {
     private const val TAG = "DeploymentFallback"
@@ -32,52 +34,70 @@ internal object DeploymentFallback {
         } finally { temp.delete() }
     }
 
-    /** 部署成功：清零计数，存一份当前 custom.yaml。 */
+    private fun customYamls(dir: File): List<File> =
+        dir.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".custom.yaml") }
+
+    /** 把 [rime] 当前的 custom.yaml 集合原样存进 [snapshot]：副本里多出来的删掉。调用方持部署锁。 */
+    internal fun snapshotCurrent(rime: File, snapshot: File) {
+        snapshot.mkdirs()
+        val current = customYamls(rime)
+        val names = current.map { it.name }.toSet()
+        customYamls(snapshot).filter { it.name !in names }.forEach { it.delete() }
+        current.forEach { writeAtomic(File(snapshot, it.name), it.readBytes()) }
+    }
+
+    /**
+     * 把 [rime] 的 custom.yaml 集合换回 [snapshot] 的样子：副本里没有的删掉、有的写回（原子改名）。
+     * 副本目录不存在（从没部署成功过）返回 false；副本是空的也有效（成功那轮一个 custom.yaml 都没有），
+     * 这时把 rime 里的全删掉。调用方持部署锁。
+     */
+    internal fun restoreSnapshot(rime: File, snapshot: File): Boolean {
+        if (!snapshot.isDirectory) return false
+        val files = customYamls(snapshot)
+        val names = files.map { it.name }.toSet()
+        rime.mkdirs()
+        customYamls(rime).filter { it.name !in names }.forEach {
+            check(it.delete()) { "无法删除多余的 ${it.name}" }
+        }
+        files.forEach { writeAtomic(File(rime, it.name), it.readBytes()) }
+        return true
+    }
+
+    /** 部署一轮成功：清零计数，存一份当前 custom.yaml。计数读写与存副本都在部署锁内。 */
     fun recordSuccess(context: Context) {
-        SettingsPreferences.getPrefsPublic(context).edit().remove(KEY_FAILURES).apply()
         synchronized(RimeConfigHelper.deploymentLock) {
-            runCatching {
-                val rime = rimeDir(context)
-                val snapshot = snapshotDir(context).apply { mkdirs() }
-                val current = rime.listFiles().orEmpty()
-                    .filter { it.isFile && it.name.endsWith(".custom.yaml") }
-                val names = current.map { it.name }.toSet()
-                snapshot.listFiles().orEmpty()
-                    .filter { it.isFile && it.name.endsWith(".custom.yaml") && it.name !in names }
-                    .forEach { it.delete() }
-                current.forEach { writeAtomic(File(snapshot, it.name), it.readBytes()) }
-            }.onFailure { FileLogger.w(TAG, "保存配置副本失败：${it.message}") }
+            SettingsPreferences.getPrefsPublic(context).edit().remove(KEY_FAILURES).apply()
+            runCatching { snapshotCurrent(rimeDir(context), snapshotDir(context)) }
+                .onFailure { FileLogger.w(TAG, "保存配置副本失败：${it.message}") }
         }
     }
 
     /**
-     * 部署失败：计数加一；连着 2 次失败且有副本时换回副本并提示，返回是否已回退。
+     * 部署一轮失败：计数加一；连着 2 轮失败且有副本时换回副本并提示，返回是否已回退。
+     * 计数读-改-写与回退都在部署锁内，不和另一轮的记账互相覆盖。
      * 回退后计数清零，下一次部署按回退后的配置重新编译。
      */
     fun recordFailure(context: Context): Boolean {
-        val prefs = SettingsPreferences.getPrefsPublic(context)
-        val failures = prefs.getInt(KEY_FAILURES, 0) + 1
-        if (!shouldRestore(failures)) {
-            prefs.edit().putInt(KEY_FAILURES, failures).apply()
-            return false
-        }
+        var failures = 0
         val restored = synchronized(RimeConfigHelper.deploymentLock) {
-            runCatching {
-                val snapshot = snapshotDir(context)
-                val files = snapshot.listFiles().orEmpty()
-                    .filter { it.isFile && it.name.endsWith(".custom.yaml") }
-                if (files.isEmpty()) return@runCatching false
-                val rime = rimeDir(context).apply { mkdirs() }
-                files.forEach { writeAtomic(File(rime, it.name), it.readBytes()) }
+            val prefs = SettingsPreferences.getPrefsPublic(context)
+            failures = prefs.getInt(KEY_FAILURES, 0) + 1
+            if (!shouldRestore(failures)) {
+                prefs.edit().putInt(KEY_FAILURES, failures).apply()
+                return@synchronized false
+            }
+            val done = runCatching {
+                if (!restoreSnapshot(rimeDir(context), snapshotDir(context))) return@runCatching false
                 SettingsPreferences.setDeploymentHash(context, "")
                 SettingsPreferences.setDeploymentDone(context, false)
                 true
             }.onFailure { FileLogger.w(TAG, "配置回退失败：${it.message}") }
                 .getOrDefault(false)
+            prefs.edit().remove(KEY_FAILURES).apply()
+            done
         }
-        prefs.edit().remove(KEY_FAILURES).apply()
         if (restored) {
-            FileLogger.w(TAG, "连续 $failures 次部署失败，已换回上次部署成功的配置")
+            FileLogger.w(TAG, "连续 $failures 轮部署失败，已换回上次部署成功的配置")
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 android.widget.Toast.makeText(context.applicationContext ?: context,
                     "部署连续失败，已恢复上次成功的配置", android.widget.Toast.LENGTH_LONG).show()
@@ -86,7 +106,7 @@ internal object DeploymentFallback {
         return restored
     }
 
-    /** 部署一轮的结果记账：成功存副本，失败计数/回退。 */
+    /** 部署一轮的结果记账：成功存副本，失败计数/回退。一轮只调一次。 */
     fun noteResult(context: Context, success: Boolean) {
         if (success) recordSuccess(context) else recordFailure(context)
     }

@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.model
 
 import android.content.Context
+import com.kingzcheung.xime.rime.RimeConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
 import java.io.File
 import java.io.IOException
@@ -26,7 +27,12 @@ internal object CandidateModelAssets {
     const val SECOND_OFF_MARKER = "t9_second.off"
     /** 整句模型在 rime/ 里的三个文件名，两代档位共用。 */
     internal val SENTENCE_RUNTIME_FILES = setOf("t9_ngram.lm", "t9_rerank.onnx", "t9_rerank.vocab")
-    /** 装卸互斥：开关切换、部署时准备、删模型后的装卸都走 [installAvailable]，串行执行不互相踩文件。 */
+    /**
+     * 装卸互斥：开关切换、部署时准备、删模型后的装卸都走 [installAvailable]，串行执行不互相踩文件。
+     * 全局锁序固定为 模型 guard → [RimeConfigHelper.deploymentLock] → 本锁：
+     * 下载/导入持 guard 调 [installDownloaded]，删模型先 guard 后部署锁，开关与部署先部署锁后本锁，
+     * [dropSupersededDownloads] 先按 id 顺序拿齐候选 guard 再进部署锁和本锁。任何一处都不许反着拿。
+     */
     private val installLock = Any()
 
     private fun disabledKey(id: String) = "candidate_model_disabled_$id"
@@ -112,20 +118,30 @@ internal object CandidateModelAssets {
         SettingsPreferences.getPrefsPublic(context).edit().putBoolean(disabledKey(id), disabled).commit()
     }
 
-    fun isDisabledAsset(context: Context, name: String): Boolean = catalog().any { model ->
-        // 非生效组存着的下载被禁用，但它和生效组同名（t9_ngram.lm 等）：不能据此把安装包自带的那份也滤掉，
-        // 不然只下载了非生效组一档、生效组靠内置模型时，内置的会被滤没、整句模型整个消失。
-        installsToRuntime(context, model.id) && model.files.any { it.name == name } &&
-            SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(model.id), false)
+    internal fun isDisabled(context: Context, id: String): Boolean =
+        SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(id), false)
+
+    /**
+     * 安装包自带的 [name] 不许同步回 rime/：生效组模型被禁用，或新整句引擎开着时的旧整句文件。
+     * 只查这一条的内置复制路径（ChineseSchemas.installAssets）和清单过滤共用同一判定。
+     */
+    fun isDisabledAsset(context: Context, name: String): Boolean {
+        // 新引擎开着，安装包自带的旧整句模型一律不许同步回 rime/，已下 v11 处于 disabled、
+        // enabled 还是没下载都一样：同步回来界面显示新引擎、实际跑旧模型冒充。
+        if (name in SENTENCE_RUNTIME_FILES && SettingsPreferences.sentenceEngineV11(context)) return true
+        return catalog().any { model ->
+            // 非生效组存着的下载被禁用，但它和生效组同名（t9_ngram.lm 等）：不能据此把安装包自带的那份也滤掉，
+            // 不然只下载了非生效组一档、生效组靠内置模型时，内置的会被滤没、整句模型整个消失。
+            installsToRuntime(context, model.id) && model.files.any { it.name == name } &&
+                isDisabled(context, model.id)
+        }
     }
 
     fun filterBundledManifest(context: Context, manifest: String): String {
-        // 新引擎开关开着、却一档 v11 都没下载时，安装包自带的旧整句模型不许同步回 rime/：
-        // 同步回来界面显示新引擎、实际跑旧模型。此时整句模型就是没有，提示去下载（SentenceModelGuarantee）。
-        val suppressBundledSentence = SettingsPreferences.sentenceEngineV11(context) &&
-            catalog().filter { it.id in CandidateModelCatalog.NGRAM_TIERS_V11 }.none { model ->
-                model.versions.any { hasDownloadedModelFiles(ModelStorage.getModelDir(context, model.id), it) }
-            }
+        // 新引擎开关开着时，安装包自带的旧整句模型不许同步回 rime/（见 isDisabledAsset）：
+        // 没下 v11 时整句模型就是没有，提示去下载（SentenceModelGuarantee）；已下 v11 时
+        // 由 installAvailable 装下载的那份，disabled 残留也不能让内置旧文件先覆盖冒充。
+        val suppressBundledSentence = SettingsPreferences.sentenceEngineV11(context)
         return manifest.lineSequence()
             .filterNot { line ->
                 val name = line.split('\t').getOrNull(3).orEmpty()
@@ -186,6 +202,43 @@ internal object CandidateModelAssets {
     }
 
     /**
+     * rime/ 里现在装的正是生效组某一档（按哈希认，不看存档还在不在、disabled 残留清没清）。
+     * 开关关掉后靠它认 runtime 里的现行模型，不误报缺模型、也不重复自动下载。会算哈希，只在后台调。
+     */
+    internal fun hasRuntimeSentenceModel(context: Context, models: List<ModelInfo> = catalog()): Boolean {
+        val tiers = effectiveSentenceTiers(SettingsPreferences.sentenceEngineV11(context))
+        return models.filter { it.id in tiers }.any { runtimeMatches(context, it) }
+    }
+
+    /**
+     * 生效组整句模型文件在不在（存档或 rime/，只看大小不算哈希，主线程可调）：
+     * 开关切换后同步重算提示状态用，认 runtime 里的模型，提示不残留。
+     */
+    internal fun hasSentenceModelFiles(
+        context: Context,
+        sentenceEngineV11: Boolean = SettingsPreferences.sentenceEngineV11(context),
+    ): Boolean {
+        val tiers = effectiveSentenceTiers(sentenceEngineV11)
+        val runtime = File(context.filesDir, "rime")
+        return catalog().filter { it.id in tiers }.any { model ->
+            model.versions.any { version ->
+                hasDownloadedModelFiles(ModelStorage.getModelDir(context, model.id), version) ||
+                    hasDownloadedModelFiles(runtime, version)
+            }
+        }
+    }
+
+    /** 第二意见模型文件在不在（存档或 rime/，只看大小）：开关打开没模型时引导下载用，认 runtime 里的那份。 */
+    internal fun hasSecondOpinionFiles(context: Context): Boolean {
+        val model = catalog().firstOrNull { it.id == CandidateModelCatalog.SECOND_OPINION } ?: return false
+        val runtime = File(context.filesDir, "rime")
+        return model.versions.any { version ->
+            hasDownloadedModelFiles(ModelStorage.getModelDir(context, model.id), version) ||
+                hasDownloadedModelFiles(runtime, version)
+        }
+    }
+
+    /**
      * 把该生效的候选模型装进 rime/：整句只装生效组里一档（rime/ 里已经是那档就它，否则最近下载的
      * 那档），第二意见只在两个开关都打开时装；非生效组存着的下载不动、也不装。
      * 生效组一档都没下载时，把 rime/ 里非生效组那份（目录里认得出、或安装包自带的那份）撤下来，
@@ -207,7 +260,13 @@ internal object CandidateModelAssets {
         val secondOpinion = SettingsPreferences.secondOpinionEnabled(context)
         val runtime = File(context.filesDir, "rime")
         // 先同步开关标记：关开关先撤标记，原生立刻停用残留文件；后面装卸失败标记也不和开关打架。
-        var ok = syncSwitchMarkers(runtime, sentenceEngineV11, secondOpinion)
+        // 标记同步失败就中止，一个模型文件都不动：标记和开关不一致时再装卸，原生会按错标记
+        // 加载或停用模型，留下的状态比不装更难收拾。调用方靠返回值回滚开关并重试同步标记。
+        if (!syncSwitchMarkers(runtime, sentenceEngineV11, secondOpinion)) {
+            com.kingzcheung.xime.util.FileLogger.w("CandidateModels", "开关标记同步失败，模型装卸中止")
+            return false
+        }
+        var ok = true
         // 非整句候选模型照旧逐个装（语法增强等）。
         for (model in models) {
             if (model.id in CandidateModelCatalog.ALL_SENTENCE_TIERS ||
@@ -233,6 +292,9 @@ internal object CandidateModelAssets {
         val chosen = downloaded.firstOrNull { (model, source, _) ->
             activeVariant(runtime, listOf(model to source)) != null
         } ?: downloaded.maxByOrNull { it.second.lastModified() }
+        // 没有存档时 rime/ 里装的生效档（见下面分支）。
+        val runtimeTier = if (chosen == null)
+            models.firstOrNull { it.id in tiers && runtimeMatches(context, it) } else null
         if (chosen != null) {
             val (model, source, version) = chosen
             runCatching {
@@ -250,6 +312,10 @@ internal object CandidateModelAssets {
             // 装完核对 rime/ 里文件齐全（大小对得上）：内容哈希 installCandidateModel 已验过，
             // 这里再算一遍几百 MB 只会拖慢每次启动。
             if (ok && !hasDownloadedModelFiles(runtime, version)) ok = false
+        } else if (runtimeTier != null) {
+            // 存档没了、rime/ 里装的正是生效组某一档（安装包自带的那份、删档后残留）：
+            // 认 runtime 里的模型，清掉 disabled 残留，不撤它、不误报缺模型。
+            setDisabled(context, runtimeTier.id, false)
         } else {
             // 生效组没下载：撤下 rime/ 里非生效组那份，免得开关和实际跑的模型对不上。
             // 不要求还有下载副本：内置旧模型、删档残留同样撤；认不出的用户文件保留。
@@ -269,6 +335,9 @@ internal object CandidateModelAssets {
                         !file.delete()) ok = false
                 }
         }
+        // 整句装卸没到位就停在这里，不再动第二意见把新旧混合状态叠得更乱；
+        // 调用方靠返回值回滚开关、按旧开关重新装卸收尾。
+        if (!ok) return false
         // 第二意见：两个开关都打开且已下载才装；否则撤下 rime/ 里认得出的那份，
         // 不要求存档还在（删档后残留也要撤）；认不出的靠开关标记挡原生加载。
         models.firstOrNull { it.id == CandidateModelCatalog.SECOND_OPINION }?.let { model ->
@@ -302,8 +371,13 @@ internal object CandidateModelAssets {
      * 只有模型页的这一步传 true；自动更新、默认模型准备、启动时应用都不替换用户的文件。
      */
     fun installDownloaded(context: Context, model: ModelInfo, version: ModelVersion, replaceUnknown: Boolean = false) {
-        synchronized(installLock) { installDownloadedLocked(context, model, version, replaceUnknown) }
-        // 语法增强清理会走删除总闸（部署锁），不能在装卸锁里调，免得和开关切换的锁序打架。
+        // 与开关切换、部署、删模型同一串行域：部署锁在外、装卸锁在内（锁序见 installLock）。
+        // 调用方持模型 guard 时顺序是 guard → 部署锁 → 装卸锁，和删模型一致，不死锁。
+        synchronized(RimeConfigHelper.deploymentLock) {
+            synchronized(installLock) { installDownloadedLocked(context, model, version, replaceUnknown) }
+        }
+        // 语法增强清理会走删除总闸（先拿语法模型的 guard），不能在部署/装卸锁里调，
+        // 免得和持 guard 等部署锁的下载打架；它自己进同一串行域复核后删。
         if (model.id in CandidateModelCatalog.ALL_SENTENCE_TIERS &&
             installsToRuntime(context, model.id)) dropSupersededGrammar(context)
     }
@@ -333,10 +407,37 @@ internal object CandidateModelAssets {
     fun dropSupersededDownloads(context: Context) {
         // 清理失败只少腾空间，不能挡住输入法启动。
         // 同组没在用的整句档不在启动时自动删（2.0.67）：几档并存，用户自己卸载。
-        val steps = listOf<(Context) -> Unit>({ dropSupersededGrammar(it) }, { dropRetiredModels(it) })
-        for (step in steps) {
-            runCatching { step(context) }
-                .onFailure { com.kingzcheung.xime.util.FileLogger.w("CandidateModels", "清理旧模型失败：${it.message}") }
+        runCatching { dropCandidates(context, listOfNotNull(supersededGrammar(context)) + retiredPresent(context)) }
+            .onFailure { com.kingzcheung.xime.util.FileLogger.w("CandidateModels", "清理旧模型失败：${it.message}") }
+    }
+
+    /**
+     * 在同一串行域里删 [candidates]：先按 id 顺序拿齐候选模型的 guard，再进部署锁和装卸锁，
+     * 锁内复核每个候选还该不该删（收集候选到拿锁之间状态可能已变），复核不过的不删。
+     * 删除走 ModelManager 总闸，它拿的 guard 和部署锁都是本线程已持有的，可重入。
+     */
+    private fun dropCandidates(context: Context, candidates: List<ModelInfo>) {
+        if (candidates.isEmpty()) return
+        ModelManager.withModelGuards(candidates.map { it.id }) {
+            synchronized(RimeConfigHelper.deploymentLock) {
+                synchronized(installLock) {
+                    for (model in candidates) {
+                        if (model.id == CandidateModelCatalog.GRAMMAR) {
+                            if (supersededGrammar(context) != null &&
+                                !ModelManager.deleteModel(context, model))
+                                com.kingzcheung.xime.util.FileLogger.w("CandidateModels",
+                                    "语法增强已被词组模型取代，但未能删除")
+                        } else if (retiredPresent(context).any { it.id == model.id }) {
+                            // deleteModel 只删认得的完整版本，下载到一半的残余再由
+                            // deleteStoredDownload 整个目录清掉。
+                            if (!(ModelManager.deleteModel(context, model) &&
+                                    ModelManager.deleteStoredDownload(context, model)))
+                                com.kingzcheung.xime.util.FileLogger.w("CandidateModels",
+                                    "已停用的 ${model.id} 未能删除")
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -359,20 +460,14 @@ internal object CandidateModelAssets {
         }
     }
 
-    /** 整个条目都已停用（如九键长句增强）：已下载的文件不再参与排序，删掉；自定义同名文件保留。 */
-    private fun dropRetiredModels(context: Context) {
-        for (model in catalog()) {
-            if (model.versions.isEmpty() || !model.versions.all { it.retired }) continue
-            // 语法增强在没有九键词组模型时仍参与九键排序，只在装了词组模型后删（dropSupersededGrammar）。
-            if (model.id == CandidateModelCatalog.GRAMMAR) continue
-            val names = model.versions.flatMap { it.files }.map { it.name }.distinct()
-            val present = names.any { name ->
-                modelDownloadFile(File(context.filesDir, "rime"), name).exists() ||
-                    modelDownloadFile(ModelStorage.getModelDir(context, model.id), name).exists()
-            }
-            // deleteModel 只删认得的完整版本，下载到一半的残余再由 deleteStoredDownload 整个目录清掉。
-            if (present && !(ModelManager.deleteModel(context, model) && ModelManager.deleteStoredDownload(context, model)))
-                com.kingzcheung.xime.util.FileLogger.w("CandidateModels", "已停用的 ${model.id} 未能删除")
+    /** 整个条目都已停用（如九键长句增强）且文件还在的模型；自定义同名文件保留，删除时只删认得的。 */
+    private fun retiredPresent(context: Context): List<ModelInfo> = catalog().filter { model ->
+        if (model.versions.isEmpty() || !model.versions.all { it.retired }) return@filter false
+        // 语法增强在没有九键词组模型时仍参与九键排序，只在装了词组模型后删（supersededGrammar）。
+        if (model.id == CandidateModelCatalog.GRAMMAR) return@filter false
+        model.versions.flatMap { it.files }.map { it.name }.distinct().any { name ->
+            modelDownloadFile(File(context.filesDir, "rime"), name).exists() ||
+                modelDownloadFile(ModelStorage.getModelDir(context, model.id), name).exists()
         }
     }
 
@@ -381,25 +476,29 @@ internal object CandidateModelAssets {
      * 需要时可在商店重新下载（删掉词组模型后它会重新起作用）。
      */
     fun dropSupersededGrammar(context: Context) {
+        dropCandidates(context, listOfNotNull(supersededGrammar(context)))
+    }
+
+    /** 已被整句模型替代、可以删的语法增强；还该留着时 null。只读判定，删除在 [dropCandidates] 锁内复核。 */
+    private fun supersededGrammar(context: Context): ModelInfo? {
         val runtime = File(context.filesDir, "rime")
         val ngramInstalled = catalog()
             .filter { it.id in CandidateModelCatalog.ALL_SENTENCE_TIERS }
             .any { model -> model.versions.any { hasDownloadedModelFiles(runtime, it) } }
-        if (!ngramInstalled) return
-        val grammar = catalog().firstOrNull { it.id == CandidateModelCatalog.GRAMMAR } ?: return
+        if (!ngramInstalled) return null
+        val grammar = catalog().firstOrNull { it.id == CandidateModelCatalog.GRAMMAR } ?: return null
         val modelDir = ModelStorage.getModelDir(context, grammar.id)
         val names = grammar.versions.flatMap { it.files }.map { it.name }.distinct()
-        if (names.none { File(runtime, it).isFile || File(modelDir, it).isFile }) return
+        if (names.none { File(runtime, it).isFile || File(modelDir, it).isFile }) return null
         // 用户从文件导入的同版万象模型也会匹配目录哈希，不能据此判定它属于九键。
         if (names.any { name ->
                 val file = File(runtime, name)
                 file.isFile && !File(modelDir, name).isFile && !isBundledCopy(context, name, file)
-            }) return
+            }) return null
         val manifest = File(runtime, ".cyime-bundled-manifest").takeIf { it.isFile }?.readText().orEmpty()
         if (hasExternalGrammarConsumer(runtime,
-                com.kingzcheung.xime.rime.RimePaths.activeBuild(context), manifest, names)) return
-        if (!ModelManager.deleteModel(context, grammar))
-            com.kingzcheung.xime.util.FileLogger.w("CandidateModels", "语法增强已被词组模型取代，但未能删除")
+                com.kingzcheung.xime.rime.RimePaths.activeBuild(context), manifest, names)) return null
+        return grammar
     }
 
     /** rime/t9_ngram.lm 是用户自己放的（目录、安装包都认不出）：引擎照样读它，保底不去覆盖下载。 */
@@ -447,13 +546,17 @@ internal object CandidateModelAssets {
     }
 
     /** 用户确认后删掉 [unknownRuntimeFiles] 认出的文件；CyIME 认得的同名文件一个也不动。没有可删的也算成功。 */
-    fun removeUnknownRuntimeFiles(context: Context, model: ModelInfo): Boolean {
-        val runtime = File(context.filesDir, "rime")
-        return unknownRuntimeFiles(context, model).all { name ->
-            val file = modelDownloadFile(runtime, name)
-            !file.exists() || file.delete()
+    fun removeUnknownRuntimeFiles(context: Context, model: ModelInfo): Boolean =
+        // 与安装、开关、部署同一串行域（锁序见 installLock）：认文件和删文件之间不许别人装卸。
+        synchronized(RimeConfigHelper.deploymentLock) {
+            synchronized(installLock) {
+                val runtime = File(context.filesDir, "rime")
+                unknownRuntimeFiles(context, model).all { name ->
+                    val file = modelDownloadFile(runtime, name)
+                    !file.exists() || file.delete()
+                }
+            }
         }
-    }
 
     /**
      * 显式删除只删哈希认得出属于 [model] 的 rime/ 文件；认不出的（生效组另一档的同名文件、
@@ -461,6 +564,8 @@ internal object CandidateModelAssets {
      * 非生效组存档永远删不掉。认得出但同时属于生效中另一模型的文件（如各档共用的
      * t9_rerank.vocab）也留着，删非生效档不能把生效档的文件带走。
      * 返回认得出且该删的文件是否都删掉了；留下的认不出文件不算失败。
+     * 先把要删的文件挪到同目录备份名，全部挪走才真删并置 disabled；任一步失败把已挪的
+     * 挪回原处、disabled 不动，模型入口和文件都恢复原状，能重试。
      */
     fun removeRuntimeCopy(context: Context, model: ModelInfo): Boolean {
         val root = File(context.filesDir, "rime")
@@ -478,11 +583,34 @@ internal object CandidateModelAssets {
                         matchesAnyVersion(other, name, file)
                 }
             })
-        setDisabled(context, model.id, true)
-        return removable.all { name ->
-            val file = files.first { it.first == name }.second
-            !file.exists() || file.delete()
+        val moved = mutableListOf<Pair<File, File>>() // 备份文件 to 原文件
+        fun restore() {
+            for ((backup, original) in moved.asReversed()) {
+                if (backup.exists() && !original.exists() &&
+                    runCatching { Files.move(backup.toPath(), original.toPath()) }.isFailure)
+                    com.kingzcheung.xime.util.FileLogger.w("CandidateModels",
+                        "删除失败后恢复 ${original.name} 没成功，备份留在 ${backup.name}")
+            }
         }
+        for (name in removable) {
+            val file = files.first { it.first == name }.second
+            if (!file.exists()) continue
+            val backup = File(file.parentFile, ".${file.name}.${UUID.randomUUID()}.backup.installing")
+            if (runCatching { Files.move(file.toPath(), backup.toPath()) }.isFailure) {
+                restore()
+                return false
+            }
+            moved += backup to file
+        }
+        // 全部挪走才真删备份；删备份失败同样恢复还没删的，disabled 不置。
+        val undeleted = moved.filter { (backup, _) -> backup.exists() && !backup.delete() }
+        if (undeleted.isNotEmpty()) {
+            moved.retainAll(undeleted.toSet())
+            restore()
+            return false
+        }
+        setDisabled(context, model.id, true)
+        return true
     }
 }
 
@@ -586,22 +714,30 @@ internal fun installCandidateModel(
     }
     if (missing.isEmpty()) return false
     runtime.mkdirs()
-    val pending = mutableListOf<Pair<File, File>>()
+    val pending = mutableListOf<Triple<File, File, String>>() // 临时文件 to 目标 to 清单名
+    val published = mutableListOf<File>()
+    val backups = mutableListOf<Pair<File, File>>() // 旧文件备份 to 原目标
     try {
         // Publish the vocabulary before ONNX so an active resolver never sees a model without it.
         for (info in missing.sortedBy { it.name.endsWith(".onnx") }) {
             val input = findModelFile(source, version, info.name)
             val destination = modelDownloadFile(runtime, info.name)
+            destination.parentFile?.mkdirs()
             val temporary = File(destination.parentFile, ".${destination.name}.${UUID.randomUUID()}.installing")
-            pending += temporary to destination
+            pending += Triple(temporary, destination, info.name)
             try { Files.createLink(temporary.toPath(), input.toPath()) }
             catch (_: Exception) { input.copyTo(temporary, overwrite = true) }
             verifyModelDigest(temporary, info.sha256)
         }
-        for ((temporary, destination) in pending) {
-            // 新文件已全部校验通过，才移走要替换的旧文件。
-            if (destination.name in replaced && destination.exists() && !destination.delete())
-                throw IOException("无法替换旧的 ${destination.name}")
+        for ((temporary, destination, name) in pending) {
+            // 新文件已全部校验通过，才挪走要替换的旧文件；旧文件先备份不真删，
+            // 发布一半失败时能把已发布的撤掉、旧文件挪回，不留新旧混合。
+            if (name in replaced && destination.exists()) {
+                val backup = File(destination.parentFile,
+                    ".${destination.name}.${UUID.randomUUID()}.backup.installing")
+                Files.move(destination.toPath(), backup.toPath())
+                backups += backup to destination
+            }
             // A link publishes atomically without replacing a destination created after preflight.
             try { Files.createLink(destination.toPath(), temporary.toPath()) }
             catch (exists: FileAlreadyExistsException) { throw exists }
@@ -611,7 +747,21 @@ internal fun installCandidateModel(
                 // No REPLACE_EXISTING / ATOMIC_MOVE: preserve competing files on linkless storage.
                 Files.move(temporary.toPath(), destination.toPath())
             }
+            published += destination
         }
+        // 全部发布成功才真删旧文件备份；删不掉的 .installing 残留由下次装卸清理。
+        backups.forEach { it.first.deleteRecursively() }
         return true
+    } catch (error: Exception) {
+        // 收尾：撤掉已发布的新文件，旧文件备份挪回原处，恢复发布前状态再报错。
+        for (destination in published.asReversed()) destination.delete()
+        for ((backup, destination) in backups.asReversed()) {
+            if (backup.exists() && runCatching {
+                    if (destination.exists()) destination.delete()
+                    Files.move(backup.toPath(), destination.toPath())
+                }.isFailure)
+                error.addSuppressed(IOException("发布失败后恢复旧的 ${destination.name} 没成功，备份留在 ${backup.name}"))
+        }
+        throw error
     } finally { pending.forEach { it.first.delete() } }
 }

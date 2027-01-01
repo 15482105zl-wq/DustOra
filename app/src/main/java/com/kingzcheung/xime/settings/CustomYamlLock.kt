@@ -2,6 +2,8 @@ package com.kingzcheung.xime.settings
 
 import com.kingzcheung.xime.rime.RimeConfigHelper
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * 所有写 custom.yaml（和 default.yaml 方案列表）的地方走同一把部署锁（5.4）：
@@ -18,5 +20,20 @@ internal object CustomYamlLock {
         if (updated == original) return@locked false
         CellDictionaryStore.writeAtomic(file, updated)
         true
+    }
+
+    /**
+     * 把已写好的临时文件原子发布成 [target]（导入单个文件用）：临时文件在锁外慢慢写，
+     * 发布这一下在部署锁内原子改名，部署不会读到写一半的 custom.yaml。
+     * [temp] 必须和 [target] 同目录（原子改名要求）。发布后临时文件不存在。
+     */
+    fun publishAtomic(temp: File, target: File) {
+        try {
+            locked {
+                target.parentFile?.mkdirs()
+                Files.move(temp.toPath(), target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            }
+        } finally { temp.delete() }
     }
 }

@@ -31,6 +31,16 @@ object SettingsPreferences {
     fun setSecondOpinionEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SECOND_OPINION_ENABLED, enabled).apply()
     }
+    /**
+     * 连崩保护专用：两个开关在同一次编辑里关掉并同步落盘（commit）。
+     * 进程可能马上再崩，apply 的异步写盘来不及就会带着开着的开关重启；
+     * 返回 commit 是否成功，失败时调用方不能记「已处理」，下次启动还要重试。
+     */
+    fun disableSentenceEngineAndSecondOpinionCommit(context: Context): Boolean =
+        getPrefs(context).edit()
+            .putBoolean(KEY_SENTENCE_ENGINE_V11, false)
+            .putBoolean(KEY_SECOND_OPINION_ENABLED, false)
+            .commit()
     private const val PREFS_NAME = "kime_settings"
     const val KEY_ROUNDED_KEYBOARD_BOTTOM = "rounded_keyboard_bottom"
     fun roundedKeyboardBottom(context: Context): Boolean =

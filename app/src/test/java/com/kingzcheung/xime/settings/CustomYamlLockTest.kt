@@ -29,6 +29,21 @@ class CustomYamlLockTest {
         for (i in 0 until 100) assertTrue("section_$i", lines.any { it.trim() == "section_$i: $i" })
     }
 
+    /** 导入发布：临时文件原子改名成目标，旧内容整份换掉，临时文件不留。 */
+    @Test fun publishAtomicReplacesTarget() {
+        val dir = temporary.newFolder()
+        val target = File(dir, "xime.custom.yaml").apply { writeText("old") }
+        val temp = File.createTempFile(".import-", ".tmp", dir).apply { writeText("new") }
+        CustomYamlLock.publishAtomic(temp, target)
+        assertEquals("new", target.readText())
+        assertEquals(false, temp.exists())
+        // 目标不存在时照样发布。
+        val fresh = File(dir, "fresh.custom.yaml")
+        val temp2 = File.createTempFile(".import-", ".tmp", dir).apply { writeText("fresh") }
+        CustomYamlLock.publishAtomic(temp2, fresh)
+        assertEquals("fresh", fresh.readText())
+    }
+
     @Test fun syncNeedsDeploymentWhenDirty() {
         // 5.3：上次部分写失败留下的脏标记，下次同步强制部署。
         assertTrue(SpellingPatches.syncNeedsDeployment(changed = false, failed = false, wasDirty = true))

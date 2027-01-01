@@ -536,6 +536,13 @@ class SpellingPatchesTest {
         failedOnly.record("broken") { SpellingPatches.WriteOutcome.FAILED }
         assertFalse(failedOnly.changed)
         assertTrue(failedOnly.needsDeployment)
+
+        // 上一轮标脏：这一轮没改没失败，也要部署一次（wasDirty 不能写死 false）。
+        val wasDirty = SpellingPatches.PatchSyncOutcome(wasDirty = true)
+        wasDirty.record("same") { SpellingPatches.WriteOutcome.UNCHANGED }
+        assertFalse(wasDirty.changed)
+        assertTrue(wasDirty.failures.isEmpty())
+        assertTrue(wasDirty.needsDeployment)
     }
 
     @Test fun writeDistinguishesMissingUnreadableBrokenAndChanged() {

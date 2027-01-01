@@ -5,11 +5,13 @@ import android.util.Log
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
 
 /**
- * 随包预装插件（正式版，boss 2026-12-11 13:22 令）：装好就有，不用再去市场里点。
+ * 随包预装插件（正式版）：装好就有，不用再去市场里点。
  * 仿内置 Windows 剪贴板同步的 (b) 通道：启动时从随包插件市场目录（assets/plugin-market/）
  * 经 [XimeIndexSource.installMarketPlugin] 装上并启用，不联网。
- * 预装 caption、contacts、translate（tool 类，装完自动启用；
- * contacts 例外：只安装不自动启用，打开时要走通讯录权限流程，见 ContactsPluginPermission）；
+ * 只预装 translate（tool 类，装完自动启用）。
+ * caption、contacts 跟上游一样不再内置预装（boss 令，并进 2.0.68）：
+ * 已经装了的用户保留、不自动卸载（随包升级照旧，见 XimeIndexSource.updateBundledPlugins）；
+ * 没装的入口不出现，想用的人去插件市场手动安装（字幕也可在按设备推荐配置里自己选用时装）。
  * Windows 剪贴板同步 2.0.27 起不再内置预装（已装保留），不在这里装。
  * 不含 japanese（会留半复活尾巴，见插件预装机制调查 §3），不含 ai-reply（已删）。
  * 不含 ai-rewrite（2026-12-13 起不再预装，也不随包；插件市场里仍可手动安装，
@@ -21,11 +23,7 @@ object BundledPluginsInstaller {
     private const val TAG = "BundledPlugins"
     private const val PREFS = "bundled_plugins"
 
-    private const val CONTACTS_ID = "com.kingzcheung.xime.plugin.contacts"
-
-    private val PREINSTALLED = listOf(
-        "com.kingzcheung.xime.plugin.caption",
-        "com.kingzcheung.xime.plugin.contacts",
+    internal val PREINSTALLED = listOf(
         "com.kingzcheung.xime.plugin.translate",
     )
 
@@ -45,9 +43,7 @@ object BundledPluginsInstaller {
                     XimeIndexSource.installMarketPlugin(app, pluginId, version)
                 }
                 // 市场第一次装 tool 类会自动启用；以前装过又停用的，这里是预装，打开。
-                // contacts 不在这里打开：没拿到通讯录权限就显示已开、实际不起作用；
-                // 用户在设置里打开时由权限流程把关（installMarketPlugin 里同样跳过它）。
-                if (pluginId != CONTACTS_ID && !SettingsPreferences.isPluginEnabled(app, pluginId)) {
+                if (!SettingsPreferences.isPluginEnabled(app, pluginId)) {
                     SettingsPreferences.setPluginEnabled(app, pluginId, true)
                 }
             }.onFailure { Log.e(TAG, "预装插件 $pluginId 失败", it) }.isSuccess

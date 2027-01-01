@@ -104,6 +104,22 @@ object ModelManager {
     private val _downloadStates = MutableStateFlow<Map<String, ModelDownloadState>>(emptyMap())
     val downloadStates: StateFlow<Map<String, ModelDownloadState>> = _downloadStates
 
+    /**
+     * 每个模型正在下的那一版（模型 id → 版本号）：详情页只在这一版的卡片上显示进度，
+     * 点哪版下哪版、进度只挂那一版，不让另一版卡片也显示百分比像一起下。
+     */
+    private val _downloadingVersions = MutableStateFlow<Map<String, String>>(emptyMap())
+    val downloadingVersions: StateFlow<Map<String, String>> = _downloadingVersions
+
+    private fun publishDownloadState(id: String, state: ModelDownloadState, version: String? = null) {
+        _downloadStates.update { it + (id to state) }
+        _downloadingVersions.update { current ->
+            if (state is ModelDownloadState.Downloading && version != null) current + (id to version)
+            else if (state is ModelDownloadState.Downloading) current
+            else current - id
+        }
+    }
+
     /** 随应用发布、离线可用的模型清单。 */
     val modelsFlow: kotlinx.coroutines.flow.StateFlow<List<ModelInfo>> = _modelsFlow
 
@@ -220,8 +236,22 @@ object ModelManager {
      * 以前只有「重试」、删不掉（boss 2026-12-24 声纹模型截图）。
      */
     fun hasLocalModelFiles(context: Context, model: ModelInfo): Boolean {
-        val dir = getModelStorageDir(context, model) ?: return false
-        return dir.isDirectory && dir.walkTopDown().any { it.isFile }
+        // 候选模型还要看存档目录：删除一半失败（rime/ 已删、存档删不掉）时入口不能消失，
+        // 不然存档成了删不掉的孤儿。存档里有文件就算本地有文件，能重试卸载。
+        val dirs = listOfNotNull(getModelStorageDir(context, model),
+            ModelStorage.getModelDir(context, model.id).takeIf { model.category == ModelCategory.CANDIDATE })
+        return dirs.any { dir -> dir.isDirectory && dir.walkTopDown().any { it.isFile } }
+    }
+
+    /**
+     * 按 id 顺序拿齐几个模型的 guard 再执行 [block]（锁序 guard → 部署锁 → 装卸锁，
+     * 见 CandidateModelAssets.installLock）。批量清理用，顺序固定免得两个批量互相等 guard。
+     */
+    internal fun <T> withModelGuards(ids: Collection<String>, block: () -> T): T {
+        val guards = ids.distinct().sorted().map { installGuards.getOrPut(it) { ModelInstallGuard() } }
+        fun nested(index: Int): T =
+            if (index >= guards.size) block() else synchronized(guards[index]) { nested(index + 1) }
+        return nested(0)
     }
 
     fun getModelSizeOnDisk(context: Context, id: String): Long {
@@ -330,7 +360,7 @@ object ModelManager {
             }
             // 排队等锁期间自动更新停了：不开始下，旧版原样留着。
             if (stillWanted?.invoke() == false) {
-                _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
+                publishDownloadState(model.id, ModelDownloadState.Idle)
                 onProgress(ModelDownloadState.Idle)
                 return@withLock
             }
@@ -338,7 +368,7 @@ object ModelManager {
             if (target == null) {
                 // 全部版本已退役：没有可下载的，不许退回目录第一版把退役版下回来。
                 val state = ModelDownloadState.Error("暂无可下载版本")
-                _downloadStates.update { it + (model.id to state) }
+                publishDownloadState(model.id, state)
                 onProgress(state)
                 return@withLock
             }
@@ -346,12 +376,21 @@ object ModelManager {
             if (guard.completionRevision != completionBeforeRequest && target != null &&
                 installed == target.version && hasDownloadedModelFiles(ModelStorage.getModelDir(context, model.id), target) &&
                 (model.category != ModelCategory.CANDIDATE || isModelDownloaded(context, model))) {
-                _downloadStates.update { it + (model.id to ModelDownloadState.Complete) }
+                publishDownloadState(model.id, ModelDownloadState.Complete, target.version)
                 onProgress(ModelDownloadState.Complete)
                 return@withLock
             }
+            // 自动下载排队期间用户已亲手装好一版（点哪版下哪版）：自动这份不再下，
+            // 不跟用户点的那版一起下、更不覆盖回去。
+            if (stillWanted != null && ModelAutoUpdater.autoDownloadSupersededWhileWaiting(
+                    model, target, installed,
+                    completionChangedWhileWaiting = guard.completionRevision != completionBeforeRequest)) {
+                publishDownloadState(model.id, ModelDownloadState.Idle)
+                onProgress(ModelDownloadState.Idle)
+                return@withLock
+            }
             val starting = ModelDownloadState.Downloading(0f, 0, -1)
-            _downloadStates.update { it + (model.id to starting) }
+            publishDownloadState(model.id, starting, target.version)
             onProgress(starting)
             try {
                 if (model.category == ModelCategory.CANDIDATE && target != null &&
@@ -364,8 +403,11 @@ object ModelManager {
                         MarketVersionStore.setModelVersion(context, model.id, target.version)
                     }
                     val state = if (applied) ModelDownloadState.Complete else ModelDownloadState.Idle
-                    _downloadStates.update { it + (model.id to state) }
-                    if (applied) { notifyInstalledModelsChanged(); onModelFilesChanged(model.id) }
+                    publishDownloadState(model.id, state, target.version)
+                    if (applied) {
+                        ModelDownloader.cacheInstalledVersion(context, model.id, target)
+                        notifyInstalledModelsChanged(); onModelFilesChanged(model.id)
+                    }
                     onProgress(state)
                     return@withLock
                 }
@@ -373,7 +415,7 @@ object ModelManager {
                     // 下载中自动更新停了（切移动/关开关/锁定）：立刻停，已下的留作断点续传，旧版不覆盖。
                     if (state is ModelDownloadState.Downloading && stillWanted?.invoke() == false)
                         throw CancellationException("自动更新已停")
-                    _downloadStates.update { it + (model.id to state) }
+                    publishDownloadState(model.id, state, target.version)
                     if (state is ModelDownloadState.Complete) {
                         // 日语词库下好马上解开、引擎设为只读，不等下次 Rime 准备。
                         com.kingzcheung.xime.settings.JapanesePack.afterInstall(context, model.id)
@@ -393,15 +435,16 @@ object ModelManager {
                         if (target != null) MarketVersionStore.setModelVersion(context, model.id, target.version)
                     }
                 })
+                // 装好这一版就留一份进版本缓存：切到另一版再切回来不重下（共用文件硬链接不占双份）。
+                if (MarketVersionStore.getModelVersion(context, model.id) == target.version)
+                    ModelDownloader.cacheInstalledVersion(context, model.id, target)
             } catch (cancelled: CancellationException) {
-                _downloadStates.update { states ->
-                    if (states[model.id] is ModelDownloadState.Downloading)
-                        states + (model.id to ModelDownloadState.Idle) else states
-                }
+                if (_downloadStates.value[model.id] is ModelDownloadState.Downloading)
+                    publishDownloadState(model.id, ModelDownloadState.Idle)
                 throw cancelled
             } catch (error: Exception) {
                 val state = ModelDownloadState.Error(modelDownloadFailureText(context, error, target?.files?.sumOf { it.sizeBytes } ?: 0L))
-                _downloadStates.update { it + (model.id to state) }
+                publishDownloadState(model.id, state, target.version)
                 onProgress(state)
             }
         }
@@ -410,16 +453,21 @@ object ModelManager {
     /** 只删 models/ 里的下载副本，不碰 rime/ 里正在用的同名文件；用于被另一档替代的模型。 */
     internal fun deleteStoredDownload(context: Context, model: ModelInfo): Boolean {
         val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
-        return guard.delete {
-            val dir = ModelStorage.getModelDir(context, model.id)
-            val success = !dir.exists() || dir.deleteRecursively()
-            if (success) {
-                MarketVersionStore.removeModelVersion(context, model.id)
-                notifyInstalledModelsChanged()
-                onModelFilesChanged(model.id)
-                _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
+        // 锁序 guard → 部署锁（见 CandidateModelAssets.installLock），和删模型、下载一致。
+        return synchronized(guard) {
+            synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) {
+                guard.delete {
+                    val dir = ModelStorage.getModelDir(context, model.id)
+                    val success = !dir.exists() || dir.deleteRecursively()
+                    if (success) {
+                        MarketVersionStore.removeModelVersion(context, model.id)
+                        notifyInstalledModelsChanged()
+                        onModelFilesChanged(model.id)
+                        _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
+                    }
+                    success
+                }
             }
-            success
         }
     }
 
@@ -435,16 +483,21 @@ object ModelManager {
 
     fun deleteModel(context: Context, model: ModelInfo): Boolean = deleteModelResult(context, model).success
 
-    fun deleteModelResult(context: Context, model: ModelInfo): DeleteResult =
+    fun deleteModelResult(context: Context, model: ModelInfo): DeleteResult {
         // 开关、删除、部署同一串行域（5.6/5.8）：保底判定在锁内重算，并发删两档不会删光，
         // 删一半失败留下的残留下次还能重试（整目录删，不要求文件齐全）。
-        synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) {
+        // 锁序 guard → 部署锁（见 CandidateModelAssets.installLock）：下载持 guard 装模型时
+        // 也按这个顺序拿部署锁，反着拿会死锁。被保底拦下时不进 guard.delete，不误伤在下的下载。
+        val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
+        return synchronized(guard) {
+            synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) {
             val decision = SentenceModelGuarantee.deleteDecision(context, model.id)
             if (decision.blocked) {
                 FileLogger.i(TAG, "拒删模型 ${model.id} 文件=${model.files.joinToString(",") { it.name }} 规则=${decision.rule}：${decision.message}")
                 return@synchronized DeleteResult(false, decision.message)
             }
-            val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
+            val wasDisabled = model.category == ModelCategory.CANDIDATE &&
+                CandidateModelAssets.isDisabled(context, model.id)
             var failure: String? = null
             val success = guard.delete {
                 if (model.category == ModelCategory.CANDIDATE && !CandidateModelAssets.removeRuntimeCopy(context, model)) {
@@ -473,6 +526,9 @@ object ModelManager {
                             .remove("speaker_filter_last_failed").apply()
                     }
                     MarketVersionStore.removeModelVersion(context, model.id)
+                    // 版本缓存一并清掉：卸载就真删，不留一份占空间、也不让已删的档被复用回来。
+                    File(ModelStorage.getModelsRoot(context), ".version-cache/${model.id}")
+                        .deleteRecursively()
                     DefaultModelInstaller.markHandled(context, model.id)
                     // 删档收尾统一在这里对账，哪条路删都一样。
                     val reconcileFailure = reconcileSwitchesAfterDelete(context, model.id)
@@ -484,13 +540,19 @@ object ModelManager {
                 deleted
             }
             if (!success) {
+                // 删失败恢复原状：disabled 回到删之前，入口不消失，下次还能重试。
+                // （rime/ 文件的恢复在 removeRuntimeCopy 里，存档还在时 hasLocalModelFiles 认存档。）
+                if (model.category == ModelCategory.CANDIDATE)
+                    CandidateModelAssets.setDisabled(context, model.id, wasDisabled)
                 FileLogger.i(TAG, "删除模型失败 ${model.id} 文件=${model.files.joinToString(",") { it.name }} 原因=$failure")
                 DeleteResult(false, failure ?: "「${model.name}」卸载失败，请重试")
             } else if (failure != null) {
                 FileLogger.i(TAG, "模型已删但收尾失败 ${model.id} 原因=$failure")
                 DeleteResult(true, failure!!)
             } else DeleteResult(true, "模型已删除")
+            }
         }
+    }
 
     /** 删档后开关对账（见 [deleteModel]）；返回收尾失败的人话原因，成功为 null。 */
     private fun reconcileSwitchesAfterDelete(context: Context, deletedId: String): String? {

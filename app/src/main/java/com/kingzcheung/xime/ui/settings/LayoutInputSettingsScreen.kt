@@ -294,9 +294,16 @@ internal fun NeighborCorrectionSection() {
     var sentenceEngineV11 by remember { mutableStateOf(SettingsPreferences.sentenceEngineV11(context)) }
     var secondOpinion by remember { mutableStateOf(SettingsPreferences.secondOpinionEnabled(context)) }
     var sentenceSwitchMessage by remember { mutableStateOf<String?>(null) }
+    val settingsJump = LocalSettingsJump.current
+    // 开关开着但对应模型没下载：引导去下载那一档（跳模型详情页），不能只开开关没模型干等。
+    fun openModelDownload(modelId: String) {
+        settingsJump?.invoke(SettingsSearchEntry(
+            title = "下载模型", path = "模型下载",
+            target = SettingsRoutes.modelMarketDetail(modelId), anchor = null))
+    }
     // 开关切换走 SentenceEngineSwitches：防抖串行装卸、与部署互斥、同步开关标记文件
     // （rime/t9_sentence_v11.enabled、rime/t9_second.enabled，原生靠标记决定加载不加载第二意见），
-    // 装卸失败回滚开关并在这里明说，不直接写偏好。
+    // 装卸失败回滚开关并在这里明说，不直接写偏好。打开了却没模型时直接跳下载页引导下载。
     fun applySentenceEngineSwitches(v11: Boolean, second: Boolean) {
         sentenceSwitchMessage = null
         com.kingzcheung.xime.model.SentenceEngineSwitches.request(context, v11, second) { outcome ->
@@ -304,6 +311,7 @@ internal fun NeighborCorrectionSection() {
                 sentenceEngineV11 = outcome.sentenceEngineV11
                 secondOpinion = outcome.secondOpinion
                 sentenceSwitchMessage = outcome.message
+                if (outcome.applied) outcome.missingModelId?.let { openModelDownload(it) }
             }
         }
     }
@@ -396,6 +404,25 @@ internal fun NeighborCorrectionSection() {
             Text(message, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+        // 开关已经开着、模型还没下载（进页面时就是这样，或从下载页没下就返回）：留一行可点的引导，
+        // 点进去下载对应档；下完回来这一行自动消失（按开关状态重新判定文件）。
+        val missingModelId = remember(sentenceEngineV11, secondOpinion) {
+            com.kingzcheung.xime.model.SentenceEngineSwitches
+                .missingDownloadTarget(context, sentenceEngineV11, secondOpinion)
+        }
+        if (missingModelId != null) {
+            HorizontalDivider()
+            SettingsItem(
+                icon = Icons.TwoTone.Spellcheck,
+                title = if (missingModelId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION)
+                    "还没下载第二意见模型" else "还没下载新引擎整句模型",
+                subtitle = if (missingModelId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION)
+                    "开关已打开，点这里去下载，下完自动生效"
+                else "开关已打开，点这里去下载一档（推荐均衡档），下完自动生效",
+                status = "去下载", statusTone = SettingsStatusTone.WARNING,
+                searchKey = "还没下载整句模型去下载",
+                onClick = { openModelDownload(missingModelId) })
         }
         val summary = if (!support.fullPinyin) emptyList<String>() else effects?.let {
             TypoEffects.summary(it.fullPinyin, settings.neighborCorrection, lead, on)

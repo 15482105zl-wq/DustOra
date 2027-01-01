@@ -108,6 +108,13 @@ fun FeedbackScreen(onBack: () -> Unit) {
     val live by Feedbacks.live.collectAsState()
     val recordings by Feedbacks.recordings.collectAsState()
     var selected by remember { mutableStateOf(emptySet<String>()) }
+    // 连崩保护提示：用户点掉这条提示才清（导出分享框弹出不算看过，见下面导出处）。
+    var crashNoticeAt by remember {
+        mutableStateOf(com.kingzcheung.xime.feedback.CrashRecords.noticeAt(app))
+    }
+    val crashMarkerSyncFailed = remember {
+        com.kingzcheung.xime.feedback.CrashRecords.markerSyncFailed(app)
+    }
     var formIds by remember { mutableStateOf<List<String>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -195,8 +202,15 @@ fun FeedbackScreen(onBack: () -> Unit) {
                     onAlways = { Feedbacks.startAlways(app) },
                     onSaveRecent = { saveRecent() },
                     onStopAlways = { Feedbacks.stopAlways(app) })
-                if (com.kingzcheung.xime.feedback.CrashRecords.noticeAt(app) > 0) {
-                    SettingsNote("检测到连续崩溃，已自动关掉新整句引擎和第二意见。可以导出崩溃记录发给作者排查。")
+                if (crashNoticeAt > 0) {
+                    SettingsNote(
+                        "检测到连续崩溃，已自动关掉新整句引擎和第二意见。可以导出崩溃记录发给作者排查。" +
+                            (if (crashMarkerSyncFailed) "开关标记同步失败，请重启应用，或手动确认这两个开关已关。" else "") +
+                            "点这条提示可关闭。",
+                        modifier = Modifier.clickable {
+                            com.kingzcheung.xime.feedback.CrashRecords.clearNotice(app)
+                            crashNoticeAt = 0
+                        })
                 }
                 SettingsSection(title = "崩溃记录") {
                     SettingsItem(
@@ -220,7 +234,8 @@ fun FeedbackScreen(onBack: () -> Unit) {
                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                         }
                                         context.startActivity(Intent.createChooser(intent, "导出崩溃记录"))
-                                        com.kingzcheung.xime.feedback.CrashRecords.clearNotice(app)
+                                        // 不在这里清连崩提示：分享框弹出来不等于用户看过提示，
+                                        // 用户点掉上面那条提示时才清。
                                     }.onFailure { say("分享失败，请重试") }
                                 }
                             }

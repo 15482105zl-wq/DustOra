@@ -276,12 +276,17 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                         service.updateUI()
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    spellingDeploy.finish()
+                    // 取消后不再重跑：强制复位，不能用 finish()（again 时会卡在 running）。
+                    spellingDeploy.abort()
                     throw e
                 } catch (e: Exception) {
                     FileLogger.e(XimeInputMethodService.TAG, "Failed to apply spelling patches", e)
                     // 部署失败不能让键盘一直停在加载遮罩：交给启动恢复（重试/基础键盘），不再卡死。
                     service.onSpellingDeployFailed()
+                } catch (e: Throwable) {
+                    // Error 不走上面的恢复路、直接往外抛，同样先强制复位再抛。
+                    spellingDeploy.abort()
+                    throw e
                 }
             } while (spellingDeploy.finish())
         }
@@ -1075,5 +1080,13 @@ internal class DeployCoalescer {
     @Synchronized fun finish(): Boolean {
         if (again) { again = false; return true }
         running = false; return false
+    }
+    /**
+     * 这一轮被取消或抛了 Error、不会再跑下去：强制复位。
+     * 不能用 finish() 代替——again=true 时 finish 返回 true 让调用方重跑，
+     * 但取消/Error 后调用方直接抛出去不再重跑，running 会一直卡住、之后的请求全被合并掉。
+     */
+    @Synchronized fun abort() {
+        running = false; again = false
     }
 }

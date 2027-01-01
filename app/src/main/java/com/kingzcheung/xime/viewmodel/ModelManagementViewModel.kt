@@ -32,6 +32,8 @@ data class ModelItemState(
     val hasLocalFiles: Boolean = false,
     val diskSize: Long = 0,
     val downloadState: ModelDownloadState = ModelDownloadState.Idle,
+    /** 正在下的那一版版本号：详情页只在这一版卡片上显示进度，点哪版下哪版。 */
+    val downloadingVersion: String? = null,
     /** 本地已下载的模型版本（无则未下载或版本未知） */
     val installedVersion: String? = null,
     /** 输入法目录里和这个候选模型同名、认不出版本的文件（挡着下载的这一版装不上）。 */
@@ -177,11 +179,16 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             var completed = emptySet<String>()
             ModelManager.downloadStates.collectLatest { states ->
+                val versions = ModelManager.downloadingVersions.value
                 _uiState.update { current ->
                     current.copy(models = current.models.map { item ->
                         val state = states[item.model.id]
-                        if (state == null) item else item.copy(downloadState =
-                            if (state is ModelDownloadState.Complete) ModelDownloadState.Idle else state)
+                        if (state == null) item else item.copy(
+                            downloadState =
+                                if (state is ModelDownloadState.Complete) ModelDownloadState.Idle else state,
+                            downloadingVersion =
+                                if (state is ModelDownloadState.Downloading) versions[item.model.id] else null,
+                        )
                     })
                 }
                 val nowCompleted = states.filterValues { it is ModelDownloadState.Complete }.keys
@@ -230,6 +237,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 } else 0L,
                 downloadState = ModelManager.downloadStates.value[model.id]
                     ?.takeUnless { it is ModelDownloadState.Complete } ?: ModelDownloadState.Idle,
+                downloadingVersion = ModelManager.downloadingVersions.value[model.id]
+                    ?.takeIf { ModelManager.downloadStates.value[model.id] is ModelDownloadState.Downloading },
                 // 旧版全部更新误锁的在这里先解开（只解不认领，目录刷新完由自动更新扫描认领其余旧锁定）。
                 pinnedVersion = withContext(Dispatchers.IO) {
                     ModelAutoUpdater.migrateLegacyPin(context, model, installedVersion, adoptAsUser = false)
@@ -363,6 +372,9 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                       meteredConfirmed: Boolean = false, origin: ModelInstallOrigin? = null): Boolean {
         val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
         if (index < 0) { refreshDownloadedState(); return false }
+        // 这个模型已经有一版在下：不再排队下另一版，点哪版就只下哪版，
+        // 不让 8 层和 6 层一起下、后下的还覆盖先下的。
+        if (_uiState.value.models[index].downloadState is ModelDownloadState.Downloading) return false
         // 版本是谁选的：调用方明说的为准；没明说时，带 version 是详情页亲手指定，
         // 没装时版本选择器选了旧版也是亲手指定；点「更新」/「获取」最新版是系统选定。
         val effectiveOrigin = origin ?: when {

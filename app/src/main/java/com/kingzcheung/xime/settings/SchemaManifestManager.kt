@@ -191,7 +191,8 @@ object SchemaManifestManager {
         val backup = versionFile(context, hash)
         if (!backup.isFile) {
             backup.parentFile!!.mkdirs()
-            source.copyTo(backup, overwrite = true)
+            // 原子复制：中途被杀不留半截的版本备份（下次 keepVersion 会认它已存在）。
+            CellDictionaryStore.copyAtomic(source, backup)
         }
         check(fileSha256(backup) == hash) { "备份校验失败: ${source.name}" }
         return hash
@@ -215,6 +216,10 @@ object SchemaManifestManager {
         val registry = JSONObject(registryBefore)
         val entries = registry.optJSONObject("files") ?: JSONObject()
         try {
+            // 发布进 rime/ 的整段与部署同一把锁：包里可能带 *.custom.yaml，
+            // 部署编译读文件时这边换文件会编出不一致的方案。锁序 packageMutex → deploymentLock
+            //（installPackageFromMarketDir 里 setEnabledSchemas 本来就是这个顺序）。
+            CustomYamlLock.locked {
             for (name in targets.distinct()) {
                 if (isProtectedSystemFile(name)) continue
                 val source = safeTarget(staged, name)
@@ -240,9 +245,11 @@ object SchemaManifestManager {
                 }
                 if (previousHash != fileSha256(source)) {
                     dest.parentFile!!.mkdirs()
-                    source.copyTo(dest, overwrite = true)
+                    // 临时文件+原子改名，不先截断原文件（可能是 custom.yaml）。
+                    CellDictionaryStore.copyAtomic(source, dest)
                 }
                 installed.add(name)
+            }
             }
             registry.put("files", entries)
             saveRegistry(context, registry)
@@ -251,10 +258,13 @@ object SchemaManifestManager {
             }
             return installed
         } catch (failure: Exception) {
-            for ((name, hash) in priorFiles) {
-                val dest = safeTarget(rimeDir, name)
-                if (hash == null) dest.delete()
-                else versionFile(context, hash).copyTo(dest, overwrite = true)
+            // 回滚写回 rime/ 同样在部署锁内、原子复制。
+            CustomYamlLock.locked {
+                for ((name, hash) in priorFiles) {
+                    val dest = safeTarget(rimeDir, name)
+                    if (hash == null) dest.delete()
+                    else CellDictionaryStore.copyAtomic(versionFile(context, hash), dest)
+                }
             }
             saveRegistry(context, JSONObject(registryBefore))
             if (manifestBefore == null) deleteManifest(context, schemeId)
@@ -426,24 +436,32 @@ object SchemaManifestManager {
                         }
                     }
                     // 所有恢复来源先校验，再写入；失败不留下半卸载状态。
+                    // 写 rime/ 与删 build 产物整段与部署同一把锁，恢复文件原子复制不截断原文件。
                     try {
+                        CustomYamlLock.locked {
                         for ((name, hash) in changes) {
                             val target = safeTarget(SchemaManager.getRimeDir(context), name)
                             backups[name] = if (target.isFile) keepVersion(context, target) else null
                             if (hash == null) { if (target.exists() && target.delete()) deleted++ }
-                            else { target.parentFile!!.mkdirs(); versionFile(context, hash).copyTo(target, overwrite = true) }
+                            else { target.parentFile!!.mkdirs(); CellDictionaryStore.copyAtomic(versionFile(context, hash), target) }
                         }
                         registry.put("files", entries)
-                        saveRegistry(context, registry)
-                        deleteManifest(context, schemeId)
+                        // 锁内同步写（saveRegistry/deleteManifest 是 suspend，进不了非挂起的 locked）。
+                        getRegistryFile(context).apply { parentFile?.mkdirs() }
+                            .writeText(registry.toString(2))
+                        getManifestFile(context, schemeId).delete()
                         // 删掉的方案、词库在 build 里的编译产物一起删（11-17 平板卸载万象后 build 里还剩 17 个）。
                         val cleaned = removeBuildArtifacts(SchemaManager.getRimeDir(context),
                             com.kingzcheung.xime.rime.RimePaths.candidateBuild(context), changes.filterValues { it == null }.keys)
                         if (cleaned > 0) Log.i(TAG, "Removed $cleaned build artifacts of $schemeId")
+                        }
                     } catch (failure: Exception) {
-                        for ((name, hash) in backups) {
-                            val target = safeTarget(SchemaManager.getRimeDir(context), name)
-                            if (hash == null) target.delete() else versionFile(context, hash).copyTo(target, overwrite = true)
+                        CustomYamlLock.locked {
+                            for ((name, hash) in backups) {
+                                val target = safeTarget(SchemaManager.getRimeDir(context), name)
+                                if (hash == null) target.delete()
+                                else CellDictionaryStore.copyAtomic(versionFile(context, hash), target)
+                            }
                         }
                         saveRegistry(context, JSONObject(registryBefore))
                         saveManifest(context, schemeId, manifest)

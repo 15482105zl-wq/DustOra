@@ -203,7 +203,8 @@ internal object BackupRestoreTransaction {
                 oldFiles.entries.toList().asReversed().forEach { (destination, old) ->
                     try {
                         if (old == null) { if (destination.isFile) check(destination.delete()) }
-                        else old.copyTo(destination, overwrite = true)
+                        // 原子复制：退回的可能是 custom.yaml，不先截断现文件。
+                        else CellDictionaryStore.copyAtomic(old, destination)
                     } catch (rollback: Exception) { failure.addSuppressed(rollback); preserveRecovery = true }
                 }
                 removed.forEach { (file, copy) ->
@@ -218,7 +219,9 @@ internal object BackupRestoreTransaction {
             try {
                 changes.forEach { (destination, staged) ->
                     check(destination.parentFile.isDirectory || destination.parentFile.mkdirs()) { "无法创建恢复目录" }
-                    staged.copyTo(destination, overwrite = true)
+                    // 原子复制：恢复的可能是 custom.yaml，不先截断原文件，中途被杀原文件还在。
+                    // 调用方持部署锁（BackupManager.restoreArchive/restoreArchiveKeepingUndo）。
+                    CellDictionaryStore.copyAtomic(staged, destination)
                 }
                 strays.forEach { check(!it.exists() || it.delete()) { "无法清理旧词库文件: ${it.name}" } }
                 settings.forEach { (name, data) ->

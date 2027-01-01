@@ -683,8 +683,8 @@ object SetupGuidePlanner {
     }
 
     /**
-     * 这次删不掉的待删项（35）：轻量版最后一档整句模型被 [SentenceModelGuarantee.blocksDelete] 拦下，
-     * 新档启用后手动卸载。和 apply 里同一判断，纯函数版只看 facts。完整版不拦。
+     * 这次删不掉的待删项（35）：正在用的那一档整句模型被 [SentenceModelGuarantee.blocksDelete] 拦下，
+     * 新档启用后手动卸载。和 apply 里同一判断，纯函数版只看 facts。完整版同一规矩，正在用的那档同样不能卸。
      */
     fun blockedRemoveIds(facts: SetupFacts, plan: SetupPlan): Set<String> =
         plan.remove.map { it.id }.filter { id ->

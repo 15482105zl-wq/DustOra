@@ -1609,18 +1609,29 @@ private fun ModelVersionDownloadButton(
 ) {
     val downloadState = item.downloadState
     val label = modelVersionActionLabel(item.model, item.installedVersion, item.isDownloaded, version)
+    // 进度只挂正在下的那一版：点 8 层下载，6 层卡片不再也显示百分比像一起下。
+    val showsProgress = downloadState is ModelDownloadState.Downloading &&
+        modelVersionShowsProgress(item.downloadingVersion, version.version,
+            item.model.recommendedVersion()?.version)
     when {
-        downloadState is ModelDownloadState.Downloading -> {
+        showsProgress -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    "${(downloadState.progress * 100).toInt()}%",
+                    "${((downloadState as ModelDownloadState.Downloading).progress * 100).toInt()}%",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
+
+        // 另一版正在下：这一版不显示进度、也不能点，等下完再切，不两版一起下。
+        downloadState is ModelDownloadState.Downloading -> Text(
+            "另一版下载中",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.outline,
+        )
 
         label == "已安装" -> Text(
             "已安装",
@@ -1676,7 +1687,8 @@ private fun ModelVersionCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${version.version}",
+                    // 新旧写清：变体标旧版，推荐版在更新说明里标最新推荐；只下打勾的这一版。
+                    if (version.variantOf != null) "${version.version}（旧版）" else version.version,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
@@ -2075,11 +2087,24 @@ internal fun retiredPluginNote(id: String): String = when (id.substringAfterLast
 }
 
 /**
- * 模型卡片和详情页默认选中的版本：装着的那一版（#1007：选了 v10d 增强版，退出重进又显示 v10d，
- * 因为默认总是选列表第一个）；没装或装的不在可下载列表里才选第一个（最新）。
+ * 模型卡片和详情页默认打勾的版本：默认推荐最新版（如完整档最新 8 层 v10d-r6pro，
+ * 不是装着的 6 层旧版——用户只下打勾的，打勾旧版就下错）；用户亲手锁定了装着的
+ * 旧版才打勾那一版。装着推荐版时打勾推荐版，退出重进不跳回旧版（#1007）。
  */
-internal fun shownModelVersion(item: ModelItemState): String {
-    val versions = item.model.downloadableVersions
-    return item.installedVersion?.takeIf { item.isDownloaded && versions.any { v -> v.version == it } }
-        ?: versions.firstOrNull()?.version.orEmpty()
-}
+internal fun shownModelVersion(item: ModelItemState): String =
+    item.model.defaultSelectedVersion(
+        installedVersion = item.installedVersion?.takeIf { item.isDownloaded },
+        pinnedVersion = item.pinnedVersion,
+    )
+
+/**
+ * 这一版的卡片要不要显示下载进度：只显示正在下的那一版。以前下载状态只有模型一份，
+ * 点 8 层下载，上面 6 层卡片也一起显示 6%，像两版一起下（boss 截图）。
+ * [downloadingVersion] 不明（旧状态）时只在默认推荐版上显示，不每张卡都显示。
+ */
+internal fun modelVersionShowsProgress(
+    downloadingVersion: String?,
+    version: String,
+    recommendedVersion: String?,
+): Boolean = if (downloadingVersion != null) downloadingVersion == version
+    else version == recommendedVersion

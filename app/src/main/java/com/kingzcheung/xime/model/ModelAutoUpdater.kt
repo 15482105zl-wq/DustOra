@@ -100,9 +100,24 @@ object ModelAutoUpdater {
     /** 模型目录里可下载的最新版本（目录里第一个没退役的）。 */
     internal fun latestVersion(model: ModelInfo): ModelVersion? = model.downloadableVersions.firstOrNull()
 
-    /** 同代可选变体与它的默认版：只是配置不同（如 8 层/6 层重排），互不算新旧。 */
+    /** 同代可选变体与它的推荐版：只是配置不同（如最新 8 层/6 层旧版重排），互不算新旧。 */
     internal fun isVariantSibling(candidate: ModelVersion, installed: ModelVersion): Boolean =
         candidate.variantOf == installed.version || installed.variantOf == candidate.version
+
+    /**
+     * 自动下载排队等锁期间，用户已经亲手装好了同一模型的一版（点哪版下哪版）：
+     * 自动这一份就别再下了，不然用户点 8 层、自动排队的那份 6 层跟着一起下还覆盖回去。
+     * 装着的正是目标版、是目标的同代变体、或不比目标旧，都算已被用户那份取代。
+     */
+    internal fun autoDownloadSupersededWhileWaiting(
+        model: ModelInfo, target: ModelVersion,
+        installedVersion: String?, completionChangedWhileWaiting: Boolean,
+    ): Boolean {
+        if (!completionChangedWhileWaiting || installedVersion == null) return false
+        if (installedVersion == target.version) return true
+        val installed = model.versions.firstOrNull { it.version == installedVersion } ?: return false
+        return isVariantSibling(target, installed) || !isNewer(model, target, installed)
+    }
 
     /** [candidate] 比 [installed] 新：目录里越靠前越新；认不出的版本不算更新的；同代变体互不算更新。 */
     internal fun isNewer(model: ModelInfo, candidate: ModelVersion, installed: ModelVersion): Boolean {

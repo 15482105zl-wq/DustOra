@@ -38,6 +38,12 @@ class VoiceSimpleAndExtensionTest {
         val both = visibleExtensionRows(setOf(
             "com.kingzcheung.xime.plugin.ai_rewrite", "com.kingzcheung.xime.plugin.translate"))
         assertEquals(listOf("AI 改写", "翻译"), both.map { it.title })
+        // 字幕不内置（2.0.68）：没装不显示这一行，自己装了才显示。
+        assertEquals(listOf("翻译"), visibleExtensionRows(setOf(
+            "com.kingzcheung.xime.plugin.translate")).map { it.title })
+        assertEquals(listOf("翻译", "字幕"), visibleExtensionRows(setOf(
+            "com.kingzcheung.xime.plugin.translate",
+            "com.kingzcheung.xime.plugin.caption")).map { it.title })
     }
 
     @Test fun everyKnownModelHasPlainIntro() {
