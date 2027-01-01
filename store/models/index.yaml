@@ -5,11 +5,36 @@ models:
     name: 整句模型
     category: candidate
     versions:
-      # 1.16.11 起内置这一版（同一个 v10d 词组模型 + 6 层重排）。不要再列只有 .lm 的 v10d：
-      # 1.16.11 会把它排到最前面当新版，Wi-Fi 下自动换掉，重排就没了（12-13）。
-      - version: v10d-dr5pro
+      # 不要再列只有 .lm 的 v10d：App 会把它排到最前面当新版，Wi-Fi 下自动换掉，重排就没了（12-13）。
+      # 2.0.68 起完整档默认版是最新 8 层 v10d-r6pro 排最前，6 层 v10d-dr5pro 是它的同代旧版变体
+      # （variant_of 指回默认版），两者互不算更新；顺序与 variant_of 必须跟内置目录一致。
+      - version: v10d-r6pro
         date: "2026-12-10"
-        changelog: v10d 词组模型配 6 层树注意力重排，九键、14 键、26 键与双拼整句首选更准
+        changelog: 最新 8 层 · 推荐：完整 v10d 词组模型配 8 层树注意力神经重排，长句最准
+        size: 213.6 MB
+        files:
+          - name: t9_ngram.lm
+            url: "https://github.com/Cyletix/CyIME/releases/download/models/t9_ngram-model-v10d-p1e-08.c3.lm"
+            sha256: "1e213c5513247a14eac69d4c18e1d14838caba7700840ffbf8ada6635e8ce751"
+            sizeBytes: 190158296
+            mirrors:
+              - "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/models/sentence/t9_ngram-model-v10d-p1e-08.c3.lm"
+          - name: t9_rerank.vocab
+            url: "https://github.com/Cyletix/CyIME/releases/download/models/t9_rerank-v1.vocab"
+            sha256: "19dcc77a208c458ef8a17593e642fb2ab560e6f2bbbef6f3190acbcb7826da43"
+            sizeBytes: 32005
+            mirrors:
+              - "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/models/sentence/t9_rerank-v1.vocab"
+          - name: t9_rerank.onnx
+            url: "https://github.com/Cyletix/CyIME/releases/download/models/t9_rerank-r6-pro.onnx"
+            sha256: "0ee576ef717815dea1e823c826df9e6fdfa3b34741c23f2174036ed7678ae6b1"
+            sizeBytes: 33757851
+            mirrors:
+              - "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/models/sentence/t9_rerank-r6-pro.onnx"
+      - version: v10d-dr5pro
+        variant_of: v10d-r6pro
+        date: "2026-12-10"
+        changelog: 6 层旧版（变体）：同一完整 v10d 词组模型配 6 层树注意力重排，已被 8 层最新版取代，不推荐
         size: 197.6 MB
         files:
           - name: t9_ngram.lm

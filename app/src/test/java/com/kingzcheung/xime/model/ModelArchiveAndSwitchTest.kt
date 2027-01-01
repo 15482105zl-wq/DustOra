@@ -189,7 +189,9 @@ class ModelArchiveAndSwitchTest {
         val context = Stores(temporary.newFolder()).context()
         val applied = SentenceEngineSwitches.applyNow(context, sentenceEngineV11 = true, secondOpinion = true)
         assertTrue(applied.applied)
-        assertNull(applied.message)
+        // 2.0.68 开关引导下载：开关开着但一档 v11 都没下载，装卸算成功、同时报缺哪一档引导去下载，不再是无话可说。
+        assertTrue(applied.message!!.contains("还没下载"))
+        assertEquals(CandidateModelCatalog.NGRAM_V11_SMALL, applied.missingModelId)
         assertTrue(SettingsPreferences.sentenceEngineV11(context))
         val runtime = File(context.filesDir, "rime")
         assertTrue(File(runtime, CandidateModelAssets.SECOND_OPINION_MARKER).isFile)
@@ -225,5 +227,48 @@ class ModelArchiveAndSwitchTest {
         assertFalse(outcomes.single().secondOpinion)
         assertTrue(SettingsPreferences.sentenceEngineV11(context))
         assertFalse(SettingsPreferences.secondOpinionEnabled(context))
+    }
+
+    /** 2.0.68 切档：没下载的档不给切、不动开关；非整句项不给切。 */
+    @Test fun switchingToUndownloadedTierIsRefused() {
+        val context = Stores(temporary.newFolder()).context()
+        val outcome = SentenceEngineSwitches.switchTierNow(
+            context, CandidateModelCatalog.NGRAM_V11_FLAGSHIP)
+        assertFalse(outcome.applied)
+        assertTrue(outcome.message!!.contains("还没下载"))
+        assertFalse(SettingsPreferences.sentenceEngineV11(context))
+        assertNull(SettingsPreferences.preferredSentenceTier(context, true))
+
+        val notTier = SentenceEngineSwitches.switchTierNow(
+            context, CandidateModelCatalog.SECOND_OPINION)
+        assertFalse(notTier.applied)
+        assertFalse(SettingsPreferences.sentenceEngineV11(context))
+    }
+
+    /**
+     * 2.0.68 切档装卸失败回滚：存档大小对、内容不对（哈希验不过）时切不过去，
+     * 开关和选定档恢复到切换前，不留「开关开着、档没生效」的半切换状态，也不重新下载。
+     */
+    @Test fun failedTierSwitchRollsBackSwitchAndPreference() {
+        val context = Stores(temporary.newFolder()).context()
+        SettingsPreferences.setPreferredSentenceTier(
+            context, true, CandidateModelCatalog.NGRAM_V11_SMALL)
+        val model = ModelManager.getModel(CandidateModelCatalog.NGRAM_V11_LITE)!!
+        val archive = ModelStorage.getModelDir(context, CandidateModelCatalog.NGRAM_V11_LITE).apply {
+            mkdirs()
+            model.downloadableVersions.first().files.forEach { info ->
+                java.io.RandomAccessFile(File(this, info.name), "rw").use { it.setLength(info.sizeBytes) }
+            }
+        }
+
+        val outcome = SentenceEngineSwitches.switchTierNow(
+            context, CandidateModelCatalog.NGRAM_V11_LITE)
+        assertFalse(outcome.applied)
+        assertTrue(outcome.message!!.contains("已恢复"))
+        assertFalse(SettingsPreferences.sentenceEngineV11(context))
+        assertEquals(CandidateModelCatalog.NGRAM_V11_SMALL,
+            SettingsPreferences.preferredSentenceTier(context, true))
+        // 存档原样保留：切换失败不删已下载的档，下次修好还能切。
+        assertTrue(archive.exists())
     }
 }

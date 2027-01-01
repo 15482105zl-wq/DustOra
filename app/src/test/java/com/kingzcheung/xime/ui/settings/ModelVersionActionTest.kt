@@ -42,6 +42,19 @@ class ModelVersionActionTest {
         assertEquals("下载", label("custom", true, "v11b-67m-r7pro"))
     }
 
+    /** 2.0.68 整句档位详情：已装的那版在用标「在用」、已下载没在用标「已下载」，不冒充已生效。 */
+    @Test fun installedVersionLabelFollowsTierInUse() {
+        fun tierLabel(inUse: Boolean?, version: String) = modelVersionActionLabel(
+            model, "v10d-dr5pro", true,
+            model.versions.first { it.version == version }, tierInUse = inUse)
+        assertEquals("在用", tierLabel(true, "v10d-dr5pro"))
+        assertEquals("已下载", tierLabel(false, "v10d-dr5pro"))
+        assertEquals("已安装", tierLabel(null, "v10d-dr5pro"))
+        // 其他版本不受在用标记影响：更新/回退入口照旧。
+        assertEquals("更新", tierLabel(false, "v10e-34m-dr5pro"))
+        assertEquals("回退", tierLabel(true, "v10c-dr5pro"))
+    }
+
     @Test fun hasUpdateStopsNaggingAfterIgnore() {
         fun item(installed: String, ignored: String? = null, pinned: String? = null) = ModelItemState(
             model = model, isDownloaded = true, installedVersion = installed,

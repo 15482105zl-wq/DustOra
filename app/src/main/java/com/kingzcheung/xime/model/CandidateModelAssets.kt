@@ -239,8 +239,9 @@ internal object CandidateModelAssets {
     }
 
     /**
-     * 把该生效的候选模型装进 rime/：整句只装生效组里一档（rime/ 里已经是那档就它，否则最近下载的
-     * 那档），第二意见只在两个开关都打开时装；非生效组存着的下载不动、也不装。
+     * 把该生效的候选模型装进 rime/：整句只装生效组里一档（用户选定的那档优先，其次 rime/ 里
+     * 已经装着的，最后最近下载的，见 SentenceTierSwitch.chooseTier），第二意见只在两个开关
+     * 都打开时装；非生效组存着的下载不动、也不装。
      * 生效组一档都没下载时，把 rime/ 里非生效组那份（目录里认得出、或安装包自带的那份）撤下来，
      * 不管它还有没有下载副本——内置旧模型同步回 rime/、删档后残留都不能冒充生效组；
      * 用户自己放的认不出同名文件不碰（第二意见另有开关标记挡原生加载，见 [SECOND_OPINION_MARKER]）。
@@ -287,11 +288,18 @@ internal object CandidateModelAssets {
                     ?.let { Triple(model, source, it) }
             }
             .sortedBy { tiers.indexOf(it.first.id) }
-        // rime/ 里已经是某档就它；还没装过（刚切组）时用最近下载的那档，用户最后选的为准，
-        // 不按档位顺序挑小档，免得随后组内清理把用户刚下的大档删掉。
-        val chosen = downloaded.firstOrNull { (model, source, _) ->
+        // 装哪一档：用户选定的那档（点「使用这一档」/刚下载的）优先，其次 rime/ 里已经装着的，
+        // 最后最近下载的（SentenceTierSwitch.chooseTier）。选定档在先，切换才不会被
+        // 「rime/ 里还是旧档」顶回去；没选过时与旧口径一致，不按档位顺序挑小档。
+        val activeId = downloaded.firstOrNull { (model, source, _) ->
             activeVariant(runtime, listOf(model to source)) != null
-        } ?: downloaded.maxByOrNull { it.second.lastModified() }
+        }?.first?.id
+        val chosenId = SentenceTierSwitch.chooseTier(
+            downloaded.map { it.first.id to it.second.lastModified() },
+            SettingsPreferences.preferredSentenceTier(context, sentenceEngineV11),
+            activeId,
+        )
+        val chosen = downloaded.firstOrNull { it.first.id == chosenId }
         // 没有存档时 rime/ 里装的生效档（见下面分支）。
         val runtimeTier = if (chosen == null)
             models.firstOrNull { it.id in tiers && runtimeMatches(context, it) } else null
@@ -312,6 +320,9 @@ internal object CandidateModelAssets {
             // 装完核对 rime/ 里文件齐全（大小对得上）：内容哈希 installCandidateModel 已验过，
             // 这里再算一遍几百 MB 只会拖慢每次启动。
             if (ok && !hasDownloadedModelFiles(runtime, version)) ok = false
+            // 装上哪档就把选定档记成哪档：没选过时靠硬链接/下载时间选的也固定下来，
+            // 以后存档目录时间变了（清缓存等）不会自己换档。装失败不记，免得记下没生效的档。
+            if (ok) SettingsPreferences.setPreferredSentenceTier(context, sentenceEngineV11, model.id)
         } else if (runtimeTier != null) {
             // 存档没了、rime/ 里装的正是生效组某一档（安装包自带的那份、删档后残留）：
             // 认 runtime 里的模型，清掉 disabled 残留，不撤它、不误报缺模型。
@@ -386,6 +397,11 @@ internal object CandidateModelAssets {
         // 先同步开关标记，装卸全程标记和开关一致（见 SECOND_OPINION_MARKER）。
         // 写标记失败要报错回滚（5.10）：标记和开关不一致时原生会误判第二意见开/关，不能装作没事。
         check(syncSwitchMarkers(context)) { "开关标记写入失败，模型未安装，请重试" }
+        // 下载哪档就把那一代的选定档记成哪档（2.0.68）：生效组马上装上它，
+        // 非生效组切开关过去时也装它，不按存档时间猜。自动更新只下在用档，记的还是它自己。
+        SentenceTierSwitch.targetEngineV11(model.id)?.let { groupV11 ->
+            SettingsPreferences.setPreferredSentenceTier(context, groupV11, model.id)
+        }
         // 非生效组（或第二意见开关没打开）：下载只存 models/<id>/ 并禁用，不装 rime/、不删跨组下载；
         // 切到生效组时由 installAvailable 装上。用户主动下载也不例外，生效与否只看开关。
         if (!installsToRuntime(context, model.id)) {

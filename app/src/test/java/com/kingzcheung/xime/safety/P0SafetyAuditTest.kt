@@ -78,7 +78,11 @@ class P0SafetyAuditTest {
             "com/kingzcheung/xime/model/ModelDownloader.kt" to listOf("staging.deleteRecursively()"),
             "com/kingzcheung/xime/model/ModelImporter.kt" to listOf("work.deleteRecursively()"),
             "com/kingzcheung/xime/model/ModelInstallation.kt" to listOf("backup.deleteRecursively()"),
-            "com/kingzcheung/xime/model/ModelManager.kt" to listOf("staging.deleteRecursively()", "dir.deleteRecursively()"),
+            // 装卸发布成功后删 rime/ 里自己刚挪走的旧文件备份（.backup.installing，UUID 临时名），不碰用户文件
+            "com/kingzcheung/xime/model/CandidateModelAssets.kt" to listOf("it.first.deleteRecursively()"),
+            // dir 是模型存档目录；版本缓存是 models/.version-cache/<模型id> 写死子目录，卸载时一并清
+            "com/kingzcheung/xime/model/ModelManager.kt" to listOf("staging.deleteRecursively()", "dir.deleteRecursively()",
+                "\".version-cache/\${model.id}\").deleteRecursively()"),
             "com/kingzcheung/xime/rime/RimeConfigHelper.kt" to listOf("buildDir.deleteRecursively()"),
             "com/kingzcheung/xime/service/DevLearningReceiver.kt" to listOf("dir.deleteRecursively()"),
             "com/kingzcheung/xime/settings/BackupRestoreTransaction.kt" to listOf("staging.deleteRecursively()"),

@@ -155,8 +155,11 @@ object ModelDownloader {
     internal fun linkOrCopy(source: File, target: File) {
         target.parentFile?.mkdirs()
         if (target.exists()) target.delete()
+        // 链完核对目标真落盘且大小对上才算链上：Os.link 没抛错也不等于文件在了
+        // （单测 returnDefaultValues 下它直接假成功，复用清单报了、staging 里却没文件）。
         val linked = runCatching {
-            android.system.Os.link(source.absolutePath, target.absolutePath); true
+            android.system.Os.link(source.absolutePath, target.absolutePath)
+            target.isFile && target.length() == source.length()
         }.getOrDefault(false)
         if (!linked) source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
     }

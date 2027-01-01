@@ -65,6 +65,10 @@ class ModelAutoUpdaterTest {
         assertNull(ModelAutoUpdater.pendingUpdate(ngram, r6, null))
         assertNull(ModelAutoUpdater.manualUpdateTarget(ngram, "v10d-r6pro", null))
         assertNull(ModelAutoUpdater.bulkUpdateTarget(ngram, "v10d-r6pro", null))
+        // 装着 6 层旧版变体同样不推「更新」到 8 层（同代互不算更新，换版走详情页手动选）。
+        assertNull(ModelAutoUpdater.pendingUpdate(ngram, dr5, null))
+        assertNull(ModelAutoUpdater.manualUpdateTarget(ngram, "v10d-dr5pro", null))
+        assertNull(ModelAutoUpdater.bulkUpdateTarget(ngram, "v10d-dr5pro", null))
         assertNull(ModelAutoUpdater.updateNoteText("v10d-dr5pro", false, true)
             .takeIf { ModelAutoUpdater.isNewer(ngram, dr5, r6) })
         assertFalse(ModelAutoUpdater.shouldPinOnUserInstalled(ngram, r6, ModelInstallOrigin.USER_SPECIFIED))

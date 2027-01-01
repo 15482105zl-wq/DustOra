@@ -32,6 +32,21 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_SECOND_OPINION_ENABLED, enabled).apply()
     }
     /**
+     * 用户选定的整句档位（2.0.68 点「使用这一档」或下载某一档时记下），两代各记一档：
+     * 切开关回另一代时装回上次选的那档，不按下载时间猜。没选过为 null，
+     * 装卸时退回 rime/ 里装着的那档、再退回最近下载的那档（SentenceTierSwitch.chooseTier）。
+     * 选定档被卸载后这个值留着也无妨：没下载的档不会被选中装上。
+     */
+    fun preferredSentenceTier(context: Context, sentenceEngineV11: Boolean): String? =
+        getPrefs(context).getString(
+            if (sentenceEngineV11) "sentence_tier_preferred_v11" else "sentence_tier_preferred_legacy", null)
+    fun setPreferredSentenceTier(context: Context, sentenceEngineV11: Boolean, tierId: String?) {
+        val key = if (sentenceEngineV11) "sentence_tier_preferred_v11" else "sentence_tier_preferred_legacy"
+        getPrefs(context).edit().apply {
+            if (tierId == null) remove(key) else putString(key, tierId)
+        }.apply()
+    }
+    /**
      * 连崩保护专用：两个开关在同一次编辑里关掉并同步落盘（commit）。
      * 进程可能马上再崩，apply 的异步写盘来不及就会带着开着的开关重启；
      * 返回 commit 是否成功，失败时调用方不能记「已处理」，下次启动还要重试。

@@ -325,6 +325,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("九键纠错强度", chinesePath, chinese, "纠错强度 九键 强度 保守 标准 积极 九宫格 停顿纠错", section = "拼音纠错"),
         SettingsSearchEntry("新整句引擎", chinesePath, chinese, "整句模型 新引擎 v11 均衡 增强 旗舰 轻量 长句 候选 排序", section = "拼音纠错"),
         SettingsSearchEntry("长句第二意见", chinesePath, chinese, "第二意见 长句 整句模型 v11 二次判断 消歧", section = "拼音纠错"),
+        SettingsSearchEntry("还没下载整句模型去下载", chinesePath, chinese, "还没下载 整句模型 第二意见模型 去下载 下载模型 新整句引擎 开关打开没模型", section = "拼音纠错"),
         SettingsSearchEntry("中英混输", qwertyPath, qwerty, "中英混打 混输 混打 夹英文 拼音里打英文 中文里打英文 nihaohello 全拼 双拼 14键 整句 联想英文 不出英文 常用英文"),
         SettingsSearchEntry("九键按数字也模糊", chinesePath, chinese, "九键模糊音 九宫格模糊音 九键 模糊音 数字 直接模糊 平翘舌 前后鼻音 性能 卡顿", section = "模糊音"),
         SettingsSearchEntry("模糊音也用于双拼", chinesePath, chinese, "双拼模糊音 双拼 模糊音 小鹤 自然码 in ing 前后鼻音", section = "模糊音"),

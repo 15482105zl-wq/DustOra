@@ -86,7 +86,8 @@ fun ModelLocalContent(
     var inUseState by remember { mutableStateOf<com.kingzcheung.xime.model.ModelInUse.State?>(null) }
     val installedKey = uiState.models.filter { it.isDownloaded }
         .joinToString(",") { "${it.model.id}:${it.installedVersion}" }
-    LaunchedEffect(installedKey) {
+    // 切档不改变已下载清单，靠 installedRevision 触发重算「在用」。
+    LaunchedEffect(installedKey, uiState.installedRevision) {
         inUseState = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { com.kingzcheung.xime.model.ModelInUse.current(context) }.getOrNull()
         }
@@ -199,6 +200,14 @@ fun ModelLocalContent(
                             ModelRowDivider()
                             ModelLocalRow(item = item, autoUpdate = autoUpdate, checkState = uiState.checkState,
                                 inUse = inUseState?.takeIf { item.isDownloaded }?.inUse(item.model),
+                                // 整句档位已下载没在用的给「使用这一档」（2.0.68）；真值没查到先不给。
+                                tierAction = inUseState?.let {
+                                    com.kingzcheung.xime.model.SentenceTierSwitch.actionFor(
+                                        item.model.id, item.isDownloaded, it.activeSentenceTierId)
+                                },
+                                switching = uiState.switchingTierId == item.model.id,
+                                switchEnabled = uiState.switchingTierId == null,
+                                onSwitchTier = { viewModel.switchSentenceTier(item.model.id) },
                                 onUpdate = { viewModel.downloadModel(item.model.id) }, onIgnore = { viewModel.ignoreCrossGeneration(item.model.id) }, onDelete = { pendingDelete = item })
                         }
                     }
@@ -598,6 +607,11 @@ internal fun ModelLocalRow(
         com.kingzcheung.xime.viewmodel.ModelCheckState.Idle,
     /** 真在用与否（[com.kingzcheung.xime.model.ModelInUse]）；null 为还没查到，不显示。 */
     inUse: Boolean? = null,
+    /** 整句档位入口判定（SentenceTierSwitch）；SWITCH 时给「使用这一档」，IN_USE 只标在用不给切换键。 */
+    tierAction: com.kingzcheung.xime.model.SentenceTierSwitch.Action? = null,
+    switching: Boolean = false,
+    switchEnabled: Boolean = true,
+    onSwitchTier: () -> Unit = {},
     onUpdate: () -> Unit = {},
     onIgnore: () -> Unit = {},
     onDelete: () -> Unit,
@@ -638,6 +652,12 @@ internal fun ModelLocalRow(
         statusTag = "model-status:${item.model.id}",
         detail = detail,
     ) {
+        if (tierAction == com.kingzcheung.xime.model.SentenceTierSwitch.Action.SWITCH) {
+            TextButton(onClick = onSwitchTier, enabled = switchEnabled,
+                modifier = Modifier.testTag("model-switch:${item.model.id}")) {
+                Text(if (switching) "切换中…" else "使用这一档")
+            }
+        }
         if (crossVersion != null && item.pinnedVersion != item.installedVersion) {
             TextButton(onClick = onIgnore,
                 modifier = Modifier.testTag("model-ignore:${item.model.id}")) { Text("忽略此版") }

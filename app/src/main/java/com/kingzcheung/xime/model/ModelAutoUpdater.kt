@@ -199,8 +199,9 @@ object ModelAutoUpdater {
     ): ModelVersion? {
         val latest = latestVersion(model) ?: return null
         val installedKnown = installedVersion?.let { v -> model.versions.firstOrNull { it.version == v } }
-        // 装着同代变体（如 8 层版）、目录第一是它的默认版（6 层）：不是更新，别把人「更新」回默认版。
-        if (installedKnown != null && isVariantSibling(latest, installedKnown))
+        // 最新版不比装着的新（装着的就是最新版、装着同代变体如 6 层旧版、或装着比目录还新的退役版）：
+        // 不是更新，别把人「更新」回默认版或降回去；只看还有没有别的同代小更新够得到。
+        if (installedKnown != null && !isNewer(model, latest, installedKnown))
             return pendingUpdate(model, installedKnown, null, ignored)
         if (latest.version != ignored) return latest
         val installed = installedKnown

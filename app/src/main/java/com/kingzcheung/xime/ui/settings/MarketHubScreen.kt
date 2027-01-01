@@ -461,7 +461,7 @@ private fun ModelsMarketTab(
     val context = LocalContext.current
     val viewModel: ModelManagementViewModel = viewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val inUseState by androidx.compose.runtime.produceState<com.kingzcheung.xime.model.ModelInUse.State?>(null, context, uiState.filteredModels) {
+    val inUseState by androidx.compose.runtime.produceState<com.kingzcheung.xime.model.ModelInUse.State?>(null, context, uiState.filteredModels, uiState.installedRevision) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { com.kingzcheung.xime.model.ModelInUse.current(context) }.getOrNull()
         }
@@ -609,6 +609,15 @@ private fun ModelsMarketTab(
                                     ModelTrailingButton(
                                         item = item,
                                         onDownload = { viewModel.downloadModel(item.model.id) },
+                                        // 整句档位：已下载没在用的给「使用这一档」，在用的标「在用」；
+                                        // 真值还没查到（inUseState 为 null）先不给切换键，免得给在用档也挂上。
+                                        tierAction = inUseState?.let {
+                                            com.kingzcheung.xime.model.SentenceTierSwitch.actionFor(
+                                                item.model.id, item.isDownloaded, it.activeSentenceTierId)
+                                        },
+                                        switching = uiState.switchingTierId == item.model.id,
+                                        switchEnabled = uiState.switchingTierId == null,
+                                        onSwitchTier = { viewModel.switchSentenceTier(item.model.id) },
                                     )
                                 },
                             )
@@ -635,6 +644,11 @@ private fun ModelsMarketTab(
 private fun ModelTrailingButton(
     item: ModelItemState,
     onDownload: () -> Unit,
+    /** 整句档位入口判定（SentenceTierSwitch）；null = 在用真值还没查到，先按已装显示。 */
+    tierAction: com.kingzcheung.xime.model.SentenceTierSwitch.Action? = null,
+    switching: Boolean = false,
+    switchEnabled: Boolean = true,
+    onSwitchTier: () -> Unit = {},
 ) {
     val downloadState = item.downloadState
     when {
@@ -662,6 +676,28 @@ private fun ModelTrailingButton(
                 Text("下载失败，重试", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
         }
+        // 已下载的整句档位没在用：给「使用这一档」切过去生效（2.0.68），不重新下载；
+        // 这一档同时有新版时更新入口保留在下面，不被切换键挤掉。
+        tierAction == com.kingzcheung.xime.model.SentenceTierSwitch.Action.SWITCH -> {
+            Column(horizontalAlignment = Alignment.End) {
+                Button(
+                    onClick = onSwitchTier,
+                    enabled = switchEnabled,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("model-switch:${item.model.id}"),
+                ) {
+                    Text(if (switching) "切换中…" else "使用这一档")
+                }
+                if (item.hasUpdate) TextButton(onClick = onDownload) {
+                    Text("更新", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
         item.isDownloaded && item.hasUpdate -> {
             Column(horizontalAlignment = Alignment.End) {
                 Button(
@@ -685,10 +721,13 @@ private fun ModelTrailingButton(
                 )
             }
         }
+        // 正在用的那一档标「在用」，不给切换键；其余已装照旧「已安装」。
         item.isDownloaded -> Text(
-            "已安装",
+            if (tierAction == com.kingzcheung.xime.model.SentenceTierSwitch.Action.IN_USE) "在用" else "已安装",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.outline,
+            color = if (tierAction == com.kingzcheung.xime.model.SentenceTierSwitch.Action.IN_USE)
+                MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+            modifier = Modifier.testTag("model-in-use:${item.model.id}"),
         )
         else -> Button(
             onClick = onDownload,
@@ -1374,6 +1413,17 @@ private fun ModelDetailBody(
 ) {
     val model = item.model
     val context = LocalContext.current
+    // 「在用」真值（整句生效档位）：查到前不报在用也不给切换键，免得给在用档挂切换、或闪假状态。
+    val inUseState by androidx.compose.runtime.produceState<com.kingzcheung.xime.model.ModelInUse.State?>(
+        null, context, item.isDownloaded, item.installedVersion, uiState.installedRevision) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.kingzcheung.xime.model.ModelInUse.current(context) }.getOrNull()
+        }
+    }
+    val tierAction = inUseState?.let {
+        com.kingzcheung.xime.model.SentenceTierSwitch.actionFor(
+            model.id, item.isDownloaded, it.activeSentenceTierId)
+    }
     val (iconContainer, iconContent) = modelCategoryColors(model.category)
     val selectedVersion = uiState.selectedVersions[model.id] ?: shownModelVersion(item)
     val selectedVersionObj = model.downloadableVersions.firstOrNull { it.version == selectedVersion }
@@ -1506,6 +1556,44 @@ private fun ModelDetailBody(
             }
         }
 
+        // 整句档位切换（2.0.68，boss：新模型没有切换按钮）：已下载没在用的给「使用这一档」，
+        // 点后切到这一档生效、不重新下载；正在用的标「在用」不给切换键；没下载的只给下面版本卡的下载。
+        when (tierAction) {
+            com.kingzcheung.xime.model.SentenceTierSwitch.Action.SWITCH -> item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "这一档已下载，还没在用。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = { viewModel.switchSentenceTier(model.id) },
+                        enabled = uiState.switchingTierId == null,
+                        modifier = Modifier.testTag("model-detail-switch"),
+                    ) {
+                        Text(if (uiState.switchingTierId == model.id) "切换中…" else "使用这一档")
+                    }
+                }
+            }
+            com.kingzcheung.xime.model.SentenceTierSwitch.Action.IN_USE -> item {
+                Text(
+                    "在用：正在用这一档。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("model-detail-in-use"),
+                )
+            }
+            com.kingzcheung.xime.model.SentenceTierSwitch.Action.DOWNLOAD -> item {
+                Text(
+                    "这一档还没下载，下载后可以切换到这一档。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            else -> Unit
+        }
+
         // 详情页以前只能下载，删除只在右上「已安装」里（11-03 截图）：装好的模型这里也能删，同插件详情的「卸载」。
         // 下载失败残留文件、认不出版本时也给卸载（boss 2026-12-24 声纹模型：只有重试、删不掉）。
         if ((item.isDownloaded || item.hasLocalFiles) && item.downloadState !is ModelDownloadState.Downloading) {
@@ -1570,6 +1658,11 @@ private fun ModelDetailBody(
                             item = item,
                             version = v,
                             onDownload = { viewModel.downloadModel(model.id, v) },
+                            tierInUse = when (tierAction) {
+                                com.kingzcheung.xime.model.SentenceTierSwitch.Action.IN_USE -> true
+                                com.kingzcheung.xime.model.SentenceTierSwitch.Action.SWITCH -> false
+                                else -> null
+                            },
                         )
                     },
                 )
@@ -1592,9 +1685,15 @@ internal fun modelVersionActionLabel(
     installedVersion: String?,
     isDownloaded: Boolean,
     version: ModelVersion,
+    /** 整句档位真在用与否（2.0.68）：在用标「在用」，已下载没在用标「已下载」不冒充已生效；null 不区分。 */
+    tierInUse: Boolean? = null,
 ): String {
     if (!isDownloaded || installedVersion == null) return "下载"
-    if (installedVersion == version.version) return "已安装"
+    if (installedVersion == version.version) return when (tierInUse) {
+        true -> "在用"
+        false -> "已下载"
+        null -> "已安装"
+    }
     val installed = model.versions.firstOrNull { it.version == installedVersion } ?: return "下载"
     if (com.kingzcheung.xime.model.ModelAutoUpdater.isVariantSibling(version, installed)) return "切换"
     return if (com.kingzcheung.xime.model.ModelAutoUpdater.isNewer(model, version, installed)) "更新" else "回退"
@@ -1606,9 +1705,10 @@ private fun ModelVersionDownloadButton(
     item: ModelItemState,
     version: ModelVersion,
     onDownload: () -> Unit,
+    tierInUse: Boolean? = null,
 ) {
     val downloadState = item.downloadState
-    val label = modelVersionActionLabel(item.model, item.installedVersion, item.isDownloaded, version)
+    val label = modelVersionActionLabel(item.model, item.installedVersion, item.isDownloaded, version, tierInUse)
     // 进度只挂正在下的那一版：点 8 层下载，6 层卡片不再也显示百分比像一起下。
     val showsProgress = downloadState is ModelDownloadState.Downloading &&
         modelVersionShowsProgress(item.downloadingVersion, version.version,
@@ -1633,10 +1733,13 @@ private fun ModelVersionDownloadButton(
             color = MaterialTheme.colorScheme.outline,
         )
 
-        label == "已安装" -> Text(
-            "已安装",
+        // 已装的那版只标状态不给按钮：整句档位在用标「在用」、已下载没在用标「已下载」
+        // （切换走详情页上面的「使用这一档」，不在版本卡上重复下载）。
+        label == "已安装" || label == "在用" || label == "已下载" -> Text(
+            label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.outline,
+            color = if (label == "在用") MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outline,
         )
 
         downloadState is ModelDownloadState.Error -> {

@@ -138,6 +138,10 @@ data class ModelManagementUiState(
     val checkState: ModelCheckState = ModelCheckState.Idle,
     /** 上次成功检查更新的时间（毫秒），0 = 还没查过。 */
     val lastCheckMs: Long = 0,
+    /** 正在切换到的整句档位 id（2.0.68「使用这一档」）；切换中按钮置灰防连点，没在切为 null。 */
+    val switchingTierId: String? = null,
+    /** 在用档位变了就加一：界面靠它重算「在用」真值（切档不改变已下载清单，光看清单认不出变化）。 */
+    val installedRevision: Int = 0,
 ) {
     /** 商店里按分类过滤后的模型列表；已全部退役的条目不再提供下载（已下载的仍在模型管理里可删）。 */
     val filteredModels: List<ModelItemState>
@@ -505,6 +509,36 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             }
         }
         return true
+    }
+
+    /**
+     * 切到已下载的整句档位并生效（2.0.68「使用这一档」）：走 SentenceEngineSwitches 同一串行域，
+     * 不重新下载；切到另一代的档时新整句引擎开关随之开/关。结果弹提示并刷新列表和「在用」标记。
+     */
+    fun switchSentenceTier(modelId: String) {
+        if (_uiState.value.switchingTierId != null) return
+        val item = _uiState.value.models.firstOrNull { it.model.id == modelId } ?: return
+        if (!item.isDownloaded) return
+        _uiState.update { it.copy(switchingTierId = modelId) }
+        // 兜底：切换请求被后一次开关切换合并掉时回调不会来，按钮不能一直置灰。
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(20_000)
+            if (_uiState.value.switchingTierId == modelId) {
+                _uiState.update {
+                    it.copy(switchingTierId = null, installedRevision = it.installedRevision + 1)
+                }
+                loadModels()
+            }
+        }
+        com.kingzcheung.xime.model.SentenceEngineSwitches.switchToTier(context, modelId) { outcome ->
+            viewModelScope.launch {
+                _uiState.update {
+                    it.copy(switchingTierId = null, toastMessage = outcome.message,
+                        installedRevision = it.installedRevision + 1)
+                }
+                loadModels()
+            }
+        }
     }
 
     fun deleteModel(modelId: String) {

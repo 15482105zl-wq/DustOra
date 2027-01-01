@@ -61,6 +61,8 @@ object SentenceEngineSwitches {
         val secondOpinion: Boolean,
         val generation: Long,
         val onDone: (Outcome) -> Unit,
+        /** 非空 = 切到这一档整句模型（2.0.68「使用这一档」），开关值由档位所属代决定。 */
+        val tierId: String? = null,
     )
 
     /** 请求代号：快切时旧操作的结果丢弃，只认最后一次（5.6）。 */
@@ -74,7 +76,8 @@ object SentenceEngineSwitches {
         delayMs = 300L,
         schedule = { delayMs, task -> executor.schedule(task, delayMs, TimeUnit.MILLISECONDS) },
         run = { request ->
-            val outcome = applyNow(request.context, request.sentenceEngineV11, request.secondOpinion)
+            val outcome = if (request.tierId != null) switchTierNow(request.context, request.tierId)
+                else applyNow(request.context, request.sentenceEngineV11, request.secondOpinion)
             // 执行期间又来了新请求：这次结果已过期，丢弃不回调，界面以最后一次为准。
             if (!isCurrent(request.generation)) return@SpellingDebounce
             runCatching { request.onDone(outcome) }
@@ -88,6 +91,65 @@ object SentenceEngineSwitches {
         debounce.request(Request(context.applicationContext, sentenceEngineV11, secondOpinion,
             generations.incrementAndGet(), onDone))
     }
+
+    /**
+     * 请求切到已下载的整句档位 [tierId] 并生效（2.0.68 模型列表/详情/已安装列表的「使用这一档」）：
+     * 与开关切换同一串行域（防抖、部署锁、装卸锁），不重新下载已下档；
+     * 切到另一代的档时新整句引擎开关随之开/关，第二意见开关不动。
+     */
+    fun switchToTier(context: Context, tierId: String, onDone: (Outcome) -> Unit) {
+        debounce.request(Request(context.applicationContext,
+            sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context),
+            secondOpinion = SettingsPreferences.secondOpinionEnabled(context),
+            generations.incrementAndGet(), onDone, tierId = tierId))
+    }
+
+    /** 同步切到 [tierId] 一档（防抖到点后调用；单测直接调）。装卸失败回滚开关和选定档。 */
+    internal fun switchTierNow(context: Context, tierId: String): Outcome =
+        synchronized(RimeConfigHelper.deploymentLock) {
+            val previousV11 = SettingsPreferences.sentenceEngineV11(context)
+            val previousSecond = SettingsPreferences.secondOpinionEnabled(context)
+            val targetV11 = SentenceTierSwitch.targetEngineV11(tierId)
+                ?: return@synchronized Outcome(previousV11, previousSecond, applied = false,
+                    message = "这一项不是整句模型，不能切换。")
+            val model = ModelManager.getModel(tierId)
+            val name = model?.name ?: tierId
+            // 没下载完整不给切（界面只对已下载档给切换键，这里再挡一道）：不触发下载、不动开关。
+            val downloaded = model != null && model.versions.any { version ->
+                hasDownloadedModelFiles(ModelStorage.getModelDir(context, tierId), version)
+            }
+            if (!downloaded) return@synchronized Outcome(previousV11, previousSecond, applied = false,
+                message = "「$name」还没下载完整，先下载这一档再切换。")
+            if (previousV11 == targetV11 && CandidateModelAssets.activeSentenceTierId(context) == tierId) {
+                SettingsPreferences.setPreferredSentenceTier(context, targetV11, tierId)
+                return@synchronized Outcome(previousV11, previousSecond, applied = true,
+                    message = "正在用「$name」这一档。")
+            }
+            val previousPreferred = SettingsPreferences.preferredSentenceTier(context, targetV11)
+            SettingsPreferences.setSentenceEngineV11(context, targetV11)
+            SettingsPreferences.setPreferredSentenceTier(context, targetV11, tierId)
+            val ok = runCatching { CandidateModelAssets.installAvailable(context) }
+                .onFailure { FileLogger.w("SentenceSwitches", "切档装卸出错：${it.message}") }
+                .getOrDefault(false)
+            // 装卸报成功还要核对 rime/ 里真的是这一档，不假报已切换。
+            if (ok && CandidateModelAssets.activeSentenceTierId(context) == tierId) {
+                ModelManager.notifyInstalledModelsChanged()
+                SentenceModelGuarantee.ensure(context)
+                return@synchronized Outcome(targetV11, previousSecond, applied = true,
+                    message = "已切换到「$name」，正在用这一档。")
+            }
+            // 没切到位：开关和选定档恢复到切换前并按旧状态重新装卸，不留半切换状态。
+            SettingsPreferences.setSentenceEngineV11(context, previousV11)
+            SettingsPreferences.setPreferredSentenceTier(context, targetV11, previousPreferred)
+            val rolledBack = runCatching { CandidateModelAssets.installAvailable(context) }
+                .getOrDefault(false)
+            ModelManager.notifyInstalledModelsChanged()
+            SentenceModelGuarantee.ensure(context)
+            Outcome(previousV11, previousSecond, applied = false, message = if (rolledBack)
+                "切换到「$name」失败，已恢复到切换前。请确认这一档已下载完整后再试。"
+            else
+                "切换到「$name」失败，已恢复到切换前，但模型文件可能没恢复到位，请在模型中心检查整句模型。")
+        }
 
     /** 同步执行一次切换（防抖到点后调用；单测直接调）。 */
     internal fun applyNow(context: Context, sentenceEngineV11: Boolean, secondOpinion: Boolean): Outcome =

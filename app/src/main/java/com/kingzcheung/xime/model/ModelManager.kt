@@ -527,8 +527,7 @@ object ModelManager {
                     }
                     MarketVersionStore.removeModelVersion(context, model.id)
                     // 版本缓存一并清掉：卸载就真删，不留一份占空间、也不让已删的档被复用回来。
-                    File(ModelStorage.getModelsRoot(context), ".version-cache/${model.id}")
-                        .deleteRecursively()
+                    File(ModelStorage.getModelsRoot(context), ".version-cache/${model.id}").deleteRecursively()
                     DefaultModelInstaller.markHandled(context, model.id)
                     // 删档收尾统一在这里对账，哪条路删都一样。
                     val reconcileFailure = reconcileSwitchesAfterDelete(context, model.id)
