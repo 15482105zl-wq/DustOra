@@ -127,6 +127,10 @@ object SetupGuide {
                 .filter { ModelManager.isModelDownloaded(context, it) }
                 .sumOf { ModelManager.getModelSizeOnDisk(context, it.id) },
             sentenceModelRequired = SentenceModelGuarantee.required(),
+            sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context),
+            activeSentenceTierId = CandidateModelAssets.activeSentenceTierId(context),
+            downloadedSentenceTierIds = CandidateModelCatalog.NGRAM_TIERS
+                .filter { ModelManager.isModelDownloaded(context, it) }.toSet(),
             inPackage = inPackage,
             sizes = models.associate { it.id to catalogBytes(it) },
             typing = typing,
@@ -194,7 +198,7 @@ object SetupGuide {
     data class Result(val removed: Int, val freedBytes: Long, val downloading: Long, val waitingForWifi: Boolean, val failed: List<String>,
         /** 打字方式这一块改好的、没改成的，白话一句一行。 */
         val inputDone: List<String> = emptyList(), val inputFailed: List<String> = emptyList(),
-        /** 被拦下、这次没删的模型（最后一档整句模型，等新档下好自动替换删除，35/39）。 */
+        /** 被拦下、这次没删的模型（最后一档整句模型，新档启用后手动卸载，35/39）。 */
         val deferred: List<String> = emptyList(),
         /** 在下载的、从安装包取出的模型，完成页写「语音、手写模型正在下载」。 */
         val downloadingIds: List<String> = emptyList(), val unpackingIds: List<String> = emptyList())

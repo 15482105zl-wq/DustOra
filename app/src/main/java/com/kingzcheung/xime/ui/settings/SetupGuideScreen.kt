@@ -292,7 +292,7 @@ internal fun SetupGuideContent(
                         Text("要下载 ${SetupGuidePlanner.mbText(plan.downloadBytes)}，要删掉 ${SetupGuidePlanner.mbText(plan.selectedFreedBytes(removeIds, blockedIds))}。",
                             style = GuideText.body())
                         plan.deferredRemove(removeIds, blockedIds).takeIf { it.isNotEmpty() }?.let { deferred ->
-                            Text("${deferred.joinToString("、") { it.title }}这次先不删：它是现在唯一一档整句模型，新的一档下好后会自动替换删除，不计入上面要删掉的空间。",
+                            Text("${deferred.joinToString("、") { it.title }}这次先不删：它正在用或它是唯一一档整句模型，这次先留着；新档下好并启用后，可在已安装列表里手动卸载，不计入上面要删掉的空间。",
                                 style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         plan.notes.forEach { Text(it, style = GuideText.body(),
@@ -682,7 +682,7 @@ private fun RemoveSection(items: List<SetupItem>, removeIds: Set<String>, blocke
                 subtitle = buildString {
                     append(item.reason)
                     append(when {
-                        item.id in blockedIds -> "这次先不删：新的一档整句模型下好后自动替换删除，届时省 $saving。"
+                        item.id in blockedIds -> "这次先不删：正在用或唯一一档；新档启用后可手动卸载，届时省 $saving。"
                         item.source == SetupSource.ON_PHONE -> "删掉省 $saving。"
                         else -> "不从安装包解压，省 $saving。"
                     })
@@ -719,7 +719,7 @@ internal fun setupResultTitle(result: SetupGuide.Result): String =
 /** 完成页每一行（39）：失败、被拦下没删的都单独写明，不混在完成口吻里。纯函数，可单测。 */
 internal fun setupResultLines(result: SetupGuide.Result): List<String> = buildList {
     if (result.removed > 0) add("已删除 ${result.removed} 个不需要的模型，释放 ${SetupGuidePlanner.mbText(result.freedBytes)}。")
-    if (result.deferred.isNotEmpty()) add("${result.deferred.joinToString("、")}这次没有删除：它是现在唯一一档整句模型，新的一档下好后会自动替换删除。")
+    if (result.deferred.isNotEmpty()) add("${result.deferred.joinToString("、")}这次没有删除：它正在用或它是唯一一档整句模型；新档下好并启用后，可在已安装列表里手动卸载。")
     // 写明是哪些模型在下载（语音、联想…），不只写多少 MB。
     if (result.downloading > 0) add(if (result.waitingForWifi)
         "${SetupGuidePlanner.kindsText(result.downloadingIds)}还需下载 ${SetupGuidePlanner.mbText(result.downloading)}，连接 Wi-Fi 后将自动下载。"

@@ -373,9 +373,11 @@ object StorageStats {
             if (model in kept) continue
             if (!ModelManager.deleteModel(context, model)) ok = false
         }
-        // 未知来源的残余模型目录（如旧版本残留）一并移除
+        // 未知来源的残余目录一并移除；已知模型目录只走 deleteModel 总闸，
+        // 删到最后一档被拒删时不能再按旧 kept 名单绕闸递归删（2.0.67）。
+        val knownIds = ModelManager.getAllModels().map { it.id }.toSet()
         modelsDir(context).listFiles()?.forEach { dir ->
-            if (kept.any { it.id == dir.name }) return@forEach
+            if (dir.name in knownIds) return@forEach
             if (!dir.deleteRecursively()) ok = false
         }
         if (!legacyAsrModelsDir(context).deleteRecursively()) ok = false

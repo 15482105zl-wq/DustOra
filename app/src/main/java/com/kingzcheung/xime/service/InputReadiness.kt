@@ -13,6 +13,7 @@ internal class InputReadiness(private val uptimeMillis: () -> Long = { System.na
     private var readySince = Long.MAX_VALUE
     private var startupComplete = false
     private var activeDeployments = 0
+    private var legacyDeployments = 0
     private var nextToken = 0L
     private val openTokens = mutableSetOf<Long>()
 
@@ -39,8 +40,9 @@ internal class InputReadiness(private val uptimeMillis: () -> Long = { System.na
 
     @Synchronized fun deployment(active: Boolean) {
         if (closed) return
-        if (active) { activeDeployments++; ready = false; generation++ }
-        else {
+        if (active) { legacyDeployments++; activeDeployments++; ready = false; generation++ }
+        else if (legacyDeployments > 0) {
+            legacyDeployments--
             activeDeployments = (activeDeployments - 1).coerceAtLeast(0)
             if (activeDeployments == 0 && startupComplete && !ready) { readySince = uptimeMillis(); ready = true }
         }
@@ -48,9 +50,10 @@ internal class InputReadiness(private val uptimeMillis: () -> Long = { System.na
     @Synchronized fun completeStartup() {
         if (closed) return
         startupComplete = true
-        activeDeployments = 0
-        openTokens.clear()
-        readySince = uptimeMillis(); ready = true
+        // 只清旧式计数；下载/部署票据未交回前不放行（2.0.67 5.5）。
+        activeDeployments = (activeDeployments - legacyDeployments).coerceAtLeast(0)
+        legacyDeployments = 0
+        if (activeDeployments == 0) { readySince = uptimeMillis(); ready = true } else ready = false
     }
     @Synchronized fun newEditorSession() { generation++ }
     @Synchronized fun close() { closed = true; ready = false; generation++ }

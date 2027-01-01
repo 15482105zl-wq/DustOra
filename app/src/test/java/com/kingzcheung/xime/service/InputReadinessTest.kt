@@ -72,6 +72,16 @@ class InputReadinessTest {
         gate.endDeployment(deploy)
         assertNotNull(gate.ticket())
     }
+    @Test fun completeStartupDoesNotReleaseOpenDownloadToken() {
+        val gate = InputReadiness()
+        val download = gate.beginDeployment()
+        gate.completeStartup()
+        assertNull(gate.ticket())
+        gate.deployment(false)
+        assertNull(gate.ticket())
+        gate.endDeployment(download)
+        assertNotNull(gate.ticket())
+    }
     @Test fun describeReportsTheGateWithoutInput() {
         var clock = 50L
         val gate = InputReadiness { clock }

@@ -86,6 +86,9 @@ data class SetupFacts(
      * 推荐配置不再把整句模型列进「可以删掉」。完整版安装包自带，为 false，照用不用拼音判断。
      */
     val sentenceModelRequired: Boolean = false,
+    val sentenceEngineV11: Boolean = false,
+    val activeSentenceTierId: String? = null,
+    val downloadedSentenceTierIds: Set<String> = emptySet(),
     /** 安装包里带着、不联网就能取回的模型 id（完整版）。 */
     val inPackage: Set<String> = emptySet(),
     /** 各模型下载（或从安装包取出）后的大小。 */
@@ -220,7 +223,7 @@ data class SetupPlan(
 
     /**
      * 勾选了、且这次真能删掉的字节数（35）：顶部「要删掉」和底部汇总都用它，随勾选变；
-     * [blockedIds] 是被拦下、这次删不掉的（轻量版最后一档整句模型，等新档下好才自动替换删除），不算进去。
+     * [blockedIds] 是被拦下、这次删不掉的（轻量版最后一档整句模型，新档启用后手动卸载），不算进去。
      */
     fun selectedFreedBytes(removeIds: Set<String>, blockedIds: Set<String> = emptySet()): Long =
         remove.filter { it.id in removeIds && it.id !in blockedIds && it.source == SetupSource.ON_PHONE }
@@ -681,14 +684,14 @@ object SetupGuidePlanner {
 
     /**
      * 这次删不掉的待删项（35）：轻量版最后一档整句模型被 [SentenceModelGuarantee.blocksDelete] 拦下，
-     * 等新档下好装上时自动替换删除。和 apply 里同一判断，纯函数版只看 facts。完整版不拦。
+     * 新档启用后手动卸载。和 apply 里同一判断，纯函数版只看 facts。完整版不拦。
      */
-    fun blockedRemoveIds(facts: SetupFacts, plan: SetupPlan): Set<String> {
-        if (!facts.sentenceModelRequired) return emptySet()
-        val installedTiers = CandidateModelCatalog.NGRAM_TIERS.filter { it in facts.installed }
-        if (installedTiers.size != 1) return emptySet()
-        return plan.remove.map { it.id }.filter { it == installedTiers.single() }.toSet()
-    }
+    fun blockedRemoveIds(facts: SetupFacts, plan: SetupPlan): Set<String> =
+        plan.remove.map { it.id }.filter { id ->
+            SentenceModelGuarantee.deleteDecision(
+                facts.sentenceModelRequired, id, facts.sentenceEngineV11,
+                facts.downloadedSentenceTierIds, facts.activeSentenceTierId).blocked
+        }.toSet()
 
     fun mbText(bytes: Long): String = "${(bytes + 524_288) / 1_048_576} MB"
 

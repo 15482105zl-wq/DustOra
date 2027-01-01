@@ -1015,17 +1015,17 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     private fun downloadSchema(schemaId: String) {
         service.serviceScope.launch(Dispatchers.IO) {
             val token = service.beginDeploymentToken("正在下载 $schemaId...")
-            
-            val success = SchemaConfigHelper.downloadSchema(service, schemaId)
-            
-            withContext(Dispatchers.Main) {
-                if (success) {
-                    // 下载好的方案自动编译进去（#340），不用再去设置里点。
-                    com.kingzcheung.xime.rime.SchemaChangeApplier.request(service)
-                    Toast.makeText(service, "$schemaId 下载成功，正在应用", Toast.LENGTH_LONG).show()
-                } else {
-                    Toast.makeText(service, "$schemaId 下载失败", Toast.LENGTH_SHORT).show()
+            try {
+                val success = SchemaConfigHelper.downloadSchema(service, schemaId)
+                withContext(Dispatchers.Main) {
+                    if (success) {
+                        com.kingzcheung.xime.rime.SchemaChangeApplier.request(service)
+                        Toast.makeText(service, "$schemaId 下载成功，正在应用", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(service, "$schemaId 下载失败", Toast.LENGTH_SHORT).show()
+                    }
                 }
+            } finally {
                 service.endDeploymentToken(token)
             }
         }
