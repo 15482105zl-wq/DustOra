@@ -167,6 +167,14 @@ fun SettingsMainContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item { SettingsSearchField(searchQuery, { searchQuery = it }) }
+            item {
+                SettingsGlassCard {
+                    SimpleRow("问题反馈", subtitle = "去互助专区发帖，人工客服跟进", anchor = "问题反馈") {
+                        context.startActivity(Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://dustan.lovable.app/vip?forum=1")))
+                    }
+                }
+            }
             com.kingzcheung.xime.model.SentenceModelGuarantee.noticeText(sentenceModel)?.let { notice ->
                 item {
                     SettingsSection(title = stringResource(R.string.section_model_download), searchKey = "模型下载", content = {

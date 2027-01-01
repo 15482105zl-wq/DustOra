@@ -568,15 +568,15 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
             "拍照 识字 拍照识字 OCR 扫描 文字识别 图片转文字 相机 下载"),
         // 系统 › 关于 CyIME
         SettingsSearchEntry("开源仓库", about, SettingsRoutes.About, "源码 源代码 github 仓库 开源 repository", section = "项目与开源"),
-        SettingsSearchEntry("GitHub Issues", "$about › 问题反馈", SettingsRoutes.Feedback, "github issue issues 缺陷 bug 公开追踪 反馈 提单", section = "公开问题追踪"),
-        SettingsSearchEntry("导出崩溃记录", "$about › 问题反馈", SettingsRoutes.Feedback, "崩溃 闪退 无响应 anr 导出 记录 日志 发给作者", section = "崩溃记录"),
+        SettingsSearchEntry("GitHub Issues", "$about › 反馈给GitHub问题", SettingsRoutes.Feedback, "github issue issues 缺陷 bug 公开追踪 反馈 提单", section = "公开问题追踪"),
+        SettingsSearchEntry("导出崩溃记录", "$about › 反馈给GitHub问题", SettingsRoutes.Feedback, "崩溃 闪退 无响应 anr 导出 记录 日志 发给作者", section = "崩溃记录"),
         SettingsSearchEntry("检查更新", about, SettingsRoutes.About, "更新 升级 新版本 最新版本 下载 安装 版本号"),
         SettingsSearchEntry("自动检查更新", about, SettingsRoutes.About, "自动 更新 升级 新版本 提醒"),
         SettingsSearchEntry("更新后提示更新内容", "$about › 更新内容", SettingsRoutes.ReleaseNotes, "更新内容 更新日志 新功能 改了什么 公告 提示 首页", section = "提示设置"),
         page("更新内容", about, SettingsRoutes.ReleaseNotes, "更新内容 更新日志 更新说明 发布说明 新功能 改了什么 公告 changelog"),
         page("隐私策略", about, SettingsRoutes.Privacy, "隐私 数据 联网 收集"),
         page("开源许可证", about, SettingsRoutes.Licenses, "许可 开源 license 第三方"),
-        page("问题反馈", about, SettingsRoutes.Feedback, "反馈 问题 bug 报错 日志 录日志 记录日志 复现 闪退 卡死 卡顿 上传 发给作者 一直记着 github issue"),
+        page("反馈给GitHub问题", about, SettingsRoutes.Feedback, "反馈 问题 bug 报错 日志 录日志 记录日志 复现 闪退 卡死 卡顿 上传 发给作者 一直记着 github issue"),
         page("日志查看器", about, SettingsRoutes.LogViewer, "日志 log 崩溃 错误"),
         page("存储空间", about, SettingsRoutes.StorageSpace, "存储 空间 本地存储 占用 清理 缓存 日志 模型 剪贴板 容量 内存 运行内存 RAM 释放 安装包 体积 录音 样本 手写模型"),
     ).filter {

@@ -348,7 +348,7 @@ fun AboutContent(
                 )
                 AboutSettingsRow(
                     icon = Icons.TwoTone.Feedback,
-                    title = "问题反馈",
+                    title = "反馈给GitHub问题",
                     subtitle = "记录问题，导出脱敏诊断包发给作者；看日志去日志查看器",
                     onClick = onNavigateToFeedback
                 )
