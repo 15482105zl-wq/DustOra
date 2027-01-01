@@ -14,6 +14,10 @@ data class RimeCandidate(
     val learned: Boolean = false,
     /** 纠错候选逐音节的“实际敲的=正确拼音”，非纠错为空；见 [CorrectionMarks]。 */
     val correction: String = "",
+    /** 只在展开候选里出现的候选（原生 expandedOnlyMarks 标记，JNI 构造时传入）。
+     *  这个字段不能删：原生按 (String,String,Boolean,String,Boolean) 找构造器，
+     *  删了 GetMethodID 抛 NoSuchMethodError 挂着不处理，下一次 FindClass 直接 SIGABRT（2.0.66 崩溃日志实证）。 */
+    val expandedOnly: Boolean = false,
 )
 
 /**

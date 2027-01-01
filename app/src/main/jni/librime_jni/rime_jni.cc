@@ -2703,28 +2703,41 @@ static jmethodID gRimeCompositionCtor = nullptr;
 static jclass gRimeCandidateClass = nullptr;
 static jmethodID gRimeCandidateCtor = nullptr;
 
-static void ensureJniCache(JNIEnv* env) {
-    if (!gRimeCandidateClass) {
-        jclass cls = env->FindClass("com/kingzcheung/xime/rime/RimeCandidate");
-        gRimeCandidateClass = (jclass)env->NewGlobalRef(cls);
-        gRimeCandidateCtor = env->GetMethodID(gRimeCandidateClass, "<init>",
-            "(Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Z)V");
-        env->DeleteLocalRef(cls);
+// 缓存三个结果类的构造器。任一步失败（类找不到、构造器签名对不上）必须清掉挂着的
+// Java 异常再返回 false：带着 pending exception 调下一个 FindClass，ART 直接 SIGABRT
+// 杀进程（2.0.66 真机崩溃日志：RimeCandidate 构造器签名对不上，崩在找 RimeProcessResult）。
+static bool cacheJniClass(JNIEnv* env, const char* name, const char* ctor_sig,
+                          jclass& class_ref, jmethodID& ctor_ref) {
+    if (class_ref && ctor_ref) return true;
+    jclass cls = env->FindClass(name);
+    if (!cls || env->ExceptionCheck()) {
+        env->ExceptionClear();
+        LOGE("ensureJniCache: FindClass %s failed", name);
+        return false;
     }
-    if (!gRimeProcessResultClass) {
-        jclass cls = env->FindClass("com/kingzcheung/xime/rime/RimeProcessResult");
-        gRimeProcessResultClass = (jclass)env->NewGlobalRef(cls);
-        gRimeProcessResultCtor = env->GetMethodID(gRimeProcessResultClass, "<init>",
-            "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;[Lcom/kingzcheung/xime/rime/RimeCandidate;ZZZLjava/lang/String;Ljava/lang/String;)V");
+    jmethodID ctor = env->GetMethodID(cls, "<init>", ctor_sig);
+    if (!ctor || env->ExceptionCheck()) {
+        env->ExceptionClear();
         env->DeleteLocalRef(cls);
+        LOGE("ensureJniCache: no constructor %s %s", name, ctor_sig);
+        return false;
     }
-    if (!gRimeCompositionClass) {
-        jclass cls = env->FindClass("com/kingzcheung/xime/rime/RimeComposition");
-        gRimeCompositionClass = (jclass)env->NewGlobalRef(cls);
-        gRimeCompositionCtor = env->GetMethodID(gRimeCompositionClass, "<init>",
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Lcom/kingzcheung/xime/rime/RimeCandidate;ZZZ)V");
-        env->DeleteLocalRef(cls);
-    }
+    class_ref = (jclass)env->NewGlobalRef(cls);
+    ctor_ref = ctor;
+    env->DeleteLocalRef(cls);
+    return class_ref != nullptr;
+}
+
+static bool ensureJniCache(JNIEnv* env) {
+    return cacheJniClass(env, "com/kingzcheung/xime/rime/RimeCandidate",
+               "(Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Z)V",
+               gRimeCandidateClass, gRimeCandidateCtor) &&
+        cacheJniClass(env, "com/kingzcheung/xime/rime/RimeProcessResult",
+               "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;[Lcom/kingzcheung/xime/rime/RimeCandidate;ZZZLjava/lang/String;Ljava/lang/String;)V",
+               gRimeProcessResultClass, gRimeProcessResultCtor) &&
+        cacheJniClass(env, "com/kingzcheung/xime/rime/RimeComposition",
+               "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Lcom/kingzcheung/xime/rime/RimeCandidate;ZZZ)V",
+               gRimeCompositionClass, gRimeCompositionCtor);
 }
 
 // 运行时切换 verbose 日志（仅 Debug 构建生效，Release 下为空操作）
@@ -2945,7 +2958,7 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeProcessKeyAndGetResult(
     jint keycode,
     jint mask
 ) {
-    ensureJniCache(env);
+    if (!ensureJniCache(env)) return nullptr;
 
     ProcessResult result = Rime::Instance().processKeyAndGetResult(keycode, mask);
 
@@ -3001,7 +3014,7 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeGetProcessResult(
     jobject thiz,
     jboolean processed
 ) {
-    ensureJniCache(env);
+    if (!ensureJniCache(env)) return nullptr;
 
     ProcessResult result = Rime::Instance().readResult(processed);
 
@@ -3331,7 +3344,7 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeGetComposition(
     JNIEnv* env,
     jobject thiz
 ) {
-    ensureJniCache(env);
+    if (!ensureJniCache(env)) return nullptr;
 
     CompositionResult result = Rime::Instance().getComposition();
 
