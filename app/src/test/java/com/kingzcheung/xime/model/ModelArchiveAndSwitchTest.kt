@@ -144,10 +144,14 @@ class ModelArchiveAndSwitchTest {
         val context = Stores(temporary.newFolder()).context()
         SettingsPreferences.setSentenceEngineV11(context, true)
         SettingsPreferences.setSecondOpinionEnabled(context, true)
-        val archive = ModelStorage.getModelDir(context, CandidateModelCatalog.NGRAM_V11_LITE).apply {
-            mkdirs(); File(this, "t9_ngram.lm").writeText("archive")
-        }
         val model = ModelManager.getModel(CandidateModelCatalog.NGRAM_V11_LITE)!!
+        val archive = ModelStorage.getModelDir(context, CandidateModelCatalog.NGRAM_V11_LITE).apply {
+            mkdirs()
+            // 按目录里记录的大小造稀疏文件，算真装好的一档（唯一已装档才受保护）。
+            model.downloadableVersions.first().files.forEach { info ->
+                java.io.RandomAccessFile(File(this, info.name), "rw").use { it.setLength(info.sizeBytes) }
+            }
+        }
 
         val refused = ModelManager.deleteModelResult(context, model)
         assertFalse(refused.success)
