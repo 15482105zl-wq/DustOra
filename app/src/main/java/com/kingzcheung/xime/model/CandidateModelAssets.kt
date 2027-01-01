@@ -52,7 +52,7 @@ internal object CandidateModelAssets {
         val v11Ok = sync(SENTENCE_V11_MARKER, sentenceEngineV11)
         val secondOn = sentenceEngineV11 && secondOpinion
         val secondOk = sync(SECOND_OPINION_MARKER, secondOn)
-        // 原生查的是关标记，两份标记一起同步，任一时刻都不矛盾。
+        // 原生只认开标记（5.10，缺标记默认关）；关标记继续写只为降级旧版时旧原生还认。
         val offOk = sync(SECOND_OFF_MARKER, !secondOn)
         return v11Ok && secondOk && offOk
     }
@@ -61,6 +61,16 @@ internal object CandidateModelAssets {
         File(context.filesDir, "rime"),
         SettingsPreferences.sentenceEngineV11(context),
         SettingsPreferences.secondOpinionEnabled(context))
+
+    /** 生效组里真装进 rime/ 的那一档 id；认不出（没装、拷贝认不出、靠内置）时 null。 */
+    fun activeSentenceTierId(context: Context): String? {
+        val runtime = File(context.filesDir, "rime")
+        val tiers = effectiveSentenceTiers(SettingsPreferences.sentenceEngineV11(context))
+        return catalog().filter { it.id in tiers }.firstOrNull { model ->
+            !SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(model.id), false) &&
+                existingDirectory(context, model) == runtime
+        }?.id
+    }
     private val verifiedRuntime = ConcurrentHashMap<String, List<String>>()
     /** [unknownRuntimeFiles] 认过的大文件：路径 → (大小:修改时间:目录指纹, 是否认不出)，免得每次打开模型页都把一两百 MB 算一遍哈希。 */
     private val unknownChecked = ConcurrentHashMap<String, Pair<String, Boolean>>()
@@ -189,6 +199,10 @@ internal object CandidateModelAssets {
         synchronized(installLock) { installAvailableLocked(context, models) }
 
     private fun installAvailableLocked(context: Context, models: List<ModelInfo>): Boolean {
+        // 装卸中断留下的临时文件清掉（5.11 损坏残留）：只清自己的 .installing 临时名，不碰认不出的文件。
+        File(context.filesDir, "rime").listFiles()?.forEach { file ->
+            if (file.isFile && file.name.startsWith(".") && file.name.endsWith(".installing")) file.delete()
+        }
         val sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context)
         val secondOpinion = SettingsPreferences.secondOpinionEnabled(context)
         val runtime = File(context.filesDir, "rime")
@@ -287,12 +301,17 @@ internal object CandidateModelAssets {
      * [replaceUnknown]：用户在模型页看过提示、确认替换认不出版本的同名文件（[unknownRuntimeFiles]）。
      * 只有模型页的这一步传 true；自动更新、默认模型准备、启动时应用都不替换用户的文件。
      */
-    fun installDownloaded(context: Context, model: ModelInfo, version: ModelVersion, replaceUnknown: Boolean = false) =
+    fun installDownloaded(context: Context, model: ModelInfo, version: ModelVersion, replaceUnknown: Boolean = false) {
         synchronized(installLock) { installDownloadedLocked(context, model, version, replaceUnknown) }
+        // 语法增强清理会走删除总闸（部署锁），不能在装卸锁里调，免得和开关切换的锁序打架。
+        if (model.id in CandidateModelCatalog.ALL_SENTENCE_TIERS &&
+            installsToRuntime(context, model.id)) dropSupersededGrammar(context)
+    }
 
     private fun installDownloadedLocked(context: Context, model: ModelInfo, version: ModelVersion, replaceUnknown: Boolean) {
         // 先同步开关标记，装卸全程标记和开关一致（见 SECOND_OPINION_MARKER）。
-        syncSwitchMarkers(context)
+        // 写标记失败要报错回滚（5.10）：标记和开关不一致时原生会误判第二意见开/关，不能装作没事。
+        check(syncSwitchMarkers(context)) { "开关标记写入失败，模型未安装，请重试" }
         // 非生效组（或第二意见开关没打开）：下载只存 models/<id>/ 并禁用，不装 rime/、不删跨组下载；
         // 切到生效组时由 installAvailable 装上。用户主动下载也不例外，生效与否只看开关。
         if (!installsToRuntime(context, model.id)) {
@@ -307,16 +326,14 @@ internal object CandidateModelAssets {
             owner != null || isBundledCopy(context, name, file) || isEarlierBundledCopy(name, file) || replaceUnknown
         }
         setDisabled(context, model.id, false)
-        if (model.id in CandidateModelCatalog.ALL_SENTENCE_TIERS) {
-            dropSupersededGrammar(context)
-            dropUnusedNgramVariant(context)
-        }
+        // 同组别的档不自动删（2.0.67）：几档可以并存，不在用的档由用户在模型中心自己卸载。
     }
 
     /** 启动时清掉被替代或已停用模型留下的文件，免得空间只增不减。 */
     fun dropSupersededDownloads(context: Context) {
         // 清理失败只少腾空间，不能挡住输入法启动。
-        val steps = listOf<(Context) -> Unit>({ dropSupersededGrammar(it) }, { dropUnusedNgramVariant(it) }, { dropRetiredModels(it) })
+        // 同组没在用的整句档不在启动时自动删（2.0.67）：几档并存，用户自己卸载。
+        val steps = listOf<(Context) -> Unit>({ dropSupersededGrammar(it) }, { dropRetiredModels(it) })
         for (step in steps) {
             runCatching { step(context) }
                 .onFailure { com.kingzcheung.xime.util.FileLogger.w("CandidateModels", "清理旧模型失败：${it.message}") }

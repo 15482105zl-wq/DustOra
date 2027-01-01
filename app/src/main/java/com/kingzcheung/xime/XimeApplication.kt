@@ -121,6 +121,17 @@ class XimeApplication : Application(), ImageLoaderFactory {
         cancelDirectBootUnlock = null
 
         FileLogger.init(this)
+        // 连崩自动保护（2.0.67）：引擎初始化之前判定，10 分钟内 2 次崩溃/ANR 就关新引擎和第二意见。
+        val crashProtected = runCatching {
+            com.kingzcheung.xime.feedback.CrashRecords.protectIfRepeatedCrashes(this)
+        }.onFailure { FileLogger.w(TAG, "连崩保护判定失败：${it.message}") }.getOrDefault(false)
+        if (crashProtected) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(this,
+                    "检测到连续崩溃，已自动关掉新整句引擎和第二意见。可在设置里导出崩溃记录。",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         SettingsPreferences.initializeIncognitoForVersion(this, BuildConfig.VERSION_CODE)
         // 上次为什么结束（被划掉、被清理、崩溃）写进日志，见 LastProcessExit。问系统要走一次跨进程调用，放后台。
         if (com.kingzcheung.xime.platform.AndroidPlatform.processExitReasons) applicationScope.launch {
@@ -230,6 +241,9 @@ class XimeApplication : Application(), ImageLoaderFactory {
         applicationScope.launch {
             runCatching { com.kingzcheung.xime.feedback.Feedbacks.init(this@XimeApplication) }
                 .onFailure { FileLogger.e(TAG, "反馈记录初始化失败", it) }
+            // 系统留着的崩溃/ANR 记录存到私有目录（2.0.67），旧记录也取。
+            runCatching { com.kingzcheung.xime.feedback.CrashRecords.collect(this@XimeApplication) }
+                .onFailure { FileLogger.e(TAG, "崩溃记录收集失败", it) }
             // 网上模型目录存在本机的那份：先于默认模型启动，自动更新才能认出已换上的新版模型。
             runCatching { com.kingzcheung.xime.model.ModelManager.loadCachedRemote(this@XimeApplication) }
                 .onFailure { FileLogger.e(TAG, "本机缓存的模型目录读取失败", it) }

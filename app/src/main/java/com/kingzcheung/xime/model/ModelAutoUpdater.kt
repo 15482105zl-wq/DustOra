@@ -426,6 +426,10 @@ object ModelAutoUpdater {
         )
     }
 
+    /** 自动更新/全部更新能不能处理这个模型（5.12）：整句档只处理生效组在用档，其余模型照旧。 */
+    internal fun autoUpdateEligible(modelId: String, activeSentenceTierId: String?): Boolean =
+        modelId !in CandidateModelCatalog.ALL_SENTENCE_TIERS || modelId == activeSentenceTierId
+
     /** 连着不计流量的网络（Wi-Fi、有线）。没联网或按流量计费都不算。 */
     private fun onUnmeteredNetwork(context: Context): Boolean = try {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -469,8 +473,11 @@ object ModelAutoUpdater {
         ModelManager.initialize()
         // 网上模型目录里有更新的版本（不用升级 App 就能换新模型）。
         ModelManager.loadFromRemote(app)
+        val activeTier = CandidateModelAssets.activeSentenceTierId(app)
         for (model in ModelManager.getAllModels()) {
             if (!isEnabled(app) || !onUnmeteredNetwork(app)) return
+            // 自动更新只处理生效组且已装的在用整句档（5.12）：存档和没在用的档不自动下载。
+            if (!autoUpdateEligible(model.id, activeTier)) continue
             if (ModelManager.downloadStates.value[model.id] is ModelDownloadState.Downloading) continue
             val installed = ModelManager.installedVersionOf(app, model)
             // 目录已拉完：旧版无来源标记的锁定在这里一次性迁移，误锁解开后本轮就能继续自动换。

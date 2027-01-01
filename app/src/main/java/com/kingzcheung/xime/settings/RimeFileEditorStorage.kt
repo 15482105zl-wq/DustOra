@@ -78,6 +78,21 @@ object RimeFileEditorStorage {
         forceOverwriteExternal: Boolean = false,
         usableSpaceProvider: (File) -> Long = { it.usableSpace },
         beforeReplaceHook: ((File) -> Unit)? = null,
+    ): SaveResult =
+        // custom.yaml 保存与部署同一把锁（5.4）：整段核对+原子替换在锁内。
+        if (file.name.endsWith(".custom.yaml") || file.name == "default.yaml")
+            synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) {
+                saveLocked(file, content, expected, forceOverwriteExternal, usableSpaceProvider, beforeReplaceHook)
+            }
+        else saveLocked(file, content, expected, forceOverwriteExternal, usableSpaceProvider, beforeReplaceHook)
+
+    private fun saveLocked(
+        file: File,
+        content: String,
+        expected: Snapshot,
+        forceOverwriteExternal: Boolean,
+        usableSpaceProvider: (File) -> Long,
+        beforeReplaceHook: ((File) -> Unit)?,
     ): SaveResult {
         val parent = file.parentFile ?: return SaveResult.Failure("找不到父目录，未修改原文件")
         if (!parent.exists() && !parent.mkdirs()) {

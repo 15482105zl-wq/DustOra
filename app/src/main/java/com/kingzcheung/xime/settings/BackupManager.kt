@@ -874,7 +874,13 @@ object BackupManager {
     }
 
     /** 和 [restoreArchive] 一样写进去，但留着写之前的文件和设置，调用方确认能用了再 [BackupRestoreTransaction.Receipt.discard]。 */
-    internal fun restoreArchiveKeepingUndo(context: Context, bytes: ByteArray): Result<BackupRestoreTransaction.Receipt> {
+    internal fun restoreArchiveKeepingUndo(context: Context, bytes: ByteArray): Result<BackupRestoreTransaction.Receipt> =
+        // 恢复会整份覆盖 *.custom.yaml，与部署同一把锁（5.4）。
+        synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) {
+            restoreArchiveKeepingUndoLocked(context, bytes)
+        }
+
+    private fun restoreArchiveKeepingUndoLocked(context: Context, bytes: ByteArray): Result<BackupRestoreTransaction.Receipt> {
         val filesDir = context.filesDir
         val store = preferenceStore(context)
         var receipt: BackupRestoreTransaction.Receipt? = null
@@ -885,7 +891,12 @@ object BackupManager {
     }
 
     /** 校验 zip 条目路径并解压覆盖（rime 文件 + META 元数据路由），Android 入口。 */
-    fun restoreArchive(context: Context, bytes: ByteArray): Result<Unit> {
+    fun restoreArchive(context: Context, bytes: ByteArray): Result<Unit> =
+        synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) {
+            restoreArchiveLocked(context, bytes)
+        }
+
+    private fun restoreArchiveLocked(context: Context, bytes: ByteArray): Result<Unit> {
         val filesDir = context.filesDir
         val store = preferenceStore(context)
         return com.kingzcheung.xime.rime.RimeEngine.getInstance().restoreUserData {

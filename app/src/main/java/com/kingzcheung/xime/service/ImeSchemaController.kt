@@ -275,6 +275,9 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                         service.sessionController.updateSchemaName()
                         service.updateUI()
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    spellingDeploy.finish()
+                    throw e
                 } catch (e: Exception) {
                     FileLogger.e(XimeInputMethodService.TAG, "Failed to apply spelling patches", e)
                     // 部署失败不能让键盘一直停在加载遮罩：交给启动恢复（重试/基础键盘），不再卡死。
@@ -332,6 +335,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                     android.widget.Toast.makeText(service, if (problem.isEmpty()) "方案部署完成"
                         else "方案部署完成，有方案没编译成功，详情见「已安装的方案」", android.widget.Toast.LENGTH_LONG).show()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 FileLogger.e(XimeInputMethodService.TAG, "Failed to reload config", e)
                 if (RimeConfigHelper.deploymentProblem(service).isEmpty()) RimeConfigHelper.recordFailure(service, e)
@@ -1009,7 +1014,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
 
     private fun downloadSchema(schemaId: String) {
         service.serviceScope.launch(Dispatchers.IO) {
-            service.notifyDeploymentStatus(true, "正在下载 $schemaId...")
+            val token = service.beginDeploymentToken("正在下载 $schemaId...")
             
             val success = SchemaConfigHelper.downloadSchema(service, schemaId)
             
@@ -1021,7 +1026,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 } else {
                     Toast.makeText(service, "$schemaId 下载失败", Toast.LENGTH_SHORT).show()
                 }
-                service.notifyDeploymentStatus(false, "")
+                service.endDeploymentToken(token)
             }
         }
     }

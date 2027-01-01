@@ -34,7 +34,7 @@ import kotlin.coroutines.coroutineContext
  *   「缺少整句模型，连上 Wi-Fi 后自动下载」（[noticeText]），点提示进模型管理可以自己手动下。
  * - 失败自动重试，越等越久，最长 10 分钟一次（[retryDelayMs]）；断点续传由 ModelDownloader 管（backlog-1214 A10）。
  * - 推荐配置里选了完整或精简、正连着 Wi-Fi：直接下选的那一档；没选就下小模型（二十几 MB）。
- * - 最后一档不能删、不能关（[keepsTier]）：模型管理、模型详情、存储清理、推荐配置都不给删，只能下别的档替换。
+ * - 正在用的那一档不能删（[deleteDecision]）：模型管理、模型详情、存储清理、推荐配置同一判定，其余已装档都能卸。
  * - 老用户升级后没有整句模型（以前点过「以后再说」或删过）：同样自动补下。
  *
  * 所有布局一个规矩：九键、14 键、26 键、双拼都读同一个 rime/t9_ngram.lm，不按现在用的布局判断要不要。
@@ -90,26 +90,51 @@ object SentenceModelGuarantee {
     fun required(): Boolean = required(com.kingzcheung.xime.BuildConfig.BUNDLED_MODELS)
     internal fun required(bundledModels: Boolean): Boolean = !bundledModels
 
-    /**
-     * 这个模型是不是必须留着的整句模型：按生效组判定——开关关着保现行三档，打开保 v11 四档；
-     * 生效组几档只有一档能生效（共用 rime/t9_ngram.lm），装着的那一档就是最后一档，不给删、不给关，
-     * 要换只能下同组别的档，装好自动替换掉它。非生效组的存档随时可删。
-     */
-    fun keepsTier(context: Context, id: String): Boolean =
-        keepsTier(required(), id, SettingsPreferences.sentenceEngineV11(context))
-    internal fun keepsTier(required: Boolean, id: String, sentenceEngineV11: Boolean = false): Boolean =
-        required && id in CandidateModelAssets.effectiveSentenceTiers(sentenceEngineV11)
+    /** 删一档整句模型的判定（详情页、已安装列表、存储清理、删除总闸共用这一份）。 */
+    data class DeleteDecision(val blocked: Boolean, val rule: String, val message: String)
 
-    /** 删 [id] 会不会让生效组一档整句模型都不剩；会就不删（[ModelManager.deleteModel] 的总闸）。 */
-    fun blocksDelete(context: Context, id: String): Boolean {
+    /**
+     * 只有正在用的那一档不能卸，其余已装档都能卸（2.0.67，老板真机四档全装却一档都卸不掉）：
+     * 非生效组的档随时能卸；生效组里正在用的那一档不能卸，开关开、关都是这个规矩；
+     * 认不出在用档时，只有它是生效组唯一已装档才不给卸；完整版自带整句模型，不归保底管。
+     * 几档可以并存：下载新档不会自动删掉旧档，不在用的档由用户自己卸载。
+     */
+    internal fun deleteDecision(
+        required: Boolean, id: String, sentenceEngineV11: Boolean,
+        downloadedIds: Set<String>, activeId: String?,
+    ): DeleteDecision {
+        val tiers = CandidateModelAssets.effectiveSentenceTiers(sentenceEngineV11)
+        if (!required) return DeleteDecision(false, "bundled", "")
+        if (id !in tiers) return DeleteDecision(false, "non-effective-group", "")
+        if (id == activeId) return DeleteDecision(true, "in-use-tier",
+            "这一档正在用，不能卸载。先下载并启用别的档，或切换新整句引擎开关后再卸载。")
+        if (activeId == null && downloadedIds.intersect(tiers.toSet()) == setOf(id))
+            return DeleteDecision(true, "sole-downloaded-tier",
+                "这是手机上唯一一档整句模型，不能卸载。先下载别的档并启用，再卸载这一档。")
+        return DeleteDecision(false, "not-in-use", "")
+    }
+
+    fun deleteDecision(context: Context, id: String): DeleteDecision {
         val v11 = SettingsPreferences.sentenceEngineV11(context)
         val downloaded = CandidateModelAssets.effectiveSentenceTiers(v11)
             .filter { ModelManager.isModelDownloaded(context, it) }.toSet()
-        return blocksDelete(required(), id, v11, downloaded)
+        return deleteDecision(required(), id, v11, downloaded,
+            CandidateModelAssets.activeSentenceTierId(context))
     }
-    internal fun blocksDelete(required: Boolean, id: String, sentenceEngineV11: Boolean, downloadedIds: Set<String>): Boolean =
-        keepsTier(required, id, sentenceEngineV11) && id in downloadedIds &&
-            CandidateModelAssets.effectiveSentenceTiers(sentenceEngineV11).none { it != id && it in downloadedIds }
+
+    /** 这个模型是不是必须留着；判定同 [deleteDecision]。 */
+    fun keepsTier(context: Context, id: String): Boolean = deleteDecision(context, id).blocked
+    internal fun keepsTier(
+        required: Boolean, id: String, sentenceEngineV11: Boolean = false,
+        downloadedIds: Set<String> = emptySet(), activeId: String? = null,
+    ): Boolean = deleteDecision(required, id, sentenceEngineV11, downloadedIds, activeId).blocked
+
+    /** 删 [id] 会不会被拦（删除总闸）；判定同 [deleteDecision]。 */
+    fun blocksDelete(context: Context, id: String): Boolean = deleteDecision(context, id).blocked
+    internal fun blocksDelete(
+        required: Boolean, id: String, sentenceEngineV11: Boolean,
+        downloadedIds: Set<String>, activeId: String? = null,
+    ): Boolean = deleteDecision(required, id, sentenceEngineV11, downloadedIds, activeId).blocked
 
     /**
      * 生效组有能用的整句模型：装着生效组某一档；或者 rime/ 里有自己放的 t9_ngram.lm（认不出版本，

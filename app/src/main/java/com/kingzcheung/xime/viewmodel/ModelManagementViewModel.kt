@@ -297,7 +297,13 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         var crossGeneration = 0
         var pinned = 0
         var unknownGeneration = 0
-        _uiState.value.models.filter { it.hasUpdate }.forEach { item ->
+        // 「全部更新」只处理生效组且已装的在用整句档（5.12）：非生效组存档、没在用的档不自动下，
+        // 模型只在用户点哪档时下哪档。其余模型照旧。
+        val activeTier = com.kingzcheung.xime.model.CandidateModelAssets.activeSentenceTierId(context)
+        _uiState.value.models.filter { it.hasUpdate }.filter { item ->
+            item.model.id !in com.kingzcheung.xime.model.CandidateModelCatalog.ALL_SENTENCE_TIERS ||
+                item.model.id == activeTier
+        }.forEach { item ->
             ModelAutoUpdater.bulkUpdateSkips(
                 item.model, item.installedVersion, item.pinnedVersion, item.ignoredVersion,
             ).forEach { skip ->
@@ -356,7 +362,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
     fun downloadModel(modelId: String, version: ModelVersion? = null, replaceUnknown: Boolean = false,
                       meteredConfirmed: Boolean = false, origin: ModelInstallOrigin? = null): Boolean {
         val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
-        if (index < 0) return false
+        if (index < 0) { refreshDownloadedState(); return false }
         // 版本是谁选的：调用方明说的为准；没明说时，带 version 是详情页亲手指定，
         // 没装时版本选择器选了旧版也是亲手指定；点「更新」/「获取」最新版是系统选定。
         val effectiveOrigin = origin ?: when {
@@ -385,12 +391,14 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 PendingMeteredDownload(modelId, item.model.name, bytes, version, replaceUnknown, effectiveOrigin))
             meteredQueue = queued
             _uiState.update { it.copy(pendingMetered = shown) }
+            refreshDownloadedState()
             return false
         }
         val unknown = _uiState.value.models[index].unknownFiles
         if (!replaceUnknown && unknown.isNotEmpty()) {
             _uiState.update { it.copy(pendingReplace = PendingReplace(modelId,
                 it.models[index].model.name, unknown, version, effectiveOrigin)) }
+            refreshDownloadedState()
             return false
         }
 
@@ -489,10 +497,10 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
 
     fun deleteModel(modelId: String) {
         viewModelScope.launch {
-            val success = withContext(Dispatchers.IO) {
-                ModelManager.deleteModel(context, modelId)
+            val result = withContext(Dispatchers.IO) {
+                ModelManager.deleteModelResult(context, modelId)
             }
-            if (success) {
+            if (result.success) {
                 withContext(Dispatchers.IO) {
                     MarketVersionStore.removeModelVersion(context, modelId)
                     com.kingzcheung.xime.model.ModelAutoUpdater.onUserDeleted(context, modelId)
@@ -506,10 +514,13 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                             pinnedVersion = null, ignoredVersion = null)
                     }
                 }
-                _uiState.update { s -> s.copy(toastMessage = "模型已删除") }
+                _uiState.update { s -> s.copy(toastMessage = result.message) }
+                // 删档后全量重算（5.9）：开关对账可能换了在用档，单项更新会留下旧状态。
+                loadModels()
             } else {
-                // 以前删不掉时什么都不提示，看起来像按钮没反应。
-                _uiState.update { s -> s.copy(toastMessage = "删除失败") }
+                // 拒删显示人话原因（哪条规则拦的），不许只弹「删除失败」。
+                _uiState.update { s -> s.copy(toastMessage = result.message) }
+                loadModels()
             }
         }
     }
@@ -548,7 +559,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             val success = withContext(Dispatchers.IO) { ModelManager.deleteUnknownRuntimeFiles(context, model) }
             loadModels()
-            _uiState.update { s -> s.copy(toastMessage = if (success) "已删除" else "删除失败") }
+            _uiState.update { s -> s.copy(toastMessage = if (success) "已删除" else "认不出的文件删不掉，请重启输入法后再试") }
         }
     }
 

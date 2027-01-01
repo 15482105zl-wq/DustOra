@@ -13,28 +13,40 @@ class SentenceModelGuaranteeTest {
         assertFalse(SentenceModelGuarantee.required(bundledModels = true))
     }
 
-    @Test fun everySentenceTierIsKeptOnLiteAndNothingElse() {
-        for (id in CandidateModelCatalog.NGRAM_TIERS) {
-            assertTrue(id, SentenceModelGuarantee.keepsTier(required = true, id = id))
-            assertFalse(id, SentenceModelGuarantee.keepsTier(required = false, id = id))
+    /** 2.0.67 第一件：只有正在用的那一档不能卸，其余已装档都能卸，开关开、关同规矩。 */
+    @Test fun onlyTheInUseTierIsKept() {
+        val v11 = CandidateModelCatalog.NGRAM_TIERS_V11
+        assertEquals(4, v11.size)
+        val active = v11[1]
+        // 四档全装：三档能删，在用档不能删。
+        for (id in v11) {
+            val d = SentenceModelGuarantee.deleteDecision(true, id, true, v11.toSet(), active)
+            assertEquals(id, id == active, d.blocked)
+            if (d.blocked) assertTrue(d.message.contains("正在用"))
         }
+        // 开关关着，现行三档同规矩；v11 四档是非生效组，随时能卸。
+        val tiers = CandidateModelCatalog.NGRAM_TIERS
+        for (id in tiers)
+            assertEquals(id, id == tiers[0],
+                SentenceModelGuarantee.deleteDecision(true, id, false, tiers.toSet(), tiers[0]).blocked)
+        for (id in v11)
+            assertFalse(id, SentenceModelGuarantee.deleteDecision(true, id, false, v11.toSet(), tiers[0]).blocked)
+        // 只装一档（认不出在用档）：不能删；装了两档认不出：都能删（删掉一档后剩下的成唯一档再受保护）。
+        assertTrue(SentenceModelGuarantee.deleteDecision(true, v11[0], true, setOf(v11[0]), null).blocked)
+        assertFalse(SentenceModelGuarantee.deleteDecision(true, v11[0], true, setOf(v11[0], v11[1]), null).blocked)
+        // 非整句模型与完整版不归保底管。
         for (id in listOf("ochwpro", CandidateModelCatalog.GRAMMAR, CandidateModelCatalog.SENTENCE))
-            assertFalse(id, SentenceModelGuarantee.keepsTier(required = true, id = id))
+            assertFalse(id, SentenceModelGuarantee.deleteDecision(true, id, true, v11.toSet(), active).blocked)
+        assertFalse(SentenceModelGuarantee.deleteDecision(false, active, true, v11.toSet(), active).blocked)
     }
 
-    /** 2.0.64：新引擎四档和第二意见不自动下载；保底按生效组判定，开关关着只保现行三档。 */
+    /** 2.0.64：新引擎四档和第二意见不自动下载；保底按生效组判定。 */
     @Test fun newEngineTiersAreNeverAutoDownloaded() {
         val newIds = CandidateModelCatalog.NGRAM_TIERS_V11 + CandidateModelCatalog.SECOND_OPINION
         for (id in newIds) {
             assertFalse(id, id in CandidateModelCatalog.NGRAM_TIERS)
-            assertFalse(id, SentenceModelGuarantee.keepsTier(required = true, id = id, sentenceEngineV11 = false))
             assertEquals(id, CandidateModelCatalog.NGRAM_LITE, SentenceModelGuarantee.pickTier(id, metered = false))
         }
-        // 开关打开后改保 v11 四档，现行三档变成非生效组存档、不再必留；第二意见永远不算整句档。
-        for (id in CandidateModelCatalog.NGRAM_TIERS_V11)
-            assertTrue(id, SentenceModelGuarantee.keepsTier(required = true, id = id, sentenceEngineV11 = true))
-        for (id in CandidateModelCatalog.NGRAM_TIERS + CandidateModelCatalog.SECOND_OPINION)
-            assertFalse(id, SentenceModelGuarantee.keepsTier(required = true, id = id, sentenceEngineV11 = true))
         assertEquals(CandidateModelCatalog.NGRAM_TIERS + CandidateModelCatalog.NGRAM_TIERS_V11,
             CandidateModelCatalog.ALL_SENTENCE_TIERS)
     }

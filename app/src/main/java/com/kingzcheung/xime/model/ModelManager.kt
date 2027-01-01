@@ -423,57 +423,79 @@ object ModelManager {
         }
     }
 
-    fun deleteModel(context: Context, id: String): Boolean {
-        val model = getModel(id) ?: return false
-        return deleteModel(context, model)
+    /** 删除结果：失败带人话原因（界面直接显示，不许只弹「删除失败」）。 */
+    data class DeleteResult(val success: Boolean, val message: String)
+
+    fun deleteModel(context: Context, id: String): Boolean = deleteModelResult(context, id).success
+
+    fun deleteModelResult(context: Context, id: String): DeleteResult {
+        val model = getModel(id) ?: return DeleteResult(false, "没有这个模型，无法卸载")
+        return deleteModelResult(context, model)
     }
 
-    fun deleteModel(context: Context, model: ModelInfo): Boolean {
-        // 轻量版最后一档整句模型不能删（12-14 他）：哪条路来删都在这里挡住，只能下别的档替换。
-        if (SentenceModelGuarantee.blocksDelete(context, model.id)) {
-            FileLogger.i(TAG, "${model.id} 是手机上唯一的整句模型，不删；要换请下载别的档")
-            return false
-        }
-        val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
-        return guard.delete {
-            if (model.category == ModelCategory.CANDIDATE && !CandidateModelAssets.removeRuntimeCopy(context, model)) return@delete false
-            val dir = if (model.category == ModelCategory.CANDIDATE) ModelStorage.getModelDir(context, model.id)
-                else getModelStorageDir(context, model) ?: return@delete false
-            // 整目录删：只删认得的版本文件会留下下载失败的残留和认不出版本的文件，
-            // 删完还占着盘、详情页还显示重试（boss 2026-12-24 声纹模型）。
-            val success = !dir.exists() || dir.deleteRecursively()
-            if (success) {
-                if (model.category == ModelCategory.ASR) com.kingzcheung.xime.speech.OptimizedEncoder.forget(context, model.id)
-                if (model.id == BuiltinModelCatalog.SPEAKER_MODEL) {
-                    // 声纹模型没了，过滤旁人开关关掉、待打开标记清掉：不假开，
-                    // 以后重新下载好也不会自己突然打开，要用户再点开开关。
-                    com.kingzcheung.xime.settings.SettingsPreferences.setSttSpeakerFilter(context, false)
-                    // 上次没生效标记（文件 + 旧偏好键）一并清：模型都卸了，
-                    // 以后重装不能还挂着旧的「上次没生效」。
-                    File(context.filesDir, "speaker_filter_last_failed").delete()
-                    context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE).edit()
-                        .putBoolean("speaker_filter_pending_enable", false)
-                        .remove("speaker_filter_pending_enable_at")
-                        .remove("speaker_filter_last_failed").apply()
-                }
-                MarketVersionStore.removeModelVersion(context, model.id)
-                DefaultModelInstaller.markHandled(context, model.id)
-                // 删档收尾统一在这里对账，哪条路删都一样（模型页、存储清理、设置向导）：
-                // 删光 v11 档位就关新引擎开关回退现行模型，删掉第二意见就关它的开关，
-                // 再按开关装卸 rime/ 并同步开关标记，不留「开关开着却没有模型/残留还生效」。
-                reconcileSwitchesAfterDelete(context, model.id)
-                notifyInstalledModelsChanged()
-                onModelFilesChanged(model.id)
-                _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
+    fun deleteModel(context: Context, model: ModelInfo): Boolean = deleteModelResult(context, model).success
+
+    fun deleteModelResult(context: Context, model: ModelInfo): DeleteResult =
+        // 开关、删除、部署同一串行域（5.6/5.8）：保底判定在锁内重算，并发删两档不会删光，
+        // 删一半失败留下的残留下次还能重试（整目录删，不要求文件齐全）。
+        synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) {
+            val decision = SentenceModelGuarantee.deleteDecision(context, model.id)
+            if (decision.blocked) {
+                FileLogger.i(TAG, "拒删模型 ${model.id} 文件=${model.files.joinToString(",") { it.name }} 规则=${decision.rule}：${decision.message}")
+                return@synchronized DeleteResult(false, decision.message)
             }
-            success
+            val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
+            var failure: String? = null
+            val success = guard.delete {
+                if (model.category == ModelCategory.CANDIDATE && !CandidateModelAssets.removeRuntimeCopy(context, model)) {
+                    failure = "「${model.name}」正在用的文件删不掉，请重启输入法后再卸载"
+                    return@delete false
+                }
+                val dir = if (model.category == ModelCategory.CANDIDATE) ModelStorage.getModelDir(context, model.id)
+                    else getModelStorageDir(context, model) ?: run {
+                        failure = "「${model.name}」没有可卸载的文件"
+                        return@delete false
+                    }
+                // 整目录删：只删认得的版本文件会留下下载失败的残留和认不出版本的文件。
+                val deleted = !dir.exists() || dir.deleteRecursively()
+                if (!deleted) {
+                    val left = dir.walkTopDown().filter { it.isFile }.take(5).joinToString(",") { it.name }
+                    failure = "「${model.name}」有文件删不掉（$left），请重启输入法后再卸载"
+                }
+                if (deleted) {
+                    if (model.category == ModelCategory.ASR) com.kingzcheung.xime.speech.OptimizedEncoder.forget(context, model.id)
+                    if (model.id == BuiltinModelCatalog.SPEAKER_MODEL) {
+                        com.kingzcheung.xime.settings.SettingsPreferences.setSttSpeakerFilter(context, false)
+                        File(context.filesDir, "speaker_filter_last_failed").delete()
+                        context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE).edit()
+                            .putBoolean("speaker_filter_pending_enable", false)
+                            .remove("speaker_filter_pending_enable_at")
+                            .remove("speaker_filter_last_failed").apply()
+                    }
+                    MarketVersionStore.removeModelVersion(context, model.id)
+                    DefaultModelInstaller.markHandled(context, model.id)
+                    // 删档收尾统一在这里对账，哪条路删都一样。
+                    val reconcileFailure = reconcileSwitchesAfterDelete(context, model.id)
+                    if (reconcileFailure != null) failure = reconcileFailure
+                    notifyInstalledModelsChanged()
+                    onModelFilesChanged(model.id)
+                    _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
+                }
+                deleted
+            }
+            if (!success) {
+                FileLogger.i(TAG, "删除模型失败 ${model.id} 文件=${model.files.joinToString(",") { it.name }} 原因=$failure")
+                DeleteResult(false, failure ?: "「${model.name}」卸载失败，请重试")
+            } else if (failure != null) {
+                FileLogger.i(TAG, "模型已删但收尾失败 ${model.id} 原因=$failure")
+                DeleteResult(true, failure!!)
+            } else DeleteResult(true, "模型已删除")
         }
-    }
 
-    /** 删档后开关对账（见 [deleteModel]）；非整句/第二意见模型不动开关也不装卸。 */
-    private fun reconcileSwitchesAfterDelete(context: Context, deletedId: String) {
+    /** 删档后开关对账（见 [deleteModel]）；返回收尾失败的人话原因，成功为 null。 */
+    private fun reconcileSwitchesAfterDelete(context: Context, deletedId: String): String? {
         if (deletedId !in CandidateModelCatalog.ALL_SENTENCE_TIERS &&
-            deletedId != CandidateModelCatalog.SECOND_OPINION) return
+            deletedId != CandidateModelCatalog.SECOND_OPINION) return null
         val prefs = com.kingzcheung.xime.settings.SettingsPreferences
         val (turnOffV11, turnOffSecond) = switchesToTurnOffAfterDelete(
             deletedId = deletedId,
@@ -484,7 +506,14 @@ object ModelManager {
         )
         if (turnOffV11) prefs.setSentenceEngineV11(context, false)
         if (turnOffSecond) prefs.setSecondOpinionEnabled(context, false)
-        CandidateModelAssets.installAvailable(context)
+        // installAvailable 返回值必须处理（5.7）：失败清残留标记、明确提示，不装作已对账。
+        val ok = runCatching { CandidateModelAssets.installAvailable(context) }
+            .onFailure { FileLogger.w(TAG, "删档后装卸出错：${it.message}") }
+            .getOrDefault(false)
+        if (ok) return null
+        runCatching { CandidateModelAssets.syncSwitchMarkers(context) }
+        FileLogger.w(TAG, "删档后模型装卸未到位 deleted=$deletedId v11=${prefs.sentenceEngineV11(context)} second=${prefs.secondOpinionEnabled(context)}")
+        return "模型已删除，但剩余模型装卸未到位，请在模型中心检查整句模型"
     }
 }
 

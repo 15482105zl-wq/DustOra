@@ -42,4 +42,24 @@ class JniDeclarationParityTest {
             "Kotlin 有声明但原生没入口（调到就崩）",
             emptySet<String>(), declarations - nativeSymbols)
     }
+
+    @Test fun `每个JNI声明都有调用方`() {
+        // 5.16：没有调用方的 JNI 入口要么接上要么删声明，这条测试守住。
+        val mainRoot = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
+        val sources = mainRoot.walkTopDown().filter { it.extension == "kt" }
+            .associateWith { it.readText() }
+        val orphans = mutableListOf<String>()
+        for ((file, text) in sources) {
+            for (match in Regex("""external fun (\w+)\s*\(""").findAll(text)) {
+                val name = match.groupValues[1]
+                val callers = sources.count { (other, otherText) ->
+                    otherText.lines().any { line ->
+                        name in line && "external fun $name" !in line
+                    }
+                }
+                if (callers == 0) orphans += "${file.name}:$name"
+            }
+        }
+        assertEquals("没有调用方的 JNI 声明", emptyList<String>(), orphans)
+    }
 }

@@ -658,6 +658,11 @@ object SchemaManager {
     fun applyEnabledSchemasToDefaultYaml(
         context: Context,
         schemaIds: List<String> = getEnabledSchemas(context)
+    ) = CustomYamlLock.locked { applyEnabledSchemasToDefaultYamlLocked(context, schemaIds) }
+
+    private fun applyEnabledSchemasToDefaultYamlLocked(
+        context: Context,
+        schemaIds: List<String>
     ) {
         if (schemaIds.isEmpty()) return
         val defaultYaml = File(getRimeDir(context), "default.yaml")
@@ -1147,7 +1152,10 @@ object SchemaManager {
         return ChineseSchemas.addOnFirstUpgrade(context, defaults)
     }
 
-    fun setEnabledSchemas(context: Context, requestedIds: List<String>) {
+    fun setEnabledSchemas(context: Context, requestedIds: List<String>) =
+        CustomYamlLock.locked { setEnabledSchemasLocked(context, requestedIds) }
+
+    private fun setEnabledSchemasLocked(context: Context, requestedIds: List<String>) {
         val available = getRimeDir(context).listFiles().orEmpty().filter { it.name.endsWith(".schema.yaml") }
             .map { it.name.removeSuffix(".schema.yaml") }.toSet()
         // Rime 始终需要一个底层方案支撑固定英文模式；依赖方案不成为独立入口。

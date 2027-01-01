@@ -187,7 +187,11 @@ object PersonalDictManager {
         }
     }
 
-    private suspend fun ensureSchemaPackInner(rimeDir: java.io.File, context: Context, schemaId: String) {
+    private suspend fun ensureSchemaPackInner(rimeDir: java.io.File, context: Context, schemaId: String) =
+        // 读-改-写 custom.yaml 整段在部署锁内（5.4）；函数体没有挂起点，持锁不跨挂起。
+        CustomYamlLock.locked { ensureSchemaPackLocked(rimeDir, context, schemaId) }
+
+    private fun ensureSchemaPackLocked(rimeDir: java.io.File, context: Context, schemaId: String) {
         // 组合通过 __include 继承原方案及其短语补丁。单看组合文件会漏掉万象自己的
         // custom_phrase，误把原方案的置顶词典替换成另一份空表。
         if (DoublePinyinSchemes.importedLayoutBase(schemaId) != null) return
@@ -301,7 +305,10 @@ object PersonalDictManager {
      * 只认这些编码前缀的规则：打了 dz 再按 1，输入变成 dz1，matcher 把这一段标成 [PHRASE_DIGITS_TAG]，短语翻译器认这个标签。
      * 只有对得上某条短语的前缀才这样，别的输入按数字照旧选词；dz 之后要选第一个用空格。没有这类短语时把规则删掉。
      */
-    internal fun applyPhraseDigitPattern(customFile: File, prefixes: Set<String>) {
+    internal fun applyPhraseDigitPattern(customFile: File, prefixes: Set<String>) =
+        CustomYamlLock.locked { applyPhraseDigitPatternLocked(customFile, prefixes) }
+
+    private fun applyPhraseDigitPatternLocked(customFile: File, prefixes: Set<String>) {
         val text = customFile.takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty()
         val line = Regex("""(?m)^  ["']?recognizer/patterns/$PHRASE_DIGITS_TAG["']?:[^\n]*(?:\n|$)""")
         val wanted = if (prefixes.isEmpty()) "" else
@@ -516,7 +523,10 @@ object PersonalDictManager {
     }
 
     /** Points an existing custom_phrase translator patch at [dictName]; other patch lines are kept. */
-    internal fun retargetCustomPhraseDict(customFile: File, dictName: String, namespace: String = "custom_phrase") {
+    internal fun retargetCustomPhraseDict(customFile: File, dictName: String, namespace: String = "custom_phrase") =
+        CustomYamlLock.locked { retargetCustomPhraseDictLocked(customFile, dictName, namespace) }
+
+    private fun retargetCustomPhraseDictLocked(customFile: File, dictName: String, namespace: String) {
         if (!customFile.isFile) return
         val text = customFile.readText(Charsets.UTF_8)
         val name = Regex.escape(namespace)
@@ -535,7 +545,10 @@ object PersonalDictManager {
      *    让 librime 按 schema 原声明编译原始词典名（如 pinyin_simp.table.bin）；
      * 2. 删除 `${schemaId}_merged.dict.yaml` 合并表转发文件。
      */
-    internal fun cleanupStaleMergedPatch(rimeDir: java.io.File, schemaId: String) {
+    internal fun cleanupStaleMergedPatch(rimeDir: java.io.File, schemaId: String) =
+        CustomYamlLock.locked { cleanupStaleMergedPatchLocked(rimeDir, schemaId) }
+
+    private fun cleanupStaleMergedPatchLocked(rimeDir: java.io.File, schemaId: String) {
         val mergedDict = java.io.File(rimeDir, "${schemaId}_merged.dict.yaml")
         if (mergedDict.exists()) {
             mergedDict.delete()
@@ -550,7 +563,7 @@ object PersonalDictManager {
             .replace(Regex("\n{3,}"), "\n\n")
             .trimEnd('\n', '\r', ' ') + "\n"
         if (cleaned != text) {
-            customFile.writeText(cleaned, Charsets.UTF_8)
+            CellDictionaryStore.writeAtomic(customFile, cleaned)
         }
     }
 
@@ -580,7 +593,11 @@ object PersonalDictManager {
 
     // 为方案添加 custom_phrase 翻译器（独立于主词典音节表）
     internal fun applyCustomPhraseTranslator(rimeDir: java.io.File, schemaId: String, dictName: String, namespace: String = "custom_phrase",
-                                             extraOptions: Map<String, String> = emptyMap()) {
+                                             extraOptions: Map<String, String> = emptyMap()) =
+        CustomYamlLock.locked { applyCustomPhraseTranslatorLocked(rimeDir, schemaId, dictName, namespace, extraOptions) }
+
+    private fun applyCustomPhraseTranslatorLocked(rimeDir: java.io.File, schemaId: String, dictName: String, namespace: String,
+                                             extraOptions: Map<String, String>) {
         val customFile = java.io.File(rimeDir, "${schemaId}.custom.yaml")
         val text = customFile.takeIf { it.isFile }?.readText().orEmpty()
         val patch = (SchemaManager.yaml.parseToYamlNode(text.ifBlank { "patch: {}" }) as? YamlMap)?.get("patch") as? YamlMap

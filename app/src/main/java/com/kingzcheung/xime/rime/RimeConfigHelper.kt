@@ -43,6 +43,19 @@ object RimeConfigHelper {
     const val DEPLOYMENT_SCHEMA_PROBLEMS = "rime_deployment_schema_problems"
     private const val NOT_IN_LIST = "部署结果里没有它"
 
+    /**
+     * 部署整轮 try/finally（5.1）：出错、取消都走 finally 收尾，取消异常照常往外抛，
+     * 下一次部署能正常跑。收尾只做状态复位，不吞异常。
+     */
+    internal suspend fun <T> deploymentRound(cleanup: () -> Unit, block: suspend () -> T): T {
+        try {
+            return block()
+        } finally {
+            runCatching { cleanup() }
+                .onFailure { FileLogger.w(TAG, "部署收尾失败：${it.message}") }
+        }
+    }
+
     /** Retry failures, never queue user keystrokes, and never overlap a running native deployment. */
     suspend fun prepareAutomatically(context: Context, status: (String) -> Unit = {}) {
         // 已经准备好就直接返回，不报「正在准备」：改语言、刷新语言列表都会走到这里，键盘不该为此闪一下提示。
@@ -72,7 +85,9 @@ object RimeConfigHelper {
 
     /** Share the entire copy/init/deploy operation, not just the final compilation lock. */
     suspend fun prepareEngine(context: Context): Boolean = preparationMutex.withLock {
-        if (readyInProcess(context)) return@withLock true
+        var success = false
+        deploymentRound(cleanup = { if (!success) preparedInProcess = false }) {
+        if (readyInProcess(context)) { success = true; return@deploymentRound true }
         preparedInProcess = false
         // 每步用时进共享日志：用户报「键盘加载半分钟」时一眼看出慢在拷资源、起引擎还是重新编译。
         // 每一步也报给 PreparationProgress，设置向导显示第几步、在做什么（11-20 用户卡在「正在准备词库」不知道在干什么）。
@@ -89,7 +104,9 @@ object RimeConfigHelper {
         FileLogger.w(TAG, "prepareEngine: data=${t1 - t0}ms init=${t2 - t1}ms deploy=${android.os.SystemClock.elapsedRealtime() - t2}ms usable=$usable")
         if (usable) PreparationProgress.enter(PreparationProgress.Step.DONE)
         preparedInProcess = usable
+        success = usable
         usable
+        }
     }
 
     /**
@@ -101,7 +118,9 @@ object RimeConfigHelper {
         val before = SettingsPreferences.getDeploymentHash(context)
         val wasDone = SettingsPreferences.isDeploymentDone(context)
         val startedAt = android.os.SystemClock.elapsedRealtime()
+        var roundSuccess = false
         val usable = preparationMutex.withLock {
+          deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false }) {
             val lockedAt = android.os.SystemClock.elapsedRealtime()
             preparedInProcess = false
             // 也报给 PreparationProgress：设置向导这时在等这把锁，不报的话只看到一根不动的进度条、不知道在等什么。
@@ -119,7 +138,9 @@ object RimeConfigHelper {
                 "init=${initAt - dataAt}ms deploy=${android.os.SystemClock.elapsedRealtime() - initAt}ms usable=$usable")
             if (usable) PreparationProgress.enter(PreparationProgress.Step.DONE)
             preparedInProcess = usable
+            roundSuccess = usable
             usable
+          }
         }
         val moved = moveOffDisabledSchema(context) != null
         // 什么都没变（导入的只是图片、重复点同一项）就不叫输入法重来一遍，免得键盘闪一下「正在加载」。
@@ -194,6 +215,8 @@ object RimeConfigHelper {
 
     /** Explicit repair from settings: initialize first, then validate both files and the live session. */
     suspend fun redeploy(context: Context): Boolean = preparationMutex.withLock {
+        var roundSuccess = false
+        deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false }) {
         preparedInProcess = false
         SettingsPreferences.setDeploymentDone(context, false)
         recordProblem(context, "", usable = false)
@@ -220,7 +243,10 @@ object RimeConfigHelper {
             val prefs = SettingsPreferences.getPrefsPublic(context)
             prefs.edit().putLong(DEPLOYMENT_REVISION, prefs.getLong(DEPLOYMENT_REVISION, 0L) + 1L).apply()
         }
+        DeploymentFallback.noteResult(context, success)
+        roundSuccess = success
         success
+        }
     }
 
     /**
@@ -310,6 +336,8 @@ object RimeConfigHelper {
 
     /** Apply the selected supplemental dictionaries through the same serialized deployment path. */
     suspend fun applyCellDictionaries(context: Context): Boolean = preparationMutex.withLock {
+        var roundSuccess = false
+        deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false }) {
         val manager = com.kingzcheung.xime.settings.CellDictionaryManager
         val store = manager.store(context)
         val selected = store.read()
@@ -332,7 +360,10 @@ object RimeConfigHelper {
         }
         val prefs = SettingsPreferences.getPrefsPublic(context)
         prefs.edit().putLong(DEPLOYMENT_REVISION, prefs.getLong(DEPLOYMENT_REVISION, 0L) + 1L).apply()
+        DeploymentFallback.noteResult(context, true)
+        roundSuccess = true
         true
+        }
     }
 
     suspend fun initializeRimeDataAsync(context: Context, restoreCellDictionaries: Boolean = true): Pair<String, String> = assetInitializationMutex.withLock {
@@ -356,11 +387,15 @@ object RimeConfigHelper {
         copyAssetsToRimeDir(context, rimeDir)
         PreparationProgress.touch("核对内置词库和模型")
         val bundledStartedAt = android.os.SystemClock.elapsedRealtime()
-        val bundledChanged = com.kingzcheung.xime.settings.BundledRimeSync.install(
-            rimeDir, File(context.filesDir, "rime-upgrade-backups"),
-            com.kingzcheung.xime.model.CandidateModelAssets.filterBundledManifest(context,
-                context.assets.open("rime-bundled-manifest.tsv").bufferedReader().use { it.readText() }),
-        ) { context.assets.open(it) }
+        // 内置旧模型过滤、同步与模型装卸同一把锁（5.11）：和开关切换、删档串行，
+        // 没下新档时内置旧模型不冒充新引擎（filterBundledManifest 已滤掉整句文件）。
+        val bundledChanged = synchronized(deploymentLock) {
+            com.kingzcheung.xime.settings.BundledRimeSync.install(
+                rimeDir, File(context.filesDir, "rime-upgrade-backups"),
+                com.kingzcheung.xime.model.CandidateModelAssets.filterBundledManifest(context,
+                    context.assets.open("rime-bundled-manifest.tsv").bufferedReader().use { it.readText() }),
+            ) { context.assets.open(it) }
+        }
         // 进共享日志：升级后第一次弹键盘慢时，看内置资源核对、替换用了多久。
         if (bundledChanged) FileLogger.w(TAG, "Bundled assets updated in ${android.os.SystemClock.elapsedRealtime() - bundledStartedAt}ms")
         // 扩展汉字由设备的实际字体决定。只在系统或字表更新后重建，索引失败不能挡住输入法。
@@ -382,7 +417,17 @@ object RimeConfigHelper {
         // Optional downloads become available at the normal engine initialization boundary.
         // Never restart or replay an active editor merely because a model download finished.
         PreparationProgress.touch("安装候选模型")
-        com.kingzcheung.xime.model.CandidateModelAssets.installAvailable(context)
+        // installAvailable 返回值必须处理（5.7）：失败留日志并同步标记，不装作已装好；
+        // 启动不因此中断，模型中心会显示真实状态。
+        val modelsInstalled = synchronized(deploymentLock) {
+            runCatching { com.kingzcheung.xime.model.CandidateModelAssets.installAvailable(context) }
+                .onFailure { FileLogger.w(TAG, "候选模型装卸出错：${it.message}") }
+                .getOrDefault(false)
+        }
+        if (!modelsInstalled) {
+            FileLogger.w(TAG, "候选模型未按开关装卸到位，请在模型中心检查整句模型")
+            runCatching { com.kingzcheung.xime.model.CandidateModelAssets.syncSwitchMarkers(context) }
+        }
         com.kingzcheung.xime.model.CandidateModelAssets.dropSupersededDownloads(context)
         com.kingzcheung.xime.settings.ChineseSchemas.installOptionalLayoutSchemas(context, rimeDir)
         com.kingzcheung.xime.settings.DoublePinyinSchemes.install(context, rimeDir)
@@ -439,6 +484,13 @@ object RimeConfigHelper {
      * 避免两者并发触发两次全量编译。
      */
     fun ensureDeployment(context: Context): Boolean {
+        val success = ensureDeploymentLocked(context)
+        // 配置回退记账（第二件 C）：成功存副本，连续 2 次失败换回副本并提示。
+        DeploymentFallback.noteResult(context, success)
+        return success
+    }
+
+    private fun ensureDeploymentLocked(context: Context): Boolean {
         synchronized(deploymentLock) {
             if (!RimeEngine.isInitialized()) {
                 SettingsPreferences.setDeploymentDone(context, false)
@@ -457,7 +509,8 @@ object RimeConfigHelper {
             // 部署只写 build/，不改这些输入：哈希、分方案摘要各算一次，存的时候直接用，不再把词典整个读两三遍。
             // 用部署前算的值也更稳：部署期间设置页又改了文件时，存的是旧哈希，下次照样会重新部署。
             val parts by lazy { deploymentParts(context) }
-            if (damaged.isEmpty() && currentHash.isNotEmpty() && currentHash == storedHash && deploymentUsable(context)) {
+            if (damaged.isEmpty() && !com.kingzcheung.xime.settings.SpellingPatches.patchSyncDirty &&
+                currentHash.isNotEmpty() && currentHash == storedHash && deploymentUsable(context)) {
                 // 升级前部署的还没有分方案摘要：补存一次，下次启停方案就能走快路。
                 if (storedDeploymentParts(context) == null) storeDeploymentParts(context)
                 SettingsPreferences.setDeploymentDone(context, true)
@@ -1018,7 +1071,10 @@ object RimeConfigHelper {
      * （[patchDefaultCustomContent]，.custom.yaml 可以被覆盖，不保留 PC 遗留值）。
      * 文件变化使部署 hash 失配，由 ensureDeployment 增量重编后全局生效。
      */
-    private fun syncBuiltinDefaultCustom(context: Context, targetDir: File) {
+    private fun syncBuiltinDefaultCustom(context: Context, targetDir: File) =
+        synchronized(deploymentLock) { syncBuiltinDefaultCustomLocked(context, targetDir) }
+
+    private fun syncBuiltinDefaultCustomLocked(context: Context, targetDir: File) {
         val target = File(targetDir, ASSETS_DEFAULT_CUSTOM)
         val pageSize = SettingsPreferences.getPageSize(context).coerceAtLeast(1)
         try {
@@ -1027,12 +1083,12 @@ object RimeConfigHelper {
                 // 模板基线（20）与用户设置不一致时（如 slider 调过）以设置为准
                 val aligned = patchDefaultCustomContent(target.readText(), pageSize)
                 if (aligned != null) {
-                    target.writeText(aligned)
+                    com.kingzcheung.xime.settings.CellDictionaryStore.writeAtomic(target, aligned)
                 }
                 return
             }
             val patched = patchDefaultCustomContent(target.readText(), pageSize) ?: return
-            target.writeText(patched)
+            com.kingzcheung.xime.settings.CellDictionaryStore.writeAtomic(target, patched)
             Log.i(TAG, "Aligned ${target.name} menu/page_size=$pageSize")
         } catch (e: IOException) {
             FileLogger.e(TAG, "Failed to sync $ASSETS_DEFAULT_CUSTOM", e)

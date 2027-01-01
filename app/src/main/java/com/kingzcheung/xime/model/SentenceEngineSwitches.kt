@@ -32,8 +32,13 @@ object SentenceEngineSwitches {
         val context: Context,
         val sentenceEngineV11: Boolean,
         val secondOpinion: Boolean,
+        val generation: Long,
         val onDone: (Outcome) -> Unit,
     )
+
+    /** 请求代号：快切时旧操作的结果丢弃，只认最后一次（5.6）。 */
+    private val generations = java.util.concurrent.atomic.AtomicLong(0L)
+    internal fun isCurrent(generation: Long): Boolean = generation == generations.get()
 
     private val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "sentence-engine-switches").apply { isDaemon = true }
@@ -43,6 +48,8 @@ object SentenceEngineSwitches {
         schedule = { delayMs, task -> executor.schedule(task, delayMs, TimeUnit.MILLISECONDS) },
         run = { request ->
             val outcome = applyNow(request.context, request.sentenceEngineV11, request.secondOpinion)
+            // 执行期间又来了新请求：这次结果已过期，丢弃不回调，界面以最后一次为准。
+            if (!isCurrent(request.generation)) return@SpellingDebounce
             runCatching { request.onDone(outcome) }
                 .onFailure { FileLogger.w("SentenceSwitches", "开关切换结果回调失败：${it.message}") }
         },
@@ -51,7 +58,8 @@ object SentenceEngineSwitches {
 
     /** 请求切换到 ([sentenceEngineV11], [secondOpinion])；连点只执行最后一次。 */
     fun request(context: Context, sentenceEngineV11: Boolean, secondOpinion: Boolean, onDone: (Outcome) -> Unit) {
-        debounce.request(Request(context.applicationContext, sentenceEngineV11, secondOpinion, onDone))
+        debounce.request(Request(context.applicationContext, sentenceEngineV11, secondOpinion,
+            generations.incrementAndGet(), onDone))
     }
 
     /** 同步执行一次切换（防抖到点后调用；单测直接调）。 */

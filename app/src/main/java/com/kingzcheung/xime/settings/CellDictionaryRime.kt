@@ -125,7 +125,11 @@ object CellDictionaryRime {
 
     /** Plan all patches before writing anything, so an unsupported custom config cannot half-apply. */
     internal fun prepare(rimeDir: File, store: CellDictionaryStore, schemas: List<SchemaMeta>, ids: Set<String>,
-        includeEnglish: Boolean = false, updates: CellWordUpdates = CellWordUpdates.empty): List<Binding> {
+        includeEnglish: Boolean = false, updates: CellWordUpdates = CellWordUpdates.empty): List<Binding> =
+        CustomYamlLock.locked { prepareLocked(rimeDir, store, schemas, ids, includeEnglish, updates) }
+
+    private fun prepareLocked(rimeDir: File, store: CellDictionaryStore, schemas: List<SchemaMeta>, ids: Set<String>,
+        includeEnglish: Boolean, updates: CellWordUpdates): List<Binding> {
         val state = store.read()
         require(ids.all { id -> state.installed.any { it.id == id } && store.dictionaryFile(id).isFile }) {
             "已启用的词库文件缺失，请重新导入"

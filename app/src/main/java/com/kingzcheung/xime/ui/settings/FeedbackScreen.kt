@@ -195,6 +195,39 @@ fun FeedbackScreen(onBack: () -> Unit) {
                     onAlways = { Feedbacks.startAlways(app) },
                     onSaveRecent = { saveRecent() },
                     onStopAlways = { Feedbacks.stopAlways(app) })
+                if (com.kingzcheung.xime.feedback.CrashRecords.noticeAt(app) > 0) {
+                    SettingsNote("检测到连续崩溃，已自动关掉新整句引擎和第二意见。可以导出崩溃记录发给作者排查。")
+                }
+                SettingsSection(title = "崩溃记录") {
+                    SettingsItem(
+                        icon = Icons.TwoTone.BugReport,
+                        title = "导出崩溃记录",
+                        subtitle = "把系统留着的崩溃和无响应记录打成一个文件并分享",
+                        onClick = {
+                            if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    val file = withContext(Dispatchers.IO) {
+                                        runCatching { com.kingzcheung.xime.feedback.CrashRecords.exportFile(app) }.getOrNull()
+                                    }
+                                    busy = false
+                                    if (file == null) say("崩溃记录生成失败，请重试")
+                                    else runCatching {
+                                        val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/zip"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "导出崩溃记录"))
+                                        com.kingzcheung.xime.feedback.CrashRecords.clearNotice(app)
+                                    }.onFailure { say("分享失败，请重试") }
+                                }
+                            }
+                        },
+                        showArrow = true,
+                    )
+                }
                 SettingsNote("看日志去「日志查看器」；这里只记录问题、勾选附加，导出诊断包发给作者。" +
                     "日志仅记录键盘功能的使用情况、错误信息和所在应用。" +
                     "输入内容会在记录前替换为字数标记（如“〔3字〕”）。无痕模式和密码框中不记录。日志保存在本机，发送前可预览。" +

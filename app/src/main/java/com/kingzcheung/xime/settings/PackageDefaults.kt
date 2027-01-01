@@ -142,7 +142,10 @@ object PackageDefaults {
      * 按已安装的包写、删各方案 custom.yaml 里的包标点这一段。导入、卸载之后和部署前调用；没变不写。返回是否改了文件。
      * 读不出清单时什么都不动（不因一次读失败删掉已有的补丁）。
      */
-    @Synchronized fun sync(context: Context, rimeDir: File = SchemaManager.getRimeDir(context)): Boolean {
+    fun sync(context: Context, rimeDir: File = SchemaManager.getRimeDir(context)): Boolean =
+        CustomYamlLock.locked { syncLocked(context, rimeDir) }
+
+    private fun syncLocked(context: Context, rimeDir: File): Boolean {
         val sources = runCatching { bySchema(context, rimeDir) }.getOrElse { return false }
         var changed = false
         for ((id, source) in sources) {

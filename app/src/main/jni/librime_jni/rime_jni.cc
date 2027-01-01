@@ -2823,6 +2823,7 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeForgetT9Models(
     (void)env;
     (void)thiz;
     T9NgramModel::ForgetOpened();
+    T9ForgetSentenceModels();
 }
 
 // 抽查文件有多少页在内存里：每 stride 页查一页，返回 0~1，打不开返回 -1。

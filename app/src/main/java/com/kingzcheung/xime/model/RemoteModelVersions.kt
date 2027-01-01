@@ -45,6 +45,7 @@ internal object RemoteModelVersions {
             val extra = remoteVersions
                 .filter { it.version.isNotBlank() && !it.retired && it.version !in known && pinned(it) && !carriesCode(it) &&
                     generationAllowed(model.id, it.version) &&
+                    fileSetAllowed(model, it) &&
                     !coveredByBuiltin(it, model.versions) }
                 .distinctBy { it.version }
             if (extra.isEmpty() && builtinVersions == model.versions) return@map model
@@ -113,6 +114,20 @@ internal object RemoteModelVersions {
             in CandidateModelCatalog.NGRAM_TIERS_V11 -> generation == 11
             else -> true
         }
+    }
+
+    /**
+     * 远程新版的文件名集合必须和内置可下载版一致（5.13，整句档和第二意见）：
+     * 少一个重排文件、多一个没见过的文件，整版不要。哈希由 [pinned] 核对格式、
+     * 下载时逐文件验 sha256；同名版本的文件清单以 App 内置为准，服务器改不了。
+     * 其它模型照旧（文件构成随版本变是常事）。
+     */
+    internal fun fileSetAllowed(model: ModelInfo, version: ModelVersion): Boolean {
+        if (model.id !in CandidateModelCatalog.ALL_SENTENCE_TIERS &&
+            model.id != CandidateModelCatalog.SECOND_OPINION) return true
+        val expected = model.downloadableVersions.firstOrNull()?.files?.map { it.name }?.toSet()
+            ?: return false
+        return version.files.map { it.name }.toSet() == expected
     }
 
     internal fun pinned(version: ModelVersion): Boolean {

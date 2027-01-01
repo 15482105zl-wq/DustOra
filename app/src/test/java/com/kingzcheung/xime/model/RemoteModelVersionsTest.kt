@@ -144,10 +144,14 @@ class RemoteModelVersionsTest {
 
     /** 2.0.64 代际过滤：远程 v11 不进旧 ID，旧版/下一代不进新引擎 ID，第二意见不按整句代际过滤。 */
     @Test fun remoteVersionsStayWithinTheirGeneration() {
-        fun remote(id: String, vararg versions: String) = ModelInfo(id, "", "", ModelCategory.CANDIDATE,
-            versions = versions.map { v ->
-                ModelVersion(v, files = listOf(ModelFile("t9_ngram.lm", "https://example.com/$v.lm", sha, 1)))
-            })
+        fun remote(id: String, vararg versions: String): ModelInfo {
+            val names = BuiltinModelCatalog.models.first { it.id == id }
+                .downloadableVersions.first().files.map { it.name }
+            return ModelInfo(id, "", "", ModelCategory.CANDIDATE,
+                versions = versions.map { v ->
+                    ModelVersion(v, files = names.map { ModelFile(it, "https://example.com/$v/$it", sha, 1) })
+                })
+        }
         val out = RemoteModelVersions.merge(BuiltinModelCatalog.models, listOf(
             remote(CandidateModelCatalog.NGRAM_LITE, "v11b-9m-rs2pro", "v10f-test"),
             remote(CandidateModelCatalog.NGRAM_V11_SMALL, "v10e-34m-dr5pro", "v11c-test", "v12-test", "custom"),
@@ -190,9 +194,11 @@ class RemoteModelVersionsTest {
 
     /** 远程变体不排最新、远程退役标记让内置版离开可下载、低代际远程版不进自动更新。 */
     @Test fun remoteVariantRetiredAndLowerGenerationDoNotBecomeLatest() {
+        val names = BuiltinModelCatalog.models.first { it.id == CandidateModelCatalog.NGRAM }
+            .downloadableVersions.first().files.map { it.name }
         fun remoteVersion(v: String, retired: Boolean = false, variantOf: String? = null) =
             ModelVersion(v, retired = retired, variantOf = variantOf,
-                files = listOf(ModelFile("t9_ngram.lm", "https://example.com/$v.lm", sha, 1)))
+                files = names.map { ModelFile(it, "https://example.com/$v/$it", sha, 1) })
         val out = RemoteModelVersions.merge(BuiltinModelCatalog.models, listOf(
             ModelInfo(CandidateModelCatalog.NGRAM, "", "", ModelCategory.CANDIDATE, versions = listOf(
                 remoteVersion("v10d-r8pro", variantOf = "v10d-dr5pro"),
@@ -227,5 +233,31 @@ class RemoteModelVersionsTest {
         val ngram = out.first { it.id == CandidateModelCatalog.NGRAM }
         assertFalse(ngram.versions.any { it.version == "v10f-test" || it.version == "2026-final" })
         assertFalse(RemoteModelVersions.generationAllowed(CandidateModelCatalog.NGRAM, "2026-final"))
+    }
+
+    /** 5.13：伪造目录进不来——文件名集合不对、哈希不对、低代际冒充新版，都不要。 */
+    @Test fun forgedRemoteCatalogCannotEnter() {
+        val small = BuiltinModelCatalog.models.first { it.id == CandidateModelCatalog.NGRAM_V11_SMALL }
+        val names = small.downloadableVersions.first().files.map { it.name }
+        fun version(v: String, files: List<ModelFile>) = ModelVersion(v, files = files)
+        fun file(name: String, hash: String = sha) = ModelFile(name, "https://example.com/$name", hash, 1)
+        val out = RemoteModelVersions.merge(BuiltinModelCatalog.models, listOf(
+            ModelInfo(CandidateModelCatalog.NGRAM_V11_SMALL, "", "", ModelCategory.CANDIDATE, versions = listOf(
+                // 少一个重排文件
+                version("v11c-missing", names.drop(1).map { file(it) }),
+                // 多一个没见过的文件
+                version("v11c-extra", names.map { file(it) } + file("evil.bin")),
+                // 哈希不是 sha256
+                version("v11c-badhash", names.map { file(it, "abc") }),
+                // 低代际冒充
+                version("v10z-old", names.map { file(it) }),
+                // 文件集合与哈希都对的正版新版：能进
+                version("v11c-good", names.map { file(it) }),
+            )),
+        ))
+        val merged = out.first { it.id == CandidateModelCatalog.NGRAM_V11_SMALL }
+        assertEquals(listOf("v11c-good"), merged.versions.map { it.version }.filter { it.startsWith("v11c") })
+        assertFalse(RemoteModelVersions.fileSetAllowed(small,
+            version("v11c-x", listOf(file("t9_ngram.lm")))))
     }
 }

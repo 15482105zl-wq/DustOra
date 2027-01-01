@@ -300,8 +300,11 @@ object SpellingPatches {
         synchronized(applyLock) {
             // 写补丁与 librime 部署互斥：部署读文件时这边改 custom.yaml，会编出不一致的方案甚至原生崩溃。
             synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) {
+                // 上一轮部分写失败标了脏（5.3）：这一轮哪怕文件没再变，也必须部署一次，
+                // 不然已落盘的那部分补丁永远没人部署。脏标记由 syncLocked 按本轮结果重算。
+                val wasDirty = patchSyncDirty
                 try {
-                    syncLocked(context, rimeDir)
+                    syncLocked(context, rimeDir) || wasDirty
                 } catch (e: Exception) {
                     // 写到一半抛错：前面已落盘的补丁不能没人部署。标脏、记日志，按要部署返回，
                     // 不把异常抛给调用方后就当没事（防抖那条路以前直接吞掉）。
@@ -647,11 +650,15 @@ object SpellingPatches {
      * 一轮 sync 的汇总：单个方案写失败（抛错或 [WriteOutcome.FAILED]）只记一笔、继续写别的，
      * 不让一个坏文件挡住整批；只要改过或失败过就要重新部署（失败标脏，部署已写成的部分）。
      */
+    /** 要不要部署：改了文件、本轮有写失败、或上一轮标脏没部署过（5.3），任一成立就要部署。 */
+    internal fun syncNeedsDeployment(changed: Boolean, failed: Boolean, wasDirty: Boolean): Boolean =
+        changed || failed || wasDirty
+
     internal class PatchSyncOutcome {
         var changed: Boolean = false
             private set
         val failures: MutableList<String> = mutableListOf()
-        val needsDeployment: Boolean get() = changed || failures.isNotEmpty()
+        val needsDeployment: Boolean get() = syncNeedsDeployment(changed, failures.isNotEmpty(), wasDirty = false)
 
         fun record(id: String, block: () -> WriteOutcome) {
             try {

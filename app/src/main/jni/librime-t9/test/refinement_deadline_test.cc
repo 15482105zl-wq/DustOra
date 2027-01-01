@@ -6,8 +6,8 @@
 // synchronous scoring. The predicate is header-only so it can be checked here; the scorer's stop
 // checks (SecondHasToStop, T9ScoreSentencesSync, T9ScoreBeginnings) all include it.
 //
-// The switch mirror: t9_second.off beside t9_second.onnx means the app's second-opinion switch is
-// off — the model is not loaded, and let go if resident. No marker means on (older apps write none).
+// The switch mirror (5.10): only the "on" marker counts. t9_second.enabled beside t9_second.onnx
+// means on; missing marker means off, and a leftover t9_second.off is ignored.
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -34,23 +34,29 @@ TEST(RefinementDeadline, NoRefinementNoHardTop) {
   EXPECT_FALSE(rime::T9RefineHardTimeUp(false, true, 5000));
 }
 
-TEST(SecondSwitch, MarkerBesideTheModelMeansOff) {
+TEST(SecondSwitch, OnlyTheEnabledMarkerMeansOn) {
   const auto dir = std::filesystem::temp_directory_path() / "cyime_second_switch_test";
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   const auto model = dir / "t9_second.onnx";
   std::ofstream(model) << "model";
 
-  // No marker: on (an older app that writes none keeps working).
-  EXPECT_FALSE(rime::T9SecondSwitchedOff(model));
+  // No marker: off (missing marker defaults off).
+  EXPECT_TRUE(rime::T9SecondSwitchedOff(model));
+  EXPECT_FALSE(rime::T9SecondSwitchedOn(model));
 
-  // Marker present: off, whatever it contains.
-  std::ofstream(dir / rime::kT9SecondOffMarker) << "off\n";
+  // A leftover old .off marker does not turn it on.
+  std::ofstream(dir / "t9_second.off") << "off\n";
   EXPECT_TRUE(rime::T9SecondSwitchedOff(model));
 
-  // Marker removed: on again.
-  std::filesystem::remove(dir / rime::kT9SecondOffMarker);
+  // Enabled marker present: on, whatever it contains.
+  std::ofstream(dir / rime::kT9SecondEnabledMarker) << "1\n";
+  EXPECT_TRUE(rime::T9SecondSwitchedOn(model));
   EXPECT_FALSE(rime::T9SecondSwitchedOff(model));
+
+  // Enabled marker removed: off again.
+  std::filesystem::remove(dir / rime::kT9SecondEnabledMarker);
+  EXPECT_TRUE(rime::T9SecondSwitchedOff(model));
 
   std::filesystem::remove_all(dir);
 }

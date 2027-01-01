@@ -283,7 +283,7 @@ class RimeEngine {
     /**
      * 新整句引擎（v11）开关的引擎侧镜像，由服务层按设置 `sentence_engine_v11` 同步进来（2.0.64）。
      * 关着时新接线一律不走：awaited 标记不进原生、只按前文重挑（refineWords）和按键/展开页让路通知
-     * 都不调用，行为与 2.0.63 一致。T9InputController 没有 Context，靠这个镜像判断轮询截止。
+     * 都不调用。T9InputController 没有 Context，靠这个镜像判断轮询截止。
      */
     @Volatile var sentenceEngineV11Enabled: Boolean = false
 

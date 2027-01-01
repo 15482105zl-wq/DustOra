@@ -724,6 +724,13 @@ class AsyncScorer {
 };
 
 std::unique_ptr<AsyncScorer> scorer;
+// Guards `scorer` itself (2.0.67): created on the engine thread, read/cancelled/released from
+// JNI threads. Release moves it out under the lock and joins the worker outside it.
+std::mutex scorer_mutex;
+AsyncScorer* ScorerLocked() {  // caller holds scorer_mutex
+  if (!scorer) scorer = std::make_unique<AsyncScorer>();
+  return scorer.get();
+}
 bool grammar_loaded = false;
 bool refining = false;
 bool requested = false;
@@ -794,9 +801,12 @@ bool T9RequestSentenceScores(const std::string& model, const std::string& left_c
       T9CancelSentenceScores();
       return false;
     }
-    if (!scorer) scorer = std::make_unique<AsyncScorer>();
-    requested = true;
-    const bool ready = scorer->Request(resolved, left_context, texts, scores);
+    bool ready;
+    {
+      std::lock_guard<std::mutex> lock(scorer_mutex);
+      requested = true;
+      ready = ScorerLocked()->Request(resolved, left_context, texts, scores);
+    }
     if (ready && is_kv) {
       cyime::TypedText::Here().pronoun().Weigh(left_context, texts, scores);
       WeighRemoved(left_context, texts, scores);
@@ -861,7 +871,10 @@ bool KeyWaits() {
 // The single word's choice (T9SetChoosingWords): keys queued since it began.
 bool choosing_words = false;
 unsigned word_keys_before = 0;
+Clock::time_point choosing_began;
 bool KeyWaitsForWord() { return choosing_words && keys_waiting.load(std::memory_order_relaxed) != word_keys_before; }
+// refineWords has the same 280 ms ceiling as a refinement (5.14), counted from T9SetChoosingWords(true).
+bool WordTimeUp() { return kTimed && choosing_words && MsSince(choosing_began) > kT9RefineHardMs; }
 
 // A commit queued behind a refinement nobody waited for when it began has waited long enough.
 bool CommitTimeUp() {
@@ -898,7 +911,29 @@ bool WiderTimeUp() {
 // a commit that came meanwhile was not looked at: a space pressed while the second model read waited
 // until it had read to the end. Until 2026-12-31 a refinement without a search had no clock at all.
 bool SecondHasToStop() {
-  return refining && (KeyWaits() || HardTimeUp() || (awaited ? search_open && SearchTimeUp() : CommitTimeUp()));
+  return WordTimeUp() ||
+      (refining && (KeyWaits() || HardTimeUp() || (awaited ? search_open && SearchTimeUp() : CommitTimeUp())));
+}
+
+// Ask the async worker to read the model; typing never first-loads it inline (5.14).
+void PreloadAsync(const path& resolved) {
+  std::lock_guard<std::mutex> lock(scorer_mutex);
+  ScorerLocked()->Preload(resolved);
+}
+
+// The scorer with the model read, or null. The caller holds infer_mutex.
+// On Android a not-yet-loaded model is preloaded in the background and this returns null:
+// the first load must not sit inside the synchronous typing segment (5.14).
+SentenceScorer* LoadedScorer(const path& resolved, unsigned revision) {
+  auto& holder = SharedScorer();
+#if defined(__ANDROID__)
+  if (!holder.instance || holder.loaded_path != resolved || holder.loaded_revision != revision) {
+    return nullptr;
+  }
+  return holder.instance.get();
+#else
+  return holder.Ensure(resolved, revision);
+#endif
 }
 
 // The scorer with the model read, or null. The caller holds the lock.
@@ -906,7 +941,13 @@ SentenceScorer* SearchScorer(const std::string& model) {
   if (model.empty() || !T9UsesKvScorer(model)) return nullptr;
   const auto resolved = ModelPathCache().Resolve(model);
   if (resolved.empty() || resolved.stem().string() != "t9_rerank") return nullptr;
-  auto* s = SharedScorer().Ensure(resolved, T9NgramModel::Generation());
+  auto* s = LoadedScorer(resolved, T9NgramModel::Generation());
+  if (!s) {
+#if defined(__ANDROID__)
+    PreloadAsync(resolved);
+#endif
+    return nullptr;
+  }
   return s && s->kv && s->own ? s : nullptr;
 }
 }  // namespace
@@ -920,15 +961,20 @@ bool T9ScoreSentencesSync(const std::string& model, const std::string& left_cont
     const auto resolved = ModelPathCache().Resolve(model);
     if (resolved.empty() || resolved.stem().string() != "t9_rerank") return false;
     const auto revision = T9NgramModel::Generation();
+    // The clock starts before waiting for the lock (5.14): lock wait counts toward the ceiling.
+    const auto began = Clock::now();
     auto& holder = SharedScorer();
     std::lock_guard<std::mutex> infer_lock(holder.infer_mutex);
-    auto* s = holder.Ensure(resolved, revision);
-    if (!s || !s->kv) return false;
-    // Stopped between layers by a key, by the refinement's hard top (search or no search), or — where
-    // this is no refinement, a single word's choice — by this call's own allowance of the same length.
-    const auto began = Clock::now();
+    auto* s = LoadedScorer(resolved, revision);
+    if (!s || !s->kv) {
+#if defined(__ANDROID__)
+      if (!s) PreloadAsync(resolved);
+#endif
+      return false;
+    }
     const auto stop = [began] {
-      return (refining && KeyWaits()) || HardTimeUp() || (kTimed && MsSince(began) > kT9RefineHardMs);
+      return (refining && KeyWaits()) || HardTimeUp() || WordTimeUp() ||
+          (kTimed && MsSince(began) > kT9RefineHardMs);
     };
     *scores = s->ScoreSentences(left_context, texts, min_characters,
                                 [] { return refining && (KeyWaits() || HardTimeUp() || (search_open && SearchTimeUp())); },
@@ -1001,7 +1047,7 @@ struct SecondHolder {
   // and it is no longer asked; a file put there or replaced later is read then. A file that cannot be read is tried again
   // only once it changes, so a bad file is not read again at every pause.
   bool Ready(const path& wanted) {
-    // The app's switch mirror (t9_second.off beside the model, t9_second_switch.h) says off: do not
+    // No "on" marker beside the model (t9_second.enabled, t9_second_switch.h): do not
     // load it, and if it is already resident from before the switch was flipped, let it go.
     if (T9SecondSwitchedOff(wanted)) {
       model.reset();
@@ -1226,14 +1272,16 @@ bool T9BeginSentenceSearch(const std::string& model, size_t keys, bool further) 
   if (!refining || KeyWaits() || HardTimeUp() ||
       (kTimed && awaited && ms_per_key * static_cast<double>(keys) > kCommitMs)) return false;
   try {
+    const auto began = Clock::now();  // before the lock wait (5.14)
     std::lock_guard<std::mutex> lock(SharedScorer().infer_mutex);
     auto* s = SearchScorer(model);
     if (!s) return false;
+    if (kTimed && MsSince(began) > kT9RefineHardMs) return false;
     s->own->Remember(kSearchedCharacters);
     search_open = true;
     search_reached_end = false;
     search_keys = std::max<size_t>(1, keys);
-    search_began = Clock::now();
+    search_began = began;
     return true;
   } catch (const std::exception& error) {
     LOG(ERROR) << "T9 sentence search unavailable: " << error.what();
@@ -1253,14 +1301,13 @@ bool T9ScoreBeginnings(const std::string& model, const std::string& left_context
     return false;
   }
   try {
+    const auto began = Clock::now();  // before the lock wait (5.14)
     std::lock_guard<std::mutex> lock(SharedScorer().infer_mutex);
     auto* s = SearchScorer(model);
     if (!s) return false;
-    // A key stops it between layers too: the wider pass reads up to 32 beginnings at once. Not a commit, which goes on with
-    // what is there: stopping forgets what was read. The hard top stops it the same way, and so does
-    // this call's own allowance where there is no refinement clock to go by.
-    const auto began = Clock::now();
-    const auto stop = [began] { return KeyWaits() || HardTimeUp() || (kTimed && MsSince(began) > kT9RefineHardMs); };
+    const auto stop = [began] {
+      return KeyWaits() || HardTimeUp() || WordTimeUp() || (kTimed && MsSince(began) > kT9RefineHardMs);
+    };
     *scores = s->ScoreOwn(left_context, texts, 1, stop);
     if (stop()) return false;
     cyime::TypedText::Here().pronoun().Weigh(left_context, texts, scores);
@@ -1300,6 +1347,7 @@ void T9ListWaiting() { lists_waiting.fetch_add(1, std::memory_order_relaxed); }
 void T9SetRefinementAwaited(bool value) { awaited_next = value; }
 bool T9RefinementAwaited() { return awaited_next; }
 void T9SetChoosingWords(bool active) {
+  if (active && !choosing_words) choosing_began = Clock::now();
   choosing_words = active;
   if (active) word_keys_before = keys_waiting.load(std::memory_order_relaxed);
 }
@@ -1319,8 +1367,7 @@ bool T9SentenceModelLoaded(const std::string& model) {
         return true;
       if (holder.failed_path == resolved && holder.failed_revision == T9NgramModel::Generation()) return false;
     }
-    if (!scorer) scorer = std::make_unique<AsyncScorer>();
-    scorer->Preload(resolved);
+    PreloadAsync(resolved);
   } catch (const std::exception& error) {
     LOG(ERROR) << "T9 sentence model unavailable: " << error.what();
   }
@@ -1337,8 +1384,15 @@ int whole_pause = 0;
 }
 void T9WantRefinement() { wanted = true; }
 void T9ForgetWanted() { wanted = false; }
-int T9SentenceRefinementState() { return wanted ? 2 : !requested || !scorer ? 0 : scorer->State(); }
-void T9CancelSentenceScores() { requested = wanted = false; if (scorer) scorer->Cancel(); }
+int T9SentenceRefinementState() {
+  std::lock_guard<std::mutex> lock(scorer_mutex);
+  return wanted ? 2 : !requested || !scorer ? 0 : scorer->State();
+}
+void T9CancelSentenceScores() {
+  requested = wanted = false;
+  std::lock_guard<std::mutex> lock(scorer_mutex);
+  if (scorer) scorer->Cancel();
+}
 static void T9CancelWanted() { wanted = false; }
 bool T9RefiningSentences() { return refining && (!only_wanted || whole_pause); }
 bool T9InPause() { return refining; }
@@ -1383,19 +1437,53 @@ void T9RestSecondModel() {
 }
 void T9ReleaseSentenceScorer() {
   Second().Release();
-  scorer.reset();
+  std::unique_ptr<AsyncScorer> released;
+  {
+    std::lock_guard<std::mutex> lock(scorer_mutex);
+    released = std::move(scorer);
+  }
+  released.reset();  // joins the worker outside scorer_mutex
   SharedScorer().Reset();
   ModelPathCache().Reset();
   grammar_loaded = false;
   refining = false;
   requested = false;
 }
+
+void T9ForgetSentenceModels() {
+  // Model files changed (nativeForgetT9Models): resident scorer/second/path cache must not
+  // keep serving the old files.
+  T9CancelSentenceScores();
+  Second().Release();
+  SharedScorer().Reset();
+  ModelPathCache().Reset();
+}
 void T9SetGrammarStatus(bool loaded) { grammar_loaded = loaded; }
-bool T9SentenceScorerReady() { return (scorer && scorer->Loaded()) || SharedScorer().instance != nullptr; }
+bool T9SentenceScorerReady() {
+  {
+    std::lock_guard<std::mutex> lock(scorer_mutex);
+    if (scorer && scorer->Loaded()) return true;
+  }
+  auto& holder = SharedScorer();
+  std::unique_lock<std::mutex> lock(holder.infer_mutex, std::try_to_lock);
+  return lock.owns_lock() && holder.instance != nullptr;
+}
 std::string T9ScoringStatus() {
+  bool instance_ready = false;
+  {
+    auto& holder = SharedScorer();
+    std::unique_lock<std::mutex> lock(holder.infer_mutex, std::try_to_lock);
+    instance_ready = lock.owns_lock() && holder.instance != nullptr;
+  }
+  std::string scorer_status;
+  {
+    std::lock_guard<std::mutex> lock(scorer_mutex);
+    if (scorer) scorer_status = scorer->Status();
+  }
   std::string status = std::string("grammar=") + (grammar_loaded ? "ready" : "unavailable") +
-      ";sentence=" + (scorer && !(SharedScorer().instance && scorer->Status() == "loading") ? scorer->Status()
-                          : SharedScorer().instance ? "ready" : "not_requested");
+      ";sentence=" + (!scorer_status.empty() && !(instance_ready && scorer_status == "loading")
+                          ? scorer_status
+                          : instance_ready ? "ready" : "not_requested");
   // Who computes the rerank model: its own code (phones, x86 with AVX2) or ONNX Runtime; the two differ by a few tenths
   // for a sentence, enough to turn a near tie (tests on the emulator). Only when the model is free this moment.
   auto& holder = SharedScorer();

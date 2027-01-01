@@ -2833,50 +2833,80 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         initRimeEngine()
     }
 
-    private fun handleSpellingDeployFailed() {
-        when (probeSession()) {
-            SessionUsability.USABLE -> {
-                if (!restoreReadyIfUsable()) {
-                    // 会话活着但启动没完成过：重新初始化走完整流程（会顺带部署补丁、切方案、撤遮罩）。
-                    spellingRetryJob?.cancel(); spellingRetryJob = null
-                    startInitRecovery("spelling deploy failed before startup completed")
-                    return
-                }
-                scheduleSpellingRetry("session usable, keyboard keeps working meanwhile")
+    /** 探针移出主线程（5.5）：探针要问引擎锁和方案列表，主线程等它会卡键盘；结果回主线程处理。 */
+    private fun probeSessionAsync(onResult: (SessionUsability) -> Unit) {
+        serviceScope.launch(Dispatchers.IO) {
+            val usability = probeSession()
+            withContext(Dispatchers.Main) { onResult(usability) }
+        }
+    }
+
+    /** init 完成回调只挂一次（5.2）。 */
+    private var spellingInitCallbackAttached = false
+
+    /**
+     * init 没跑完时退避用尽（5.2）：挂 init 完成回调，init 完补部署一次，
+     * init 期间改的纠错档自动生效，不等下次设置变化。
+     */
+    private fun attachSpellingRetryToInit() {
+        val job = rimeInitializationJob ?: return
+        if (spellingInitCallbackAttached) return
+        spellingInitCallbackAttached = true
+        job.invokeOnCompletion {
+            spellingInitCallbackAttached = false
+            serviceScope.launch(Dispatchers.Main) {
+                FileLogger.w(TAG, "init finished after spelling retry exhausted; redeploying patch once")
+                schemaController.applySpellingPatches()
             }
-            SessionUsability.BUSY ->
-                scheduleSpellingRetry("session busy, rechecking after backoff")
-            SessionUsability.UNUSABLE -> {
-                if (rimeInitializationJob?.isActive == true) {
-                    // 初始化在跑：它可能赶在补丁写入前就部署完了，退避后复查，补丁没生效再补部署。
-                    scheduleSpellingRetry("init running, rechecking after backoff")
-                } else {
-                    spellingRetryJob?.cancel(); spellingRetryJob = null
-                    startInitRecovery("spelling deploy failed, session unusable")
+        }
+    }
+
+    private fun handleSpellingDeployFailed() {
+        probeSessionAsync { usability ->
+            when (usability) {
+                SessionUsability.USABLE -> {
+                    if (!restoreReadyIfUsable()) {
+                        spellingRetryJob?.cancel(); spellingRetryJob = null
+                        startInitRecovery("spelling deploy failed before startup completed")
+                        return@probeSessionAsync
+                    }
+                    scheduleSpellingRetry("session usable, keyboard keeps working meanwhile")
+                }
+                SessionUsability.BUSY ->
+                    scheduleSpellingRetry("session busy, rechecking after backoff")
+                SessionUsability.UNUSABLE -> {
+                    if (rimeInitializationJob?.isActive == true) {
+                        scheduleSpellingRetry("init running, rechecking after backoff")
+                    } else {
+                        spellingRetryJob?.cancel(); spellingRetryJob = null
+                        startInitRecovery("spelling deploy failed, session unusable")
+                    }
                 }
             }
         }
     }
 
-    /** 有界退避重排：次数用完就停并留日志，不无限重试把键盘拖在部署里。 */
+    /** 有界退避重排：次数用完就停并留日志；init 还在跑时挂完成回调补部署（5.2）。 */
     private fun scheduleSpellingRetry(why: String) {
         val delayMs = spellingDeployRetry.nextDelayMs()
         if (delayMs == null) {
-            FileLogger.e(TAG, "Spelling deploy retry exhausted ($why); " +
-                "keyboard stays usable if the session is, next settings change retries the patch")
-            when (probeSession()) {
-                // 忙到退避用完还没好：按不可用处理，走初始化/基础键盘，不再等。
-                SessionUsability.BUSY ->
-                    startInitRecovery("spelling deploy still busy after retries")
-                SessionUsability.USABLE ->
-                    if (!restoreReadyIfUsable()) {
-                        startInitRecovery("spelling deploy failed, overlay stranded after retries")
-                    }
-                // 不可用且初始化在跑：交给初始化，失败了它会给基础键盘；没在跑就现在起。
-                SessionUsability.UNUSABLE ->
-                    if (rimeInitializationJob?.isActive != true) {
-                        startInitRecovery("spelling deploy failed, session unusable after retries")
-                    }
+            FileLogger.e(TAG, "Spelling deploy retry exhausted ($why)")
+            if (rimeInitializationJob?.isActive == true) {
+                attachSpellingRetryToInit()
+                return
+            }
+            probeSessionAsync { usability ->
+                when (usability) {
+                    SessionUsability.BUSY ->
+                        startInitRecovery("spelling deploy still busy after retries")
+                    SessionUsability.USABLE ->
+                        if (!restoreReadyIfUsable()) {
+                            startInitRecovery("spelling deploy failed, overlay stranded after retries")
+                        }
+                    SessionUsability.UNUSABLE ->
+                        if (rimeInitializationJob?.isActive == true) attachSpellingRetryToInit()
+                        else startInitRecovery("spelling deploy failed, session unusable after retries")
+                }
             }
             return
         }
@@ -2885,46 +2915,62 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         spellingRetryJob = serviceScope.launch(Dispatchers.Main) {
             kotlinx.coroutines.delay(delayMs)
             spellingRetryJob = null
-            when (probeSession()) {
-                SessionUsability.USABLE ->
-                    if (restoreReadyIfUsable()) schemaController.applySpellingPatches()
-                    else startInitRecovery("spelling retry, startup incomplete")
-                // 还忙/还不可用：再走一遍失败判定（消耗下一次退避，或转初始化/基础键盘）。
-                SessionUsability.BUSY, SessionUsability.UNUSABLE -> handleSpellingDeployFailed()
+            probeSessionAsync { usability ->
+                when (usability) {
+                    SessionUsability.USABLE ->
+                        if (restoreReadyIfUsable()) schemaController.applySpellingPatches()
+                        else startInitRecovery("spelling retry, startup incomplete")
+                    SessionUsability.BUSY, SessionUsability.UNUSABLE -> handleSpellingDeployFailed()
+                }
             }
         }
     }
 
     /**
-     * 遮罩盖着（输入没就绪）却没有准备在跑，或就绪标记还在但会话已经坏了：
-     * 不恢复就一直「正在加载」/按键没反应，只有进程重开才好。按会话可用性恢复。只在主线程调。
+     * 遮罩盖着却没有准备在跑，或就绪标记还在但会话已经坏了：按会话可用性恢复。
+     * 探针在后台跑（5.5），处理回主线程。
      */
     private fun recoverStrandedOverlay(why: String) {
         if (rimeInitializationJob?.isActive == true) return
-        when (probeSession()) {
-            SessionUsability.USABLE -> {
-                // 引擎在准备之外重启过：会话是新的，保存的方案/选项还没恢复，走完整初始化。
-                // 其余情况会话好好的：标记/遮罩是旧的，恢复就绪即可，不整轮重新初始化。
-                if (why.startsWith("engine restarted") && inputReadiness.ticket() == null) {
+        probeSessionAsync { usability ->
+            when (usability) {
+                SessionUsability.USABLE -> {
+                    if (why.startsWith("engine restarted") && inputReadiness.ticket() == null) {
+                        startInitRecovery(why)
+                    } else if (!restoreReadyIfUsable()) {
+                        startInitRecovery("$why, startup incomplete")
+                    }
+                }
+                SessionUsability.BUSY -> Unit
+                SessionUsability.UNUSABLE -> {
+                    val now = SystemClock.elapsedRealtime()
+                    if (inputReadiness.ticket() != null && now - lastOverlayInitAt < OVERLAY_INIT_GUARD_MS) {
+                        FileLogger.w(TAG, "initRimeEngine: session probe unusable but ready ($why), " +
+                            "already re-prepared recently, leaving keyboard as is")
+                        return@probeSessionAsync
+                    }
+                    lastOverlayInitAt = now
                     startInitRecovery(why)
-                } else if (!restoreReadyIfUsable()) {
-                    startInitRecovery("$why, startup incomplete")
                 }
             }
-            // 部署/维护在跑：它结束时失败走 onSpellingDeployFailed、成功走部署回调复查，这里不抢。
-            SessionUsability.BUSY -> Unit
-            SessionUsability.UNUSABLE -> {
-                // 就绪标记还在却探针不可用：可能是手写等不切方案的形态被误判，
-                // 一分钟内只重新初始化一次，不每次弹出都闪一遍遮罩；真坏了初始化失败会给基础键盘。
-                val now = SystemClock.elapsedRealtime()
-                if (inputReadiness.ticket() != null && now - lastOverlayInitAt < OVERLAY_INIT_GUARD_MS) {
-                    FileLogger.w(TAG, "initRimeEngine: session probe unusable but ready ($why), " +
-                        "already re-prepared recently, leaving keyboard as is")
-                    return
-                }
-                lastOverlayInitAt = now
-                startInitRecovery(why)
-            }
+        }
+    }
+
+    /** 下载/部署引用计数票据（5.5）：两方都完成才 ready。 */
+    internal fun beginDeploymentToken(message: String): Long {
+        val token = inputReadiness.beginDeployment()
+        serviceScope.launch(Dispatchers.Main) {
+            com.kingzcheung.xime.ui.keyboard.KeyPressOrder.discardDeferredTaps()
+            uiState.value = uiState.value.copy(isDeploying = true, deploymentMessage = message)
+        }
+        return token
+    }
+
+    internal fun endDeploymentToken(token: Long) {
+        inputReadiness.endDeployment(token)
+        serviceScope.launch(Dispatchers.Main) {
+            uiState.value = uiState.value.copy(
+                isDeploying = inputReadiness.ticket() == null, deploymentMessage = "")
         }
     }
 

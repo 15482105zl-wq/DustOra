@@ -102,6 +102,15 @@ class CellDictionaryStore(val directory: File) {
         }
 
         internal fun writeAtomic(file: File, text: String) {
+            // custom.yaml/default.yaml 的写和部署同一把锁（5.4）；读-改-写整段由调用方持锁，这里是兜底。
+            if (file.name.endsWith(".custom.yaml") || file.name == "default.yaml") {
+                synchronized(com.kingzcheung.xime.rime.RimeConfigHelper.deploymentLock) { writeAtomicLocked(file, text) }
+                return
+            }
+            writeAtomicLocked(file, text)
+        }
+
+        private fun writeAtomicLocked(file: File, text: String) {
             if (file.isFile && file.readText() == text) return
             file.parentFile?.mkdirs()
             val temp = File.createTempFile(".cell-", ".tmp", file.parentFile)

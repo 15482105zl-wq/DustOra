@@ -1509,9 +1509,10 @@ private fun ModelDetailBody(
         // 详情页以前只能下载，删除只在右上「已安装」里（11-03 截图）：装好的模型这里也能删，同插件详情的「卸载」。
         // 下载失败残留文件、认不出版本时也给卸载（boss 2026-12-24 声纹模型：只有重试、删不掉）。
         if ((item.isDownloaded || item.hasLocalFiles) && item.downloadState !is ModelDownloadState.Downloading) {
-            // 轻量版的整句模型不给删（12-14 他）：说清楚只能换档，不放删除键。
-            if (com.kingzcheung.xime.model.SentenceModelGuarantee.keepsTier(context, model.id)) item {
-                Text("整句模型必须留一档：可以下载别的档，下好自动替换这一档，不能删除。",
+            // 只有正在用的那一档不给卸（2.0.67）：其余已装档都能卸，几档可以并存。
+            val deleteDecision = com.kingzcheung.xime.model.SentenceModelGuarantee.deleteDecision(context, model.id)
+            if (deleteDecision.blocked) item {
+                Text(deleteDecision.message,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("model-detail-keep"))
             } else item {

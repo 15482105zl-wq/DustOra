@@ -611,7 +611,7 @@ internal fun ModelLocalRow(
         com.kingzcheung.xime.model.ModelAutoUpdater.crossGenerationVersion(
             item.model, item.installedVersion, item.ignoredVersion)
     }
-    val keeps = com.kingzcheung.xime.model.SentenceModelGuarantee.keepsTier(context, item.model.id)
+    val keeps = com.kingzcheung.xime.model.SentenceModelGuarantee.deleteDecision(context, item.model.id).blocked
     // 名称、大小、日期（发布日期优先，没有用安装日期）、状态；版本哈希只在详情页（B2）。
     val releaseDate = item.model.versions.firstOrNull { it.version == item.installedVersion }?.date
         ?.takeIf { it.isNotBlank() }
@@ -627,7 +627,7 @@ internal fun ModelLocalRow(
         dateText = dateText,
         notes = listOfNotNull(
             updateNote,
-            "必须留一档，可下载别的档替换".takeIf { keeps },
+            "正在用，不能卸载；其余档可卸载".takeIf { keeps },
         ),
     )
     ModelRow(
@@ -644,7 +644,7 @@ internal fun ModelLocalRow(
         }
         if (item.hasUpdate) TextButton(onClick = onUpdate,
             modifier = Modifier.testTag("model-update:${item.model.id}")) { Text("更新") }
-        // 轻量版的整句模型不给删（12-14 他）：没有删除键，换档到模型市场下别的档。
+        // 只有正在用的那一档没有删除键（2.0.67），其余已装档都能删。
         if (!keeps) IconButton(onClick = onDelete) {
             Icon(Icons.Default.Delete, contentDescription = "删除${item.model.name}",
                 tint = MaterialTheme.colorScheme.error)

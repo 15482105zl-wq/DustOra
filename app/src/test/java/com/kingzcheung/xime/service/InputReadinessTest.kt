@@ -58,12 +58,26 @@ class InputReadinessTest {
         assertNull(gate.ticket())
         assertFalse(gate.accepts(old))
     }
+    @Test fun downloadAndDeploymentBothMustFinishBeforeReady() {
+        // 5.5：引用计数——下载和部署并发，一个先完不算 ready，两个都完才 ready。
+        val gate = InputReadiness()
+        gate.completeStartup()
+        val download = gate.beginDeployment()
+        val deploy = gate.beginDeployment()
+        assertNull(gate.ticket())
+        gate.endDeployment(download)
+        assertNull(gate.ticket())
+        gate.endDeployment(download) // 重复交回不重复计数
+        assertNull(gate.ticket())
+        gate.endDeployment(deploy)
+        assertNotNull(gate.ticket())
+    }
     @Test fun describeReportsTheGateWithoutInput() {
         var clock = 50L
         val gate = InputReadiness { clock }
-        assertEquals("ready=false startup=false closed=false gen=0 readyAgoMs=-", gate.describe())
+        assertEquals("ready=false startup=false closed=false gen=0 deployments=0 readyAgoMs=-", gate.describe())
         gate.completeStartup()
         clock = 80L
-        assertEquals("ready=true startup=true closed=false gen=0 readyAgoMs=30", gate.describe())
+        assertEquals("ready=true startup=true closed=false gen=0 deployments=0 readyAgoMs=30", gate.describe())
     }
 }

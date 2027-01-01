@@ -105,7 +105,7 @@ size_t T9ChooseWithSecond(const std::string& model, const std::string& left_cont
 // The ones T9ChooseWithSecond reads again, best first: of `gains`, the best few as close as it looks to `today`'s.
 std::vector<size_t> T9SecondNear(const std::vector<double>& gains, size_t today);
 // Whether T9ChooseWithSecond may be asked at all: the file is there (it may not be read yet) and the app's switch
-// mirror beside it (t9_second.off, t9_second_switch.h) does not say off. For the work before it.
+// mirror beside it (t9_second.enabled, t9_second_switch.h) says on; missing marker means off. For the work before it.
 bool T9SecondWanted(const std::string& model);
 
 // The refinement's hard top (2026-12-31): from the moment the refinement began
@@ -155,6 +155,8 @@ bool T9KeyWaitsForRefinement();
 bool T9RefinementGaveWay();
 void T9SetRefiningSentences(bool active);
 void T9ReleaseSentenceScorer();
+// Model files changed on disk: forget the resident scorer, second model and path cache (nativeForgetT9Models).
+void T9ForgetSentenceModels();
 void T9SetGrammarStatus(bool loaded);
 std::string T9ScoringStatus();
 bool T9SentenceScorerReady();

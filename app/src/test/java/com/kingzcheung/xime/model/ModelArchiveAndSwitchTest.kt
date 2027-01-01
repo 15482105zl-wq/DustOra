@@ -139,7 +139,7 @@ class ModelArchiveAndSwitchTest {
         assertEquals("residual", residual.readText())
     }
 
-    /** 条2：删光 v11 档位自动关新引擎开关，两个标记都撤下。 */
+    /** 2.0.67 第一件：开关开着时唯一 v11 档是正在用的，不能卸；关掉开关后成非生效组存档，能卸。 */
     @Test fun deletingLastV11TierTurnsNewEngineOff() {
         val context = Stores(temporary.newFolder()).context()
         SettingsPreferences.setSentenceEngineV11(context, true)
@@ -149,6 +149,12 @@ class ModelArchiveAndSwitchTest {
         }
         val model = ModelManager.getModel(CandidateModelCatalog.NGRAM_V11_LITE)!!
 
+        val refused = ModelManager.deleteModelResult(context, model)
+        assertFalse(refused.success)
+        assertTrue(refused.message.contains("唯一") || refused.message.contains("正在用"))
+        assertTrue(archive.exists())
+        // 关掉新引擎开关：这一档成非生效组存档，可以卸载，标记撤下。
+        SentenceEngineSwitches.applyNow(context, sentenceEngineV11 = false, secondOpinion = false)
         assertTrue(ModelManager.deleteModel(context, model))
         assertFalse(archive.exists())
         assertFalse(SettingsPreferences.sentenceEngineV11(context))
