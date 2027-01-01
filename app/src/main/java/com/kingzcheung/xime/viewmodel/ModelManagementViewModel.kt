@@ -107,6 +107,17 @@ internal fun dequeueMetered(
 ): Pair<PendingMeteredDownload?, List<PendingMeteredDownload>> =
     queued.firstOrNull() to queued.drop(1)
 
+/**
+ * 模型下载同步占位：点击当下就占住这个模型，状态还没异步置上时第二次点击（另一版）直接拒绝，
+ * 不排队下另一版。占位不靠界面状态，列表重载也不会丢；下载结束（成功/失败/取消）释放。
+ */
+internal class ModelDownloadClaims {
+    private val claimed = mutableSetOf<String>()
+    @Synchronized fun tryClaim(modelId: String): Boolean = claimed.add(modelId)
+    @Synchronized fun release(modelId: String) { claimed.remove(modelId) }
+    @Synchronized fun isClaimed(modelId: String): Boolean = modelId in claimed
+}
+
 sealed interface ModelCheckState {
     data object Idle : ModelCheckState
     data object Checking : ModelCheckState
@@ -175,6 +186,9 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
 
     /** 移动数据确认排队等着的（当前显示的在 uiState.pendingMetered）。 */
     private var meteredQueue: List<PendingMeteredDownload> = emptyList()
+
+    /** 已点击、正在下的模型同步占位（见 [ModelDownloadClaims]）。 */
+    private val downloadClaims = ModelDownloadClaims()
 
     init {
         viewModelScope.launch {
@@ -377,8 +391,11 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
         if (index < 0) { refreshDownloadedState(); return false }
         // 这个模型已经有一版在下：不再排队下另一版，点哪版就只下哪版，
-        // 不让 8 层和 6 层一起下、后下的还覆盖先下的。
-        if (_uiState.value.models[index].downloadState is ModelDownloadState.Downloading) return false
+        // 不让 8 层和 6 层一起下、后下的还覆盖先下的。占位在点击当下同步拿（见下方），
+        // 这里先看占位和全局状态，不只看界面状态——状态还没置上时第二次点击也要挡住。
+        if (downloadClaims.isClaimed(modelId) ||
+            _uiState.value.models[index].downloadState is ModelDownloadState.Downloading ||
+            ModelManager.downloadStates.value[modelId] is ModelDownloadState.Downloading) return false
         // 版本是谁选的：调用方明说的为准；没明说时，带 version 是详情页亲手指定，
         // 没装时版本选择器选了旧版也是亲手指定；点「更新」/「获取」最新版是系统选定。
         val effectiveOrigin = origin ?: when {
@@ -418,30 +435,36 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             return false
         }
 
+        // 点击当下同步占位：协程还没跑、界面状态还没置上时，第二次点击另一版也直接拒绝不排队。
+        if (!downloadClaims.tryClaim(modelId)) return false
+        val item = _uiState.value.models[index]
+        val selectedVersion = version
+            // 手动点「更新」（有新版时）直达要装的那一版：最新版被忽略时装同代小更新，
+            // 不把忽略掉的跨代版装上；没被忽略时手动跨代照常。不被版本选择器里残留的旧选择带偏；
+            // 没装时「获取」才按选择器选的版本下。都不落到目录第一版，免得第一版退役时装退役版。
+            ?: if (item.hasUpdate) ModelAutoUpdater.manualUpdateTarget(
+                item.model, item.installedVersion, item.ignoredVersion)
+            else _uiState.value.selectedVersions[modelId]?.let { versionStr ->
+                ModelManager.getModel(modelId)?.versions?.firstOrNull { it.version == versionStr }
+            } ?: ModelAutoUpdater.latestVersion(item.model)
+        // 同步把进度挂到点的这一版，别的版本卡片不显示百分比。
+        updateModelState(index) {
+            it.copy(downloadState = ModelDownloadState.Downloading(0f, 0, -1),
+                downloadingVersion = selectedVersion?.version)
+        }
         viewModelScope.launch {
-            updateModelState(index) {
-                it.copy(downloadState = ModelDownloadState.Downloading(0f, 0, -1))
-            }
-
+          try {
             var downloadError: String? = null
-            val item = _uiState.value.models[index]
-            val selectedVersion = version
-                // 手动点「更新」（有新版时）直达要装的那一版：最新版被忽略时装同代小更新，
-                // 不把忽略掉的跨代版装上；没被忽略时手动跨代照常。不被版本选择器里残留的旧选择带偏；
-                // 没装时「获取」才按选择器选的版本下。都不落到目录第一版，免得第一版退役时装退役版。
-                ?: if (item.hasUpdate) ModelAutoUpdater.manualUpdateTarget(
-                    item.model, item.installedVersion, item.ignoredVersion)
-                else _uiState.value.selectedVersions[modelId]?.let { versionStr ->
-                    ModelManager.getModel(modelId)?.versions?.firstOrNull { it.version == versionStr }
-                } ?: ModelAutoUpdater.latestVersion(item.model)
             ModelManager.downloadModel(context, _uiState.value.models[index].model, { state ->
                 when (state) {
                     is ModelDownloadState.Downloading -> {
-                        updateModelState(index) { it.copy(downloadState = state) }
+                        updateModelState(index) { it.copy(downloadState = state,
+                            downloadingVersion = selectedVersion?.version) }
                     }
                     is ModelDownloadState.Error -> {
                         downloadError = state.message
-                        updateModelState(index) { it.copy(downloadState = state) }
+                        updateModelState(index) { it.copy(downloadState = state,
+                            downloadingVersion = null) }
                     }
                     else -> {}
                 }
@@ -474,6 +497,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                         diskSize = size,
                         installedVersion = actualVersion,
                         downloadState = ModelDownloadState.Idle,
+                        downloadingVersion = null,
                         unknownFiles = if (downloaded) emptyList() else it.unknownFiles,
                     )
                 }
@@ -507,6 +531,9 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     _uiState.update { s -> s.copy(toastMessage = message) }
                 }
             }
+          } finally {
+            downloadClaims.release(modelId)
+          }
         }
         return true
     }
@@ -520,16 +547,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         val item = _uiState.value.models.firstOrNull { it.model.id == modelId } ?: return
         if (!item.isDownloaded) return
         _uiState.update { it.copy(switchingTierId = modelId) }
-        // 兜底：切换请求被后一次开关切换合并掉时回调不会来，按钮不能一直置灰。
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(20_000)
-            if (_uiState.value.switchingTierId == modelId) {
-                _uiState.update {
-                    it.copy(switchingTierId = null, installedRevision = it.installedRevision + 1)
-                }
-                loadModels()
-            }
-        }
+        // 切档请求单独排队、回调必达（见 SentenceEngineSwitches.switchToTier），不用定时兜底解灰。
         com.kingzcheung.xime.model.SentenceEngineSwitches.switchToTier(context, modelId) { outcome ->
             viewModelScope.launch {
                 _uiState.update {

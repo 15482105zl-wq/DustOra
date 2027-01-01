@@ -164,19 +164,52 @@ object ModelDownloader {
         if (!linked) source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
     }
 
-    /** 装好 [version] 后把存档文件留一份进版本缓存，下次切回这一版不重下。 */
+    /**
+     * 装好 [version] 后把存档文件留一份进版本缓存，下次切回这一版不重下。
+     * 存档里没有时看 rime/ 正在用的那份（候选模型存档被另一档替代删掉、只剩 runtime 时）；
+     * 归档解出的嵌套文件按 [findModelFile] 找。缓存里已有同大小但内容不对的旧文件时重新链，
+     * 不让同版本号重新导出的文件被旧缓存顶掉。
+     */
     internal fun cacheInstalledVersion(context: Context, modelId: String, version: ModelVersion) {
         runCatching {
             val archive = ModelStorage.getModelDir(context, modelId)
+            val runtime = File(context.filesDir, "rime")
             val cache = versionCacheDir(context, modelId, version.version)
             version.files.forEach { info ->
-                val source = modelDownloadFile(archive, info.name)
-                if (!source.isFile || (info.sizeBytes > 0 && source.length() != info.sizeBytes)) return@forEach
+                val source = listOf(findModelFile(archive, version, info.name),
+                    runCatching { modelDownloadFile(runtime, info.name) }.getOrNull())
+                    .firstOrNull { it != null && it.isFile &&
+                        (info.sizeBytes <= 0 || it.length() == info.sizeBytes) } ?: return@forEach
                 val target = modelDownloadFile(cache, info.name)
-                if (target.isFile && target.length() == source.length()) return@forEach
+                if (target.isFile && target.length() == source.length() &&
+                    (runCatching { java.nio.file.Files.isSameFile(target.toPath(), source.toPath()) }
+                        .getOrDefault(false) ||
+                        info.sha256.isBlank() ||
+                        runCatching { verifyModelDigest(target, info.sha256) }.isSuccess)) return@forEach
                 linkOrCopy(source, target)
             }
         }.onFailure { FileLogger.w(TAG, "版本缓存留存失败 $modelId ${version.version}：${it.message}") }
+    }
+
+    /**
+     * 版本缓存里没被 [alreadyCounted]（存档、rime/ 等已统计位置）硬链接共用的独有字节：
+     * 占用统计用，同一 inode 只算一次，不把硬链接缓存算成双份。
+     */
+    internal fun versionCacheUniqueBytes(context: Context, modelId: String, alreadyCounted: List<File>): Long {
+        val cacheRoot = File(ModelStorage.getModelsRoot(context), ".version-cache/$modelId")
+        if (!cacheRoot.isDirectory) return 0L
+        val seen = HashSet<Any>()
+        fun key(file: File): Any = runCatching {
+            java.nio.file.Files.readAttributes(file.toPath(),
+                java.nio.file.attribute.BasicFileAttributes::class.java,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS).fileKey()
+        }.getOrNull() ?: file.absoluteFile.normalize().path
+        alreadyCounted.forEach { counted ->
+            if (counted.isDirectory) counted.walkTopDown().filter { it.isFile }.forEach { seen.add(key(it)) }
+            else if (counted.isFile) seen.add(key(counted))
+        }
+        return cacheRoot.walkTopDown().filter { it.isFile }
+            .sumOf { if (seen.add(key(it))) it.length() else 0L }
     }
 
     /**
@@ -242,10 +275,13 @@ object ModelDownloader {
         val staging = File(ModelStorage.getModelsRoot(context), ".download-${modelInfo.id}-${UUID.randomUUID()}").apply { mkdirs() }
 
         try {
-            if (target.archiveUrl != null) {
+            // 归档型模型文件全在本机（版本缓存/存档/rime）时直接复用，切回旧版不把整个归档重下。
+            val archiveReused = if (target.archiveUrl != null)
+                seedReusableFiles(target, staging, reusableSources(context, modelInfo, target)) else emptySet()
+            if (target.archiveUrl != null && archiveReused.size < target.files.size) {
                 downloadAndExtractArchive(context, DownloadMirrors.candidates(context, target.archiveUrl, target.archiveMirrors),
                     staging, onProgress, target.sha256)
-            } else {
+            } else if (target.archiveUrl == null) {
                 // 本机已有内容相同的文件（共用文件/已下载的档）直接复用，只下缺的。
                 val reused = seedReusableFiles(target, staging, reusableSources(context, modelInfo, target))
                 downloadFiles(context, target.files, staging, onProgress, reused)

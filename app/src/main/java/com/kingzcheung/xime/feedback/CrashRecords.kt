@@ -26,7 +26,8 @@ import java.util.zip.ZipOutputStream
  * 不生成 tombstone，这类闪退以前认不出来。现在处理器恢复安装前的原处理器再重发
  * （系统照常生成 tombstone、记 CRASH_NATIVE）；同时兜底认旧记录：SIGNALED 且
  * native_crash.log 在同一时段有新记录的，也算原生崩溃。单纯 SIGNALED（被系统
- * 或用户用信号结束）不算。
+ * 或用户用信号结束）不算；已被 CRASH_NATIVE 认领的日志不再配 SIGNALED，
+ * 一次崩溃不算两次。
  *
  * 连崩保护：依据系统退出记录，10 分钟内 2 次崩溃或 ANR，下次启动在引擎初始化之前
  * 自动关掉「新整句引擎」和「第二意见」并提示。用户划掉应用、系统清理内存不算。
@@ -56,12 +57,21 @@ object CrashRecords {
      * 外加与 native_crash.log 记录同一时段配上的 SIGNALED。
      * 每条原生日志只配一条 SIGNALED（取时间最接近的），同一条日志不能把
      * 两次信号结束都算成崩溃；单纯 SIGNALED、没有原生日志佐证的不算。
+     * 新处理器下系统已记 CRASH_NATIVE 的那次崩溃，日志先被它认领扣掉，
+     * 不能再配上附近一条无关 SIGNALED 把一次崩溃算两次。
      */
     internal fun crashExits(exits: List<Exit>, nativeCrashTimes: List<Long>): List<Exit> {
         val crashes = exits.filter { isCrashReason(it.reason) }.toMutableList()
         val signaled = exits.filter { it.reason == ApplicationExitInfo.REASON_SIGNALED }
             .toMutableList()
-        for (nativeAt in nativeCrashTimes.sorted()) {
+        val unclaimedNative = nativeCrashTimes.toMutableList()
+        for (crash in crashes.filter { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }) {
+            val claimed = unclaimedNative
+                .filter { kotlin.math.abs(it - crash.timestamp) <= SIGNALED_MATCH_WINDOW_MS }
+                .minByOrNull { kotlin.math.abs(it - crash.timestamp) } ?: continue
+            unclaimedNative.remove(claimed)
+        }
+        for (nativeAt in unclaimedNative.sorted()) {
             val hit = signaled
                 .filter { kotlin.math.abs(it.timestamp - nativeAt) <= SIGNALED_MATCH_WINDOW_MS }
                 .minByOrNull { kotlin.math.abs(it.timestamp - nativeAt) } ?: continue

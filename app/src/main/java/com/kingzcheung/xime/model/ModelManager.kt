@@ -37,10 +37,16 @@ object ModelManager {
             // 已装着同一版或更新的版本就不动；装着旧版时换成安装包里的新版（自动更新从安装包取回也走这里）。
             ModelStorage.migrateLegacyForModel(context, id)
             val installed = installedVersionOf(context, model)
-            if (installed != null && !ModelAutoUpdater.isNewer(model, target, installed)) return@withLock
+            if (installed != null && !ModelAutoUpdater.isNewer(model, target, installed)) {
+                // 旧版早就装着、从没进过版本缓存：趁这次确认把它留进缓存，切走再切回不重下。
+                ModelDownloader.cacheInstalledVersion(context, id, installed)
+                return@withLock
+            }
+            // 换成安装包里的新版前，先把正在装的旧版留进版本缓存，覆盖后切回旧版不重下。
+            if (installed != null) ModelDownloader.cacheInstalledVersion(context, id, installed)
             val root = ModelStorage.getModelsRoot(context).apply { mkdirs() }
             val staging = File(root, ".bundle-$id-${java.util.UUID.randomUUID()}").apply { mkdirs() }
-            _downloadStates.update { it + (id to ModelDownloadState.Downloading(0f, 0, -1)) }
+            publishDownloadState(id, ModelDownloadState.Downloading(0f, 0, -1), target.version)
             try {
                 val files = entry.getJSONArray("files")
                 check((0 until files.length()).map { files.getJSONObject(it).getString("name") }.toSet() == target.files.map { it.name }.toSet())
@@ -57,11 +63,12 @@ object ModelManager {
                 check(guard.install(generation, staging, ModelStorage.getModelDir(context, id)) {
                     MarketVersionStore.setModelVersion(context, id, target.version)
                 }) { "内置模型安装已取消：$id" }
-                _downloadStates.update { it + (id to ModelDownloadState.Complete) }
+                ModelDownloader.cacheInstalledVersion(context, id, target)
+                publishDownloadState(id, ModelDownloadState.Complete, target.version)
                 notifyInstalledModelsChanged()
                 onModelFilesChanged(id)
             } catch (error: Exception) {
-                _downloadStates.update { it + (id to ModelDownloadState.Error(error.message ?: "内置模型准备失败")) }
+                publishDownloadState(id, ModelDownloadState.Error(error.message ?: "内置模型准备失败"), target.version)
                 throw error
             } finally { if (staging.exists()) staging.deleteRecursively() }
         }
@@ -78,16 +85,25 @@ object ModelManager {
         downloadLocks.getOrPut(model.id) { Mutex() }.withLock {
             val root = ModelStorage.getModelsRoot(context).apply { mkdirs() }
             val staging = File(root, ".import-${model.id}-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+            // 从安装包取回/本地导入也挂正在装的这一版，进度不串到别的版本卡片上。
+            publishDownloadState(model.id, ModelDownloadState.Downloading(0f, 0, -1), version.version)
             try {
                 fill(staging)
                 validateDownloadedModel(staging, version)
+                // 覆盖存档前把旧版留进版本缓存（旧版可能从没进过缓存），切回旧版不重下。
+                cacheCurrentlyInstalled(context, model)
                 check(guard.install(generation, staging, ModelStorage.getModelDir(context, model.id)) {
                     if (model.category == ModelCategory.CANDIDATE)
                         CandidateModelAssets.installDownloaded(context, model, version, replaceUnknown)
                     MarketVersionStore.setModelVersion(context, model.id, version.version)
                 }) { "模型导入已取消：${model.id}" }
-                _downloadStates.update { it + (model.id to ModelDownloadState.Complete) }
+                ModelDownloader.cacheInstalledVersion(context, model.id, version)
+                publishDownloadState(model.id, ModelDownloadState.Complete, version.version)
                 notifyInstalledModelsChanged()
+            } catch (error: Exception) {
+                // 失败别把「正在装这一版」挂住：清掉进度，调用方照旧收到异常决定重试/下载。
+                publishDownloadState(model.id, ModelDownloadState.Idle)
+                throw error
             } finally { if (staging.exists()) staging.deleteRecursively() }
         }
     }
@@ -118,6 +134,17 @@ object ModelManager {
             else if (state is ModelDownloadState.Downloading) current
             else current - id
         }
+    }
+
+    /**
+     * 把当前存档里装着的那一版留进版本缓存：旧版本是缓存功能上线前装的、或从安装包/导入装的，
+     * 都可能从没进过缓存；覆盖存档前先留一份，切回这一版直接复用不重下。认不出版本就不留。
+     */
+    internal fun cacheCurrentlyInstalled(context: Context, model: ModelInfo) {
+        val archive = ModelStorage.getModelDir(context, model.id)
+        val installed = installedModelVersion(archive, model, MarketVersionStore.getModelVersion(context, model.id))
+            ?: installedVersionOf(context, model) ?: return
+        ModelDownloader.cacheInstalledVersion(context, model.id, installed)
     }
 
     /** 随应用发布、离线可用的模型清单。 */
@@ -260,10 +287,14 @@ object ModelManager {
         if (!dir.exists()) return 0
 
         val version = installedModelVersion(dir, model, MarketVersionStore.getModelVersion(context, model.id)) ?: return 0
-        return version.files.sumOf { fileInfo ->
+        val installedBytes = version.files.sumOf { fileInfo ->
             val file = findModelFile(dir, version, fileInfo.name)
             if (file.exists()) file.length() else 0
         }
+        // 版本缓存里其他版本的独有文件也占着空间，一并算进这个模型；与存档/rime 硬链接共用的只算一次。
+        val counted = version.files.map { findModelFile(dir, version, it.name) } +
+            listOf(ModelStorage.getModelDir(context, model.id))
+        return installedBytes + ModelDownloader.versionCacheUniqueBytes(context, model.id, counted)
     }
 
     fun getDownloadedModels(context: Context): List<ModelInfo> {
@@ -312,17 +343,25 @@ object ModelManager {
         val source = BundledModelInstaller.packagedSource(context, model, target, replaceUnknown) ?: return false
         // 自动更新已停（切移动/关开关/锁定）：不从安装包换，也不落到联网下载。
         if (stillWanted?.invoke() == false) {
+            publishDownloadState(model.id, ModelDownloadState.Idle)
             onProgress(ModelDownloadState.Idle)
             return true
         }
         if (onlyIfDefaultPending && !DefaultModelInstaller.isPendingDefault(context, model.id)) {
+            publishDownloadState(model.id, ModelDownloadState.Idle)
             onProgress(ModelDownloadState.Idle)
             return true
         }
         return try {
-            onProgress(ModelDownloadState.Downloading(0f, 0, -1))
+            // 点哪版下哪版：从安装包取回也把进度挂到 target 这一版，不串到别的版本卡片上。
+            val starting = ModelDownloadState.Downloading(0f, 0, -1)
+            publishDownloadState(model.id, starting, target.version)
+            onProgress(starting)
             source()
-            _downloadStates.update { it + (model.id to ModelDownloadState.Complete) }
+            // 取回的这一版留进版本缓存（installLocal/installBundled 已留，这里兜早退路径），切走再切回不重下。
+            if (MarketVersionStore.getModelVersion(context, model.id) == target.version)
+                ModelDownloader.cacheInstalledVersion(context, model.id, target)
+            publishDownloadState(model.id, ModelDownloadState.Complete, target.version)
             onModelFilesChanged(model.id)
             onProgress(ModelDownloadState.Complete)
             true
@@ -376,6 +415,7 @@ object ModelManager {
             if (guard.completionRevision != completionBeforeRequest && target != null &&
                 installed == target.version && hasDownloadedModelFiles(ModelStorage.getModelDir(context, model.id), target) &&
                 (model.category != ModelCategory.CANDIDATE || isModelDownloaded(context, model))) {
+                ModelDownloader.cacheInstalledVersion(context, model.id, target)
                 publishDownloadState(model.id, ModelDownloadState.Complete, target.version)
                 onProgress(ModelDownloadState.Complete)
                 return@withLock
@@ -389,6 +429,8 @@ object ModelManager {
                 onProgress(ModelDownloadState.Idle)
                 return@withLock
             }
+            // 下新版前先把装着的旧版留进版本缓存：旧版可能从没进过缓存，覆盖后切回不重下。
+            cacheCurrentlyInstalled(context, model)
             val starting = ModelDownloadState.Downloading(0f, 0, -1)
             publishDownloadState(model.id, starting, target.version)
             onProgress(starting)
@@ -463,7 +505,7 @@ object ModelManager {
                         MarketVersionStore.removeModelVersion(context, model.id)
                         notifyInstalledModelsChanged()
                         onModelFilesChanged(model.id)
-                        _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
+                        publishDownloadState(model.id, ModelDownloadState.Idle)
                     }
                     success
                 }
@@ -534,7 +576,7 @@ object ModelManager {
                     if (reconcileFailure != null) failure = reconcileFailure
                     notifyInstalledModelsChanged()
                     onModelFilesChanged(model.id)
-                    _downloadStates.update { it + (model.id to ModelDownloadState.Idle) }
+                    publishDownloadState(model.id, ModelDownloadState.Idle)
                 }
                 deleted
             }

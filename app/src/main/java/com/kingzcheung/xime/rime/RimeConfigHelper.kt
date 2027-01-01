@@ -237,8 +237,10 @@ object RimeConfigHelper {
             // 「重新部署(修复)」也重编方案列表：librime 只按秒级修改时间判断要不要重编，列表旧了它会一直认为不用编。
             dropCompiledSchemaList(context, "redeploy")
             val deployStartedAt = System.currentTimeMillis()
-            val usable = engine.deploy() && deploymentUsable(context)
-            flushBuildArtifacts(RimePaths.candidateBuild(context), deployStartedAt - 1000L)
+            // deploy 抛异常也要 flush 已编出的产物（try/finally），不能跳过。
+            val usable = withBuildFlush(
+                { flushBuildArtifacts(RimePaths.candidateBuild(context), deployStartedAt - 1000L) },
+            ) { engine.deploy() && deploymentUsable(context) }
             if (usable) storeDeploymentHash(context)
             SettingsPreferences.setDeploymentDone(context, usable)
             usable
@@ -357,8 +359,14 @@ object RimeConfigHelper {
                 val bindings = manager.prepare(context, ids, english, revision)
                 // Recreate the live session, as ordinary incremental maintenance retains loaded tables.
                 // Native compilation still reuses unchanged dictionaries by checksum.
-                val usable = engine.deploy() && deploymentUsable(context) &&
-                    manager.verify(context, bindings)
+                // 这条路直接 deploy，同样要 flush 编译产物；抛异常也不跳过（try/finally）。
+                val deployStartedAt = System.currentTimeMillis()
+                val usable = withBuildFlush(
+                    { flushBuildArtifacts(RimePaths.candidateBuild(context), deployStartedAt - 1000L) },
+                ) {
+                    engine.deploy() && deploymentUsable(context) &&
+                        manager.verify(context, bindings)
+                }
                 SettingsPreferences.setDeploymentDone(context, usable)
                 check(usable) { "词库编译失败，已保留待应用选择" }
                 storeDeploymentHash(context)
@@ -742,6 +750,10 @@ object RimeConfigHelper {
      * 编好的词库马上写进闪存。librime 用内存映射写，不催的话系统过半分钟才落盘，这时断电、强制重启就留下上面那种文件。
      * 放在后台线程：六七十兆要写零点几秒，不让键盘等它；写不成也不影响这次打字。
      */
+    /** 部署一段：不管成功、失败还是抛异常，finally 都 flush 编译产物，异常照常往外抛。 */
+    internal fun <T> withBuildFlush(flush: () -> Unit, block: () -> T): T =
+        try { block() } finally { flush() }
+
     private fun flushBuildArtifacts(buildDir: File, since: Long) {
         kotlin.concurrent.thread(name = "rime-build-sync", isDaemon = true) {
             buildDir.listFiles().orEmpty().filter { it.isFile && it.lastModified() >= since }.forEach { file ->

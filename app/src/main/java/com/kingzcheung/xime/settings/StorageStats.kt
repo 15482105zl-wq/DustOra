@@ -376,8 +376,17 @@ object StorageStats {
         // 未知来源的残余目录一并移除；已知模型目录只走 deleteModel 总闸，
         // 删到最后一档被拒删时不能再按旧 kept 名单绕闸递归删（2.0.67）。
         val knownIds = ModelManager.getAllModels().map { it.id }.toSet()
+        val keptIds = kept.map { it.id }.toSet()
         modelsDir(context).listFiles()?.forEach { dir ->
             if (dir.name in knownIds) return@forEach
+            if (dir.name == ".version-cache") {
+                // 版本缓存按模型清：已删模型的缓存 deleteModel 已清，这里清目录里已不存在的孤儿；
+                // 被保底留下的那一档缓存留着，不然清完切回旧版又要重下。
+                dir.listFiles()?.forEach { cache ->
+                    if (cache.name !in keptIds && !cache.deleteRecursively()) ok = false
+                }
+                return@forEach
+            }
             if (!dir.deleteRecursively()) ok = false
         }
         if (!legacyAsrModelsDir(context).deleteRecursively()) ok = false

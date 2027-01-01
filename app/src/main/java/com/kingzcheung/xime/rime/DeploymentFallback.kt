@@ -37,36 +37,78 @@ internal object DeploymentFallback {
     private fun customYamls(dir: File): List<File> =
         dir.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".custom.yaml") }
 
-    /** 把 [rime] 当前的 custom.yaml 集合原样存进 [snapshot]：副本里多出来的删掉。调用方持部署锁。 */
-    internal fun snapshotCurrent(rime: File, snapshot: File) {
-        snapshot.mkdirs()
-        val current = customYamls(rime)
-        val names = current.map { it.name }.toSet()
-        customYamls(snapshot).filter { it.name !in names }.forEach { it.delete() }
-        current.forEach { writeAtomic(File(snapshot, it.name), it.readBytes()) }
+    private fun moveAtomic(source: File, target: File) {
+        Files.move(source.toPath(), target.toPath(),
+            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    /** 把 [sourceDir] 里的 custom.yaml 逐个原子改名进 [target]，[target] 里多出来的删掉。 */
+    private fun swapIn(target: File, sourceDir: File) {
+        val files = customYamls(sourceDir).sortedBy { it.name }
+        files.forEach { moveAtomic(it, File(target, it.name)) }
+        val names = files.map { it.name }.toSet()
+        customYamls(target).filter { it.name !in names }.forEach {
+            check(it.delete()) { "无法删除多余的 ${it.name}" }
+        }
     }
 
     /**
-     * 把 [rime] 的 custom.yaml 集合换回 [snapshot] 的样子：副本里没有的删掉、有的写回（原子改名）。
+     * 把 [target] 的 custom.yaml 集合整体换成 [sources] 的样子：先在同级暂存目录把新集合
+     * 备齐（逐个读出、写好、落盘），再整体换入。备齐阶段失败 [target] 一点没动；换入
+     * 中途失败按事先备份的原集合原样换回，不留写一半的集合。
+     */
+    private fun replaceCustomYamlSet(target: File, sources: List<File>) {
+        val parent = target.absoluteFile.parentFile ?: target.absoluteFile
+        parent.mkdirs()
+        val staging = Files.createTempDirectory(parent.toPath(), ".config-fallback-staging-").toFile()
+        val backup = Files.createTempDirectory(parent.toPath(), ".config-fallback-backup-").toFile()
+        try {
+            sources.sortedBy { it.name }.forEach {
+                writeAtomic(File(staging, it.name), it.readBytes())
+            }
+            val existedBefore = target.isDirectory
+            if (existedBefore) {
+                customYamls(target).forEach { writeAtomic(File(backup, it.name), it.readBytes()) }
+            }
+            target.mkdirs()
+            check(target.isDirectory) { "配置目录不可用：${target.name}" }
+            try {
+                swapIn(target, staging)
+            } catch (failure: Exception) {
+                runCatching { swapIn(target, backup) }
+                    .onFailure { failure.addSuppressed(it) }
+                if (!existedBefore) target.delete()
+                throw failure
+            }
+        } finally {
+            staging.deleteRecursively()
+            backup.deleteRecursively()
+        }
+    }
+
+    /** 把 [rime] 当前的 custom.yaml 集合原样存进 [snapshot]：副本里多出来的删掉。调用方持部署锁。 */
+    internal fun snapshotCurrent(rime: File, snapshot: File) {
+        replaceCustomYamlSet(snapshot, customYamls(rime))
+    }
+
+    /**
+     * 把 [rime] 的 custom.yaml 集合换回 [snapshot] 的样子：先在暂存目录备齐再整体换入，
+     * 写一半失败不破坏现有集合（见 [replaceCustomYamlSet]）。
      * 副本目录不存在（从没部署成功过）返回 false；副本是空的也有效（成功那轮一个 custom.yaml 都没有），
      * 这时把 rime 里的全删掉。调用方持部署锁。
      */
     internal fun restoreSnapshot(rime: File, snapshot: File): Boolean {
         if (!snapshot.isDirectory) return false
-        val files = customYamls(snapshot)
-        val names = files.map { it.name }.toSet()
-        rime.mkdirs()
-        customYamls(rime).filter { it.name !in names }.forEach {
-            check(it.delete()) { "无法删除多余的 ${it.name}" }
-        }
-        files.forEach { writeAtomic(File(rime, it.name), it.readBytes()) }
+        replaceCustomYamlSet(rime, customYamls(snapshot))
         return true
     }
 
-    /** 部署一轮成功：清零计数，存一份当前 custom.yaml。计数读写与存副本都在部署锁内。 */
+    /** 部署一轮成功：清零计数，存一份当前 custom.yaml。计数读写与存副本都在部署锁内，计数 commit 落盘。 */
     fun recordSuccess(context: Context) {
         synchronized(RimeConfigHelper.deploymentLock) {
-            SettingsPreferences.getPrefsPublic(context).edit().remove(KEY_FAILURES).apply()
+            if (!SettingsPreferences.getPrefsPublic(context).edit().remove(KEY_FAILURES).commit()) {
+                FileLogger.w(TAG, "部署失败计数清零落盘失败")
+            }
             runCatching { snapshotCurrent(rimeDir(context), snapshotDir(context)) }
                 .onFailure { FileLogger.w(TAG, "保存配置副本失败：${it.message}") }
         }
@@ -74,8 +116,9 @@ internal object DeploymentFallback {
 
     /**
      * 部署一轮失败：计数加一；连着 2 轮失败且有副本时换回副本并提示，返回是否已回退。
-     * 计数读-改-写与回退都在部署锁内，不和另一轮的记账互相覆盖。
-     * 回退后计数清零，下一次部署按回退后的配置重新编译。
+     * 计数读-改-写与回退都在部署锁内，不和另一轮的记账互相覆盖，计数 commit 落盘
+     * （进程紧接着被杀也不能丢）。回退成功才清零计数，下一次部署按回退后的配置
+     * 重新编译；回退失败（没副本或换入出错）不清计数，下一轮失败继续累计、再试回退。
      */
     fun recordFailure(context: Context): Boolean {
         var failures = 0
@@ -83,7 +126,9 @@ internal object DeploymentFallback {
             val prefs = SettingsPreferences.getPrefsPublic(context)
             failures = prefs.getInt(KEY_FAILURES, 0) + 1
             if (!shouldRestore(failures)) {
-                prefs.edit().putInt(KEY_FAILURES, failures).apply()
+                if (!prefs.edit().putInt(KEY_FAILURES, failures).commit()) {
+                    FileLogger.w(TAG, "部署失败计数落盘失败")
+                }
                 return@synchronized false
             }
             val done = runCatching {
@@ -93,7 +138,9 @@ internal object DeploymentFallback {
                 true
             }.onFailure { FileLogger.w(TAG, "配置回退失败：${it.message}") }
                 .getOrDefault(false)
-            prefs.edit().remove(KEY_FAILURES).apply()
+            val editor = prefs.edit()
+            if (done) editor.remove(KEY_FAILURES) else editor.putInt(KEY_FAILURES, failures)
+            if (!editor.commit()) FileLogger.w(TAG, "部署失败计数落盘失败")
             done
         }
         if (restored) {

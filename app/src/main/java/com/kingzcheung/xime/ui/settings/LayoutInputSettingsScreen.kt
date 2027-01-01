@@ -315,6 +315,49 @@ internal fun NeighborCorrectionSection() {
             }
         }
     }
+    // 条 9：打开开关但对应模型没下载，先弹窗问去下载还是取消，不直接开着开关跳走；
+    // 点取消（或点弹窗外面）开关保持关（恢复到切换前的值），点去下载才开开关并跳下载页。
+    var pendingMissingSwitch by remember { mutableStateOf<Triple<Boolean, Boolean, String>?>(null) }
+    fun requestSentenceEngineSwitches(v11: Boolean, second: Boolean) {
+        val prevV11 = SettingsPreferences.sentenceEngineV11(context)
+        val prevSecond = SettingsPreferences.secondOpinionEnabled(context)
+        val turningOn = (v11 && !prevV11) || (second && !prevSecond)
+        val missing = com.kingzcheung.xime.model.SentenceEngineSwitches
+            .missingDownloadTarget(context, v11, second)
+        if (turningOn && missing != null) {
+            pendingMissingSwitch = Triple(v11, second, missing)
+            return
+        }
+        applySentenceEngineSwitches(v11, second)
+    }
+    pendingMissingSwitch?.let { (v11, second, missingId) ->
+        val secondMissing = missingId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION
+        AlertDialog(
+            onDismissRequest = {
+                pendingMissingSwitch = null
+                sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context)
+                secondOpinion = SettingsPreferences.secondOpinionEnabled(context)
+            },
+            title = { Text("还没下载模型") },
+            text = { Text(if (secondMissing)
+                "打开长句第二意见需要先下载第二意见模型。去下载，下完自动生效；取消则开关保持关闭。"
+            else
+                "打开新整句引擎需要先下载新引擎整句模型（推荐均衡档）。去下载，下完自动生效；取消则开关保持关闭。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingMissingSwitch = null
+                    applySentenceEngineSwitches(v11, second)
+                }) { Text("去下载") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingMissingSwitch = null
+                    sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context)
+                    secondOpinion = SettingsPreferences.secondOpinionEnabled(context)
+                }) { Text("取消") }
+            },
+        )
+    }
     var lead by remember { mutableStateOf(TypoStrength.lead(context)) }
     var digit by remember { mutableStateOf(TypoStrength.digit(context)) }
     val effects by produceState<TypoEffects.Table?>(null) {
@@ -391,14 +434,14 @@ internal fun NeighborCorrectionSection() {
                 "关掉切回现行整句模型。许可照实说：魔搭页面标 Apache-2.0，各档权重未单独标明许可，更细的构成查不到。",
             checked = sentenceEngineV11, onCheckedChange = {
                 sentenceEngineV11 = it
-                applySentenceEngineSwitches(it, secondOpinion)
+                requestSentenceEngineSwitches(it, secondOpinion)
             })
         HorizontalDivider()
         SettingsToggleItem(Icons.TwoTone.Spellcheck, "长句第二意见",
             "默认关。停顿长句候选分差接近时，再用第二意见模型二次判断（模型中心按需下载）；关掉只用整句模型。",
             checked = secondOpinion, onCheckedChange = {
                 secondOpinion = it
-                applySentenceEngineSwitches(sentenceEngineV11, it)
+                requestSentenceEngineSwitches(sentenceEngineV11, it)
             }, lockMessage = if (sentenceEngineV11) null else "要先打开「新整句引擎」")
         sentenceSwitchMessage?.let { message ->
             Text(message, style = MaterialTheme.typography.bodySmall,

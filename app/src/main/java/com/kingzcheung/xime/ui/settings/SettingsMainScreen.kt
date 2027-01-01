@@ -105,6 +105,8 @@ fun SettingsMainContent(
     var showOurOpenSourceApps by remember { mutableStateOf(false) }
     if (showOurOpenSourceApps) OurOpenSourceAppsDialog { showOurOpenSourceApps = false }
     var modelUpdateCount by remember { mutableStateOf(0) }
+    // 缺哪些模型（条 11：整句、第二意见、语音都列，每缺一个一行）；回到首页重查，下完回来那行自己消失。
+    var missingModels by remember { mutableStateOf<List<com.kingzcheung.xime.model.MissingModels.Missing>>(emptyList()) }
     // 插件更新和模型在同一小节提醒：和插件市场同一套查法（随包先报、远程再报）。
     var pluginUpdateCount by remember { mutableStateOf(0) }
     // 返回首页重查：模型/插件在子页更新完、更新内容看过之后，回到首页旧提醒
@@ -124,6 +126,9 @@ fun SettingsMainContent(
                             .ignoredVersion(context, model.id)
                     },
                 )
+            }
+            missingModels = withContext(Dispatchers.IO) {
+                runCatching { com.kingzcheung.xime.model.MissingModels.missing(context) }.getOrDefault(emptyList())
             }
             showReleaseNotesNotice = withContext(Dispatchers.IO) {
                 com.kingzcheung.xime.update.ReleaseNotes.shouldPromptNow(context)
@@ -175,21 +180,25 @@ fun SettingsMainContent(
                     }
                 }
             }
-            com.kingzcheung.xime.model.SentenceModelGuarantee.noticeText(sentenceModel)?.let { notice ->
+            if (missingModels.isNotEmpty()) {
                 item {
                     SettingsSection(title = stringResource(R.string.section_model_download), searchKey = "模型下载", content = {
-                        SettingsItem(
-                            icon = Icons.TwoTone.CloudDownload,
-                            title = "整句模型还没装好", searchKey = "整句模型还没装好",
-                            subtitle = notice,
-                            status = when (val sm = sentenceModel) { is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Downloading -> "下载中"; is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Retrying -> if (sm.waitingWifi) "等 Wi-Fi" else "自动重试"; is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.MissingNewEngine -> "没下载"; else -> "自动重试" },
-                            statusTone = SettingsStatusTone.WARNING,
-                            // 点进整句小模型详情页手动下载/看进度（已安装列表里没装好时没有下载入口）。
-                            onClick = { onNavigateToRoute(SettingsRoutes.modelMarketDetail(
-                                if (sentenceModel is com.kingzcheung.xime.model.SentenceModelGuarantee.Status.MissingNewEngine)
-                                    com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_V11_SMALL
-                                else com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_LITE)) }
-                        )
+                        missingModels.forEachIndexed { index, missing ->
+                            if (index > 0) SettingsRowDivider()
+                            val downloading = sentenceModel as? com.kingzcheung.xime.model.SentenceModelGuarantee.Status.Downloading
+                            SettingsItem(
+                                icon = Icons.TwoTone.CloudDownload,
+                                title = missing.title, searchKey = missing.title,
+                                subtitle = if (missing.kind == com.kingzcheung.xime.model.MissingModels.Kind.SENTENCE && downloading != null)
+                                    com.kingzcheung.xime.model.SentenceModelGuarantee.noticeText(downloading) ?: "点这里去下载"
+                                else "点这里去下载，下完自动生效",
+                                status = if (missing.kind == com.kingzcheung.xime.model.MissingModels.Kind.SENTENCE && downloading != null)
+                                    "下载中" else "去下载",
+                                statusTone = SettingsStatusTone.WARNING,
+                                // 点了直达对应模型下载页（缺语音进语音模型页）。
+                                onClick = { onNavigateToRoute(SettingsRoutes.modelMarketDetail(missing.modelId)) }
+                            )
+                        }
                     })
                 }
             }

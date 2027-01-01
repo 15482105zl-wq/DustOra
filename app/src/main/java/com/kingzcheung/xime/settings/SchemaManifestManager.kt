@@ -78,12 +78,20 @@ object SchemaManifestManager {
         }
     }
 
+    /**
+     * registry/manifest 一律原子写：临时文件写好落盘再原子改名，中途被杀不留半截 JSON
+     * （半截会被 loadRegistry 当损坏重置、所有权全丢）。写整段进 deploymentLock，
+     * 和部署编译、custom.yaml 写同一把锁；回滚的 save 也走这里、不在锁外。
+     */
+    internal fun writeJsonAtomic(file: File, text: String) =
+        CellDictionaryStore.writeAtomic(file, text)
+
+    private fun saveRegistryLocked(context: Context, registry: JSONObject) {
+        CustomYamlLock.locked { writeJsonAtomic(getRegistryFile(context), registry.toString(2)) }
+    }
+
     private suspend fun saveRegistry(context: Context, registry: JSONObject) {
-        withContext(Dispatchers.IO) {
-            val file = getRegistryFile(context)
-            file.parentFile?.mkdirs()
-            file.writeText(registry.toString(2))
-        }
+        withContext(Dispatchers.IO) { saveRegistryLocked(context, registry) }
     }
 
     // ── Per-scheme Manifest ──
@@ -99,18 +107,20 @@ object SchemaManifestManager {
         }
     }
 
+    private fun saveManifestLocked(context: Context, schemeId: String, manifest: JSONObject) {
+        CustomYamlLock.locked { writeJsonAtomic(getManifestFile(context, schemeId), manifest.toString(2)) }
+    }
+
     private suspend fun saveManifest(context: Context, schemeId: String, manifest: JSONObject) {
-        withContext(Dispatchers.IO) {
-            val file = getManifestFile(context, schemeId)
-            file.parentFile?.mkdirs()
-            file.writeText(manifest.toString(2))
-        }
+        withContext(Dispatchers.IO) { saveManifestLocked(context, schemeId, manifest) }
+    }
+
+    private fun deleteManifestLocked(context: Context, schemeId: String) {
+        CustomYamlLock.locked { getManifestFile(context, schemeId).delete() }
     }
 
     suspend fun deleteManifest(context: Context, schemeId: String) {
-        withContext(Dispatchers.IO) {
-            getManifestFile(context, schemeId).delete()
-        }
+        withContext(Dispatchers.IO) { deleteManifestLocked(context, schemeId) }
     }
 
     // ── SHA256 helper ──
@@ -258,17 +268,18 @@ object SchemaManifestManager {
             }
             return installed
         } catch (failure: Exception) {
-            // 回滚写回 rime/ 同样在部署锁内、原子复制。
+            // 回滚写回 rime/ 与 registry/manifest 的 save 同一段在部署锁内、原子写，
+            // 不在锁外单独 save（部署可能正读着清单编译）。
             CustomYamlLock.locked {
                 for ((name, hash) in priorFiles) {
                     val dest = safeTarget(rimeDir, name)
                     if (hash == null) dest.delete()
                     else CellDictionaryStore.copyAtomic(versionFile(context, hash), dest)
                 }
+                saveRegistryLocked(context, JSONObject(registryBefore))
+                if (manifestBefore == null) deleteManifestLocked(context, schemeId)
+                else saveManifestLocked(context, schemeId, JSONObject(manifestBefore))
             }
-            saveRegistry(context, JSONObject(registryBefore))
-            if (manifestBefore == null) deleteManifest(context, schemeId)
-            else saveManifest(context, schemeId, JSONObject(manifestBefore))
             throw failure
         }
     }
@@ -446,9 +457,8 @@ object SchemaManifestManager {
                             else { target.parentFile!!.mkdirs(); CellDictionaryStore.copyAtomic(versionFile(context, hash), target) }
                         }
                         registry.put("files", entries)
-                        // 锁内同步写（saveRegistry/deleteManifest 是 suspend，进不了非挂起的 locked）。
-                        getRegistryFile(context).apply { parentFile?.mkdirs() }
-                            .writeText(registry.toString(2))
+                        // 锁内同步原子写（saveRegistry 是 suspend，进不了非挂起的 locked）。
+                        writeJsonAtomic(getRegistryFile(context), registry.toString(2))
                         getManifestFile(context, schemeId).delete()
                         // 删掉的方案、词库在 build 里的编译产物一起删（11-17 平板卸载万象后 build 里还剩 17 个）。
                         val cleaned = removeBuildArtifacts(SchemaManager.getRimeDir(context),
@@ -456,15 +466,16 @@ object SchemaManifestManager {
                         if (cleaned > 0) Log.i(TAG, "Removed $cleaned build artifacts of $schemeId")
                         }
                     } catch (failure: Exception) {
+                        // 回滚文件与 registry/manifest 的 save 同一段在部署锁内、原子写。
                         CustomYamlLock.locked {
                             for ((name, hash) in backups) {
                                 val target = safeTarget(SchemaManager.getRimeDir(context), name)
                                 if (hash == null) target.delete()
                                 else CellDictionaryStore.copyAtomic(versionFile(context, hash), target)
                             }
+                            saveRegistryLocked(context, JSONObject(registryBefore))
+                            saveManifestLocked(context, schemeId, manifest)
                         }
-                        saveRegistry(context, JSONObject(registryBefore))
-                        saveManifest(context, schemeId, manifest)
                         throw failure
                     }
                     UninstallResult(true, deletedFiles = deleted, message = "已卸载，其他模式与个人配置已保留")
@@ -714,22 +725,24 @@ object SchemaManifestManager {
         }
     }
 
-    /** 受控内置迁移完成后同步所有权与恢复源，避免新内容被误判为个人修改。 */
+    /** 受控内置迁移完成后同步所有权与恢复源，避免新内容被误判为个人修改。读-改-写整段在部署锁内、原子写。 */
     internal fun recordBuiltinReplacement(context: Context, relative: String, destination: File) {
-        val registryFile = getRegistryFile(context)
-        val registry = runCatching { JSONObject(registryFile.readText()) }.getOrNull() ?: return
-        val entries = registry.optJSONObject("files") ?: return
-        val entry = entries.optJSONObject(relative) ?: return
-        if (jsonArrayToList(entry.optJSONArray("claimedBy") ?: JSONArray()) != listOf(BUILTIN_PACKAGE_ID)) return
-        val hash = fileSha256(destination) ?: return
-        val manifestFile = getManifestFile(context, BUILTIN_PACKAGE_ID)
-        val manifest = runCatching { JSONObject(manifestFile.readText()) }.getOrNull() ?: return
-        val manifestFiles = manifest.optJSONObject("files") ?: return
-        entry.put("sha256", hash).put("size", destination.length())
-        manifestFiles.put(relative, JSONObject().put("sha256", hash).put("size", destination.length()))
-        copyToBuiltinBackup(destination, SchemaManager.getMarketDir(context, BUILTIN_PACKAGE_ID), relative)
-        manifestFile.writeText(manifest.toString(2))
-        registryFile.writeText(registry.toString(2))
+        CustomYamlLock.locked {
+            val registryFile = getRegistryFile(context)
+            val registry = runCatching { JSONObject(registryFile.readText()) }.getOrNull() ?: return@locked
+            val entries = registry.optJSONObject("files") ?: return@locked
+            val entry = entries.optJSONObject(relative) ?: return@locked
+            if (jsonArrayToList(entry.optJSONArray("claimedBy") ?: JSONArray()) != listOf(BUILTIN_PACKAGE_ID)) return@locked
+            val hash = fileSha256(destination) ?: return@locked
+            val manifestFile = getManifestFile(context, BUILTIN_PACKAGE_ID)
+            val manifest = runCatching { JSONObject(manifestFile.readText()) }.getOrNull() ?: return@locked
+            val manifestFiles = manifest.optJSONObject("files") ?: return@locked
+            entry.put("sha256", hash).put("size", destination.length())
+            manifestFiles.put(relative, JSONObject().put("sha256", hash).put("size", destination.length()))
+            copyToBuiltinBackup(destination, SchemaManager.getMarketDir(context, BUILTIN_PACKAGE_ID), relative)
+            writeJsonAtomic(manifestFile, manifest.toString(2))
+            writeJsonAtomic(registryFile, registry.toString(2))
+        }
     }
 
     /** 启动升级只允许更新仍由 builtin 单独管理且未被用户修改的旧文件。 */

@@ -82,6 +82,36 @@ class DeploymentRound2067Test {
         assertEquals("keep", File(rime, "a.custom.yaml").readText())
     }
 
+    /**
+     * 2.0.69 第 3 条：applyCellDictionaries 直接 deploy 也要 flush 编译产物，
+     * redeploy 里 deploy 抛异常也不能跳过 flush。两处都走 withBuildFlush（try/finally）。
+     */
+    @Test fun redeployAndApplyCellDictionariesFlushBuildArtifacts() {
+        val source = File("src/main/java/com/kingzcheung/xime/rime/RimeConfigHelper.kt").readText()
+        val redeploy = source.substringAfter("suspend fun redeploy")
+            .substringBefore("private fun deploymentUsable")
+        val applyCell = source.substringAfter("suspend fun applyCellDictionaries")
+            .substringBefore("suspend fun initializeRimeDataAsync")
+        assertTrue("redeploy 应走 withBuildFlush", redeploy.contains("withBuildFlush"))
+        assertTrue("redeploy 应 flush 产物", redeploy.contains("flushBuildArtifacts"))
+        assertTrue("applyCellDictionaries 应走 withBuildFlush", applyCell.contains("withBuildFlush"))
+        assertTrue("applyCellDictionaries 应 flush 产物", applyCell.contains("flushBuildArtifacts"))
+    }
+
+    /** withBuildFlush：成功、抛异常都 flush，异常照常往外抛。 */
+    @Test fun withBuildFlushFlushesOnSuccessAndOnThrow() {
+        var flushes = 0
+        assertEquals(42, RimeConfigHelper.withBuildFlush({ flushes++ }) { 42 })
+        assertEquals(1, flushes)
+        try {
+            RimeConfigHelper.withBuildFlush({ flushes++ }) { error("deploy boom") }
+            fail("should throw")
+        } catch (e: IllegalStateException) {
+            assertEquals("deploy boom", e.message)
+        }
+        assertEquals(2, flushes)
+    }
+
     /** 存副本同样对齐集合：副本里旧的多余文件删掉。 */
     @Test fun snapshotCurrentSyncsSet() {
         val rime = temporary.newFolder("rime")

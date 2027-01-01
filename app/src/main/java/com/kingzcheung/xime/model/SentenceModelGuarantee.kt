@@ -174,26 +174,22 @@ object SentenceModelGuarantee {
     internal fun pickTier(chosen: String?, metered: Boolean): String =
         chosen?.takeIf { !metered && it in CandidateModelCatalog.NGRAM_TIERS } ?: CandidateModelCatalog.NGRAM_LITE
 
-    /** 键盘上方、设置首页的一行提示；装好了为 null。 */
+    /**
+     * 键盘上方、设置首页的一行短提示；装好了为 null（2.0.69 条 10：boss 真机截图长提示后半句
+     * 看不到、还盖住按键——缩成一行短话，细节进下载页看）。
+     */
     fun noticeText(status: Status): String? = when (status) {
         Status.Ready -> null
         is Status.Downloading -> {
             val percent = if (status.total > 0) " ${(status.done * 100 / status.total).coerceIn(0, 99)}%" else ""
-            val size = if (status.total > 0) SetupGuidePlanner.mbText(status.total) else ""
-            val network = if (status.metered) "用移动数据下载，共 $size" else "共 $size"
-            "正在下载整句模型$percent（$network）。下完长句才打得准，不用管它，下完自动生效。"
+            "整句模型下载中$percent"
         }
-        is Status.Retrying -> {
-            val size = if (status.total > 0) "（${SetupGuidePlanner.mbText(status.total)}）" else ""
-            when {
-                status.offline -> "整句模型还没装好$size：联网后自动下载。没装好前长句不准。"
-                status.waitingWifi -> "缺少整句模型$size：连上 Wi-Fi 后自动下载，移动数据下不自动下载；点这里可以自己手动下载。没装好前长句不准。"
-                else -> "整句模型还没下完$size：会自动接着下。没装好前长句不准。"
-            }
+        is Status.Retrying -> when {
+            status.offline -> "缺整句模型，联网后自动下载"
+            status.waitingWifi -> "缺整句模型，点这里下载"
+            else -> "缺整句模型，下载中"
         }
-        Status.MissingNewEngine ->
-            "新整句引擎已打开，但还没下载新引擎整句模型：现在没有整句模型，长句不准。" +
-                "请在模型中心下载一档新引擎整句模型（推荐均衡档），或关掉新整句引擎切回现行模型。"
+        Status.MissingNewEngine -> "缺新引擎模型，点这里下载"
     }
 
     /** 查一次：没有整句模型就开始下（已经在下、在等重试时只是提前叫醒）。可以随便多叫，不会重复下。 */

@@ -70,10 +70,10 @@ class SentenceModelGuaranteeTest {
         assertFalse(SentenceModelGuarantee.blocksDelete(true, v11Lite, true, emptySet()))
     }
 
-    /** 条3：开关开没下 v11 时明确提示没有模型，不报 Ready。 */
+    /** 条3+2.0.69条10：开关开没下 v11 时一行短提示说缺模型、点这里下载，不报 Ready、不再一大段。 */
     @Test fun missingNewEngineNoticeSaysThereIsNoModel() {
         val notice = SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.MissingNewEngine)!!
-        assertTrue(notice, "没有整句模型" in notice && "下载" in notice && "关掉新整句引擎" in notice)
+        assertEquals("缺新引擎模型，点这里下载", notice)
     }
 
     @Test fun smallModelUnlessAnotherTierWasChosenOnWifi() {
@@ -126,20 +126,25 @@ class SentenceModelGuaranteeTest {
         assertTrue(ModelDownloader.client.readTimeoutMillis in 1..30_000)
     }
 
-    @Test fun noticeSaysSizeNetworkAndThatItIsAutomatic() {
+    /** 2.0.69 条 10：提示缩成一行短话（boss 真机长提示后半句看不到、盖按键），每条不超过 14 字。 */
+    @Test fun noticeIsOneShortLine() {
         assertNull(SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Ready))
         val mb = 1024L * 1024
-        val metered = SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Downloading(12 * mb, 24 * mb, metered = true))!!
-        assertTrue(metered, "50%" in metered && "移动数据" in metered && "24 MB" in metered && "自动" in metered)
-        val wifi = SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Downloading(0, 24 * mb, metered = false))!!
-        assertFalse(wifi, "移动数据" in wifi)
+        val notices = listOf(
+            SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Downloading(12 * mb, 24 * mb, metered = true))!!,
+            SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Downloading(0, 24 * mb, metered = false))!!,
+            SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Retrying(24 * mb, offline = true))!!,
+            SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Retrying(24 * mb, offline = false))!!,
+            SentenceModelGuarantee.noticeText(
+                SentenceModelGuarantee.Status.Retrying(24 * mb, offline = false, waitingWifi = true))!!,
+            SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.MissingNewEngine)!!,
+        )
+        notices.forEach { assertTrue(it, it.length <= 14 && "\n" !in it) }
+        assertTrue("50%" in notices[0])
         // 下完前不显示 100%：装进词库还要一下。
-        assertTrue(SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Downloading(24 * mb, 24 * mb, false))!!.contains("99%"))
-        assertTrue("联网后自动下载" in SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Retrying(24 * mb, offline = true))!!)
-        assertTrue("自动接着下" in SentenceModelGuarantee.noticeText(SentenceModelGuarantee.Status.Retrying(24 * mb, offline = false))!!)
-        val waiting = SentenceModelGuarantee.noticeText(
-            SentenceModelGuarantee.Status.Retrying(24 * mb, offline = false, waitingWifi = true))!!
-        assertTrue(waiting, "缺少整句模型" in waiting && "连上 Wi-Fi 后自动下载" in waiting &&
-            "移动数据下不自动下载" in waiting && "手动下载" in waiting)
+        assertTrue(SentenceModelGuarantee.noticeText(
+            SentenceModelGuarantee.Status.Downloading(24 * mb, 24 * mb, false))!!.contains("99%"))
+        assertEquals("缺整句模型，联网后自动下载", notices[2])
+        assertEquals("缺整句模型，点这里下载", notices[4])
     }
 }

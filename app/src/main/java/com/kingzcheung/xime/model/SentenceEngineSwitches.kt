@@ -16,8 +16,9 @@ import java.util.concurrent.TimeUnit
  *   装卸期间部署等着；装卸本身另有 CandidateModelAssets 的装卸锁与部署时准备模型串行；
  * - 装卸失败回滚开关：偏好和开关标记恢复到切换前并重新装卸，[Outcome.message] 明说，
  *   不留「开关开着、模型没装上」或「开关关了、残留还在生效」的状态。
- * 被后一次切换合并掉的请求不回调（界面状态已经是最后一次的样子）；真正执行的那次才回调，
- * 回调在后台线程，界面收到后切回主线程刷新开关和提示。
+ * 被后一次开关切换合并掉的开关请求不回调（界面状态已经是最后一次的样子）；真正执行的那次才回调，
+ * 回调在后台线程，界面收到后切回主线程刷新开关和提示。切档请求不进开关防抖、单独排队保住，
+ * 每次都执行、每次都回调，不被后来的开关操作合并覆盖（界面不用定时兜底解灰）。
  */
 object SentenceEngineSwitches {
     /**
@@ -76,15 +77,50 @@ object SentenceEngineSwitches {
         delayMs = 300L,
         schedule = { delayMs, task -> executor.schedule(task, delayMs, TimeUnit.MILLISECONDS) },
         run = { request ->
-            val outcome = if (request.tierId != null) switchTierNow(request.context, request.tierId)
-                else applyNow(request.context, request.sentenceEngineV11, request.secondOpinion)
-            // 执行期间又来了新请求：这次结果已过期，丢弃不回调，界面以最后一次为准。
+            val outcome = applyNow(request.context, request.sentenceEngineV11, request.secondOpinion)
+            // 执行期间又来了新开关请求：这次结果已过期，丢弃不回调，界面以最后一次为准。
+            // 切档不占这个代号，开关回调不会被切档顶掉、切档也不会被开关顶掉。
             if (!isCurrent(request.generation)) return@SpellingDebounce
             runCatching { request.onDone(outcome) }
                 .onFailure { FileLogger.w("SentenceSwitches", "开关切换结果回调失败：${it.message}") }
         },
         onFailure = { FileLogger.e("SentenceSwitches", "开关切换装卸失败", it) },
     )
+
+    /**
+     * 切档单独排队：与开关共用单线程执行器串行装卸，但不合并、不丢弃——
+     * 每个请求停手 300ms 后按来序执行并回调，界面置灰只等真回调，不靠定时兜底。
+     */
+    private val tierQueue = ArrayDeque<Request>()
+    private var tierScheduled = false
+
+    private fun enqueueTier(request: Request) {
+        synchronized(tierQueue) {
+            tierQueue.addLast(request)
+            if (tierScheduled) return
+            tierScheduled = true
+        }
+        executor.schedule({ drainTierQueue() }, 300L, TimeUnit.MILLISECONDS)
+    }
+
+    private fun drainTierQueue() {
+        while (true) {
+            val request = synchronized(tierQueue) {
+                val next = tierQueue.removeFirstOrNull()
+                if (next == null) tierScheduled = false
+                next
+            } ?: return
+            val outcome = runCatching { switchTierNow(request.context, request.tierId!!) }
+                .onFailure { FileLogger.e("SentenceSwitches", "切档装卸失败", it) }
+                .getOrElse {
+                    Outcome(SettingsPreferences.sentenceEngineV11(request.context),
+                        SettingsPreferences.secondOpinionEnabled(request.context),
+                        applied = false, message = "切换失败，请在模型中心检查整句模型后再试。")
+                }
+            runCatching { request.onDone(outcome) }
+                .onFailure { FileLogger.w("SentenceSwitches", "切档结果回调失败：${it.message}") }
+        }
+    }
 
     /** 请求切换到 ([sentenceEngineV11], [secondOpinion])；连点只执行最后一次。 */
     fun request(context: Context, sentenceEngineV11: Boolean, secondOpinion: Boolean, onDone: (Outcome) -> Unit) {
@@ -98,10 +134,10 @@ object SentenceEngineSwitches {
      * 切到另一代的档时新整句引擎开关随之开/关，第二意见开关不动。
      */
     fun switchToTier(context: Context, tierId: String, onDone: (Outcome) -> Unit) {
-        debounce.request(Request(context.applicationContext,
+        enqueueTier(Request(context.applicationContext,
             sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context),
             secondOpinion = SettingsPreferences.secondOpinionEnabled(context),
-            generations.incrementAndGet(), onDone, tierId = tierId))
+            generation = 0L, onDone, tierId = tierId))
     }
 
     /** 同步切到 [tierId] 一档（防抖到点后调用；单测直接调）。装卸失败回滚开关和选定档。 */

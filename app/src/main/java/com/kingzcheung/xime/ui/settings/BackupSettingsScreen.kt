@@ -75,6 +75,10 @@ fun BackupSettingsContent(onBack: () -> Unit) {
     val busy = busyOp != null
     var message by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<ByteArray?>(null) }
+    // 条 13：导入备份后缺的模型清单（弹窗列出，现在下载 / 以后再说）。
+    var missingAfterImport by remember {
+        mutableStateOf<List<com.kingzcheung.xime.model.MissingModels.Missing>>(emptyList())
+    }
     var pendingKeyImport by remember { mutableStateOf<KeySettingsBackup.Plan?>(null) }
     var keyMessage by remember { mutableStateOf<String?>(null) }
     var pendingPortable by remember { mutableStateOf<PortableBackup.Plan?>(null) }
@@ -230,10 +234,43 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                             onSuccess = { "恢复完成，设置已生效" },
                             onFailure = { "恢复失败：${it.message ?: "未知错误"}" }
                         )
+                        // 条 13：恢复成功后查缺哪些模型，开关开着但模型不在的先关掉，
+                        // 再弹窗列清单问现在下载还是以后再说（不静默留着开开关没模型）。
+                        if (result.isSuccess) {
+                            missingAfterImport = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    com.kingzcheung.xime.model.MissingModels.reconcileAfterBackupImport(context)
+                                }.getOrDefault(emptyList())
+                            }
+                        }
                     }
                 }) { Text("覆盖并恢复") }
             },
             dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("取消") } }
+        )
+    }
+
+    if (missingAfterImport.isNotEmpty()) {
+        val missing = missingAfterImport
+        AlertDialog(
+            onDismissRequest = { missingAfterImport = emptyList() },
+            title = { Text("还缺这些模型") },
+            text = {
+                Text("备份已恢复，但下面模型还没下载：\n" +
+                    missing.joinToString("\n") { "· " + it.title } +
+                    "\n相关开关已先关掉，下载好后再打开。现在下载吗？")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    missingAfterImport = emptyList()
+                    // 现在下载：直达第一个缺的模型下载页，其余在设置首页模型下载卡片里逐个下。
+                    context.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(context,
+                        SettingsRoutes.modelMarketDetail(missing.first().modelId)))
+                }) { Text("现在下载") }
+            },
+            dismissButton = {
+                TextButton(onClick = { missingAfterImport = emptyList() }) { Text("以后再说") }
+            },
         )
     }
 

@@ -59,6 +59,19 @@ class CrashRecordsTest {
         assertFalse(CrashRecords.shouldProtect(exits, 0, listOf(1_000)))
     }
 
+    // 2.0.69 第 1 条：新处理器下系统记 CRASH_NATIVE，同一条 native_crash.log
+    // 不能再配上附近一条无关 SIGNALED 把一次崩溃算两次。
+    @Test fun nativeLogClaimedByCrashNativeDoesNotAlsoMatchSignaled() {
+        val signaled = ApplicationExitInfo.REASON_SIGNALED
+        // 一次原生崩溃（CRASH_NATIVE + 一条日志）加一次无关的信号结束：只算一次，不触发保护。
+        val exits = listOf(exit(60_000, native), exit(61_000, signaled))
+        assertEquals(1, CrashRecords.crashExits(exits, listOf(59_000)).size)
+        assertFalse(CrashRecords.shouldProtect(exits, 0, listOf(59_000)))
+        // 另有一条没被 CRASH_NATIVE 认领的日志配 SIGNALED：那是第二次崩溃，照常触发。
+        assertEquals(2, CrashRecords.crashExits(exits, listOf(59_000, 61_500)).size)
+        assertTrue(CrashRecords.shouldProtect(exits, 0, listOf(59_000, 61_500)))
+    }
+
     @Test fun crashExitsExcludeNonCrashExitsForLatest() {
         // latest 只取崩溃类记录：非崩溃退出不进 crashExits。
         val user = ApplicationExitInfo.REASON_USER_REQUESTED
