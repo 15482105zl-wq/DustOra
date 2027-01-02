@@ -81,9 +81,12 @@ object SentenceEngineSwitches {
     private var pending: Request? = null
     private var pendingFuture: java.util.concurrent.ScheduledFuture<*>? = null
 
-    private fun submit(request: Request) {
+    /** 分配代号和入队同一把锁（2.0.71 条 6）：以前代号在锁外分配，两次点击能乱序入队、
+     * 卸载取消夹在分配和入队之间时请求还能在取消后入队，300ms 后把开关顶回打开。 */
+    private fun submit(build: (Long) -> Request) {
         val superseded: Request?
         synchronized(queueLock) {
+            val request = build(generations.incrementAndGet())
             superseded = pending
             pending = request
             pendingFuture?.cancel(false)
@@ -100,8 +103,16 @@ object SentenceEngineSwitches {
             taken
         }
         val outcome = runCatching {
-            if (request.tierId != null) switchTierNow(request.context, request.tierId)
-            else applyNow(request.context, request.sentenceEngineV11, request.secondOpinion)
+            // 进部署锁后复查代号（条 6）：等锁期间卸载取消了待办，这次就不许再执行，
+            // 不然卸载收尾关掉的开关又被顶回打开。复查和执行在同一把部署锁内。
+            synchronized(RimeConfigHelper.deploymentLock) {
+                if (!isCurrent(request.generation)) {
+                    Outcome(SettingsPreferences.sentenceEngineV11(request.context),
+                        SettingsPreferences.secondOpinionEnabled(request.context),
+                        applied = false, message = null)
+                } else if (request.tierId != null) switchTierNow(request.context, request.tierId)
+                else applyNow(request.context, request.sentenceEngineV11, request.secondOpinion)
+            }
         }.onFailure { FileLogger.e("SentenceSwitches", "开关/切档装卸失败", it) }
             .getOrElse {
                 Outcome(SettingsPreferences.sentenceEngineV11(request.context),
@@ -128,8 +139,9 @@ object SentenceEngineSwitches {
      * 执行中的那次序号也作废、回调不报成功，不许 300ms 内又把开关顶回打开。
      */
     fun cancelPending() {
-        generations.incrementAndGet()
+        // 代号作废和清待办同一把锁（条 6），和分配代号/入队互斥，不留夹缝。
         val superseded = synchronized(queueLock) {
+            generations.incrementAndGet()
             val taken = pending
             pending = null
             pendingFuture?.cancel(false)
@@ -141,8 +153,8 @@ object SentenceEngineSwitches {
 
     /** 请求切换到 ([sentenceEngineV11], [secondOpinion])；与切档同一队列，最后一次点击为准。 */
     fun request(context: Context, sentenceEngineV11: Boolean, secondOpinion: Boolean, onDone: (Outcome) -> Unit) {
-        submit(Request(context.applicationContext, sentenceEngineV11, secondOpinion,
-            generations.incrementAndGet(), onDone))
+        submit { generation -> Request(context.applicationContext, sentenceEngineV11, secondOpinion,
+            generation, onDone) }
     }
 
     /**
@@ -151,10 +163,10 @@ object SentenceEngineSwitches {
      * 切到另一代的档时新整句引擎开关随之开/关，第二意见开关不动。
      */
     fun switchToTier(context: Context, tierId: String, onDone: (Outcome) -> Unit) {
-        submit(Request(context.applicationContext,
+        submit { generation -> Request(context.applicationContext,
             sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context),
             secondOpinion = SettingsPreferences.secondOpinionEnabled(context),
-            generation = generations.incrementAndGet(), onDone, tierId = tierId))
+            generation = generation, onDone, tierId = tierId) }
     }
 
     /** 同步切到 [tierId] 一档（防抖到点后调用；单测直接调）。装卸失败回滚开关和选定档。 */

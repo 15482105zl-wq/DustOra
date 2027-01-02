@@ -101,6 +101,24 @@ internal fun enqueueMetered(
     else -> current to queued + next
 }
 
+/** 替换确认排队（2.0.71 条 5）：「全部更新」几个模型都要确认替换时逐个弹，
+ * 不互相覆盖——以前后一个直接盖掉前一个，前一个的占位永远不释放，那个模型永久点不动。
+ * 同一个模型重复排只留一份，被丢掉的那份由调用方释放占位。 */
+internal fun enqueueReplace(
+    current: PendingReplace?,
+    queued: List<PendingReplace>,
+    next: PendingReplace,
+): Pair<PendingReplace?, List<PendingReplace>> = when {
+    current == null -> next to queued
+    current.modelId == next.modelId || queued.any { it.modelId == next.modelId } -> current to queued
+    else -> current to queued + next
+}
+
+internal fun dequeueReplace(
+    queued: List<PendingReplace>,
+): Pair<PendingReplace?, List<PendingReplace>> =
+    queued.firstOrNull() to queued.drop(1)
+
 /** 当前确认处理完（确认或取消）后，取出排队的下一个显示。 */
 internal fun dequeueMetered(
     queued: List<PendingMeteredDownload>,
@@ -180,6 +198,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
 
     /** 移动数据确认排队等着的（当前显示的在 uiState.pendingMetered）。 */
     private var meteredQueue: List<PendingMeteredDownload> = emptyList()
+    /** 替换确认排队等着的（当前显示的在 uiState.pendingReplace，条 5）。 */
+    private var replaceQueue: List<PendingReplace> = emptyList()
 
     init {
         viewModelScope.launch {
@@ -438,9 +458,13 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             }
             val bytes = target.files.sumOf { it.sizeBytes }
             // 几档一起等确认时排队逐个弹，不互相覆盖。
-            val (shown, queued) = enqueueMetered(_uiState.value.pendingMetered, meteredQueue,
-                PendingMeteredDownload(modelId, item.model.name, bytes, target, replaceUnknown,
-                    effectiveOrigin, claim))
+            val pendingMetered = PendingMeteredDownload(modelId, item.model.name, bytes, target,
+                replaceUnknown, effectiveOrigin, claim)
+            val (shown, queued) = enqueueMetered(_uiState.value.pendingMetered, meteredQueue, pendingMetered)
+            // 同模型已在等确认被去重丢掉时释放这份占位（条 5 同理），不留永久占位。
+            if (shown !== pendingMetered && queued.none { it === pendingMetered } &&
+                claim !== shown?.claim && queued.none { it.claim === claim })
+                ModelManager.releaseDownloadClaim(claim)
             meteredQueue = queued
             _uiState.update { it.copy(pendingMetered = shown) }
             refreshDownloadedState()
@@ -454,8 +478,16 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     item.model.name, ModelManager.claimedDownloadVersion(modelId), target.version)) }
                 return false
             }
-            _uiState.update { it.copy(pendingReplace = PendingReplace(modelId,
-                item.model.name, unknown, target, effectiveOrigin, claim)) }
+            // 排队逐个确认，不覆盖前一个（条 5）：覆盖前先释放旧占位那条路也不留，
+            // 几个都要确认时一个一个弹，确认/取消后下一个接着弹。
+            val pendingReplace = PendingReplace(modelId, item.model.name, unknown, target, effectiveOrigin, claim)
+            val (shownReplace, queuedReplace) = enqueueReplace(
+                _uiState.value.pendingReplace, replaceQueue, pendingReplace)
+            if (shownReplace !== pendingReplace && queuedReplace.none { it === pendingReplace } &&
+                claim !== shownReplace?.claim && queuedReplace.none { it.claim === claim })
+                ModelManager.releaseDownloadClaim(claim)
+            replaceQueue = queuedReplace
+            _uiState.update { it.copy(pendingReplace = shownReplace) }
             refreshDownloadedState()
             return false
         }
@@ -591,6 +623,12 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 meteredQueue.filter { it.modelId == modelId }
                     .forEach { it.claim?.let { claim -> ModelManager.releaseDownloadClaim(claim) } }
                 meteredQueue = meteredQueue.filterNot { it.modelId == modelId }
+                // 替换确认排队里这一档的也清掉并释放占位（条 5），当前显示的是这一档时下一个接着弹。
+                replaceQueue.filter { it.modelId == modelId }
+                    .forEach { it.claim?.let { claim -> ModelManager.releaseDownloadClaim(claim) } }
+                replaceQueue = replaceQueue.filterNot { it.modelId == modelId }
+                _uiState.value.pendingReplace?.takeIf { it.modelId == modelId }
+                    ?.claim?.let { ModelManager.releaseDownloadClaim(it) }
                 _uiState.update { state ->
                     val pending = state.pendingMetered
                     state.copy(
@@ -599,7 +637,11 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                             meteredQueue = queued
                             next
                         } else pending,
-                        pendingReplace = state.pendingReplace?.takeUnless { it.modelId == modelId },
+                        pendingReplace = if (state.pendingReplace?.modelId == modelId) {
+                            val (nextReplace, queuedReplace) = dequeueReplace(replaceQueue)
+                            replaceQueue = queuedReplace
+                            nextReplace
+                        } else state.pendingReplace,
                     )
                 }
                 withContext(Dispatchers.IO) {
@@ -629,14 +671,19 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
     /** 提示框里点了「替换」：下载并换掉认不出版本的同名文件。 */
     fun confirmReplace() {
         val pending = _uiState.value.pendingReplace ?: return
-        _uiState.update { it.copy(pendingReplace = null) }
+        // 当前确认处理完，排队的下一个接着弹（条 5），不丢不覆盖。
+        val (next, queued) = dequeueReplace(replaceQueue)
+        replaceQueue = queued
+        _uiState.update { it.copy(pendingReplace = next) }
         downloadModel(pending.modelId, pending.version, replaceUnknown = true, origin = pending.origin,
             preClaimed = pending.claim)
     }
 
     fun dismissReplace() {
         _uiState.value.pendingReplace?.claim?.let { ModelManager.releaseDownloadClaim(it) }
-        _uiState.update { it.copy(pendingReplace = null) }
+        val (next, queued) = dequeueReplace(replaceQueue)
+        replaceQueue = queued
+        _uiState.update { it.copy(pendingReplace = next) }
     }
 
     fun confirmMeteredDownload() {

@@ -68,6 +68,20 @@ object RimeConfigHelper {
         }
     }
 
+    /**
+     * 一轮部署只记一次账（2.0.71 条 11）：先置 noted 再记账，记账本身抛异常
+     * （或记完后后面的代码抛异常）时 onException 不会再记第二次。
+     */
+    internal class RoundNote(private val noteResult: (Boolean) -> Unit) {
+        private var noted = false
+        fun note(success: Boolean) {
+            if (noted) return
+            noted = true
+            noteResult(success)
+        }
+        fun noteException() = note(false)
+    }
+
     /** Retry failures, never queue user keystrokes, and never overlap a running native deployment. */
     suspend fun prepareAutomatically(context: Context, status: (String) -> Unit = {}) {
         // 已经准备好就直接返回，不报「正在准备」：改语言、刷新语言列表都会走到这里，键盘不该为此闪一下提示。
@@ -98,9 +112,9 @@ object RimeConfigHelper {
     /** Share the entire copy/init/deploy operation, not just the final compilation lock. */
     suspend fun prepareEngine(context: Context): Boolean = preparationMutex.withLock {
         var success = false
-        var noted = false
+        val note = RoundNote { DeploymentFallback.noteResult(context, it) }
         deploymentRound(cleanup = { if (!success) preparedInProcess = false },
-            onException = { if (!noted) { noted = true; DeploymentFallback.noteResult(context, false) } }) {
+            onException = { note.noteException() }) {
         if (readyInProcess(context)) { success = true; return@deploymentRound true }
         preparedInProcess = false
         // 每步用时进共享日志：用户报「键盘加载半分钟」时一眼看出慢在拷资源、起引擎还是重新编译。
@@ -118,7 +132,7 @@ object RimeConfigHelper {
         val usable = ensureDeployment(context, noteRoundResult = false) ||
             (retryWithoutCellEnglish(context) && ensureDeployment(context, noteRoundResult = false)) ||
             (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context, noteRoundResult = false))
-        DeploymentFallback.noteResult(context, usable); noted = true
+        note.note(usable)
         FileLogger.w(TAG, "prepareEngine: data=${t1 - t0}ms init=${t2 - t1}ms deploy=${android.os.SystemClock.elapsedRealtime() - t2}ms usable=$usable")
         if (usable) PreparationProgress.enter(PreparationProgress.Step.DONE)
         preparedInProcess = usable
@@ -137,10 +151,10 @@ object RimeConfigHelper {
         val wasDone = SettingsPreferences.isDeploymentDone(context)
         val startedAt = android.os.SystemClock.elapsedRealtime()
         var roundSuccess = false
-        var noted = false
+        val note = RoundNote { DeploymentFallback.noteResult(context, it) }
         val usable = preparationMutex.withLock {
           deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false },
-            onException = { if (!noted) { noted = true; DeploymentFallback.noteResult(context, false) } }) {
+            onException = { note.noteException() }) {
             val lockedAt = android.os.SystemClock.elapsedRealtime()
             preparedInProcess = false
             // 也报给 PreparationProgress：设置向导这时在等这把锁，不报的话只看到一根不动的进度条、不知道在等什么。
@@ -155,7 +169,7 @@ object RimeConfigHelper {
             val usable = ensureDeployment(context, noteRoundResult = false) ||
             (retryWithoutCellEnglish(context) && ensureDeployment(context, noteRoundResult = false)) ||
             (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context, noteRoundResult = false))
-            DeploymentFallback.noteResult(context, usable); noted = true
+            note.note(usable)
             // 进共享日志：用户说「启停方案、部署要等很久」时，看是等锁、准备文件、起引擎还是编译慢（12-08 群友）。
             FileLogger.w(TAG, "applySchemaChanges: wait=${lockedAt - startedAt}ms data=${dataAt - lockedAt}ms " +
                 "init=${initAt - dataAt}ms deploy=${android.os.SystemClock.elapsedRealtime() - initAt}ms usable=$usable")
@@ -239,9 +253,9 @@ object RimeConfigHelper {
     /** Explicit repair from settings: initialize first, then validate both files and the live session. */
     suspend fun redeploy(context: Context): Boolean = preparationMutex.withLock {
         var roundSuccess = false
-        var noted = false
+        val note = RoundNote { DeploymentFallback.noteResult(context, it) }
         deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false },
-            onException = { if (!noted) { noted = true; DeploymentFallback.noteResult(context, false) } }) {
+            onException = { note.noteException() }) {
         preparedInProcess = false
         SettingsPreferences.setDeploymentDone(context, false)
         recordProblem(context, "", usable = false)
@@ -270,7 +284,7 @@ object RimeConfigHelper {
             val prefs = SettingsPreferences.getPrefsPublic(context)
             prefs.edit().putLong(DEPLOYMENT_REVISION, prefs.getLong(DEPLOYMENT_REVISION, 0L) + 1L).apply()
         }
-        DeploymentFallback.noteResult(context, success); noted = true
+        note.note(success)
         roundSuccess = success
         success
         }
@@ -364,9 +378,9 @@ object RimeConfigHelper {
     /** Apply the selected supplemental dictionaries through the same serialized deployment path. */
     suspend fun applyCellDictionaries(context: Context): Boolean = preparationMutex.withLock {
         var roundSuccess = false
-        var noted = false
+        val note = RoundNote { DeploymentFallback.noteResult(context, it) }
         deploymentRound(cleanup = { if (!roundSuccess) preparedInProcess = false },
-            onException = { if (!noted) { noted = true; DeploymentFallback.noteResult(context, false) } }) {
+            onException = { note.noteException() }) {
         val manager = com.kingzcheung.xime.settings.CellDictionaryManager
         val store = manager.store(context)
         val selected = store.read()
@@ -395,7 +409,7 @@ object RimeConfigHelper {
         }
         val prefs = SettingsPreferences.getPrefsPublic(context)
         prefs.edit().putLong(DEPLOYMENT_REVISION, prefs.getLong(DEPLOYMENT_REVISION, 0L) + 1L).apply()
-        DeploymentFallback.noteResult(context, true); noted = true
+        note.note(true)
         roundSuccess = true
         true
         }
@@ -1268,7 +1282,9 @@ object RimeConfigHelper {
                         if (!SchemaManifestManager.canUpdateBuiltinFile(entries?.optJSONObject(childAsset),
                                 SchemaManifestManager.fileSha256(childTarget))) continue
                     }
-                    copyAssetFile(context, "$ASSETS_RIME_DIR/$childAsset", childTarget)
+                    // 复制失败不记哈希（2.0.71 条 8）：以前直写失败只记日志，
+                    // 接着把半截/旧文件的哈希写进 registry/manifest，清单和文件对不上。
+                    if (!copyAssetFile(context, "$ASSETS_RIME_DIR/$childAsset", childTarget)) continue
                     val hash = SchemaManifestManager.fileSha256(childTarget) ?: continue
                     entries?.optJSONObject(childAsset)?.apply { put("sha256", hash); put("size", childTarget.length()) }
                     manifestEntries?.optJSONObject(childAsset)?.apply { put("sha256", hash); put("size", childTarget.length()) }
@@ -1375,8 +1391,7 @@ object RimeConfigHelper {
                     } catch (_: Exception) {
                         true
                     }
-                    if (needsCopy) {
-                        copyAssetFile(context, fullAssetPath, targetFile)
+                    if (needsCopy && copyAssetFile(context, fullAssetPath, targetFile)) {
                         copiedAny = true
                     }
                 }
@@ -1388,22 +1403,40 @@ object RimeConfigHelper {
         return copiedAny
     }
     
-    private fun copyAssetFile(context: Context, assetPath: String, targetFile: File) {
-        try {
-            if (targetFile.exists() && targetFile.name.contains("custom")) {
-                return
-            }
-
+    /**
+     * 从 assets 原子复制到 [targetFile]（2.0.71 条 8）：先写同目录临时文件再原子改名，
+     * 中途失败/被杀不留半截文件盖掉原来的。返回是否真复制成功，调用方据此决定
+     * 记不记哈希——以前直写失败只记日志，调用方照样把哈希记进清单。
+     * 已存在的 custom 文件不覆盖，算成功（本来就不用复制）。
+     */
+    internal fun copyAssetFile(context: Context, assetPath: String, targetFile: File): Boolean {
+        if (targetFile.exists() && targetFile.name.contains("custom")) return true
+        return try {
             targetFile.parentFile?.mkdirs()
             PreparationProgress.touch("复制 $assetPath")
             context.assets.open(assetPath).use { input ->
-                FileOutputStream(targetFile).use { output ->
-                    input.copyTo(output)
-                }
+                copyStreamAtomic(input, targetFile)
             }
+            true
         } catch (e: IOException) {
             FileLogger.e(TAG, "Failed to copy: $assetPath", e)
+            false
         }
+    }
+
+    /** 流原子写到文件：临时文件写完落盘再原子改名，失败删临时文件、原文件不动。 */
+    internal fun copyStreamAtomic(input: java.io.InputStream, targetFile: File) {
+        targetFile.parentFile?.mkdirs()
+        val temp = File.createTempFile(".asset-copy-", ".tmp", targetFile.parentFile)
+        try {
+            temp.outputStream().use { output ->
+                input.copyTo(output)
+                output.fd.sync()
+            }
+            java.nio.file.Files.move(temp.toPath(), targetFile.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } finally { temp.delete() }
     }
 
     private fun migrateOldStructure(context: Context, rimeDir: File) {

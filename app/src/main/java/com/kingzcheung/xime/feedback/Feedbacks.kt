@@ -210,7 +210,9 @@ object Feedbacks {
     @RequiresApi(Build.VERSION_CODES.R)
     private fun describeExits(context: Context, since: Long): String {
         val am = context.getSystemService(ActivityManager::class.java) ?: return ""
-        val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 20).filter { it.timestamp >= since }
+        // 和 nativeOrAnrSince 同一上限常量（2.0.71 条 12）：以前这里还是 20 条，
+        // 退出记录多时要找的那条被挤出去，描述里漏报。
+        val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, EXIT_REASONS_LIMIT).filter { it.timestamp >= since }
         val now = System.currentTimeMillis()
         return buildString {
             for (info in infos.sortedBy { it.timestamp }) {

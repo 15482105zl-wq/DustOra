@@ -108,9 +108,12 @@ internal object DeploymentFallback {
         synchronized(RimeConfigHelper.deploymentLock) {
             // 先存副本再清计数（2.0.70 条 14）：清完计数进程被杀、副本没存上，
             // 下一轮失败又从零数，回退永远凑不满。
-            runCatching { snapshotCurrent(rimeDir(context), snapshotDir(context)) }
+            val saved = runCatching { snapshotCurrent(rimeDir(context), snapshotDir(context)) }
                 .onFailure { FileLogger.w(TAG, "保存配置副本失败：${it.message}") }
-            if (!SettingsPreferences.getPrefsPublic(context).edit().remove(KEY_FAILURES).commit()) {
+                .isSuccess
+            // 副本保存失败不清失败计数（2.0.71 条 11）：副本没存上又把计数清了，
+            // 后面连续失败凑不满回退、也没有新副本可回退。计数留着，下一轮成功再清。
+            if (saved && !SettingsPreferences.getPrefsPublic(context).edit().remove(KEY_FAILURES).commit()) {
                 FileLogger.w(TAG, "部署失败计数清零落盘失败")
             }
         }

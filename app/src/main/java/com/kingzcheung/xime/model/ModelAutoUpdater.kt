@@ -538,7 +538,12 @@ object ModelAutoUpdater {
         try {
             while (!deferred.isCompleted) {
                 if (!stillWanted(app, model, installedVersion)) {
-                    deferred.cancel()
+                    // 自动更新不许取消手动下载（2.0.71 条 4）：这个任务已被手动并入
+                    // 升级成手动时不取消、不等它，手动下载照常下完，自动这轮先退。
+                    if (!ModelManager.cancelAutoDownload(model.id)) {
+                        FileLogger.i(TAG, "${model.id} 已是手动下载，自动更新不取消")
+                        return false
+                    }
                     runCatching { deferred.await() }
                     FileLogger.i(TAG, "${model.id} 自动更新已停（切移动/关开关/锁定），旧版保留")
                     return false
@@ -548,7 +553,8 @@ object ModelAutoUpdater {
             deferred.await()
             return true
         } catch (cancelled: CancellationException) {
-            deferred.cancel()
+            // 整轮叫停也只取消自动下载本身，不连累已升级成手动的任务（条 4）。
+            ModelManager.cancelAutoDownload(model.id)
             if (!stillWanted(app, model, installedVersion)) return false
             throw cancelled
         }

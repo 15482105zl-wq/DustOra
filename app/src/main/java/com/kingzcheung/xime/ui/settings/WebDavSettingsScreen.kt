@@ -115,10 +115,14 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
                 TextButton(onClick = {
                     pendingRestore = null
                     run("restore") {
-                        val bytes = withContext(Dispatchers.IO) { WebDavBackup.download(context, name) }
-                        BackupManager.importBackup(context, bytes).fold(
-                            onSuccess = { "恢复完成，设置已生效" },
-                            onFailure = { "恢复失败：${it.message ?: "未知错误"}" })
+                        val (message, missing) = restoreFromWebDav(
+                            download = { withContext(Dispatchers.IO) { WebDavBackup.download(context, name) } },
+                            import = { bytes -> BackupManager.importBackup(context, bytes) },
+                        )
+                        // 恢复成功把对账结果赋上并弹窗（2.0.71 条 1）：以前只报恢复完成，
+                        // missingAfterImport 从没赋过值，缺模型弹窗网盘这条路永远不弹。
+                        missingAfterImport = missing
+                        message
                     }
                 }) { Text("覆盖并恢复") }
             },
@@ -276,4 +280,20 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
             })
         }
     }
+}
+
+
+/**
+ * 网盘恢复整条路（条 1）：下载备份、导入（含缺模型对账）、把对账结果带回界面弹窗。
+ * 返回（提示语，缺模型对账结果）；恢复失败或没缺模型时结果为 null，不弹窗。
+ */
+internal suspend fun restoreFromWebDav(
+    download: suspend () -> ByteArray,
+    import: suspend (ByteArray) -> Result<com.kingzcheung.xime.model.MissingModels.ReconcileResult>,
+): Pair<String, com.kingzcheung.xime.model.MissingModels.ReconcileResult?> {
+    val result = import(download())
+    val message = result.fold(
+        onSuccess = { "恢复完成，设置已生效" },
+        onFailure = { "恢复失败：${it.message ?: "未知错误"}" })
+    return message to result.getOrNull()?.takeIf { it.missing.isNotEmpty() }
 }

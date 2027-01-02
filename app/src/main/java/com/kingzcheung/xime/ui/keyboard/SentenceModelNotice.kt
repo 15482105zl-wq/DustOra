@@ -34,19 +34,65 @@ import kotlinx.coroutines.delay
 private const val NOTICE_MS = 5_000L
 
 /**
- * 缺模型提示同一项每次开机只提示一次（2.0.70 条 14）：进程内记下提示过的项，
- * 每次打开键盘不再重复弹同一条；缺的项变了（新缺一项）那一项照常提示一次。
+ * 缺模型提示同一项每次开机只提示一次（2.0.70 条 14，2.0.71 条 7 改真开机口径）：
+ * 以前只记在进程内存里，进程被杀重启同一开机内又提示一遍，实际是每进程一次。
+ * 现在把「第几次开机、提示过哪些项」持久化：同一开机内进程怎么重启都不重复，
+ * 下一次开机重新提示一次。缺的项变了（新缺一项）那一项照常提示一次。
  * 下载进度提示不在此列（下完就没了）。
  */
 internal object MissingNoticeOncePerBoot {
-    private val shown = mutableSetOf<MissingModels.Kind>()
-    /** 挑第一个这次开机还没提示过的缺项并记下；都提示过返回 null。 */
-    @Synchronized fun pick(missing: List<MissingModels.Missing>): MissingModels.Missing? {
+    /** 持久化存取（单测用假的模拟进程重启后读回）。 */
+    internal interface Store {
+        fun read(): Pair<Int, Set<MissingModels.Kind>>?
+        fun write(bootCount: Int, shown: Set<MissingModels.Kind>)
+    }
+
+    private class PrefsStore(context: android.content.Context) : Store {
+        private val prefs = com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context)
+        override fun read(): Pair<Int, Set<MissingModels.Kind>>? {
+            if (!prefs.contains(KEY_BOOT)) return null
+            val kinds = prefs.getStringSet(KEY_SHOWN, emptySet()).orEmpty()
+                .mapNotNull { name -> MissingModels.Kind.entries.firstOrNull { it.name == name } }.toSet()
+            return prefs.getInt(KEY_BOOT, -1) to kinds
+        }
+        override fun write(bootCount: Int, shown: Set<MissingModels.Kind>) {
+            prefs.edit().putInt(KEY_BOOT, bootCount)
+                .putStringSet(KEY_SHOWN, shown.map { it.name }.toSet()).commit()
+        }
+    }
+
+    private const val KEY_BOOT = "missing_notice_boot_count"
+    private const val KEY_SHOWN = "missing_notice_shown_kinds"
+
+    /** 当前是第几次开机；系统没给开机次数时用开机时刻（分钟）兜底，同一开机内不变。 */
+    internal fun bootCount(context: android.content.Context): Int {
+        val count = runCatching {
+            android.provider.Settings.Global.getInt(
+                context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+        }.getOrDefault(-1)
+        if (count >= 0) return count
+        val bootEpochMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
+        return (bootEpochMs / 60_000L).toInt()
+    }
+
+    @Synchronized fun shownKinds(bootCount: Int, store: Store): Set<MissingModels.Kind> =
+        store.read()?.takeIf { it.first == bootCount }?.second ?: emptySet()
+
+    /** 挑第一个这次开机还没提示过的缺项并持久化记下；都提示过返回 null。 */
+    @Synchronized fun pick(
+        missing: List<MissingModels.Missing>, bootCount: Int, store: Store,
+    ): MissingModels.Missing? {
+        val shown = shownKinds(bootCount, store)
         val next = missing.firstOrNull { it.kind !in shown } ?: return null
-        shown += next.kind
+        store.write(bootCount, shown + next.kind)
         return next
     }
-    @Synchronized fun shownKinds(): Set<MissingModels.Kind> = shown.toSet()
+
+    fun shownKinds(context: android.content.Context): Set<MissingModels.Kind> =
+        shownKinds(bootCount(context), PrefsStore(context))
+
+    fun pick(context: android.content.Context, missing: List<MissingModels.Missing>): MissingModels.Missing? =
+        pick(missing, bootCount(context), PrefsStore(context))
 }
 
 /**
@@ -87,7 +133,7 @@ internal fun BoxScope.KeyboardSentenceModelNoticeLayer(
     val downloading = status as? SentenceModelGuarantee.Status.Downloading
     // 同一项每次开机只提示一次（条 14）：挑还没提示过的第一项；真正显示出来才记下，
     // 被候选行挡住没显示的不算提示过，下次打开键盘还能提醒。
-    val missingNotice = missing.firstOrNull { it.kind !in MissingNoticeOncePerBoot.shownKinds() }
+    val missingNotice = missing.firstOrNull { it.kind !in MissingNoticeOncePerBoot.shownKinds(keyboardContext) }
     val notice = when {
         downloading != null -> SentenceModelGuarantee.noticeText(downloading)
         else -> missingNotice?.shortText
@@ -101,7 +147,7 @@ internal fun BoxScope.KeyboardSentenceModelNoticeLayer(
     val visible = allowed && fresh && !dismissed && !rowInUse
     LaunchedEffect(visible, missingNotice?.kind, inputSessionId) {
         if (visible && downloading == null && missingNotice != null)
-            MissingNoticeOncePerBoot.pick(listOf(missingNotice))
+            MissingNoticeOncePerBoot.pick(keyboardContext, listOf(missingNotice))
     }
     if (!visible) return
     Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopCenter) {

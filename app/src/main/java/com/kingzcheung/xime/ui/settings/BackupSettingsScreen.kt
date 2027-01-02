@@ -494,6 +494,28 @@ internal fun MissingModelsAfterImportDialog(
     onDownload: () -> Unit,
     onLater: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // 移动数据下先弹流量确认并写总大小（2.0.71 条 2）：以前点「现在下载」直接
+    // 连续下载全部缺的模型，几百 MB 流量不问就走。
+    var confirmMetered by remember { mutableStateOf(false) }
+    if (confirmMetered) {
+        val totalBytes = com.kingzcheung.xime.model.MissingModels.totalDownloadBytes(result.missing)
+        val totalText = android.text.format.Formatter.formatShortFileSize(context, totalBytes)
+        AlertDialog(
+            onDismissRequest = { confirmMetered = false },
+            title = { Text("用移动数据下载？") },
+            text = { Text("当前是移动数据，下载缺的 ${result.missing.size} 个模型一共约 $totalText，会用流量。也可以点「以后再说」，连上 Wi-Fi 后在设置首页下载。") },
+            confirmButton = {
+                TextButton(onClick = { confirmMetered = false; onDownload() },
+                    modifier = Modifier.testTag("missing-models-metered-confirm")) { Text("用流量下载") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmMetered = false },
+                    modifier = Modifier.testTag("missing-models-metered-cancel")) { Text("先不下") }
+            },
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = { if (!downloading) onLater() },
         title = { Text("还缺这些模型") },
@@ -504,7 +526,12 @@ internal fun MissingModelsAfterImportDialog(
             )
         },
         confirmButton = {
-            TextButton(enabled = !downloading, onClick = onDownload) { Text("现在下载") }
+            TextButton(enabled = !downloading, onClick = {
+                if (com.kingzcheung.xime.model.MissingModels.needsMeteredConfirm(
+                        com.kingzcheung.xime.update.AppUpdater.isMeteredNetwork(context), result.missing))
+                    confirmMetered = true
+                else onDownload()
+            }) { Text("现在下载") }
         },
         dismissButton = {
             TextButton(enabled = !downloading, onClick = onLater) { Text("以后再说") }

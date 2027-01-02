@@ -59,8 +59,13 @@ object SchemaManifestManager {
     // ── Registry ──
 
     suspend fun loadRegistry(context: Context): JSONObject = withContext(Dispatchers.IO) {
+        loadRegistrySync(context)
+    }
+
+    /** 同步读注册表（调用方已持部署锁时用，不切线程免得锁留在旧线程上）。 */
+    private fun loadRegistrySync(context: Context): JSONObject {
         val file = getRegistryFile(context)
-        if (!file.exists()) {
+        return if (!file.exists()) {
             JSONObject().apply {
                 put("version", REGISTRY_VERSION)
                 put("files", JSONObject())
@@ -90,16 +95,16 @@ object SchemaManifestManager {
         CustomYamlLock.locked { writeJsonAtomic(getRegistryFile(context), registry.toString(2)) }
     }
 
-    private suspend fun saveRegistry(context: Context, registry: JSONObject) {
-        withContext(Dispatchers.IO) { saveRegistryLocked(context, registry) }
-    }
-
     // ── Per-scheme Manifest ──
 
     suspend fun loadManifest(context: Context, schemeId: String): JSONObject? = withContext(Dispatchers.IO) {
+        loadManifestSync(context, schemeId)
+    }
+
+    private fun loadManifestSync(context: Context, schemeId: String): JSONObject? {
         val file = getManifestFile(context, schemeId)
-        if (!file.exists()) return@withContext null
-        try {
+        if (!file.exists()) return null
+        return try {
             JSONObject(file.readText())
         } catch (e: Exception) {
             Log.w(TAG, "manifest for $schemeId corrupted", e)
@@ -109,10 +114,6 @@ object SchemaManifestManager {
 
     private fun saveManifestLocked(context: Context, schemeId: String, manifest: JSONObject) {
         CustomYamlLock.locked { writeJsonAtomic(getManifestFile(context, schemeId), manifest.toString(2)) }
-    }
-
-    private suspend fun saveManifest(context: Context, schemeId: String, manifest: JSONObject) {
-        withContext(Dispatchers.IO) { saveManifestLocked(context, schemeId, manifest) }
     }
 
     private fun deleteManifestLocked(context: Context, schemeId: String) {
@@ -217,10 +218,12 @@ object SchemaManifestManager {
         context: Context, schemeId: String, displayName: String, version: String,
         fromMarket: Boolean, staged: File, targets: List<String>,
         overwriteUserConfig: Boolean = false,
-    ): List<String> {
+    ): List<String> = CustomYamlLock.locked {
+        // 读注册表/清单、发布文件、写回整段进部署锁（2.0.71 条 9 同理）：
+        // 以前读在锁外、save 在锁外，并发 create/refresh 能互相覆盖注册表。
         val rimeDir = SchemaManager.getRimeDir(context)
-        val registryBefore = loadRegistry(context).toString()
-        val manifestBefore = loadManifest(context, schemeId)?.toString()
+        val registryBefore = loadRegistrySync(context).toString()
+        val manifestBefore = loadManifestSync(context, schemeId)?.toString()
         val priorFiles = linkedMapOf<String, String?>()
         val installed = mutableListOf<String>()
         val registry = JSONObject(registryBefore)
@@ -262,11 +265,11 @@ object SchemaManifestManager {
             }
             }
             registry.put("files", entries)
-            saveRegistry(context, registry)
-            check(createManifest(context, schemeId, displayName, version, fromMarket, installed)) {
+            saveRegistryLocked(context, registry)
+            check(createManifestLocked(context, schemeId, displayName, version, fromMarket, installed)) {
                 "无法保存安装清单"
             }
-            return installed
+            return@locked installed
         } catch (failure: Exception) {
             // 回滚写回 rime/ 与 registry/manifest 的 save 同一段在部署锁内、原子写，
             // 不在锁外单独 save（部署可能正读着清单编译）。
@@ -299,9 +302,25 @@ object SchemaManifestManager {
         extractedFiles: List<String>,
         dependencyIds: List<String> = emptyList(),
     ): Boolean = withContext(Dispatchers.IO) {
-        try {
+        // 读清单/注册表、改、写回整段进部署锁（2.0.71 条 9）。
+        CustomYamlLock.locked {
+            createManifestLocked(context, schemeId, displayName, version, fromMarket, extractedFiles, dependencyIds)
+        }
+    }
+
+    /** [createManifest] 的锁内本体，调用方已持部署锁。 */
+    private fun createManifestLocked(
+        context: Context,
+        schemeId: String,
+        displayName: String,
+        version: String = "",
+        fromMarket: Boolean = true,
+        extractedFiles: List<String>,
+        dependencyIds: List<String> = emptyList(),
+    ): Boolean {
+        return try {
             val rimeDir = SchemaManager.getRimeDir(context)
-            val fileEntries = loadManifest(context, schemeId)?.optJSONObject("files") ?: JSONObject()
+            val fileEntries = loadManifestSync(context, schemeId)?.optJSONObject("files") ?: JSONObject()
 
             for (fileName in extractedFiles) {
                 val file = File(rimeDir, fileName)
@@ -313,6 +332,11 @@ object SchemaManifestManager {
                 })
             }
 
+            // 已有的依赖清单保留合并（条 9 并发实测抓到）：createManifest 没带依赖时
+            // 以前整份覆盖清单，把 appendDependencies 刚追加的依赖全抹掉。
+            val existingDeps = loadManifestSync(context, schemeId)?.optJSONArray("dependencies")
+                ?.let(::jsonArrayToList).orEmpty()
+            val mergedDeps = (existingDeps + dependencyIds).distinct()
             val manifest = JSONObject().apply {
                 put("schemeId", schemeId)
                 put("displayName", displayName)
@@ -321,14 +345,14 @@ object SchemaManifestManager {
                 put("fromMarket", fromMarket)
                 put("legacy", false)
                 put("files", fileEntries)
-                if (dependencyIds.isNotEmpty()) {
-                    put("dependencies", JSONArray(dependencyIds))
+                if (mergedDeps.isNotEmpty()) {
+                    put("dependencies", JSONArray(mergedDeps))
                 }
             }
-            saveManifest(context, schemeId, manifest)
+            saveManifestLocked(context, schemeId, manifest)
 
             // 更新全局注册表
-            val registry = loadRegistry(context)
+            val registry = loadRegistrySync(context)
             val allFiles = registry.optJSONObject("files") ?: JSONObject()
             val keysIt = fileEntries.keys()
             while (keysIt.hasNext()) {
@@ -361,7 +385,7 @@ object SchemaManifestManager {
             }
 
             registry.put("files", allFiles)
-            saveRegistry(context, registry)
+            saveRegistryLocked(context, registry)
 
             Log.i(TAG, "manifest created for $schemeId: ${fileEntries.length()} files")
             true
@@ -380,7 +404,9 @@ object SchemaManifestManager {
         if (depIds.isEmpty()) return
         withContext(Dispatchers.IO) {
             try {
-                val manifest = loadManifest(context, schemeId) ?: return@withContext
+                // 读-改-写整段进部署锁（条 9），不和 create/卸载并发互相覆盖。
+                CustomYamlLock.locked {
+                val manifest = loadManifestSync(context, schemeId) ?: return@locked
                 val existing = mutableListOf<String>()
                 val depsArray = manifest.optJSONArray("dependencies")
                 if (depsArray != null) {
@@ -390,7 +416,8 @@ object SchemaManifestManager {
                 }
                 val merged = (existing + depIds).distinct()
                 manifest.put("dependencies", JSONArray(merged))
-                saveManifest(context, schemeId, manifest)
+                saveManifestLocked(context, schemeId, manifest)
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "appendDependencies failed for $schemeId", e)
             }
@@ -471,7 +498,15 @@ object SchemaManifestManager {
                 check(missingEntries.isEmpty()) {
                     "注册表缺条目，无法确认文件归属：${missingEntries.joinToString("、")}"
                 }
+                // 编译产物纳入备份（2.0.71 条 10）：删一半失败回滚时产物也要恢复，
+                // 以前产物删了就没了，源文件恢复了键盘还读不到编译产物。
+                val artifactBackups = linkedMapOf<String, String>()
                 try {
+                    val buildDir = com.kingzcheung.xime.rime.RimePaths.candidateBuild(context)
+                    for (artifact in buildArtifactFiles(SchemaManager.getRimeDir(context), buildDir,
+                        changes.filterValues { it == null }.keys)) {
+                        artifactBackups[artifact.name] = keepVersion(context, artifact)
+                    }
                     for ((name, hash) in changes) {
                         val target = safeTarget(SchemaManager.getRimeDir(context), name)
                         backups[name] = if (target.isFile) keepVersion(context, target) else null
@@ -493,7 +528,8 @@ object SchemaManifestManager {
                         com.kingzcheung.xime.rime.RimePaths.candidateBuild(context),
                         changes.filterValues { it == null }.keys)
                     if (cleaned > 0) Log.i(TAG, "Removed $cleaned build artifacts of $schemeId")
-                } catch (failure: Exception) {
+                } catch (failure: Throwable) {
+                    // 抓 Throwable 回滚后抛出（条 10）：Error 也不能留删一半的状态。
                     // 回滚：已删/已换的文件按备份恢复，注册表和清单写回卸载前；
                     // 回滚本身某一步失败记 suppressed，不盖掉原始失败。
                     for ((name, hash) in backups) {
@@ -502,6 +538,14 @@ object SchemaManifestManager {
                             if (hash == null) {
                                 if (target.exists()) check(target.delete()) { "回滚时删不掉: $name" }
                             } else CellDictionaryStore.copyAtomic(versionFile(context, hash), target)
+                        }.onFailure { failure.addSuppressed(it) }
+                    }
+                    // 编译产物按备份恢复（条 10）。
+                    val buildDir = com.kingzcheung.xime.rime.RimePaths.candidateBuild(context)
+                    for ((artifactName, hash) in artifactBackups) {
+                        runCatching {
+                            buildDir.mkdirs()
+                            CellDictionaryStore.copyAtomic(versionFile(context, hash), File(buildDir, artifactName))
                         }.onFailure { failure.addSuppressed(it) }
                     }
                     runCatching { saveRegistryLocked(context, JSONObject(registryBefore)) }
@@ -522,9 +566,10 @@ object SchemaManifestManager {
      * [removedSources] 是卸载时删掉的源文件（rime 目录下的相对路径）。按文件名去掉 .schema.yaml / .dict.yaml / .yaml
      * 得到名字，删掉 [build]（正在编的那份）里同名的编译产物。rime 目录顶层同名的方案、词库、配置还在（别的包也在用）时不删。
      */
-    internal fun removeBuildArtifacts(rimeDir: File, build: File, removedSources: Collection<String>): Int {
-        if (!build.isDirectory) return 0
-        var removed = 0
+    /** 卸载这些源文件时要删的编译产物清单（备份和删除共用同一份判定，条 10）。 */
+    internal fun buildArtifactFiles(rimeDir: File, build: File, removedSources: Collection<String>): List<File> {
+        if (!build.isDirectory) return emptyList()
+        val artifacts = mutableListOf<File>()
         for (path in removedSources) {
             // 词库常放在子目录（dicts/xxx.dict.yaml），编译产物按文件名落在 build 顶层。
             val name = path.substringAfterLast('/')
@@ -535,15 +580,25 @@ object SchemaManifestManager {
                 name.endsWith(".yaml") -> name.removeSuffix(".yaml")
                 else -> continue
             }
-            if (stem.isEmpty() || stem == "default" || listOf(".schema.yaml", ".dict.yaml", ".yaml").any { File(rimeDir, stem + it).exists() }) continue
+            // 待删的源文件本身不算「还在用」：备份产物时源文件还没删（条 10），
+            // 别的包同名文件还在时才保留产物。
+            if (stem.isEmpty() || stem == "default" || listOf(".schema.yaml", ".dict.yaml", ".yaml").any {
+                File(rimeDir, stem + it).exists() && (stem + it) !in removedSources
+            }) continue
             for (suffix in listOf(".schema.yaml", ".yaml", ".prism.bin", ".table.bin", ".reverse.bin")) {
                 val artifact = File(build, stem + suffix)
-                if (artifact.isFile) {
-                    // 删不掉要报出来（条 3）：静默留下旧编译产物，卸载报了成功键盘还读旧的。
-                    check(artifact.delete()) { "编译产物删不掉: ${artifact.name}" }
-                    removed++
-                }
+                if (artifact.isFile && artifact !in artifacts) artifacts += artifact
             }
+        }
+        return artifacts
+    }
+
+    internal fun removeBuildArtifacts(rimeDir: File, build: File, removedSources: Collection<String>): Int {
+        var removed = 0
+        for (artifact in buildArtifactFiles(rimeDir, build, removedSources)) {
+            // 删不掉要报出来（条 3）：静默留下旧编译产物，卸载报了成功键盘还读旧的。
+            check(artifact.delete()) { "编译产物删不掉: ${artifact.name}" }
+            removed++
         }
         return removed
     }
@@ -570,17 +625,17 @@ object SchemaManifestManager {
      * 确保 market/builtin/ 目录存在，若不存在则从已安装的内置方案文件创建。
      * 仅在首次或目录缺失时执行。
      */
-    private suspend fun ensureBuiltinBackup(context: Context) {
-        withContext(Dispatchers.IO) {
+    private fun ensureBuiltinBackup(context: Context) {
+        run {
             val builtinDir = SchemaManager.getMarketDir(context, BUILTIN_PACKAGE_ID)
-            if (builtinDir.exists() && builtinDir.listFiles()?.isNotEmpty() == true) return@withContext
+            if (builtinDir.exists() && builtinDir.listFiles()?.isNotEmpty() == true) return
             try {
                 val rimeDir = SchemaManager.getRimeDir(context)
                 builtinDir.mkdirs()
                 val manifestFile = getManifestFile(context, BUILTIN_PACKAGE_ID)
-                if (!manifestFile.exists()) return@withContext
+                if (!manifestFile.exists()) return
                 val manifest = JSONObject(manifestFile.readText())
-                val files = manifest.optJSONObject("files") ?: return@withContext
+                val files = manifest.optJSONObject("files") ?: return
                 val keys = files.keys()
                 while (keys.hasNext()) {
                     val fn = keys.next() as String
@@ -594,7 +649,7 @@ object SchemaManifestManager {
     }
 
     /** 迁移 .manifests/ 和 .registry.json 从 rime/ 到 filesDir/。 */
-    private suspend fun migrateManifestsLocation(context: Context) = withContext(Dispatchers.IO) {
+    private fun migrateManifestsLocation(context: Context) {
         val rimeDir = SchemaManager.getRimeDir(context)
         val oldManifests = File(rimeDir, MANIFESTS_DIR)
         val oldRegistry = File(rimeDir, REGISTRY_FILE)
@@ -628,6 +683,9 @@ object SchemaManifestManager {
 
         withContext(Dispatchers.IO) {
             try {
+              // 迁移读-改-写整段进部署锁（2.0.71 条 9）：清单/注册表位置迁移、builtin
+              // 备份、refresh、旧清单清理、归入 builtin 一整段，不和安装/卸载并发互相覆盖。
+              CustomYamlLock.locked {
                 // v3: 把 .manifests/ 和 .registry.json 从 rime/ 移到 filesDir/
                 migrateManifestsLocation(context)
 
@@ -635,9 +693,9 @@ object SchemaManifestManager {
                 ensureBuiltinBackup(context)
 
                 // 每次启动将 untracked 文件追加到 builtin 清单（APP 更新后新文件不会被旧清单追踪）
-                refreshBuiltinManifest(context)
+                refreshBuiltinManifestInternal(context)
 
-                if (prevVersion >= MIGRATION_VERSION_CURRENT) return@withContext
+                if (prevVersion >= MIGRATION_VERSION_CURRENT) return@locked
 
                 val rimeDir = SchemaManager.getRimeDir(context)
                 getManifestsDir(context).mkdirs()
@@ -685,7 +743,7 @@ object SchemaManifestManager {
                         copyToBuiltinBackup(file, builtinDir, fn)
                     }
 
-                    if (fileEntries.length() == 0) return@withContext
+                    if (fileEntries.length() == 0) return@locked
 
                     val manifest = JSONObject().apply {
                         put("schemeId", BUILTIN_PACKAGE_ID)
@@ -696,9 +754,9 @@ object SchemaManifestManager {
                         put("legacy", true)
                         put("files", fileEntries)
                     }
-                    saveManifest(context, BUILTIN_PACKAGE_ID, manifest)
+                    saveManifestLocked(context, BUILTIN_PACKAGE_ID, manifest)
 
-                    val registry = loadRegistry(context)
+                    val registry = loadRegistrySync(context)
                     val allFiles = registry.optJSONObject("files") ?: JSONObject()
                     val keysIt = fileEntries.keys()
                     while (keysIt.hasNext()) {
@@ -711,7 +769,7 @@ object SchemaManifestManager {
                         })
                     }
                     registry.put("files", allFiles)
-                    saveRegistry(context, registry)
+                    saveRegistryLocked(context, registry)
                     changed = true
                 }
 
@@ -720,6 +778,7 @@ object SchemaManifestManager {
                 }
 
                 prefs.edit().putInt(KEY_MIGRATION_VERSION, MIGRATION_VERSION_CURRENT).apply()
+              }
             } catch (e: Exception) {
                 Log.e(TAG, "legacy migration failed", e)
             }
@@ -811,7 +870,8 @@ object SchemaManifestManager {
     suspend fun refreshBuiltinManifest(context: Context) {
         withContext(Dispatchers.IO) {
             try {
-                refreshBuiltinManifestInternal(context)
+                // 读注册表/清单、扫描、写回整段进部署锁（条 9）。
+                CustomYamlLock.locked { refreshBuiltinManifestInternal(context) }
             } catch (e: Exception) {
                 // 备份/刷新失败不应中断安装流程或导致崩溃，只记录日志
                 Log.e(TAG, "refreshBuiltinManifest failed", e)
@@ -819,11 +879,12 @@ object SchemaManifestManager {
         }
     }
 
-    private suspend fun refreshBuiltinManifestInternal(context: Context) {
+    /** 调用方持部署锁（条 9）。 */
+    private fun refreshBuiltinManifestInternal(context: Context) {
         val rimeDir = SchemaManager.getRimeDir(context)
         if (!rimeDir.exists()) return
 
-        val registry = loadRegistry(context)
+        val registry = loadRegistrySync(context)
         val allFiles = registry.optJSONObject("files") ?: JSONObject()
 
         // 找出 rime/ 中未被任何包追踪且非用户数据的文件
@@ -838,7 +899,7 @@ object SchemaManifestManager {
             untracked[relPath] = f
         }
 
-        val existingManifest = loadManifest(context, BUILTIN_PACKAGE_ID)
+        val existingManifest = loadManifestSync(context, BUILTIN_PACKAGE_ID)
         val fileEntries = existingManifest?.optJSONObject("files") ?: JSONObject()
 
         // 同步 registry 中 builtin 声明的文件到 manifest（防止 manifest 与 registry 不同步）
@@ -874,7 +935,7 @@ object SchemaManifestManager {
         // 更新或创建 builtin 清单
         if (existingManifest != null) {
             existingManifest.put("files", fileEntries)
-            saveManifest(context, BUILTIN_PACKAGE_ID, existingManifest)
+            saveManifestLocked(context, BUILTIN_PACKAGE_ID, existingManifest)
         } else {
             val manifest = JSONObject().apply {
                 put("schemeId", BUILTIN_PACKAGE_ID)
@@ -886,11 +947,11 @@ object SchemaManifestManager {
                 put("legacy", true)
                 put("files", fileEntries)
             }
-            saveManifest(context, BUILTIN_PACKAGE_ID, manifest)
+            saveManifestLocked(context, BUILTIN_PACKAGE_ID, manifest)
         }
 
         registry.put("files", allFiles)
-        saveRegistry(context, registry)
+        saveRegistryLocked(context, registry)
 
         // 同步备份到 market/builtin/
         val builtinDir = SchemaManager.getMarketDir(context, BUILTIN_PACKAGE_ID)

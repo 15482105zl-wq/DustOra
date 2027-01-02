@@ -316,6 +316,18 @@ object ModelManager {
 
     /** 下载占位（条 5）：界面点击、移动数据确认弹窗都先在这里占，下载任务结束释放。 */
     private val downloadClaims = ModelDownloadClaims()
+    /** 正在下的任务是不是手动下载（条 4）：自动更新的任务被手动点同版本并入后升级成手动，
+     * 自动更新停（切移动/关开关）不许把手动下载一起取消。 */
+    private val manualDownloads = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
+
+    internal fun isManualDownload(modelId: String): Boolean = manualDownloads[modelId]?.get() == true
+
+    /** 自动更新叫停下载（条 4）：手动下载（或已被手动并入升级的）不取消，返回是否真取消了。 */
+    internal fun cancelAutoDownload(modelId: String): Boolean {
+        if (isManualDownload(modelId)) return false
+        downloads.cancel(modelId)
+        return true
+    }
     private val downloadClaimLock = Any()
 
     /** 这个模型正被哪一版占着（下载中或等确认）；没占为 null。界面拒绝第二版时说明用。 */
@@ -349,6 +361,7 @@ object ModelManager {
         preClaimed: ModelDownloadClaims.Claim? = null): kotlinx.coroutines.Deferred<Unit> {
         val app = context.applicationContext
         val targetVersion = (version ?: defaultDownloadVersion(model))?.version.orEmpty()
+        val manual = stillWanted == null
         synchronized(downloadClaimLock) {
             val claim = when {
                 preClaimed != null -> preClaimed.takeIf {
@@ -359,8 +372,21 @@ object ModelManager {
                 }
                 else -> downloadClaims.tryClaim(model.id, targetVersion) ?: run {
                     // 同版已经在下：并到那个任务等它下完，不重复下、也不报错。
-                    if (downloadClaims.claimedVersion(model.id) == targetVersion)
-                        downloads.peek(model.id)?.let { return it }
+                    // 手动并入自动更新的任务时升级成手动（条 4），自动停不连累手动。
+                    if (downloadClaims.claimedVersion(model.id) == targetVersion) {
+                        downloads.peek(model.id)?.let {
+                            if (manual) manualDownloads[model.id]?.set(true)
+                            return it
+                        }
+                        // 同版任务正在取消（条 4）：不并入已取消任务，等它收尾后重新下这一版，
+                        // 不让界面一直挂「下载中」。
+                        if (downloads.peekCancelling(model.id) != null) {
+                            return downloads.retryAfterCancelling(model.id) {
+                                downloadModelInBackground(context, model, onProgress, version,
+                                    onlyIfDefaultPending, replaceUnknown, stillWanted, preClaimed)
+                            }
+                        }
+                    }
                     // 同一模型已有一版在下/排队/等确认：第二版直接拒绝并说明（条 5），
                     // 不进下载锁排队连下两版。自动下载同样拒绝，下轮扫描再试。
                     onProgress(ModelDownloadState.Error(
@@ -370,14 +396,30 @@ object ModelManager {
             }
             if (claim.started) {
                 // 同版重复请求（占位令牌同一份）：并到正在下的任务，不新开一份。
-                downloads.peek(model.id)?.let { return it }
+                downloads.peek(model.id)?.let {
+                    if (manual) manualDownloads[model.id]?.set(true)
+                    return it
+                }
+                if (downloads.peekCancelling(model.id) != null) {
+                    return downloads.retryAfterCancelling(model.id) {
+                        downloadModelInBackground(context, model, onProgress, version,
+                            onlyIfDefaultPending, replaceUnknown, stillWanted, preClaimed)
+                    }
+                }
             }
             claim.started = true
+            val manualFlag = java.util.concurrent.atomic.AtomicBoolean(manual)
+            manualDownloads[model.id] = manualFlag
+            // 自动更新的 stillWanted 包一层：被手动并入升级后不再停（条 4）。
+            val effectiveStillWanted = stillWanted?.let { wanted -> { manualFlag.get() || wanted() } }
             val job = downloads.start(model.id) {
-                if (!installFromPackage(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted))
-                    performDownload(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, stillWanted)
+                if (!installFromPackage(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, effectiveStillWanted))
+                    performDownload(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown, effectiveStillWanted)
             }
-            job.invokeOnCompletion { downloadClaims.release(claim) }
+            job.invokeOnCompletion {
+                downloadClaims.release(claim)
+                manualDownloads.remove(model.id, manualFlag)
+            }
             return job
         }
     }
@@ -421,6 +463,8 @@ object ModelManager {
                 ModelDownloader.cacheInstalledVersion(context, model.id, target)
             publishDownloadState(model.id, ModelDownloadState.Complete, target.version)
             onModelFilesChanged(model.id)
+            // 模型下好把对账关掉的开关开回（2.0.71 条 3，手动下载这条路也算）。
+            runCatching { MissingModels.reopenRecordedSwitchesIfReady(context) }
             onProgress(ModelDownloadState.Complete)
             true
         } catch (cancelled: CancellationException) { throw cancelled
@@ -519,6 +563,8 @@ object ModelManager {
                         throw CancellationException("自动更新已停")
                     publishDownloadState(model.id, state, target.version)
                     if (state is ModelDownloadState.Complete) {
+                        // 模型下好把对账关掉的开关开回（2.0.71 条 3，手动下载这条路也算）。
+                        runCatching { MissingModels.reopenRecordedSwitchesIfReady(context) }
                         // 日语词库下好马上解开、引擎设为只读，不等下次 Rime 准备。
                         com.kingzcheung.xime.settings.JapanesePack.afterInstall(context, model.id)
                         // 轻量版下好汉字手写模型时，生僻字模板一起下。
@@ -608,7 +654,11 @@ object ModelManager {
             }
             // 真要删了：先取消待执行的开关/切档请求和这个模型正在下的任务（条 8），
             // 不让待办 300ms 后把开关顶回打开、也不让下载下完又装回来。
-            if (userUninstall) SentenceEngineSwitches.cancelPending()
+            // 只有卸整句或第二意见模型才取消待执行开关（2.0.71 条 6）：
+            // 卸语音等无关模型不许把用户刚点的开关/切档待办取消掉。
+            if (userUninstall && (model.id in CandidateModelCatalog.ALL_SENTENCE_TIERS ||
+                    model.id == CandidateModelCatalog.SECOND_OPINION))
+                SentenceEngineSwitches.cancelPending()
             cancelDownload(model.id)
             val wasDisabled = model.category == ModelCategory.CANDIDATE &&
                 CandidateModelAssets.isDisabled(context, model.id)

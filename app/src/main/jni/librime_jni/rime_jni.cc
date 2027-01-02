@@ -4947,7 +4947,10 @@ static const int kXimeCrashSignalCount =
     (int)(sizeof(kXimeCrashSignals) / sizeof(kXimeCrashSignals[0]));
 static struct sigaction g_prev_crash_handlers[5];
 static bool g_prev_crash_handler_valid[5] = {false, false, false, false, false};
-static volatile sig_atomic_t g_in_native_crash_handler = 0;
+// 重入判断用原子操作（2.0.71 条 12）：两个线程同时崩时只有一个能进写日志段，
+// 另一个直接交还原处理器；以前 volatile 读-改-写两步，两个线程能同时读到 0 一起写。
+static std::atomic<int> g_in_native_crash_handler{0};
+static_assert(std::atomic<int>::is_always_lock_free, "crash handler reentry flag must be lock-free");
 
 static void xime_safe_write(const char* s) {
     if (g_native_crash_fd < 0 || !s) return;
@@ -5089,11 +5092,10 @@ static void xime_restore_prev_and_reraise(int sig) {
 }
 
 static void xime_native_crash_handler(int sig, siginfo_t* info, void* /*uctx*/) {
-    if (g_in_native_crash_handler) {
-        // 写日志途中又崩：不再写，直接交还原处理器。
+    if (g_in_native_crash_handler.exchange(1, std::memory_order_acq_rel) != 0) {
+        // 写日志途中又崩（或另一线程正在写）：不再写，直接交还原处理器。
         xime_restore_prev_and_reraise(sig);
     }
-    g_in_native_crash_handler = 1;
     if (g_native_crash_fd >= 0) {
         struct timespec ts;
         unsigned long long time_ms = 0;

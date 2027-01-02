@@ -86,7 +86,7 @@ class Items2070Test {
         assertEquals(0, noted)
         // 四条部署路和直接调用都接了记账。
         val helper = source("com/kingzcheung/xime/rime/RimeConfigHelper.kt")
-        assertTrue(helper.split("onException = { if (!noted)").size - 1 >= 4)
+        assertTrue(helper.split("onException = { note.noteException() }").size - 1 >= 4)
         assertTrue(helper.contains("if (noteRoundResult) runCatching { DeploymentFallback.noteResult(context, false) }"))
     }
 
@@ -202,7 +202,7 @@ class Items2070Test {
         claims.invalidate("model-y")
         assertFalse(claims.isHeld(claim))
         val manager = source("com/kingzcheung/xime/model/ModelManager.kt")
-        assertTrue(manager.contains("if (userUninstall) SentenceEngineSwitches.cancelPending()"))
+        assertTrue(manager.contains("SentenceEngineSwitches.cancelPending()"))
         assertTrue(manager.contains("cancelDownload(model.id)"))
     }
 
@@ -301,11 +301,16 @@ class Items2070Test {
 
         val voice = MissingModels.Missing(MissingModels.Kind.VOICE, "v", "缺语音模型", "x")
         val sentence = MissingModels.Missing(MissingModels.Kind.SENTENCE, "s", "缺整句模型", "x")
-        // 本进程可能已被别的测试提示过：只验 pick 不重复返回同一项。
-        val first = MissingNoticeOncePerBoot.pick(listOf(voice, sentence))
-        val second = MissingNoticeOncePerBoot.pick(listOf(voice, sentence))
+        // 同一开机内 pick 不重复返回同一项（2.0.71 条 7 起按开机次数持久化）。
+        var stored: Pair<Int, Set<MissingModels.Kind>>? = null
+        val store = object : MissingNoticeOncePerBoot.Store {
+            override fun read() = stored
+            override fun write(bootCount: Int, shown: Set<MissingModels.Kind>) { stored = bootCount to shown }
+        }
+        val first = MissingNoticeOncePerBoot.pick(listOf(voice, sentence), 7, store)
+        val second = MissingNoticeOncePerBoot.pick(listOf(voice, sentence), 7, store)
         assertTrue(first == null || second == null || first.kind != second.kind)
-        assertNull(MissingNoticeOncePerBoot.pick(listOfNotNull(first, second)))
+        assertNull(MissingNoticeOncePerBoot.pick(listOfNotNull(first, second), 7, store))
 
         // 缓存：b.bin 目标是非空目录必然失败，a.bin 照常留进缓存。
         val archive = temporary.newFolder("archive")
