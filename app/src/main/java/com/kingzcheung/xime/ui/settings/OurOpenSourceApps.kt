@@ -3,7 +3,9 @@ package com.kingzcheung.xime.ui.settings
 import android.content.Intent
 import android.os.Build
 import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +14,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -81,10 +87,10 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
             "跳广告、通知朗读、Dust岛、来电免打扰、运营商静默（部分品牌）安卓8.0+；跳广告无障碍，来电、运营商需Shizuku，运营商需安卓13+。开源免费",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSkip",
-        fallbackVersion = "1.7.23",
-        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.23/dustskip-v1.7.23.apk",
-        fallbackSizeBytes = 5_351_546,
-        fallbackSha256 = "ea766e3886f4c3ac5ceac4bf65008855172310684fb5b7570c319d50ad38eff6",
+        fallbackVersion = "1.7.63",
+        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.63/dustskip-v1.7.63.apk",
+        fallbackSizeBytes = 5_528_642,
+        fallbackSha256 = "59278bdf167b5e2b2682285380408e4ec43405fb8bef77c8d4db0d7b3f9c4853",
         certSha256 = setOf("a33024ce21dbac49fc7c23da9f1c7d1fbde188770b3bf24be6311c056fc6770e"),
     ),
     OurOpenSourceApp(
@@ -95,10 +101,10 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
             "谷歌框架助手：检测谷歌三件套缺哪个、装得对不对，引导安装并自检；华为鸿蒙有 GBox / GSpace。安卓 12 及以上。开源免费",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustGo",
-        fallbackVersion = "1.0.30",
-        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.30/DustGo-v1.0.30.apk",
-        fallbackSizeBytes = 1_734_920,
-        fallbackSha256 = "2401a575c9d31cb3fc6109937a019b48a1edaf0dad27be3012d019d92dded6d9",
+        fallbackVersion = "1.0.33",
+        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.33/DustGo-v1.0.33.apk",
+        fallbackSizeBytes = 1_751_304,
+        fallbackSha256 = "5ea2f834003f7ff514912f6dd3f6857747218bdbf70aefa12cb90617d1da94e4",
         certSha256 = setOf("d869fc8a31bb996645310fe93855f2cb8a802254fcdf8f7b1d43ee0d44c06d49"),
     ),
     OurOpenSourceApp(
@@ -109,10 +115,10 @@ internal val OurOpenSourceApps: List<OurOpenSourceApp> = listOf(
             "通知朗读：来通知就念，只念勾选的应用，忙时不用看手机；记录只存本机。安卓 8.0+，需通知读取权限；与 DustSkip 朗读二选一。开源免费",
         ),
         repoUrl = "https://github.com/15482105zl-wq/DustSpeak",
-        fallbackVersion = "1.0.20",
-        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.20/DustSpeak-1.0.20.apk",
-        fallbackSizeBytes = 6_710_531,
-        fallbackSha256 = "c3877719e04fe248bd350afae317e25e533f3b7a1f856e9dec2226d532e1e293",
+        fallbackVersion = "1.0.23",
+        fallbackDownloadUrl = "https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.23/DustSpeak-1.0.23.apk",
+        fallbackSizeBytes = 6_718_723,
+        fallbackSha256 = "6c6347c50137ac75a3a22a0d4528a42d9ef53d822478e455946c7a4b09df3976",
         certSha256 = setOf("8526a9d3ef728d0952caf56f946a420be48e082cca55025f712a418f47c6af71"),
     ),
 )
@@ -134,6 +140,10 @@ internal fun fallbackResolved(app: OurOpenSourceApp): ResolvedOurApp = ResolvedO
     app, app.fallbackVersion, app.fallbackDownloadUrl, app.fallbackSizeBytes, app.fallbackSha256,
     fromLatest = false,
 )
+
+/** 卡底大小文字：MB 一位小数。 */
+internal fun ourAppSizeText(sizeBytes: Long): String =
+    if (sizeBytes <= 0) "" else String.format(java.util.Locale.US, "%.1f MB", sizeBytes / 1048576.0)
 
 /** 正式版版本号：点分数字，不带 beta/rc 之类后缀。 */
 internal fun isFormalOurAppVersion(v: String?): Boolean {
@@ -532,12 +542,15 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
             ) {
                 OurOpenSourceApps.forEachIndexed { index, app ->
                     val resolved = resolvedApps[app.id]
-                    if (index > 0) {
-                        HorizontalDivider()
-                        Spacer(Modifier.height(16.dp))
-                    }
+                    if (index > 0) Spacer(Modifier.height(12.dp))
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
+                    Column(Modifier.padding(16.dp)) {
                     Text(
-                        if (resolved == null) app.name else "${app.name} ${resolved.version}",
+                        app.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -592,13 +605,24 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Row {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (resolved == null) "正在确认最新版…"
+                            else "${resolved.version} · ${ourAppSizeText(resolved.sizeBytes)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).testTag("our-app-meta:${app.name}"),
+                        )
                         when (state) {
                             is OurAppDownloadState.Downloading -> TextButton(
                                 onClick = { jobs[app.id]?.cancel(); disconnectOurAppDownload(app.id) },
                                 modifier = Modifier.testTag("our-app-cancel:${app.name}"),
                             ) { Text("取消下载") }
-                            is OurAppDownloadState.Ready -> TextButton(
+                            is OurAppDownloadState.Ready -> Button(
                                 onClick = {
                                     // 安装走应用更新同一套：没允许「安装未知应用」先打开那一页，
                                     // 允许后回来再点；允许了经 FileProvider 交给系统安装程序。
@@ -609,16 +633,16 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
                                 },
                                 modifier = Modifier.testTag("our-app-install:${app.name}"),
                             ) { Text("安装") }
-                            is OurAppDownloadState.Failed -> TextButton(
+                            is OurAppDownloadState.Failed -> Button(
                                 onClick = { resolved?.let { startDownload(it) } },
                                 enabled = resolved != null,
                                 modifier = Modifier.testTag("our-app-retry:${app.name}"),
                             ) { Text("重试下载") }
-                            OurAppDownloadState.Idle -> TextButton(
+                            OurAppDownloadState.Idle -> Button(
                                 onClick = { resolved?.let { startDownload(it) } },
                                 enabled = resolved != null,
                                 modifier = Modifier.testTag("our-app-download:${app.name}"),
-                            ) { Text(if (resolved == null) "正在确认最新版…" else "下载") }
+                            ) { Text("下载") }
                         }
                         TextButton(
                             onClick = {
@@ -629,6 +653,8 @@ internal fun OurOpenSourceAppsDialog(onDismiss: () -> Unit) {
                             },
                             modifier = Modifier.testTag("our-app-source:${app.name}"),
                         ) { Text("查看源码") }
+                    }
+                    }
                     }
                 }
             }

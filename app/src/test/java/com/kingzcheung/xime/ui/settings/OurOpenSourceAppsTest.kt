@@ -20,40 +20,40 @@ class OurOpenSourceAppsTest {
         val speak = OurOpenSourceApps[2]
         assertEquals("com.dustan.skipread", skip.packageName)
         assertEquals("com.dustan.go", go.packageName)
-        assertEquals("1.7.23", skip.fallbackVersion)
-        assertEquals("1.0.30", go.fallbackVersion)
+        assertEquals("1.7.63", skip.fallbackVersion)
+        assertEquals("1.0.33", go.fallbackVersion)
         assertEquals("https://github.com/15482105zl-wq/DustSkip", skip.repoUrl)
         assertEquals("https://github.com/15482105zl-wq/DustGo", go.repoUrl)
         assertEquals(
-            "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.23/dustskip-v1.7.23.apk",
+            "https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.63/dustskip-v1.7.63.apk",
             skip.fallbackDownloadUrl)
         assertEquals(
-            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.30/DustGo-v1.0.30.apk",
+            "https://github.com/15482105zl-wq/DustGo/releases/download/v1.0.33/DustGo-v1.0.33.apk",
             go.fallbackDownloadUrl)
-        assertEquals(5_351_546L, skip.fallbackSizeBytes)
-        assertEquals(1_734_920L, go.fallbackSizeBytes)
+        assertEquals(5_528_642L, skip.fallbackSizeBytes)
+        assertEquals(1_751_304L, go.fallbackSizeBytes)
         assertTrue(isSha256Hex(skip.fallbackSha256) && isSha256Hex(go.fallbackSha256))
         assertTrue(skip.certSha256.isNotEmpty() && go.certSha256.isNotEmpty())
-        assertEquals("dustskip-v1.7.23.apk", fallbackResolved(skip).apkFileName)
-        assertEquals("DustGo-v1.0.30.apk", fallbackResolved(go).apkFileName)
+        assertEquals("dustskip-v1.7.63.apk", fallbackResolved(skip).apkFileName)
+        assertEquals("DustGo-v1.0.33.apk", fallbackResolved(go).apkFileName)
         assertFalse(fallbackResolved(skip).fromLatest)
         assertEquals("com.dustan.speak", speak.packageName)
-        assertEquals("1.0.20", speak.fallbackVersion)
+        assertEquals("1.0.23", speak.fallbackVersion)
         assertEquals("https://github.com/15482105zl-wq/DustSpeak", speak.repoUrl)
         assertEquals(
-            "https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.20/DustSpeak-1.0.20.apk",
+            "https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.23/DustSpeak-1.0.23.apk",
             speak.fallbackDownloadUrl)
-        assertEquals(6_710_531L, speak.fallbackSizeBytes)
-        assertEquals("c3877719e04fe248bd350afae317e25e533f3b7a1f856e9dec2226d532e1e293",
+        assertEquals(6_718_723L, speak.fallbackSizeBytes)
+        assertEquals("6c6347c50137ac75a3a22a0d4528a42d9ef53d822478e455946c7a4b09df3976",
             speak.fallbackSha256)
         assertEquals(setOf("8526a9d3ef728d0952caf56f946a420be48e082cca55025f712a418f47c6af71"),
             speak.certSha256)
-        assertEquals("DustSpeak-1.0.20.apk", fallbackResolved(speak).apkFileName)
+        assertEquals("DustSpeak-1.0.23.apk", fallbackResolved(speak).apkFileName)
         // 动态查最新版同套解析：正式版资产整段对版才认。
-        val speakJson = """{"tag_name":"v1.0.21","draft":false,"prerelease":false,"assets":[""" +
-            """{"name":"DustSpeak-1.0.21.apk","size":12345,"digest":"sha256:${"b".repeat(64)}",""" +
-            """"browser_download_url":"https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.21/DustSpeak-1.0.21.apk"}]}"""
-        assertEquals("1.0.21", parseOurAppLatest(speak, speakJson)?.version)
+        val speakJson = """{"tag_name":"v1.0.24","draft":false,"prerelease":false,"assets":[""" +
+            """{"name":"DustSpeak-1.0.24.apk","size":12345,"digest":"sha256:${"b".repeat(64)}",""" +
+            """"browser_download_url":"https://github.com/15482105zl-wq/DustSpeak/releases/download/v1.0.24/DustSpeak-1.0.24.apk"}]}"""
+        assertEquals("1.0.24", parseOurAppLatest(speak, speakJson)?.version)
     }
 
     @Test fun latestReleaseParsingAcceptsOnlyFormalBoundAssets() {
@@ -64,18 +64,18 @@ class OurOpenSourceAppsTest {
             """{"tag_name":"$tag","draft":$draft,"prerelease":$prerelease,"assets":[
               {"name":"$name","size":$size,"digest":"$digest",
                "browser_download_url":"https://github.com/15482105zl-wq/DustSkip/releases/download/$tag/$name"}]}"""
-        val ok = parseOurAppLatest(skip, json("v1.7.23", "dustskip-v1.7.23.apk"))
-        assertEquals("1.7.23", ok?.version)
+        val ok = parseOurAppLatest(skip, json("v1.7.63", "dustskip-v1.7.63.apk"))
+        assertEquals("1.7.63", ok?.version)
         assertEquals(sha, ok?.sha256)
         assertTrue(ok!!.fromLatest)
         // 比兜底旧、草稿、预发布、测试包、没摘要、资产不绑版本都不认，退回兜底。
         assertNull(parseOurAppLatest(skip, json("v1.7.18", "dustskip-v1.7.18.apk")))
-        assertNull(parseOurAppLatest(skip, json("v1.7.23", "dustskip-v1.7.23.apk", draft = true)))
-        assertNull(parseOurAppLatest(skip, json("v1.7.23", "dustskip-v1.7.23.apk", prerelease = true)))
-        assertNull(parseOurAppLatest(skip, json("v1.7.23-beta", "dustskip-v1.7.23-beta.apk")))
-        assertNull(parseOurAppLatest(skip, json("v1.7.23", "dustskip-v1.7.23-test.apk")))
-        assertNull(parseOurAppLatest(skip, json("v1.7.23", "dustskip-v1.7.23.apk", digest = "")))
-        assertNull(parseOurAppLatest(skip, json("v1.7.23", "other-v1.7.23.apk")))
+        assertNull(parseOurAppLatest(skip, json("v1.7.63", "dustskip-v1.7.63.apk", draft = true)))
+        assertNull(parseOurAppLatest(skip, json("v1.7.63", "dustskip-v1.7.63.apk", prerelease = true)))
+        assertNull(parseOurAppLatest(skip, json("v1.7.63-beta", "dustskip-v1.7.63-beta.apk")))
+        assertNull(parseOurAppLatest(skip, json("v1.7.63", "dustskip-v1.7.63-test.apk")))
+        assertNull(parseOurAppLatest(skip, json("v1.7.63", "dustskip-v1.7.63.apk", digest = "")))
+        assertNull(parseOurAppLatest(skip, json("v1.7.63", "other-v1.7.63.apk")))
         assertNull(parseOurAppLatest(skip, "not json"))
     }
 
@@ -83,20 +83,20 @@ class OurOpenSourceAppsTest {
         val skip = OurOpenSourceApps[0]
         val resolved = fallbackResolved(skip)
         val cert = skip.certSha256.single()
-        assertTrue(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.23", listOf(cert)))
+        assertTrue(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.63", listOf(cert)))
         assertFalse(verifyOurAppArchive(resolved, "com.evil", "1.7.19", listOf(cert)))
         assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.18", listOf(cert)))
-        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.23", listOf("b".repeat(64))))
-        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.23", emptyList()))
+        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.63", listOf("b".repeat(64))))
+        assertFalse(verifyOurAppArchive(resolved, "com.dustan.skipread", "1.7.63", emptyList()))
 
         val dir = java.nio.file.Files.createTempDirectory("our-apps").toFile()
         try {
-            java.io.File(dir, "dustskip-v1.7.23.apk").writeText("keep")
+            java.io.File(dir, "dustskip-v1.7.63.apk").writeText("keep")
             java.io.File(dir, "dustskip-v1.7.14.apk").writeText("old")
-            java.io.File(dir, "DustGo-v1.0.30.apk.part").writeText("part")
+            java.io.File(dir, "DustGo-v1.0.33.apk.part").writeText("part")
             java.io.File(dir, "note.txt").writeText("keep")
-            cleanupOurAppDir(dir, setOf("dustskip-v1.7.23.apk"))
-            assertEquals(setOf("dustskip-v1.7.23.apk", "note.txt"),
+            cleanupOurAppDir(dir, setOf("dustskip-v1.7.63.apk"))
+            assertEquals(setOf("dustskip-v1.7.63.apk", "note.txt"),
                 dir.listFiles().orEmpty().map { it.name }.toSet())
         } finally {
             dir.deleteRecursively()
@@ -110,43 +110,43 @@ class OurOpenSourceAppsTest {
     }
 
     @Test fun versionSegmentAndArchVariantSelection() {
-        // 版本整段匹配：1.7.2 不能认成 1.7.23 的包。
-        assertTrue(ourAppNameHasVersion("dustskip-v1.7.23.apk", "1.7.23"))
-        assertFalse(ourAppNameHasVersion("dustskip-v1.7.23.apk", "1.7.2"))
-        assertFalse(ourAppNameHasVersion("dustskip-v11.7.23.apk", "1.7.23"))
-        assertEquals("arm64-v8a", ourAppNameArch("dustskip-v1.7.24-arm64-v8a.apk"))
-        assertEquals("x86_64", ourAppNameArch("dustskip-v1.7.24-x86_64.apk"))
-        assertNull(ourAppNameArch("dustskip-v1.7.24.apk"))
+        // 版本整段匹配：1.7.2 不能认成 1.7.63 的包。
+        assertTrue(ourAppNameHasVersion("dustskip-v1.7.63.apk", "1.7.63"))
+        assertFalse(ourAppNameHasVersion("dustskip-v1.7.63.apk", "1.7.2"))
+        assertFalse(ourAppNameHasVersion("dustskip-v11.7.63.apk", "1.7.63"))
+        assertEquals("arm64-v8a", ourAppNameArch("dustskip-v1.7.64-arm64-v8a.apk"))
+        assertEquals("x86_64", ourAppNameArch("dustskip-v1.7.64-x86_64.apk"))
+        assertNull(ourAppNameArch("dustskip-v1.7.64.apk"))
 
         val skip = OurOpenSourceApps[0]
         val sha = "a".repeat(64)
         fun asset(name: String) =
             """{"name":"$name","size":12345,"digest":"sha256:$sha",""" +
-            """"browser_download_url":"https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.24/$name"}"""
+            """"browser_download_url":"https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.64/$name"}"""
         fun json(vararg names: String) =
-            """{"tag_name":"v1.7.24","draft":false,"prerelease":false,"assets":[${names.joinToString(",") { asset(it) }}]}"""
+            """{"tag_name":"v1.7.64","draft":false,"prerelease":false,"assets":[${names.joinToString(",") { asset(it) }}]}"""
         // 多变体选本机架构；只有不对的架构、或同档多个选不出，退回内置版（null）。
-        assertEquals("dustskip-v1.7.24-arm64-v8a.apk",
+        assertEquals("dustskip-v1.7.64-arm64-v8a.apk",
             parseOurAppLatest(skip, json(
-                "dustskip-v1.7.24-x86_64.apk", "dustskip-v1.7.24-arm64-v8a.apk"))?.apkFileName)
-        assertNull(parseOurAppLatest(skip, json("dustskip-v1.7.24-x86_64.apk"),
+                "dustskip-v1.7.64-x86_64.apk", "dustskip-v1.7.64-arm64-v8a.apk"))?.apkFileName)
+        assertNull(parseOurAppLatest(skip, json("dustskip-v1.7.64-x86_64.apk"),
             preferredAbis = listOf("arm64-v8a")))
         assertNull(parseOurAppLatest(skip, json(
-            "dustskip-v1.7.24.apk", "dustskip-1.7.24.apk")))
-        // 子串版本不认：标签 1.7.2 的包名里是 1.7.23。
+            "dustskip-v1.7.64.apk", "dustskip-1.7.64.apk")))
+        // 子串版本不认：标签 1.7.2 的包名里是 1.7.63。
         val substringJson = """{"tag_name":"v1.7.2","draft":false,"prerelease":false,"assets":[""" +
-            """{"name":"dustskip-v1.7.23.apk","size":12345,"digest":"sha256:$sha",""" +
-            """"browser_download_url":"https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.2/dustskip-v1.7.23.apk"}]}"""
+            """{"name":"dustskip-v1.7.63.apk","size":12345,"digest":"sha256:$sha",""" +
+            """"browser_download_url":"https://github.com/15482105zl-wq/DustSkip/releases/download/v1.7.2/dustskip-v1.7.63.apk"}]}"""
         assertNull(parseOurAppLatest(skip.copy(fallbackVersion = "1.7.1"), substringJson))
     }
 
     @Test fun cleanupSkipsDownloadingPart() {
         val dir = java.nio.file.Files.createTempDirectory("our-apps-active").toFile()
         try {
-            java.io.File(dir, "dustskip-v1.7.24.apk.part").writeText("downloading")
+            java.io.File(dir, "dustskip-v1.7.64.apk.part").writeText("downloading")
             java.io.File(dir, "DustGo-v1.0.29.apk.part").writeText("stale")
             cleanupOurAppDir(dir, emptySet(), activeIds = setOf("dustskip"))
-            assertEquals(setOf("dustskip-v1.7.24.apk.part"),
+            assertEquals(setOf("dustskip-v1.7.64.apk.part"),
                 dir.listFiles().orEmpty().map { it.name }.toSet())
         } finally {
             dir.deleteRecursively()
