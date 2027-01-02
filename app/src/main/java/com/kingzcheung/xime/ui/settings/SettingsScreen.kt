@@ -277,7 +277,8 @@ fun SettingsScreen(
             }
         }
         composable(SettingsRoutes.SmartPrediction) {
-            SmartPredictionSettingsContent(onBack = { navController.popBackStack() })
+            SmartPredictionSettingsContent(onBack = { navController.popBackStack() },
+                onNavigateToRoute = { navController.navigate(it) })
         }
         composable(SettingsRoutes.SpeechToText) {
             SpeechToTextSettingsContent(
@@ -343,17 +344,40 @@ fun SettingsScreen(
             ExtensionManagementContent(onBack = { navController.popBackStack() },
                 onNavigateToRoute = { navController.navigate(it) })
         }
+        // 旧简版键盘深链落到「更多键盘设置」，不再有单独的键盘打字子页。
         composable(SettingsRoutes.SimpleKeyboard) {
-            SimpleKeyboardContent(onBack = { navController.popBackStack() },
+            MoreKeyboardContent(onBack = { navController.popBackStack() },
                 onNavigateToRoute = { navController.navigate(it) })
+        }
+        composable(SettingsRoutes.MoreKeyboard) {
+            MoreKeyboardContent(onBack = { navController.popBackStack() },
+                onNavigateToRoute = { navController.navigate(it) })
+        }
+        composable(SettingsRoutes.Permissions) {
+            PermissionsSettingsContent(onBack = { navController.popBackStack() })
+        }
+        composable(SettingsRoutes.VersionUpdate) {
+            AboutContent(
+                onBack = { navController.popBackStack() },
+                versionOnly = true,
+                onNavigateToPrivacy = { navController.navigate(SettingsRoutes.Privacy) },
+                onNavigateToLicenses = { navController.navigate(SettingsRoutes.Licenses) },
+                onNavigateToReleaseNotes = { navController.navigate(SettingsRoutes.ReleaseNotes) },
+                onNavigateToLogViewer = { navController.navigate(SettingsRoutes.LogViewer) },
+                onNavigateToFeedback = { navController.navigate(SettingsRoutes.Feedback) },
+                onNavigateToStorageSpace = { navController.navigate(SettingsRoutes.StorageSpace) }
+            )
         }
         composable(SettingsRoutes.SimpleVoice) {
             SimpleVoiceContent(onBack = { navController.popBackStack() },
                 onNavigateToRoute = { navController.navigate(it) })
         }
+        // 旧简版皮肤深链落到「皮肤与字号」（主题页），不再有中间页。
         composable(SettingsRoutes.SimpleSkin) {
-            SimpleSkinContent(onBack = { navController.popBackStack() },
-                onNavigateToRoute = { navController.navigate(it) })
+            ThemeSettingsContent(
+                onBack = { navController.popBackStack() },
+                onThemeChanged = onThemeChanged
+            )
         }
         composable(SettingsRoutes.SimpleClipboard) {
             SimpleClipboardContent(onBack = { navController.popBackStack() },

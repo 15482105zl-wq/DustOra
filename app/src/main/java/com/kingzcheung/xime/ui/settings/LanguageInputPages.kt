@@ -79,11 +79,7 @@ private fun ChineseOutputSection() {
                 checked = input.cylmLongAlternative, onCheckedChange = { input.copy(cylmLongAlternative = it).save(context) })
             HorizontalDivider()
         }
-        SettingsToggleItem(Icons.TwoTone.Translate, "繁体输出",
-            "候选和上屏都用繁体字",
-            checked = input.traditionalOutput, onCheckedChange = { input.copy(traditionalOutput = it).save(context) },
-            costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.TRADITIONAL)
-        HorizontalDivider()
+        // 简繁只在首页「九键 / 26 键 / 手写」里选，这里不再重复。
         SettingsToggleItem(Icons.TwoTone.FontDownload, "生僻字",
             "在常用字后面给出中文生僻字",
             checked = input.rareCharacters, onCheckedChange = { input.copy(rareCharacters = it).save(context) },

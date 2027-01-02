@@ -66,8 +66,9 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
     var password by remember { mutableStateOf(saved.password) }
     var folder by remember { mutableStateOf(saved.folder.ifBlank { WebDav.DEFAULT_FOLDER }) }
     var configured by remember { mutableStateOf(saved.configured) }
-    var includePersonal by remember { mutableStateOf(BackupChoices.includePersonal(context)) }
-    var includeClipboardHistory by remember { mutableStateOf(BackupChoices.includeClipboardHistory(context)) }
+    // 备份包含项只在「备份与恢复」里选，这里上传时现读，不再重复放开关。
+    val includePersonal = BackupChoices.includePersonal(context)
+    val includeClipboardHistory = BackupChoices.includeClipboardHistory(context)
     var busy by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var backups by remember { mutableStateOf<List<WebDavBackup.Entry>?>(null) }
@@ -217,12 +218,6 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
             })
 
             SettingsSection(title = "云端备份", content = {
-                SettingsToggleItem(icon = Icons.TwoTone.Person, title = "包含词库和学习记录",
-                    subtitle = "自造词、词频和个人词库", checked = includePersonal,
-                    onCheckedChange = { includePersonal = it; BackupChoices.setIncludePersonal(context, it) })
-                SettingsToggleItem(icon = Icons.TwoTone.ContentPaste, title = "包含剪贴板历史",
-                    subtitle = "没固定的剪贴板记录也备份", checked = includeClipboardHistory,
-                    onCheckedChange = { includeClipboardHistory = it; BackupChoices.setIncludeClipboardHistory(context, it) })
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("手机 ZIP 和跨端 JSON 保存在网盘「${folder.ifBlank { WebDav.DEFAULT_FOLDER }}/backups」。JSON 不含剪贴板和密码，文件未加密，请妥善保管。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

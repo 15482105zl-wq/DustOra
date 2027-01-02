@@ -293,13 +293,6 @@ internal fun OfflineModelCard(onNavigateToRoute: (String) -> Unit = {}) {
             }
             Spacer(Modifier.height(8.dp))
         }
-        // 已下载模型的删除、更新只在模型管理，这里只给状态入口，不再重复一套下载区。
-        SettingsSection(title = "本地模型") {
-            SettingsItem(icon = Icons.TwoTone.Download, title = "本地模型",
-                subtitle = "下载和管理只在模型管理，这里只看状态",
-                status = "去模型管理", searchKey = "本地模型",
-                onClick = { onNavigateToRoute(SettingsRoutes.ModelLocal) }, showArrow = true)
-        }
         Text("默认按已下载的语音包和实测效果自动安排；也可以在每种语言下自己指定，指定了就照它用。下次说话时生效。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

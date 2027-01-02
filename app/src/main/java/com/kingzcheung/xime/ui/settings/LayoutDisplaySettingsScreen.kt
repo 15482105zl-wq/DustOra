@@ -229,24 +229,12 @@ private fun LayoutDisplayPage(
                     }
                 })
             }
+            // 按键与手势、候选词只从首页「更多键盘设置」进，这里不再重复放入口。
             if (page == null) item {
-                SettingsSection(title = "按键与候选", content = {
-                    SettingsItem(Icons.TwoTone.TouchApp, "按键与手势", "角标、删除键、空格、光标",
-                        onClick = { openPage("gestures") }, showArrow = true)
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingsItem(Icons.TwoTone.ViewList, "候选词", "字号、注释、按钮、编码显示",
-                        onClick = { openPage("candidates") }, showArrow = true)
-                })
-            }
-            if (page == null) item {
-                // 键盘尺寸与位置只留键盘页「更多设置」那一个入口（C11），这里不再重复放同一页。
-                SettingsSection(title = "底部留白与工具栏", content = {
+                // 布局尺寸、工具栏只在首页「键盘打字」组，这里不再重复放入口。
+                SettingsSection(title = "底部留白", content = {
                     SettingsItem(Icons.TwoTone.VerticalAlignBottom, "底部留白校准", "调整键盘底排的高度",
                         onClick = { openPage("bottom_gap") }, showArrow = true)
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingsItem(Icons.TwoTone.Reorder, keyboardPanelTitle(com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Panel.ARRANGE),
-                        "工具栏和菜单里放什么、怎么排",
-                        onClick = { onOpenLayout(SettingsRoutes.ToolbarArrange) }, showArrow = true)
                 })
             }
             if (page == null) item {

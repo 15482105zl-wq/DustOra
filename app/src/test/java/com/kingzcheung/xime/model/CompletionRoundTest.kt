@@ -1,6 +1,5 @@
 package com.kingzcheung.xime.model
 
-import com.kingzcheung.xime.ui.keyboard.SpaceHoldAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,32 +8,14 @@ import java.io.File
 
 /** 2.0.24 补完轮守卫：A5 后台顺序、B1 登记表、C11 重复入口。 */
 class CompletionRoundTest {
-    private val choices = SetupMoreChoices(
-        SpaceHoldAction.CURSOR,
-        deleteSkipsAssociation = false,
-        clearBeforeCursorOnly = false,
-        textSize = TextSizeChoice.STANDARD,
-        feedback = FeedbackChoice.SOUND_AND_VIBRATION,
-        glass = false,
-        autoPunctuation = false,
-    )
-
     private fun src(path: String) = File("src/main/java/com/kingzcheung/xime/$path").readText()
 
-    @Test fun shownRegistersSmartTidyAndCommonWords() {
-        assertEquals(
-            setOf(MoreExtra.SMART_TIDY, MoreExtra.COMMON_WORDS),
-            SetupMore.shown(SetupMoreFacts(choices, sttEnabled = true)),
-        )
-        assertEquals(
-            setOf(MoreExtra.COMMON_WORDS),
-            SetupMore.shown(SetupMoreFacts(choices, sttEnabled = false)),
-        )
+    @Test fun quickSettingsHasNoQuestionnaire() {
         val guide = src("ui/settings/SetupGuideScreen.kt")
-        assertTrue(guide.contains("MoreExtra.SMART_TIDY in SetupMore.shown(facts)"))
-        assertTrue(guide.contains("MoreExtra.COMMON_WORDS in SetupMore.shown(facts)"))
-        assertFalse(guide.contains("smartTidyShown"))
-        assertFalse(guide.contains("shownExtras"))
+        assertFalse(guide.contains("SetupMoreContent"))
+        assertFalse(guide.contains("展开全部问题"))
+        assertTrue(guide.contains("按推荐设置会做的事"))
+        assertTrue(guide.contains("一键推荐：先看清会改什么，确认后才改"))
     }
 
     @Test fun unlockDeferredWorkKeepsOrderAndSweepFirst() {
@@ -62,12 +43,10 @@ class CompletionRoundTest {
 
     @Test fun keyboardResizeHasOneSettingsEntrance() {
         val layout = src("ui/settings/LayoutDisplaySettingsScreen.kt")
-        val more = src("ui/settings/SimpleSettings209.kt")
+        val home = src("ui/settings/SettingsHomeGroups.kt")
         assertFalse(layout.contains("SettingsRoutes.KeyboardResize"))
-        assertFalse(layout.contains("title = \"尺寸与位置\""))
-        assertTrue(layout.contains("title = \"底部留白与工具栏\""))
-        assertEquals(1, Regex("SettingsRoutes\\.KeyboardResize").findAll(more).count())
-        assertTrue(more.contains("底部留白都在里面"))
-        assertFalse(more.contains("尺寸与位置都在里面"))
+        assertFalse(layout.contains("SettingsRoutes.ToolbarArrange"))
+        assertEquals(1, Regex("SettingsRoutes\\.KeyboardResize").findAll(home).count())
+        assertTrue(home.contains("\"布局尺寸\""))
     }
 }

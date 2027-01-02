@@ -12,7 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.SettingsPreferences
-import com.kingzcheung.xime.ui.settings.VerificationCodeSettings
+import com.kingzcheung.xime.ui.settings.VerificationCodeSimpleRow
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -32,8 +32,8 @@ class VerificationCodePermissionTest {
         val app = rule.activity.application
         val scenario = rule.activityRule.scenario
         shadowOf(app).denyPermissions(RECEIVE_SMS)
-        rule.setContent { MaterialTheme { VerificationCodeSettings() } }
-        // 第一个开关是「新短信验证码自动复制」；下面还有「验证码发到其他设备」。
+        rule.setContent { MaterialTheme { VerificationCodeSimpleRow() } }
+        // 验证码自动复制只在剪贴板页拨这一个开关。
         val toggle = rule.onAllNodes(isToggleable())[0]
         val warning = rule.onNodeWithText("未获得短信权限", substring = true)
         toggle.assertIsOff().performClick()

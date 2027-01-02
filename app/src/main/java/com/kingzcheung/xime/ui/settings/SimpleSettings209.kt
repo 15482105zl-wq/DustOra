@@ -277,8 +277,8 @@ internal fun <T> SimpleChoiceDialog(
     )
 }
 
-/** 简版键盘的三个选项：九键、全键（中文26键）、手写。双拼、五笔、注音等其他方案不在里面。 */
-internal val SIMPLE_KEYBOARD_OPTIONS = listOf("t9_pinyin" to "九键", "rime_ice" to "全键", "handwriting" to "手写")
+/** 首页键盘的三个选项：九键、26 键、手写。双拼、五笔、注音等其他方案不在里面。 */
+internal val SIMPLE_KEYBOARD_OPTIONS = listOf("t9_pinyin" to "九键", "rime_ice" to "26 键", "handwriting" to "手写")
 
 /**
  * 简版键盘行右边显示什么：只有真在用九键/全键/手写才显示这三个名字；
@@ -301,115 +301,28 @@ internal fun simpleKeyboardOptions(schema: String, schemaName: String?): List<Pa
 internal fun simpleKeyboardPick(schema: String, picked: String): String? =
     picked.takeIf { it != schema }
 
-/** 键盘页：九键/全键/手写一个选项，加简繁、模糊音。 */
+/**
+ * 更多键盘设置（2.0.73）：首页「键盘打字」组放不下的四页——键盘布局、按键与手势、候选词、手写设置。
+ * 九键/26 键/手写、语言与方案、模糊音、纠错强度等在首页组里，这里不再重复。
+ */
 @Composable
-fun SimpleKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
-    val context = LocalContext.current
-    val jump = LocalSettingsJump.current
-    val input = rememberKeyboardInputPreferences()
-    var schema by remember { mutableStateOf(SettingsPreferences.getCurrentSchema(context)) }
-    var pickingLayout by remember { mutableStateOf(false) }
-    var pickingScript by remember { mutableStateOf(false) }
-    // 双拼、五笔、注音等方案显示自己的名字，不冒充全键。
-    val schemaName = remember(schema) { SchemaManager.getSchemaDisplayName(context, schema) }
-    val layoutLabel = simpleKeyboardLabel(schema, schemaName)
-    SimpleSettingsScaffold("键盘", onBack) {
+fun MoreKeyboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
+    SimpleSettingsScaffold("更多键盘设置", onBack) {
         SettingsGlassCard {
-            SimpleRow("键盘", subtitle = "九键、全键还是手写，选一种打字方式", status = layoutLabel, anchor = "键盘") { pickingLayout = true }
-            SimpleDivider()
-            SimpleRow(
-                "简繁", subtitle = "打出来是简体还是繁体", status = if (input.traditionalOutput) "繁体" else "简体", anchor = "简繁",
-            ) { pickingScript = true }
-            SimpleDivider()
-            SimpleRow("模糊音", subtitle = "平翘舌、前后鼻音分不清时打开", anchor = "模糊音") {
-                val entry = SettingsSearchEntry("模糊音", "键盘", SettingsRoutes.ChineseInput, anchor = "模糊音")
-                if (jump != null) jump(entry) else onNavigateToRoute(entry.target)
-            }
-        }
-        MoreSettingsCard {
-            SimpleRow("语言与方案", subtitle = "拼音、双拼、五笔等输入方案，启用和排序", anchor = "语言与方案") { onNavigateToRoute("languages") }
-            SimpleDivider()
-            SimpleRow("输入模式", subtitle = "本地还是智能、要不要联网", anchor = "输入模式") { onNavigateToRoute(SettingsRoutes.InputMode) }
-            SimpleDivider()
-            SimpleRow("中文输入", subtitle = "简繁、模糊音、纠错、候选", anchor = "中文输入") { onNavigateToRoute(SettingsRoutes.ChineseInput) }
-            SimpleDivider()
-            SimpleRow("英文输入", subtitle = "自动空格、拼写纠正、邮箱后缀", anchor = "英文输入") { onNavigateToRoute(SettingsRoutes.EnglishInput) }
-            SimpleDivider()
-            SimpleRow("按键声音、振动和光效", subtitle = "按键音、振动强度、按下亮起", anchor = "按键反馈") { onNavigateToRoute(SettingsRoutes.KeyEffect) }
-            SimpleDivider()
-            SimpleRow("键盘尺寸与位置", subtitle = "键盘高低宽窄、单手靠边", anchor = "键盘大小") { onNavigateToRoute(SettingsRoutes.KeyboardResize) }
-            SimpleDivider()
-            SimpleRow("工具栏与菜单排列", subtitle = "键盘上方那排按钮和菜单放什么、怎么排", anchor = "工具栏") { onNavigateToRoute(SettingsRoutes.ToolbarArrange) }
-            SimpleDivider()
-            SimpleRow("手写", subtitle = "手写认字、笔画和速度", anchor = "手写") { onNavigateToRoute(SettingsRoutes.Handwriting) }
-            SimpleDivider()
-            SimpleRow("词库", subtitle = "自己加的词、删掉的词都在里面管", anchor = "词库") { onNavigateToRoute(SettingsRoutes.Dictionary) }
-            SimpleDivider()
-            SimpleRow("智能联想", subtitle = "打完一个词，候选栏猜下一个词", anchor = "联想推荐") {
-                onNavigateToRoute(SettingsRoutes.SmartPrediction)
-            }
-        }
-    }
-    if (pickingLayout) SimpleChoiceDialog(
-        title = "键盘",
-        options = simpleKeyboardOptions(schema, schemaName),
-        current = schema,
-        onPick = { picked ->
-            pickingLayout = false
-            // 点当前项不换：双拼/五笔/注音时点它自己不会变成 rime_ice。
-            simpleKeyboardPick(schema, picked)?.let { target ->
-                schema = target
-                SettingsPreferences.setCurrentSchema(context, target)
-            }
-        },
-        onDismiss = { pickingLayout = false },
-    )
-    if (pickingScript) SimpleChoiceDialog(
-        title = "简繁",
-        options = listOf(false to "简体", true to "繁体"),
-        current = input.traditionalOutput,
-        onPick = { traditional ->
-            pickingScript = false
-            input.copy(traditionalOutput = traditional).save(context)
-        },
-        onDismiss = { pickingScript = false },
-    )
-}
-
-/** 皮肤页：颜色深浅按键字号同页合成一个入口，候选字号单独一行。 */
-@Composable
-fun SimpleSkinContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
-    val context = LocalContext.current
-    val jump = LocalSettingsJump.current
-    val darkMode = SettingsPreferences.getDarkMode(context)
-    val darkLabel = when (darkMode) { 0 -> "浅色"; 1 -> "深色"; else -> "跟随系统" }
-    fun go(entry: SettingsSearchEntry) {
-        if (jump != null) jump(entry) else onNavigateToRoute(entry.target)
-    }
-    SimpleSettingsScaffold("皮肤", onBack) {
-        SettingsGlassCard {
-            // 主题颜色、深浅色、按键字号都在同一页，合成一个入口，不再分三个标题点进去同页。
-            SimpleRow(
-                "键盘颜色、深浅和按键字号",
-                subtitle = "选一套键盘颜色，浅色深色，按键上字母的大小都在里面",
-                status = darkLabel, anchor = "主题颜色",
-            ) {
-                go(SettingsSearchEntry("主题颜色", "皮肤", SettingsRoutes.Theme, anchor = "主题颜色"))
-            }
-            SimpleDivider()
-            SimpleRow("候选字号", subtitle = "候选栏里字的大小，太小看不清就调大", anchor = "候选字号") {
-                go(
-                    SettingsSearchEntry(
-                        "候选字大小", "皮肤", "${SettingsRoutes.LayoutDisplay}?page=candidates",
-                        anchor = "候选字大小",
-                    )
-                )
-            }
-        }
-        // 原高级设置「皮肤」组的「主题颜色、深浅色和玻璃」和上面第一行是同一页，不再重复放一行。
-        MoreSettingsCard {
-            SimpleRow("键盘布局", subtitle = "各布局、按键与手势、候选词、分体与键宽、底部留白都在里面", anchor = "布局与显示") {
+            SimpleRow("键盘布局", subtitle = "26 键、九键与 14 键、布局管理", anchor = "键盘布局") {
                 onNavigateToRoute(SettingsRoutes.LayoutDisplay)
+            }
+            SimpleDivider()
+            SimpleRow("按键与手势", subtitle = "角标、拂动、长按、滑动光标", anchor = "按键与手势") {
+                onNavigateToRoute("${SettingsRoutes.LayoutDisplay}?page=gestures")
+            }
+            SimpleDivider()
+            SimpleRow("候选词", subtitle = "候选注释、每页候选数、展开方式", anchor = "候选词") {
+                onNavigateToRoute("${SettingsRoutes.LayoutDisplay}?page=candidates")
+            }
+            SimpleDivider()
+            SimpleRow("手写设置", subtitle = "停顿识别、边写边识别、笔", anchor = "手写设置") {
+                onNavigateToRoute(SettingsRoutes.Handwriting)
             }
         }
     }
@@ -533,7 +446,7 @@ fun SimpleClipboardContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Un
 
 /** 验证码自动复制：打开才申请短信权限，下面写明需要短信权限。 */
 @Composable
-private fun VerificationCodeSimpleRow() {
+internal fun VerificationCodeSimpleRow() {
     val context = LocalContext.current
     fun hasPermission() = ContextCompat.checkSelfPermission(
         context, Manifest.permission.RECEIVE_SMS,
@@ -645,7 +558,6 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         // a legacy true in prefs is dropped on read, never migrated to the file.
         readSpeakerFilterLastFailed(context.filesDir, speakerPrefs)
     }
-    var editingWords by remember { mutableStateOf(false) }
     // 过滤旁人声音「测一测（实验）」面板与没开过滤/没下模型时的提示。
     var speakerProbeOpen by remember { mutableStateOf(false) }
     var speakerProbeHint by remember { mutableStateOf(false) }
@@ -657,11 +569,10 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                     "逗号、顿号、分号", "句号", "问号、感叹号", "末尾的标点")
             }) punctuationOpen = true
     }
-    var autoSend by remember { mutableStateOf(SettingsPreferences.isSttAutoSend(context)) }
+    val autoSend = SettingsPreferences.isSttAutoSend(context)
     var tidy by remember { mutableStateOf(SettingsPreferences.isSttTidyEnabled(context)) }
     var tidyUndoSeconds by remember { mutableStateOf(SettingsPreferences.getTidyUndoSeconds(context).toFloat()) }
     var tidyModelReady by remember { mutableStateOf<Boolean?>(null) }
-    var otherAudio by remember { mutableStateOf(SettingsPreferences.getSttOtherAudio(context)) }
     // 新用户傻瓜选项：推荐/边说边出字/说完再出字，选中态按现在的手动组合算。
     var simpleManual by remember {
         mutableStateOf(manager.manualDictation(com.kingzcheung.xime.settings.InputLanguage.CHINESE))
@@ -746,16 +657,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
     )
     val tidyDownloadState = downloads[BuiltinModelCatalog.TIDY_MODEL]
 
-    SimpleSettingsScaffold("语音", onBack) {
-        SettingsGlassCard {
-            SimpleToggleRow(
-                "语音输入", subtitle = "语音输入总开关，关了下面选项不能用",
-                checked = sttEnabled, anchor = "语音输入",
-            ) {
-                sttEnabled = it
-                SettingsPreferences.setSttEnabled(context, it)
-            }
-        }
+    SimpleSettingsScaffold("更多语音设置", onBack) {
         // 状态卡：读实际在用的计划（actualVoicePlan），不推算；缺模型标题明说、直达详情下载。
         run {
             val dialect = SettingsPreferences.getVoiceDialect(context)
@@ -874,11 +776,6 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
             }
         }
         SettingsGlassCard {
-            SimpleRow("常说的词", subtitle = "人名、店名、英文名写进去，说的时候更容易认对。汉字 2 到 6 个，英文 2 到 24 个（英文只在 X-ASR 生效）。带数字的词暂时不能提高识别。需要 X-ASR 或 SenseVoice 才生效" +
-                if (SpeechModelCatalog.XASR !in voiceReadyModels && SpeechModelCatalog.SENSEVOICE !in voiceReadyModels)
-                    "。需先下载 X-ASR 或 SenseVoice" else "",
-                anchor = "常说的词", enabled = sttEnabled) { editingWords = true }
-            SimpleDivider()
             Row(
                 Modifier.settingsSearchAnchor("标点").fillMaxWidth()
                     .clickable { punctuationOpen = !punctuationOpen }
@@ -907,11 +804,6 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
             }
             if (punctuationOpen) SpeechPunctuationSettings()
             SimpleDivider()
-            SimpleToggleRow("说完即发", subtitle = "说完倒数几秒自动发送，不用再点发送", checked = autoSend, anchor = "说完即发", enabled = sttEnabled) {
-                autoSend = it
-                SettingsPreferences.setSttAutoSend(context, it)
-            }
-            SimpleDivider()
             SimpleToggleRow(
                 "智能整理",
                 subtitle = "打完字点扩展栏或菜单栏的羽毛图标，删口水词、补标点，可撤回修改。" +
@@ -927,7 +819,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
-            // 整理模型状态行：已下载只显示状态不跳转（本地模型入口在下面，只留一个）；
+            // 整理模型状态行：已下载只显示状态不跳转（模型管理只在扩展管理）；
             // 未下载直达该模型详情页下载。
             SimpleRow(
                 when {
@@ -936,7 +828,7 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                     tidyModelReady == true -> "整理模型已下载"
                     else -> "整理模型未下载，点这里下载"
                 },
-                subtitle = if (tidyModelReady == true) "已就绪，管理在下面「本地模型」" else "约 397 MB，点这里直达下载",
+                subtitle = if (tidyModelReady == true) "已就绪，管理在「扩展管理 › 模型」" else "约 397 MB，点这里直达下载",
                 status = if (tidyModelReady == true) null else "去下载",
                 arrow = tidyModelReady != true, anchor = "整理模型", enabled = sttEnabled,
             ) {
@@ -969,28 +861,31 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 modifier = Modifier.padding(horizontal = 20.dp).testTag("tidy-undo-slider"),
             )
             SimpleDivider()
-            SimpleToggleRow(
-                "屏蔽外放音", subtitle = "说话时把音乐视频的声音压低或暂停，免得吵着识别",
-                checked = otherAudio != VoiceOtherAudio.OFF, anchor = "屏蔽外放音", enabled = sttEnabled,
-            ) { checked ->
-                // 开：恢复老选择（压低/暂停在下面「更多语音设置」里选，没选过默认压低）；关：不屏蔽。
-                val next = if (!checked) VoiceOtherAudio.OFF
-                    else SettingsPreferences.getSttOtherAudioBeforeOff(context)
-                otherAudio = next
-                SettingsPreferences.setSttOtherAudio(context, next)
-            }
-            SimpleDivider()
             SimpleToggleRow("蓝牙耳机麦克风", subtitle = "连着蓝牙耳机时，用耳机上的麦克风说话", checked = bluetoothMic, anchor = "蓝牙耳机麦克风", enabled = sttEnabled) {
                 bluetoothMic = it
                 SettingsPreferences.setSttBluetoothMic(context, it)
             }
         }
-        MoreSettingsCard("更多语音设置") {
-            SimpleRow("语音转文本", subtitle = "识别方式、纠错词表、口水词、数字、方言都在里面", anchor = "语音转文本") {
-                onNavigateToRoute(SettingsRoutes.SpeechToText)
+        MoreSettingsCard("细项与实验") {
+            // 方言、口水词、数字、纠错、等待、录音转文字的细项都在语音转文本页，这里只给直达入口，不再做一份。
+            val jump = LocalSettingsJump.current
+            fun go(title: String, anchor: String = title) {
+                val entry = SettingsSearchEntry(title, "设置 › 更多语音设置", SettingsRoutes.SpeechToText, anchor = anchor)
+                if (jump != null) jump(entry) else onNavigateToRoute(entry.target)
             }
+            SimpleRow("高级：自己选模型组合", subtitle = "中文、英文分别选", anchor = "高级：自己选模型组合") { go("高级：自己选模型组合", anchor = "中文语音") }
             SimpleDivider()
-            VoiceOtherAudioItem()
+            SimpleRow("方言", subtitle = "普通话、粤语等", anchor = "方言") { go("方言") }
+            SimpleDivider()
+            SimpleRow("口水词去除", subtitle = "嗯、啊等，含去除强度", anchor = "口水词去除") { go("口水词去除") }
+            SimpleDivider()
+            SimpleRow("数字转阿拉伯数字", subtitle = "数字转阿拉伯数字", anchor = "数字转阿拉伯数字") { go("数字转阿拉伯数字") }
+            SimpleDivider()
+            SimpleRow("语音纠错", subtitle = "纠错词表", anchor = "语音纠错") { go("语音纠错") }
+            SimpleDivider()
+            SimpleRow("等待时长", subtitle = "说完即发倒数几秒自动发送", anchor = "等待时长") { go("等待时长") }
+            SimpleDivider()
+            SimpleRow("录音转文字", subtitle = "转写、精修语音包", anchor = "录音转文字") { go("录音转文字") }
             SimpleDivider()
             Column {
                 SimpleToggleRow(
@@ -1029,10 +924,6 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
                 }
             }
             SimpleDivider()
-            SimpleRow("本地模型", subtitle = "下载和管理语音、手写等模型", anchor = "本地模型") {
-                onNavigateToRoute(SettingsRoutes.ModelLocal)
-            }
-            SimpleDivider()
                 SimpleRow(
                     "测一测（实验）",
                     subtitle = "按住说话，看每段相似度、电平差和放行还是拦下，只显示数字不保存",
@@ -1045,15 +936,6 @@ fun SimpleVoiceContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit =
         }
     }
 
-    // 常说的词小字按实际计划判：中英计划都只用 SenseVoice 时汉字生僻词不误标；
-    // 计划还没加载完传 null，弹窗先不显编不进小字，免得闪一下再消失。
-    val senseVoiceOnly = if (actualPlan == null || actualPlanEn == null) null else
-        listOf(actualPlan!!.models, actualPlanEn!!.models).let { plans ->
-            plans.none { SpeechModelCatalog.XASR in it } &&
-                plans.any { SpeechModelCatalog.SENSEVOICE in it }
-        }
-    if (editingWords) ManualVoiceWordsDialog(senseVoiceOnly = senseVoiceOnly,
-        onDismiss = { editingWords = false })
     if (speakerProbeOpen) SpeakerFilterProbeDialog(onDismiss = { speakerProbeOpen = false })
     if (speakerProbeHint) AlertDialog(
         onDismissRequest = { speakerProbeHint = false },

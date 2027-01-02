@@ -42,12 +42,6 @@ import com.kingzcheung.xime.model.SetupSource
 import com.kingzcheung.xime.model.VoiceUse
 import com.kingzcheung.xime.speech.SpeechModelCatalog
 import com.kingzcheung.xime.ui.settings.SetupGuideContent
-import com.kingzcheung.xime.ui.settings.SetupMoreContent
-import com.kingzcheung.xime.model.FeedbackChoice
-import com.kingzcheung.xime.model.SetupMore
-import com.kingzcheung.xime.model.SetupMoreChoices
-import com.kingzcheung.xime.model.SetupMoreFacts
-import com.kingzcheung.xime.model.TextSizeChoice
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.SpaceHoldAction
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
@@ -101,137 +95,28 @@ class SetupGuideRenderTest {
         File(out, "setup-guide-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun chosenOptionIsObvious() {
+    @Test fun quickSettingsOnlyOneTapRecommend() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         KeyboardThemes.initFromConfig(context)
         val facts = facts()
+        val plan = SetupGuidePlanner.plan(facts, SetupGuidePlanner.suggest(facts))
         rule.setContent {
-            var answers by androidx.compose.runtime.remember {
-                mutableStateOf(SetupAnswers(VoiceUse.OFTEN, t9 = false, caption = false))
-            }
-            val plan = SetupGuidePlanner.plan(facts, answers)
             XimeTheme(darkTheme = false) {
                 Box(Modifier.width(400.dp).fillMaxHeight()) {
-                    SetupGuideContent(facts, plan, plan.remove.map { it.id }.toSet(), allowMetered = false, applying = false,
-                        result = null, firstRun = true, onAnswers = { answers = it }, onToggleRemove = { _, _ -> },
-                        onAllowMetered = {}, onApply = {}, onSkip = {}, onDone = {})
+                    SetupGuideContent(facts, plan, plan.remove.map { it.id }.toSet(), allowMetered = false,
+                        applying = false, result = null, firstRun = false, onAnswers = {},
+                        onToggleRemove = { _, _ -> }, onAllowMetered = {}, onApply = {},
+                        onSkip = {}, onDone = {})
                 }
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("setup-custom").performClick(); rule.waitForIdle()
-        rule.onNodeWithTag("setup-voice:OFTEN").assertIsSelected()
-        rule.onNodeWithTag("setup-voice:SOMETIMES").assertIsNotSelected()
-        rule.onNodeWithTag("setup-t9:false").assertIsSelected()
-        rule.onNodeWithTag("setup-t9:true").assertIsNotSelected()
-        for (tag in listOf("setup-voice:OFTEN", "setup-voice:NEVER", "setup-t9:true", "setup-caption:false")) {
-            // 引导里多了候选栏三张卡，后面的题要先滚到才量得出高度。
-            val bounds = rule.onNodeWithTag(tag).performScrollTo().getBoundsInRoot()
-            assertTrue("$tag 只有 ${bounds.bottom - bounds.top} 高", bounds.bottom - bounds.top >= 76.dp)
-            assertTrue("$tag 不是整行宽", bounds.right - bounds.left >= 360.dp)
-        }
-        // 像用户一样点（时钟照常走）：点完另一张就成了已选中，原来那张取消。
-        rule.onNodeWithTag("setup-voice:SOMETIMES").performScrollTo().performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-voice:SOMETIMES").assertIsSelected()
-        rule.onNodeWithTag("setup-voice:OFTEN").assertIsNotSelected()
-        // 打字方式：新装是全拼 26 键；键盘三张卡和别的题一样大，问题在设备情况上面。
-        rule.onNodeWithTag("setup-typing:FULL_PINYIN").assertIsSelected()
-        rule.onNodeWithTag("setup-keyboard:QWERTY").assertIsSelected()
-        for (tag in listOf("setup-keyboard:QWERTY", "setup-keyboard:K14", "setup-keyboard:T9")) {
-            val bounds = rule.onNodeWithTag(tag).performScrollTo().getBoundsInRoot()
-            assertTrue("$tag 只有 ${bounds.bottom - bounds.top} 高", bounds.bottom - bounds.top >= 76.dp)
-        }
-        rule.onNodeWithTag("setup-keyboard:K14").performScrollTo().performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-keyboard:K14").assertIsSelected()
-        rule.onNodeWithTag("setup-keyboard:QWERTY").assertIsNotSelected()
-        // 选了九键就不再问“也用九键打字吗”。
-        rule.onNodeWithTag("setup-keyboard:T9").performScrollTo().performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-t9:true").assertDoesNotExist()
-        rule.onNodeWithTag("setup-keyboard:QWERTY").performScrollTo().performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-t9:true").assertExists()
-        // 分不清的读音可以多选，“都分得清”和它们互斥。
-        rule.onNodeWithTag("setup-fuzzy:none").assertIsSelected()
-        rule.onNodeWithTag("setup-fuzzy:NL").performScrollTo().performClick()
-        rule.onNodeWithTag("setup-fuzzy:NASAL").performScrollTo().performClick()
-        rule.waitForIdle()
-        // 多选卡按复选框报“已勾选”。
-        rule.onNodeWithTag("setup-fuzzy:NL").assertIsOn()
-        rule.onNodeWithTag("setup-fuzzy:NASAL").assertIsOn()
-        rule.onNodeWithTag("setup-fuzzy:FH").assertIsOff()
-        rule.onNodeWithTag("setup-fuzzy:none").assertIsNotSelected()
-        rule.onNodeWithTag("setup-hide-double-pinyin").assertIsOff()
-        // 有内存焦虑吗（11-04）：没答过是“没有”；选“有”后不留的模型写明是为了省。
-        rule.onNodeWithTag("setup-memory-saver:false").performScrollTo().assertIsSelected()
-        rule.onNodeWithTag("setup-memory-saver:true").assertIsNotSelected()
-        val saverBounds = rule.onNodeWithTag("setup-memory-saver:true").getBoundsInRoot()
-        assertTrue("内存焦虑卡只有 ${saverBounds.bottom - saverBounds.top} 高", saverBounds.bottom - saverBounds.top >= 76.dp)
-        rule.onNodeWithTag("setup-memory-saver:true").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-memory-saver:true").assertIsSelected()
-        val out = System.getenv("CYIME_RENDER_OUT")
-        if (!out.isNullOrEmpty()) { File(out).mkdirs(); shot(out, "memory-saver") }
-        rule.onNodeWithTag("setup-memory-saver:false").performScrollTo().performClick()
-        rule.waitForIdle()
-        if (!out.isNullOrEmpty()) shot(out, "full-pinyin-fuzzy")
-        // 选双拼：出“用哪一种”，模糊音那题收起。
-        rule.onNodeWithTag("setup-typing:DOUBLE_PINYIN").performScrollTo().performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-double-pinyin:double_pinyin_flypy").assertIsSelected()
-        rule.onNodeWithTag("setup-fuzzy:NL").assertDoesNotExist()
-        rule.onNodeWithTag("setup-double-pinyin:double_pinyin_ziranma").performScrollTo().performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-double-pinyin:double_pinyin_ziranma").assertIsSelected()
-        if (!out.isNullOrEmpty()) shot(out, "double-pinyin")
-        // 微软双拼只有 26 键：14 键、九键两张卡不出现，说明为什么。
-        rule.onNodeWithTag("setup-double-pinyin:double_pinyin_microsoft").performScrollTo().performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-keyboard:QWERTY").assertIsSelected()
-        rule.onNodeWithTag("setup-keyboard:K14").assertDoesNotExist()
-        if (out.isNullOrEmpty()) return
-        File(out).mkdirs()
-        // 出图：停住时钟再点回第一张，存一张颜色、打勾按 CyMotion.GUIDE 变到一半的，再存一张变完的。
-        // 不用触摸注入：时钟停住时滚动和触摸都等不到下一帧。
-        rule.mainClock.autoAdvance = false
-        rule.onNodeWithTag("setup-voice:OFTEN").performSemanticsAction(SemanticsActions.OnClick)
-        rule.mainClock.advanceTimeBy(com.kingzcheung.xime.ui.theme.CyMotion.GUIDE / 2L)
-        shot(out, "switching-halfway")
-        rule.mainClock.advanceTimeBy(com.kingzcheung.xime.ui.theme.CyMotion.GUIDE.toLong() + 200)
-        shot(out, "switched")
-        rule.mainClock.autoAdvance = true
-    }
-
-    /** 11-25 他：候选栏右边的键很重要，引导里要问——三张卡和设置页一样（默认、经典、右侧收起），点哪张答案就是哪套，全面屏手机说一句哪套顺手。 */
-    @Test fun asksCandidateRightKey() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        KeyboardThemes.initFromConfig(context)
-        val facts = facts().copy(gestureNav = true)
-        var last: SetupAnswers? = null
-        rule.setContent {
-            var answers by androidx.compose.runtime.remember { mutableStateOf(SetupGuidePlanner.suggest(facts)) }
-            val plan = SetupGuidePlanner.plan(facts, answers)
-            XimeTheme(darkTheme = false) {
-                Box(Modifier.width(400.dp).fillMaxHeight()) {
-                    SetupGuideContent(facts, plan, emptySet(), allowMetered = false, applying = false,
-                        result = null, firstRun = true, onAnswers = { answers = it; last = it }, onToggleRemove = { _, _ -> },
-                        onAllowMetered = {}, onApply = {}, onSkip = {}, onDone = {})
-                }
-            }
-        }
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-custom").performClick(); rule.waitForIdle()
-        rule.onNodeWithTag("candidate-right-key:expand").performScrollTo().assertIsSelected()
-        rule.onNodeWithText("方便收起键盘", substring = true).assertExists()
-        val top = listOf("expand", "close", "hide").map { rule.onNodeWithTag("candidate-right-key:$it").getBoundsInRoot().top }
-        assertTrue("顺序应是默认、经典、右侧收起：$top", top == top.sortedBy { it.value })
-        rule.onNodeWithTag("candidate-right-key:close").performScrollTo().performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("candidate-right-key:close").assertIsSelected()
-        rule.onNodeWithTag("candidate-right-key:expand").assertIsNotSelected()
-        assertTrue(last?.candidateRightKey == com.kingzcheung.xime.settings.CandidateRightKey.CLOSE)
+        rule.onNodeWithText("快速设置").assertExists()
+        rule.onNodeWithText("按推荐设置会做的事").assertExists()
+        rule.onNodeWithTag("setup-guide-apply").assertExists()
+        rule.onNodeWithTag("setup-custom").assertDoesNotExist()
+        rule.onNodeWithText("更多配置").assertDoesNotExist()
+        rule.onNodeWithText("展开全部问题").assertDoesNotExist()
     }
 
     @Test fun renderSetupGuide() {
@@ -256,7 +141,7 @@ class SetupGuideRenderTest {
                             result = SetupGuide.Result(3, 249 * mb, 362 * mb, waitingForWifi = true, failed = emptyList(),
                                 downloadingIds = plan.keep.filter { it.source == SetupSource.DOWNLOAD }.map { it.id }),
                             firstRun = true, onAnswers = {}, onToggleRemove = { _, _ -> }, onAllowMetered = {},
-                            onApply = {}, onSkip = {}, onDone = {}, onOpenMore = {})
+                            onApply = {}, onSkip = {}, onDone = {})
                     }
                 }
             }
@@ -266,151 +151,6 @@ class SetupGuideRenderTest {
             rule.runOnIdle { dark.value = theme == "dark" }
             rule.waitForIdle()
             shot(out, theme)
-        }
-    }
-
-    private val moreNow = SetupMoreChoices(SpaceHoldAction.CURSOR, deleteSkipsAssociation = false, clearBeforeCursorOnly = false,
-        textSize = TextSizeChoice.STANDARD, feedback = FeedbackChoice.SOUND_AND_VIBRATION, glass = false, autoPunctuation = false)
-
-    /**
-     * 「更多配置」：打开时每题选着现在的设置（不点就不改，按钮写「不改了」）；点了别的才变「好了」，
-     * 只列改了的项。自己调过字号的多一张「保持现在的」，智能联想关着不问删除键那题。
-     */
-    @Test fun moreStartsFromCurrentSettings() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        SettingsPreferences.setSttTidyEnabled(context, false)
-        KeyboardThemes.initFromConfig(context)
-        val facts = SetupMoreFacts(moreNow)
-        rule.setContent {
-            var answers by androidx.compose.runtime.remember { mutableStateOf(facts.current) }
-            XimeTheme(darkTheme = false) {
-                Box(Modifier.width(400.dp).fillMaxHeight()) {
-                    SetupMoreContent(facts, answers, result = null, onAnswers = { answers = it }, onBack = {}, onSkip = {},
-                        onApply = {}, onDone = {}, onOpenRoute = {})
-                }
-            }
-        }
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-more-space:CURSOR").assertIsSelected()
-        rule.onNodeWithTag("setup-more-space:VOICE_TOGGLE").assertIsNotSelected()
-        rule.onNodeWithTag("setup-more-text:STANDARD").assertIsSelected()
-        rule.onNodeWithTag("setup-more-text:CUSTOM").assertDoesNotExist()
-        rule.onNodeWithTag("setup-more-feedback:SOUND_ONLY").assertDoesNotExist()
-        // B1 登记表里的两项：智能整理点选立即写语音页同一份设置，常说的词入口在其他设置里。
-        rule.onNodeWithTag("setup-more-tidy:false").performScrollTo().assertIsSelected()
-        rule.onNodeWithTag("setup-more-tidy:true").performClick()
-        rule.waitForIdle()
-        assertTrue(SettingsPreferences.isSttTidyEnabled(context))
-        rule.onNodeWithTag("setup-more-tidy:true").assertIsSelected()
-        rule.onNodeWithTag("setup-more-tidy:false").performClick()
-        rule.waitForIdle()
-        assertTrue(!SettingsPreferences.isSttTidyEnabled(context))
-        rule.onNodeWithTag("setup-more-open:common-words").performScrollTo().assertExists()
-        rule.onNodeWithTag("setup-more-apply").performScrollTo().assertTextEquals("跳过")
-        for (tag in listOf("setup-more-space:REPEAT", "setup-more-feedback:NONE", "setup-more-glass:true")) {
-            val bounds = rule.onNodeWithTag(tag).performScrollTo().getBoundsInRoot()
-            assertTrue("$tag 只有 ${bounds.bottom - bounds.top} 高", bounds.bottom - bounds.top >= 76.dp)
-        }
-        rule.onNodeWithTag("setup-more-space:VOICE_TOGGLE").performScrollTo().performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-more-space:VOICE_TOGGLE").assertIsSelected()
-        rule.onNodeWithTag("setup-more-space:CURSOR").assertIsNotSelected()
-        rule.onNodeWithTag("setup-more-apply").performScrollTo().assertTextEquals("完成")
-        // 精简改版：剪贴板同步与性能与省电跳转行已砍，「其他设置」只剩键盘尺寸与位置一行。
-        rule.onNodeWithTag("setup-more-open:keyboard_resize").assertExists()
-        val out = System.getenv("CYIME_RENDER_OUT")
-        if (!out.isNullOrEmpty()) { File(out).mkdirs(); shot(out, "more") }
-    }
-
-    @Test fun moreHidesQuestionsThatDoNotApply() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        KeyboardThemes.initFromConfig(context)
-        val now = moreNow.copy(textSize = SetupMore.textSizeOf(17, 1.0f), feedback = FeedbackChoice.SOUND_ONLY)
-        val facts = SetupMoreFacts(now, sttEnabled = false, predictionEnabled = false, candidateSp = 17, keyScalePercent = 100)
-        rule.setContent {
-            XimeTheme(darkTheme = false) {
-                Box(Modifier.width(400.dp).fillMaxHeight()) {
-                    SetupMoreContent(facts, now, result = null, onAnswers = {}, onBack = {}, onSkip = {}, onApply = {}, onDone = {})
-                }
-            }
-        }
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-more-text:CUSTOM").assertIsSelected()
-        rule.onNodeWithTag("setup-more-feedback:SOUND_ONLY").assertIsSelected()
-        rule.onNodeWithTag("setup-more-delete:true").assertDoesNotExist()
-        rule.onNodeWithTag("setup-more-punctuation:true").assertDoesNotExist()
-        rule.onNodeWithTag("setup-more-tidy:true").assertDoesNotExist()
-        // 没给跳转（如测试、以后别处复用）就不列那几行。
-        rule.onNodeWithTag("setup-more-open:clipboard_sync").assertDoesNotExist()
-    }
-
-    /**
-     * 12-13 他：新手页选了左边取消键没生效。候选栏右侧是「经典」时左边不画「‹」：页面不问这题，写明在右边 × 取消；
-     * 角标符号关着、键盘手写开着时也不问角标方式（选了不生效）。页面问不问照 SetupMore.shown，门禁测试按同一张表查生效。
-     */
-    @Test fun moreSkipsQuestionsThatWouldNotTakeEffect() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        KeyboardThemes.initFromConfig(context)
-        var facts by mutableStateOf(SetupMoreFacts(moreNow, candidateRightKey = com.kingzcheung.xime.settings.CandidateRightKey.CLOSE,
-            cornerSymbolInput = false))
-        rule.setContent {
-            XimeTheme(darkTheme = false) {
-                Box(Modifier.width(400.dp).fillMaxHeight()) {
-                    SetupMoreContent(facts, moreNow, result = null, onAnswers = {}, onBack = {}, onSkip = {}, onApply = {}, onDone = {})
-                }
-            }
-        }
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-more-cancel:true").assertDoesNotExist()
-        rule.onNodeWithTag("setup-more-cancel-classic").assertExists()
-        rule.onNodeWithTag("setup-more-corner:SWIPE").assertDoesNotExist()
-        rule.onNodeWithTag("setup-more-corner-long-press").assertDoesNotExist()
-        // 每类键盘的键上滑动都不是角标：角标方式不问，写明角标都改长按。
-        facts = SetupMoreFacts(moreNow, candidateRightKey = com.kingzcheung.xime.settings.CandidateRightKey.HIDE,
-            keySlides = KeySlides(chineseLetters = KeySlide.HANDWRITING, merged = KeySlide.STROKE, t9 = KeySlide.GLIDE,
-                otherLetters = KeySlide.CURSOR))
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-more-cancel:true").assertExists()
-        rule.onNodeWithTag("setup-more-cancel-classic").assertDoesNotExist()
-        rule.onNodeWithTag("setup-more-corner:SWIPE").assertDoesNotExist()
-        rule.onNodeWithTag("setup-more-corner-long-press").assertExists()
-        // 键盘手写只占中文字母键盘，别的键盘还用角标：照常问（12-13 起不再全局锁成长按）。
-        facts = SetupMoreFacts(moreNow, keySlides = KeySlides(chineseLetters = KeySlide.HANDWRITING))
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-more-corner:SWIPE").assertExists()
-        facts = SetupMoreFacts(moreNow)
-        rule.waitForIdle()
-        rule.onNodeWithTag("setup-more-corner:SWIPE").assertExists()
-    }
-
-    @Test fun renderSetupMore() {
-        val out = System.getenv("CYIME_RENDER_OUT")
-        assumeTrue(!out.isNullOrEmpty())
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        KeyboardThemes.initFromConfig(context)
-        val facts = SetupMoreFacts(moreNow)
-        val changed = moreNow.copy(spaceHold = SpaceHoldAction.VOICE_TOGGLE, textSize = TextSizeChoice.LARGE)
-        val dark = mutableStateOf(false)
-        rule.setContent {
-            XimeTheme(darkTheme = dark.value) {
-                Row {
-                    Box(Modifier.width(420.dp).fillMaxHeight()) {
-                        SetupMoreContent(facts, changed, result = null, onAnswers = {}, onBack = {}, onSkip = {}, onApply = {},
-                            onDone = {}, onOpenRoute = {})
-                    }
-                    Spacer(Modifier.width(40.dp))
-                    Box(Modifier.width(420.dp).fillMaxHeight()) {
-                        SetupMoreContent(facts, changed, result = SetupMore.changes(moreNow, changed), onAnswers = {}, onBack = {},
-                            onSkip = {}, onApply = {}, onDone = {})
-                    }
-                }
-            }
-        }
-        File(out!!).mkdirs()
-        for (theme in listOf("light", "dark")) {
-            rule.runOnIdle { dark.value = theme == "dark" }
-            rule.waitForIdle()
-            shot(out, "more-$theme")
         }
     }
 }

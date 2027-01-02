@@ -65,6 +65,7 @@ import com.kingzcheung.xime.viewmodel.SmartPredictionSettingsViewModel
 @Composable
 fun SmartPredictionSettingsContent(
     onBack: () -> Unit,
+    onNavigateToRoute: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val viewModel: SmartPredictionSettingsViewModel = viewModel()
@@ -99,7 +100,7 @@ fun SmartPredictionSettingsContent(
         }
     }
 
-    KeyboardSettingsScaffold("智能联想", onBack, preview = pendingImport == null,
+    KeyboardSettingsScaffold("联想与整句设置", onBack, preview = pendingImport == null,
         example = if (uiState.isEnabled) com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Example.Associations
             else com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Example.Keyboard) { modifier ->
         val listState = rememberSettingsSearchListState()
@@ -111,11 +112,16 @@ fun SmartPredictionSettingsContent(
             contentPadding = keyboardPreviewContentPadding(top = 8.dp, bottom = 8.dp)
         ) {
             item {
-                PredictionSwitches(uiState.isEnabled, uiState.isLoading, viewModel::setEnabled)
-            }
-
-            item {
-                InputRecommendationSection()
+                // 智能联想、新整句引擎、长句第二意见三个开关只在设置首页拨，这里只放细项和整句模型下载入口。
+                SettingsSection(title = "整句模型", content = {
+                    SettingsItem(
+                        icon = Icons.Filled.CloudDownload,
+                        title = "整句模型下载",
+                        subtitle = "下载或切换整句模型档位，模型都在「扩展管理 › 模型」里管",
+                        onClick = { onNavigateToRoute(SettingsRoutes.ModelLocal) },
+                        showArrow = true,
+                    )
+                })
             }
 
             if (uiState.isEnabled) {
@@ -216,46 +222,6 @@ fun SmartPredictionSettingsContent(
                 )
             }
         }
-    }
-}
-
-/**
- * 输入推荐（boss 2026-12-14 照豆包截图定）：只加 Emoji 表情一个开关，颜文字、图片表情不加。
- * 开关就是中文输入页「候选里显示表情」那一份状态（candidateEmoji），两处拨的是同一个开关，不造第二份。
- */
-@Composable
-internal fun InputRecommendationSection() {
-    val context = LocalContext.current
-    val input = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences()
-    SettingsSection(title = "输入推荐") {
-        SettingsToggleItem(
-            icon = Icons.TwoTone.EmojiEmotions,
-            title = "Emoji 表情",
-            subtitle = "打字时在候选里给出对应的表情，如开心 😄",
-            checked = input.candidateEmoji,
-            onCheckedChange = { input.copy(candidateEmoji = it).save(context) },
-            costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.EMOJI,
-        )
-        CandidateExtraLegend("input-recommendation-emoji-legend", "kai'xin", listOf("开心", "凯欣"), "😄", input.candidateEmoji)
-    }
-}
-
-@Composable
-internal fun PredictionSwitches(chineseEnabled: Boolean, loading: Boolean, onChineseChange: (Boolean) -> Unit) {
-    SettingsSection(title = "功能开关") {
-        SettingsToggleItem(
-            icon = Icons.TwoTone.AutoAwesome,
-            title = "中文上屏联想",
-            subtitle = "上屏后提示常接的中文词语",
-            checked = chineseEnabled,
-            onCheckedChange = onChineseChange,
-            costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.PREDICTION,
-            // 模型加载中不能再拨：加载在后台线程里取消不掉，这时关掉，加载跑完模型又装回去，开关显示关、联想实际还开着。
-            enabled = !loading,
-        )
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        HorizontalDivider()
-        EnglishSuggestionToggles()
     }
 }
 

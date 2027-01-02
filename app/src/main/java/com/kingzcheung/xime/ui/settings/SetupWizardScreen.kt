@@ -153,7 +153,31 @@ fun SetupWizardScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var status by remember { mutableStateOf(SetupStatus()) }
+    var status by remember { mutableStateOf(SetupStatus(
+        imeEnabled = isCyimeEnabled(context), imeSelected = isCyimeSelected(context))) }
+    // 五步只补缺：已启用/已切换/选过键盘/模型装好的跳过。已启用又已切换的（老用户或导入备份）
+    // 视为选过键盘，不再问一遍。
+    val guideSteps = remember {
+        val keyboardChosen = SettingsPreferences.getPrefsPublic(context)
+            .getBoolean("guide_keyboard_chosen", false) ||
+            (status.imeEnabled && status.imeSelected)
+        missingGuideSteps(
+            imeEnabled = status.imeEnabled,
+            imeSelected = status.imeSelected,
+            keyboardChosen = keyboardChosen,
+            voiceModelInstalled = com.kingzcheung.xime.model.ModelManager
+                .isModelDownloaded(context, com.kingzcheung.xime.speech.SpeechModelCatalog.XASR),
+            sentenceModelInstalled = com.kingzcheung.xime.model.ModelManager
+                .isModelDownloaded(context, com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_V11_SMALL),
+        )
+    }
+    var stepIndex by remember { mutableIntStateOf(0) }
+    val guideStep = guideSteps.getOrElse(stepIndex) { GuideStep.DONE }
+    fun advanceGuide() { if (stepIndex < guideSteps.lastIndex) stepIndex++ }
+    LaunchedEffect(status.imeEnabled, status.imeSelected, guideStep) {
+        if (guideStep == GuideStep.ENABLE && status.imeEnabled) advanceGuide()
+        else if (guideStep == GuideStep.SWITCH && status.imeSelected) advanceGuide()
+    }
     var attempt by remember { mutableIntStateOf(0) }
     // 后台线程写的重试原因单独放一个状态：status 由主线程每 500ms 整体改写，混写会互相覆盖。
     var preparationDetail by remember { mutableStateOf<String?>(null) }
@@ -256,6 +280,7 @@ fun SetupWizardScreen(
         }
     }
     if (visible) SetupWizardContent(
+        step = guideStep,
         status = status.copy(detail = preparationDetail.takeIf { status.preparing }),
         progress = progress,
         stepElapsedMs = if (progress.stepStartedAt > 0) now - progress.stepStartedAt else now - preparingSince,
@@ -271,14 +296,18 @@ fun SetupWizardScreen(
         },
         pickerFallbackHint = pickerFallbackHint,
         onOpenImeSettings = { visitedSystemSettings = true; openImeSettings(context) },
-        onFinish = {
-            refreshImeState()
-            if (status.complete) finishSetup()
+        onPickKeyboard = { schema ->
+            SettingsPreferences.setCurrentSchema(context, schema)
+            SettingsPreferences.getPrefsPublic(context).edit()
+                .putBoolean("guide_keyboard_chosen", true).apply()
+            advanceGuide()
         },
+        onNextStep = { advanceGuide() },
+        onFinish = { finishSetup() },
         showSkipDetection = showSkipDetection(visitedSystemSettings, status),
         onSkipDetection = {
             com.kingzcheung.xime.util.FileLogger.w("SetupWizard", "User skipped IME detection: ${imeStatusReport(context)}")
-            finishSetup()
+            advanceGuide()
         },
     )
 }
@@ -298,6 +327,9 @@ internal fun SetupWizardContent(
     onRetry: () -> Unit,
     onSwitch: () -> Unit,
     onFinish: () -> Unit,
+    step: GuideStep = GuideStep.ENABLE,
+    onPickKeyboard: (String) -> Unit = {},
+    onNextStep: () -> Unit = {},
     pickerFallbackHint: String? = null,
     onOpenImeSettings: () -> Unit = {},
     progress: PreparationProgress.State = PreparationProgress.State(),
@@ -312,60 +344,109 @@ internal fun SetupWizardContent(
         Column(Modifier.fillMaxSize().padding(padding).settingsVerticalScroll()
             .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("按顺序完成下面两项；词库在后台准备，准备好后即可开始输入。", style = MaterialTheme.typography.bodyLarge)
-            SetupCard(1, "启用 DustOra", status.imeEnabled,
-                if (status.imeEnabled) "已启用" else "待启用") {
-                if (!status.imeEnabled) {
-                    Text("在系统输入法列表中打开 DustOra，返回后会自动检查。")
-                    Button(onClick = onEnable) { Text("去系统设置启用") }
+            Text("第 ${step.ordinal + 1} / 5 步",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            when (step) {
+                GuideStep.ENABLE -> {
+                    Text("启用 DustOra", style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold)
+                    Text("在系统输入法列表中打开 DustOra，返回后会自动检查",
+                        style = MaterialTheme.typography.bodyLarge)
+                    Button(onClick = onEnable, modifier = Modifier.fillMaxWidth()) {
+                        Text("去系统设置启用")
+                    }
+                    PreparationBlock(status, progress, stepElapsedMs, stall, onExportLog, onRestart, onRetry)
                 }
-            }
-            // 第 2 步（准备输入方案）后台自动进行，不占一张卡：准备中只留一行进度字；
-            // 出错只留一行报错加重试。卡住超过 3 分钟才展开超时提示（导出日志/重新开始），平时不打扰。
-            // 方案用全拼、双拼还是五笔，完成后下一页会问，不在这里选。
-            if (status.preparing) {
-                val step = progress.step?.takeIf { it != PreparationProgress.Step.DONE }
-                if (step == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else LinearProgressIndicator(progress = { PreparationProgress.fraction(progress) }, modifier = Modifier.fillMaxWidth())
-                Text(status.detail ?: if (step != null)
-                    "正在准备词库…第 ${step.ordinal + 1}/${PreparationProgress.Step.entries.size - 1} 步：${step.label}（${stepElapsedMs / 1000} 秒）"
-                else "正在准备词库，首次使用可能需要几分钟…",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                stall?.let { PreparationStallNotice(it, onExportLog, onRestart) }
-            } else if (status.error != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(status.error, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = onRetry) { Text("重试准备") }
-                }
-            }
-            SetupCard(2, "切换到 DustOra", status.imeEnabled && status.imeSelected,
-                if (status.imeEnabled && status.imeSelected) "已切换" else "待切换") {
-                if (!status.imeEnabled || !status.imeSelected) {
-                    val canSwitch = status.imeEnabled
+                GuideStep.SWITCH -> {
+                    Text("切换到 DustOra", style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold)
                     if (pickerFallbackHint == null) {
-                        Text("启用后，在输入法选择器中选中 DustOra。词库还在准备也不影响切换，准备好就能用。")
-                        Button(onClick = onSwitch, enabled = canSwitch) { Text("选择 DustOra") }
+                        Text("在输入法选择器中选中 DustOra，词库还在准备也不影响切换，准备好就能用",
+                            style = MaterialTheme.typography.bodyLarge)
+                        Button(onClick = onSwitch, modifier = Modifier.fillMaxWidth()) {
+                            Text("选择 DustOra")
+                        }
                     } else {
-                        Text(pickerFallbackHint)
-                        Button(onClick = onOpenImeSettings, enabled = canSwitch) { Text("去系统设置选择 DustOra") }
-                        TextButton(onClick = onSwitch, enabled = canSwitch) { Text("仍用输入法选择框") }
+                        Text(pickerFallbackHint, style = MaterialTheme.typography.bodyLarge)
+                        Button(onClick = onOpenImeSettings, modifier = Modifier.fillMaxWidth()) {
+                            Text("去系统设置选择 DustOra")
+                        }
+                        TextButton(onClick = onSwitch, modifier = Modifier.fillMaxWidth()) {
+                            Text("仍用输入法选择框")
+                        }
+                    }
+                    PreparationBlock(status, progress, stepElapsedMs, stall, onExportLog, onRestart, onRetry)
+                }
+                GuideStep.KEYBOARD -> {
+                    Text("选打字方式", style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold)
+                    Text("以后随时能在设置首页「九键 / 26 键 / 手写」里换",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { onPickKeyboard("t9_pinyin") },
+                        modifier = Modifier.fillMaxWidth()) { Text("九键") }
+                    OutlinedButton(onClick = { onPickKeyboard("rime_ice") },
+                        modifier = Modifier.fillMaxWidth()) { Text("26 键") }
+                }
+                GuideStep.DOWNLOAD -> GuideDownloadStep(onNext = onNextStep)
+                GuideStep.DONE -> {
+                    Text("都准备好了", style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold)
+                    Text("权限用到时再要，不用现在全给。模型没下完的会在后台继续下。",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    setupCompletionText(status)?.let { completion ->
+                        Surface(color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = MaterialTheme.shapes.medium) {
+                            Text(completion, Modifier.fillMaxWidth().padding(16.dp),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Button(onClick = onFinish, modifier = Modifier.fillMaxWidth()) {
+                        Text("开始使用")
                     }
                 }
             }
-            setupCompletionText(status)?.let { completion ->
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Text(completion, Modifier.fillMaxWidth().padding(16.dp),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            Button(onClick = onFinish, enabled = status.complete, modifier = Modifier.fillMaxWidth()) {
-                Text(if (status.complete) "开始使用" else "完成两项后即可开始使用")
-            }
-            if (showSkipDetection) {
+            if (showSkipDetection && step != GuideStep.DONE) {
                 Text("部分设备无法读取启用状态。若已在系统设置中启用 DustOra 且可正常输入，可跳过此步骤。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onSkipDetection, modifier = Modifier.fillMaxWidth()) { Text("跳过检测并开始使用") }
+                TextButton(onClick = onSkipDetection, modifier = Modifier.fillMaxWidth()) {
+                    Text("跳过检测，继续下一步")
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun PreparationBlock(
+    status: SetupStatus,
+    progress: PreparationProgress.State,
+    stepElapsedMs: Long,
+    stall: PreparationStall?,
+    onExportLog: () -> Unit,
+    onRestart: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    if (status.preparing) {
+        val step = progress.step?.takeIf { it != PreparationProgress.Step.DONE }
+        if (step == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else LinearProgressIndicator(
+            progress = { PreparationProgress.fraction(progress) },
+            modifier = Modifier.fillMaxWidth())
+        Text(status.detail ?: if (step != null)
+            "正在准备词库…第 ${step.ordinal + 1}/${PreparationProgress.Step.entries.size - 1} 步：${step.label}（${stepElapsedMs / 1000} 秒）"
+        else "正在准备词库，首次使用可能需要几分钟…",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        stall?.let { PreparationStallNotice(it, onExportLog, onRestart) }
+    } else if (status.error != null) {
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(status.error, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = onRetry) { Text("重试准备") }
         }
     }
 }
@@ -396,22 +477,6 @@ private fun PreparationStallNotice(stall: PreparationStall, onExportLog: () -> U
                 Button(onClick = onRestart) { Text("重新开始准备") }
                 OutlinedButton(onClick = onExportLog) { Text("导出日志") }
             }
-        }
-    }
-}
-
-@Composable
-private fun SetupCard(number: Int, title: String, complete: Boolean, state: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = if (complete)
-        MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (complete) "✓" else number.toString(), fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(end = 12.dp))
-                Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Text(state, style = MaterialTheme.typography.labelLarge)
-            }
-            content()
         }
     }
 }

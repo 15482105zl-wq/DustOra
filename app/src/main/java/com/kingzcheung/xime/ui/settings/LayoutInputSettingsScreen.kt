@@ -71,7 +71,7 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                     SettingsToggleItem(Icons.TwoTone.Abc, "中英混输",
                         // 12-04 他：「中英混输就应该控制那些不常用的词 就不能打出来」。关着时中文候选里只出中文里常用的英文和
                         // 中英混合词（candidate_policy.cc UncommonEnglish），开着全都能打。
-                        "全拼和双拼支持中英文整句输入。关闭后，仅保留中文中常用的英文词，如 ok、bug、B站。与「九键与 14 键」页共用同一开关，在任一页改动，另一页同步",
+                        "全拼和双拼支持中英文整句输入。关闭后，仅保留中文中常用的英文词，如 ok、bug、B站",
                         checked = settings.mixedInput, onCheckedChange = {
                             settings = settings.copy(mixedInput = it); settings.save(context)
                         }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.MIXED_INPUT)
@@ -178,14 +178,6 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                 })
                 }
                 LayoutInputCategory.Nine -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    // 和 26 键页是同一个开关（九键还没有中英混输）。
-                    SettingsSection(title = "14 键混输", content = {
-                        SettingsToggleItem(Icons.TwoTone.Abc, "中英混输",
-                            "14 键支持中英文整句输入，九键不支持。关闭后，九键和 14 键仅保留中文中常用的英文词，如 ok、bug、B站。与「26 键」页共用同一开关，在任一页改动，另一页同步",
-                            checked = settings.mixedInput, onCheckedChange = {
-                                settings = settings.copy(mixedInput = it); settings.save(context)
-                            }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.MIXED_INPUT)
-                    })
                     SettingsSection(title = "九键按键", content = {
                         // 用户 11-15：很多人要去掉 0 键换大回车。默认关，原来的排法不变；说明照开关和角标设置写实际能做什么。
                         // 12-07：原来九键、笔画各一个同名开关（笔画那个 11-17 照九键加的），两种键盘用的是同一个 0 键位置，
@@ -213,14 +205,6 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                         StrokeGlyphPreeditToggle()
                     })
                     SettingsSection(title = "九键手势", content = {
-                        // 12-13：就是「按键与手势 › 九键滑动」选「选字母」；九键滑动只能选一种，开它就换掉九键原来那一种，别的键盘不变。
-                        SettingsToggleItem(Icons.TwoTone.OpenWith, "拂动选字母",
-                            "滑动选字母，长按输入数字；九键滑动只能选一种，开它会换掉九键的角标、滑行或笔画",
-                            checked = settings.keySlides[com.kingzcheung.xime.ui.keyboard.SlideKeyboard.T9] == com.kingzcheung.xime.ui.keyboard.KeySlide.KEY_LETTERS, onCheckedChange = {
-                                settings = settings.toggleKeySlide(com.kingzcheung.xime.ui.keyboard.SlideKeyboard.T9, com.kingzcheung.xime.ui.keyboard.KeySlide.KEY_LETTERS, it)
-                                settings.save(context)
-                            })
-                        HorizontalDivider()
                         KeyEditorJumpRow(
                             modifier = Modifier.settingsSearchAnchor("九键滑动动作与左栏符号"),
                             title = "九键滑动动作与左栏符号",
@@ -242,19 +226,6 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                                 else "拖动「下一项」超过设定距离时选词",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    })
-                    SettingsSection(title = "双字母键", content = {
-                        SettingsToggleItem(Icons.TwoTone.SwapHoriz, "左右滑动选字母",
-                            "双字母键左滑输入左边的字母，右滑输入右边的，上下滑照常出角标；合并键滑动只能选一种，开它会换掉笔画、手写或光标",
-                            checked = settings.keySlides[com.kingzcheung.xime.ui.keyboard.SlideKeyboard.MERGED] == com.kingzcheung.xime.ui.keyboard.KeySlide.KEY_LETTERS, onCheckedChange = {
-                                settings = settings.toggleKeySlide(com.kingzcheung.xime.ui.keyboard.SlideKeyboard.MERGED, com.kingzcheung.xime.ui.keyboard.KeySlide.KEY_LETTERS, it)
-                                settings.save(context)
-                            })
-                        SettingsJumpText("每个键盘的滑动选哪一种、选字母与拂动距离、角标与动作滑动距离在「按键与手势 › 键上滑动」。",
-                            jumps = listOf("按键与手势 › 键上滑动"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 12.dp))
                     })
                     InputExperienceSettings(setOf(InputExperiencePart.FLICK_DISC), "拂动提示")
                 }
@@ -291,73 +262,6 @@ internal fun NeighborCorrectionSection() {
         else "只用于 26 键全拼、双拼、九键、14 键"
     // 强度（11-16）：邻键纠错和九键各一条滑条，每一档下面写实测效果；最后几行是现在这种开关和强度组合测出来的效果。
     val on = typos.filterValues { it }.keys
-    var sentenceEngineV11 by remember { mutableStateOf(SettingsPreferences.sentenceEngineV11(context)) }
-    var secondOpinion by remember { mutableStateOf(SettingsPreferences.secondOpinionEnabled(context)) }
-    var sentenceSwitchMessage by remember { mutableStateOf<String?>(null) }
-    val settingsJump = LocalSettingsJump.current
-    // 开关开着但对应模型没下载：引导去下载那一档（跳模型详情页），不能只开开关没模型干等。
-    fun openModelDownload(modelId: String) {
-        settingsJump?.invoke(SettingsSearchEntry(
-            title = "下载模型", path = "模型下载",
-            target = SettingsRoutes.modelMarketDetail(modelId), anchor = null))
-    }
-    // 开关切换走 SentenceEngineSwitches：防抖串行装卸、与部署互斥、同步开关标记文件
-    // （rime/t9_sentence_v11.enabled、rime/t9_second.enabled，原生靠标记决定加载不加载第二意见），
-    // 装卸失败回滚开关并在这里明说，不直接写偏好。打开了却没模型时直接跳下载页引导下载。
-    fun applySentenceEngineSwitches(v11: Boolean, second: Boolean) {
-        sentenceSwitchMessage = null
-        com.kingzcheung.xime.model.SentenceEngineSwitches.request(context, v11, second) { outcome ->
-            scope.launch {
-                sentenceEngineV11 = outcome.sentenceEngineV11
-                secondOpinion = outcome.secondOpinion
-                sentenceSwitchMessage = outcome.message
-                if (outcome.applied) outcome.missingModelId?.let { openModelDownload(it) }
-            }
-        }
-    }
-    // 条 9：打开开关但对应模型没下载，先弹窗问去下载还是取消，不直接开着开关跳走；
-    // 点取消（或点弹窗外面）开关保持关（恢复到切换前的值），点去下载才开开关并跳下载页。
-    var pendingMissingSwitch by remember { mutableStateOf<Triple<Boolean, Boolean, String>?>(null) }
-    fun requestSentenceEngineSwitches(v11: Boolean, second: Boolean) {
-        val prevV11 = SettingsPreferences.sentenceEngineV11(context)
-        val prevSecond = SettingsPreferences.secondOpinionEnabled(context)
-        val turningOn = (v11 && !prevV11) || (second && !prevSecond)
-        val missing = com.kingzcheung.xime.model.SentenceEngineSwitches
-            .missingDownloadTarget(context, v11, second)
-        if (turningOn && missing != null) {
-            pendingMissingSwitch = Triple(v11, second, missing)
-            return
-        }
-        applySentenceEngineSwitches(v11, second)
-    }
-    pendingMissingSwitch?.let { (v11, second, missingId) ->
-        val secondMissing = missingId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION
-        AlertDialog(
-            onDismissRequest = {
-                pendingMissingSwitch = null
-                sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context)
-                secondOpinion = SettingsPreferences.secondOpinionEnabled(context)
-            },
-            title = { Text("还没下载模型") },
-            text = { Text(if (secondMissing)
-                "打开长句第二意见需要先下载第二意见模型。去下载，下完自动生效；取消则开关保持关闭。"
-            else
-                "打开新整句引擎需要先下载新引擎整句模型（推荐均衡档）。去下载，下完自动生效；取消则开关保持关闭。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingMissingSwitch = null
-                    applySentenceEngineSwitches(v11, second)
-                }) { Text("去下载") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    pendingMissingSwitch = null
-                    sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context)
-                    secondOpinion = SettingsPreferences.secondOpinionEnabled(context)
-                }) { Text("取消") }
-            },
-        )
-    }
     var lead by remember { mutableStateOf(TypoStrength.lead(context)) }
     var digit by remember { mutableStateOf(TypoStrength.digit(context)) }
     val effects by produceState<TypoEffects.Table?>(null) {
@@ -427,45 +331,6 @@ internal fun NeighborCorrectionSection() {
                 digit = chosen
                 SpellingPatches.applyDebounced(context)
             }
-        }
-        HorizontalDivider()
-        SettingsToggleItem(Icons.TwoTone.Spellcheck, "新整句引擎",
-            "默认关。打开后用新一代整句模型，模型在模型中心按需下载一档（推荐均衡档，或增强档配合长句第二意见）；" +
-                "关掉切回现行整句模型。许可照实说：魔搭页面标 Apache-2.0，各档权重未单独标明许可，更细的构成查不到。",
-            checked = sentenceEngineV11, onCheckedChange = {
-                sentenceEngineV11 = it
-                requestSentenceEngineSwitches(it, secondOpinion)
-            })
-        HorizontalDivider()
-        SettingsToggleItem(Icons.TwoTone.Spellcheck, "长句第二意见",
-            "默认关。停顿长句候选分差接近时，再用第二意见模型二次判断（模型中心按需下载）；关掉只用整句模型。",
-            checked = secondOpinion, onCheckedChange = {
-                secondOpinion = it
-                requestSentenceEngineSwitches(sentenceEngineV11, it)
-            }, lockMessage = if (sentenceEngineV11) null else "要先打开「新整句引擎」")
-        sentenceSwitchMessage?.let { message ->
-            Text(message, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        }
-        // 开关已经开着、模型还没下载（进页面时就是这样，或从下载页没下就返回）：留一行可点的引导，
-        // 点进去下载对应档；下完回来这一行自动消失（按开关状态重新判定文件）。
-        val missingModelId = remember(sentenceEngineV11, secondOpinion) {
-            com.kingzcheung.xime.model.SentenceEngineSwitches
-                .missingDownloadTarget(context, sentenceEngineV11, secondOpinion)
-        }
-        if (missingModelId != null) {
-            HorizontalDivider()
-            SettingsItem(
-                icon = Icons.TwoTone.Spellcheck,
-                title = if (missingModelId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION)
-                    "还没下载第二意见模型" else "还没下载新引擎整句模型",
-                subtitle = if (missingModelId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION)
-                    "开关已打开，点这里去下载，下完自动生效"
-                else "开关已打开，点这里去下载一档（推荐均衡档），下完自动生效",
-                status = "去下载", statusTone = SettingsStatusTone.WARNING,
-                searchKey = "还没下载整句模型去下载",
-                onClick = { openModelDownload(missingModelId) })
         }
         val summary = if (!support.fullPinyin) emptyList<String>() else effects?.let {
             TypoEffects.summary(it.fullPinyin, settings.neighborCorrection, lead, on)

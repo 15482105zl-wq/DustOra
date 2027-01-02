@@ -137,30 +137,13 @@ fun SpeechToTextSettingsContent(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 语音总开关放在页内最上面（以前挂在首页那一行上，进来反而找不到）。
-            var sttEnabled by remember { mutableStateOf(SettingsPreferences.isSttEnabled(context)) }
-            SettingsSection(title = "语音输入") {
-                SettingsToggleItem(icon = Icons.TwoTone.GraphicEq, title = "语音转文本",
-                    subtitle = if (sttEnabled) "点工具栏麦克风说话，转成文字"
-                        else "关着时不显示麦克风，也不下载语音模型",
-                    subtitleJumps = listOf("按键与手势 › 长按空格"),
-                    checked = sttEnabled, onCheckedChange = { sttEnabled = it; SettingsPreferences.setSttEnabled(context, it) })
-                // 连续语音：别人提的需求，默认关（VoicePillResume）。只在语音打开时生效，关着语音就不显示。
-                // 原名「开车连续语音」：开车只是用户举的例子（11-12），改叫连续语音、换掉汽车图标；设置键名不变。
-                if (sttEnabled) {
-                    // 屏蔽外放音：用户 11-04 要的，选项照他的截图，默认不屏蔽（VoiceAudioFocus）。
-                    var pillResume by remember { mutableStateOf(SettingsPreferences.isSttPillResume(context)) }
-                    SettingsToggleItem(icon = Icons.TwoTone.RecordVoiceOver, title = "连续语音",
-                        subtitle = "发完消息后在同一个输入框里接着听",
-                        checked = pillResume, onCheckedChange = { pillResume = it; SettingsPreferences.setSttPillResume(context, it) })
-                    // 方言（2026-12-10 精简改版第三轮，豆包有）：中文语音识别按方言解码；粤语走 SenseVoice 的 yue，
-                    // 普通话仍是 zh。只影响中文语音，其他语言不变。
-                    var dialect by remember { mutableStateOf(SettingsPreferences.getVoiceDialect(context)) }
-                    SettingsChoiceRow("方言", "说普通话还是粤语，识别按这个来") {
-                        SettingsSegmented(listOf("mandarin", "yue"), dialect,
-                            { if (it == "yue") "粤语" else "普通话" }, "voice-dialect") {
-                            dialect = it; SettingsPreferences.setVoiceDialect(context, it)
-                        }
+            // 语音转文本、连续语音两个开关只在设置首页拨，这里不再重复；方言细项留在这里。
+            SettingsSection(title = "方言") {
+                var dialect by remember { mutableStateOf(SettingsPreferences.getVoiceDialect(context)) }
+                SettingsChoiceRow("方言", "说普通话还是粤语，识别按这个来") {
+                    SettingsSegmented(listOf("mandarin", "yue"), dialect,
+                        { if (it == "yue") "粤语" else "普通话" }, "voice-dialect") {
+                        dialect = it; SettingsPreferences.setVoiceDialect(context, it)
                     }
                 }
             }

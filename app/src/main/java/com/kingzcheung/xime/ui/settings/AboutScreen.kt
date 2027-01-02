@@ -237,6 +237,7 @@ object AppInfo {
 @Composable
 fun AboutContent(
     onBack: () -> Unit,
+    versionOnly: Boolean = false,
     onNavigateToPrivacy: () -> Unit,
     onNavigateToLicenses: () -> Unit,
     onNavigateToReleaseNotes: () -> Unit = {},
@@ -250,7 +251,7 @@ fun AboutContent(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
-                title = { Text("关于") },
+                title = { Text(if (versionOnly) "版本更新" else "关于") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -274,6 +275,7 @@ fun AboutContent(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (!versionOnly) {
             // App 信息
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -332,9 +334,10 @@ fun AboutContent(
                 )
             }
 
+            }
+            if (versionOnly) {
             AppUpdateSection()
-
-            SettingsSection(title = "更新与诊断") {
+            SettingsSection(title = "更新内容") {
                 AboutSettingsRow(
                     icon = Icons.TwoTone.NewReleases,
                     title = "更新内容",
@@ -346,6 +349,10 @@ fun AboutContent(
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
+            }
+            }
+            if (!versionOnly) {
+            SettingsSection(title = "诊断") {
                 AboutSettingsRow(
                     icon = Icons.TwoTone.Feedback,
                     title = "反馈给GitHub问题",
@@ -383,22 +390,12 @@ fun AboutContent(
 
             SettingsSection(title = "许可与声明") {
                 AboutSettingsRow(
-                    icon = Icons.TwoTone.PrivacyTip,
-                    title = "隐私策略",
-                    subtitle = "本地处理边界、可选联网功能与数据同步说明",
-                    onClick = onNavigateToPrivacy
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
                     icon = Icons.TwoTone.Description,
                     title = "开源许可证",
                     subtitle = "GNU GPLv3 及第三方开源组件许可清单",
                     onClick = onNavigateToLicenses
                 )
+            }
             }
         }
     }

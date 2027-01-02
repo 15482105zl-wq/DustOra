@@ -80,6 +80,11 @@ fun ExtensionManagementContent(onBack: () -> Unit, onNavigateToRoute: (String) -
             SimpleRow("扩展", subtitle = "方案、模型、插件都在这里下载", anchor = "扩展") {
                 onNavigateToRoute(SettingsRoutes.Market)
             }
+            SimpleDivider()
+            // 模型管理只做这一个页面：语音、整句、手写等模型都在这里下载和管理。
+            SimpleRow("模型", subtitle = "语音、整句、手写等模型下载和管理", anchor = "模型") {
+                onNavigateToRoute(SettingsRoutes.ModelLocal)
+            }
             visibleExtensionRows(installedIds).forEach { row ->
                 SimpleDivider()
                 val hasUpdate = row.pluginId in pluginUpdateIds
@@ -117,8 +122,8 @@ fun ExtensionManagementContent(onBack: () -> Unit, onNavigateToRoute: (String) -
 fun AdvancedSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit) {
     SimpleSettingsScaffold("设置", onBack) {
         SettingsGlassCard {
-            SimpleRow("键盘", subtitle = "词库、智能联想在键盘页更多设置", anchor = "键盘") {
-                onNavigateToRoute(SettingsRoutes.SimpleKeyboard)
+            SimpleRow("更多键盘设置", subtitle = "键盘布局、按键与手势、候选词、手写设置", anchor = "更多键盘设置") {
+                onNavigateToRoute(SettingsRoutes.MoreKeyboard)
             }
             SimpleDivider()
             SimpleRow("备份与同步", subtitle = "备份与恢复、网盘同步", anchor = "备份与同步") {

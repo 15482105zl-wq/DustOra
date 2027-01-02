@@ -116,10 +116,12 @@ class ClipboardPanelSettingsTest {
                 ClipboardPanelSettingsContent(onBack = {})
             }
         }
-        listOf("新短信验证码自动复制", "验证码发到其他设备", "记录密码等敏感内容", "导出剪贴板", "导入剪贴板").forEach {
+        listOf("验证码发到其他设备", "记录密码等敏感内容", "导出剪贴板", "导入剪贴板").forEach {
             rule.onAllNodesWithText(it).onFirst().performScrollTo()
         }
         rule.onNodeWithText("剪贴板同步").assertDoesNotExist()
+        // 验证码自动复制只在剪贴板页，面板页不再重复。
+        rule.onNodeWithText("新短信验证码自动复制").assertDoesNotExist()
     }
 
     /** 点击滑条选档位时，onValueChange 与 onValueChangeFinished 同一帧触发，onCommit 必须收到新档位而非旧值。 */

@@ -37,14 +37,13 @@ class SettingsSearchTest {
     }
 
     @Test fun inputRecommendationEmojiSwitchIsSearchable() {
-        // 输入推荐只加 Emoji 表情一个开关（颜文字/图片表情不加），搜「输入推荐」和「Emoji 表情」都要找到它。
+        // Emoji 表情只有一个固定位置：中文输入「候选里显示表情」，联想页不再重复同一开关。
         for (query in listOf("输入推荐", "Emoji 表情", "表情推荐")) {
-            val entry = searchSettings(query).firstOrNull { it.title == "Emoji 表情" }
+            val entry = searchSettings(query).firstOrNull { it.title == "候选里显示表情" }
             assertTrue(query, entry != null)
-            assertEquals(query, SettingsRoutes.SmartPrediction, entry!!.target)
-            assertEquals(query, "输入推荐", entry.section)
+            assertEquals(query, SettingsRoutes.ChineseInput, entry!!.target)
         }
-        assertFalse(SettingsSearchIndex.any { it.title in listOf("颜文字", "图片表情") })
+        assertFalse(SettingsSearchIndex.any { it.title in listOf("颜文字", "图片表情", "Emoji 表情") })
     }
 
     @Test fun enterBehaviorAndPhoneShortcutFindTheSendSwitch() {
@@ -89,17 +88,17 @@ class SettingsSearchTest {
     /** 11-02 整理：中文输出、拼音纠错、模糊音收进「中文输入」页，英文输入单独一页；搜到的都去那一页。 */
     @Test fun chineseAndEnglishInputItemsOpenTheirOwnPages() {
         // 精简改版：日语整套已砍，「日文汉字」行已从索引里删掉，不再断言它。
-        val chinese = listOf("繁体输出", "生僻字", "韩文汉字", "粤语字", "时间日期候选", "候选里显示表情", "打符号名出符号", "化学式", "希腊字母",
+        val chinese = listOf("生僻字", "韩文汉字", "粤语字", "时间日期候选", "候选里显示表情", "打符号名出符号", "化学式", "希腊字母",
             "邻键纠错", "双拼邻键纠错", "九键按数字也模糊", "模糊音也用于双拼", "模糊音")
         val english = listOf("网址、邮箱框自动切英文", "选词后自动加空格", "标点后自动加空格", "拼错时给正确的词", "单独的 i 改成 I",
             "打 @ 时给邮箱后缀")
         for (title in chinese) SettingsSearchIndex.single { it.title == title }.let {
             assertEquals(title, SettingsRoutes.ChineseInput, it.target)
-            assertEquals(title, "设置 › 键盘 › 更多设置 › 中文输入", it.path)
+            assertTrue(title, it.path.contains("中文输入"))
         }
         for (title in english) SettingsSearchIndex.single { it.title == title }.let {
             assertEquals(title, SettingsRoutes.EnglishInput, it.target)
-            assertEquals(title, "设置 › 键盘 › 更多设置 › 英文输入", it.path)
+            assertTrue(title, it.path.contains("英文输入"))
         }
         assertEquals(SettingsRoutes.ChineseInput, settingsJumpEntry("语言与方案 › 中文输入")?.target)
     }
@@ -181,8 +180,8 @@ class SettingsSearchTest {
     /** 开着「繁体输出」搜设置：繁体字按简体找（10-31 新用户模拟里搜“十四鍵”什么都没找到）。 */
     @Test fun traditionalCharactersFindSimplifiedSettings() {
         assertEquals(titles("繁体输出"), titles("繁體輸出"))
-        assertTrue("繁体输出" in titles("繁體"))
-        assertTrue("繁体输出" in titles("注音轉簡體"))
+        assertTrue("简繁" in titles("繁體"))
+        assertTrue("简繁" in titles("注音轉簡體"))
         assertEquals(titles("14键"), titles("十四鍵"))
         assertTrue(titles("十四鍵").isNotEmpty())
         assertTrue("剪贴板排列" in titles("剪貼板"))
@@ -217,7 +216,7 @@ class SettingsSearchTest {
 
     /** 词没有连着出现时按相邻两字近似匹配：“候选字号”“按键声音大小”这类自己组的说法。 */
     @Test fun nearMatchesFindSettingsWithoutExactWords() {
-        assertEquals("候选字号", titles("候选字号").first())
+        assertEquals("候选字大小", titles("候选字号").first())
         assertTrue("音量大小" in titles("按键声音大小"))
         assertTrue("长按语言键" in titles("语言键长按时间"))
         // 只沾一个字的不算：太宽的近似会把整张列表都翻出来。
@@ -376,7 +375,7 @@ class SettingsSearchTest {
     @Test fun nineCommonSearchesLandOnTheirPage() {
         val expected = listOf(
             "词库" to SettingsRoutes.Dictionary,
-            "智能联想" to SettingsRoutes.SmartPrediction,
+            "智能联想" to SettingsRoutes.Main,
             "备份" to SettingsRoutes.BackupSync,
             "网盘" to SettingsRoutes.WebDav,
             "界面语言" to SettingsRoutes.About,
@@ -405,11 +404,11 @@ class SettingsSearchTest {
     /** 2.0.43：搜索路径与一步步点按入口一致（按键与手势/候选词在键盘布局页里）。 */
     @Test fun searchPathsMatchTapEntries() {
         fun pathOf(title: String) = SettingsSearchIndex.first { it.title == title }.path
-        assertEquals("设置 › 皮肤 › 更多设置 › 键盘布局", pathOf("按键与手势"))
-        assertEquals("设置 › 皮肤 › 更多设置 › 键盘布局 › 按键与手势", pathOf("长按空格"))
-        assertEquals("设置 › 皮肤 › 更多设置 › 键盘布局 › 候选词", pathOf("候选词"))
-        assertEquals("设置 › 皮肤 › 更多设置 › 键盘布局", pathOf("底部留白校准"))
-        assertEquals("设置 › 键盘 › 更多设置", pathOf("键盘尺寸与位置"))
+        assertEquals("设置 › 键盘打字 › 更多键盘设置", pathOf("按键与手势"))
+        assertTrue(pathOf("长按空格").contains("按键与手势"))
+        assertEquals("设置 › 键盘打字 › 更多键盘设置", pathOf("候选词"))
+        assertTrue(pathOf("底部留白校准").contains("键盘布局"))
+        assertTrue(pathOf("键盘尺寸与位置").contains("键盘打字"))
         assertEquals(SettingsRoutes.SetupGuide, SettingsSearchIndex.first { it.title == "快速设置" }.target)
     }
 

@@ -54,4 +54,8 @@ object SettingsRoutes {
     const val ToolbarArrange = "toolbar_arrange"
     const val TypingStats = "typing_stats"
     const val Other = "other_settings"
+    // 2.0.73 设置改版：更多键盘设置（键盘布局/按键与手势/候选词/手写设置）、权限状态、版本更新独立页。
+    const val MoreKeyboard = "more_keyboard"
+    const val Permissions = "permissions"
+    const val VersionUpdate = "version_update"
 }

@@ -90,7 +90,7 @@ fun DictionarySettingsContent(
         modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
-                title = { Text("词库") },
+                title = { Text("词库管理") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")

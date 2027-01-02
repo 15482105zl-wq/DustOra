@@ -108,7 +108,7 @@ internal fun verificationCodeSendToggleLock(sendOn: Boolean, smsCodeOn: Boolean,
 
 /** 「验证码发到其他设备」要先有验证码、先连着设备同步；缺哪个就锁住并说明。 */
 internal fun verificationCodeSendLock(smsCodeOn: Boolean, syncOn: Boolean): String? = when {
-    !smsCodeOn -> "需先打开「新短信验证码自动复制」"
+    !smsCodeOn -> "需先打开「验证码自动复制」"
     !syncOn -> "需先在「剪贴板同步」里打开同步"
     else -> null
 }
@@ -144,9 +144,7 @@ private fun VerificationCodeRows(enabled: Boolean, denied: Boolean, receiveStatu
     sendEnabled: Boolean, sendLock: String?, sendStatus: List<String>,
     onSendToggle: (Boolean) -> Unit, onToggle: (Boolean) -> Unit) {
         Column {
-            SettingsToggleItem(Icons.TwoTone.Sms, "新短信验证码自动复制",
-                "只认新短信里带「验证码」等关键词附近的 4–8 位纯数字（123-456 这类分隔写法会去掉分隔），无关键词的普通数字不认；不读历史短信、不进剪贴板历史，10 分钟后删除，关开关马上清掉已复制的",
-                enabled, onToggle)
+            // 「验证码自动复制」开关只在剪贴板页拨，这里不再重复，只留状态和发到其他设备。
             for (line in receiveStatus) Text(line, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (denied) Text("未获得短信权限。请在系统设置 → 应用 → DustOra → 权限里允许接收短信，再回到这里。",

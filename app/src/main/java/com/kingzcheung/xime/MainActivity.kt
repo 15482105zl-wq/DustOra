@@ -208,7 +208,6 @@ class MainActivity : ComponentActivity() {
             val context = this
             val setupCompleted = SettingsPreferences.isSetupCompleted(context)
             var showWizard by remember { mutableStateOf(!setupCompleted) }
-            var showGuide by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             var wizardToSettings by remember { mutableStateOf(false) }
             var darkMode by remember { mutableIntStateOf(SettingsPreferences.getEffectiveDarkMode(context)) }
             var keyboardTheme by remember { mutableStateOf(SettingsPreferences.getKeyboardTheme(context)) }
@@ -265,9 +264,8 @@ class MainActivity : ComponentActivity() {
                                 visible = !wizardToSettings,
                                 onNavigateToSchemaSettings = { wizardToSettings = true },
                                 onCompleted = {
+                                    // 五步引导走完直接进设置；快速设置只从首页「更多」进入，不再自动弹出。
                                     showWizard = false
-                                    // 老人包按规格固定配置，不在首次设置后弹出推荐配置。
-                                    showGuide = !BuildConfig.ELDER && !com.kingzcheung.xime.model.SetupGuide.isShown(context)
                                 }
                             )
                             if (wizardToSettings) {
@@ -281,13 +279,6 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                    } else if (showGuide) {
-                        com.kingzcheung.xime.ui.settings.SetupGuideScreen(firstRun = true, onDone = { showGuide = false },
-                            // 「更多配置」里的跳转：收起引导，在设置里打开那一页（返回落到设置首页）。
-                            onOpenRoute = { route ->
-                                showGuide = false
-                                settingsNavigationRequest = SettingsNavigationRequest(route, (settingsNavigationRequest?.id ?: 0) + 1)
-                            })
                     } else {
                         SettingsScreen(
                             initialRoute = openFragment,
@@ -328,7 +319,6 @@ class MainActivity : ComponentActivity() {
                                 androidx.compose.material3.TextButton(onClick = {
                                     residualDismissed = true
                                     showWizard = false
-                                    showGuide = false
                                     settingsNavigationRequest = SettingsNavigationRequest(
                                         com.kingzcheung.xime.ui.settings.SettingsRoutes.Backup,
                                         (settingsNavigationRequest?.id ?: 0) + 1,
