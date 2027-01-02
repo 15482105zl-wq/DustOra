@@ -77,7 +77,10 @@ object RimeConfigHelper {
         fun note(success: Boolean) {
             if (noted) return
             noted = true
-            noteResult(success)
+            // 记账异常不许把已成功的部署变成失败（2.0.72 条 15）：先置标记防记两次，
+            // 记账本身抛错只记日志，调用方照常按部署结果返回。
+            runCatching { noteResult(success) }
+                .onFailure { FileLogger.w(TAG, "部署记账失败：${it.message}") }
         }
         fun noteException() = note(false)
     }
@@ -132,11 +135,11 @@ object RimeConfigHelper {
         val usable = ensureDeployment(context, noteRoundResult = false) ||
             (retryWithoutCellEnglish(context) && ensureDeployment(context, noteRoundResult = false)) ||
             (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context, noteRoundResult = false))
-        note.note(usable)
         FileLogger.w(TAG, "prepareEngine: data=${t1 - t0}ms init=${t2 - t1}ms deploy=${android.os.SystemClock.elapsedRealtime() - t2}ms usable=$usable")
         if (usable) PreparationProgress.enter(PreparationProgress.Step.DONE)
         preparedInProcess = usable
         success = usable
+        note.note(usable)
         usable
         }
     }
@@ -169,13 +172,13 @@ object RimeConfigHelper {
             val usable = ensureDeployment(context, noteRoundResult = false) ||
             (retryWithoutCellEnglish(context) && ensureDeployment(context, noteRoundResult = false)) ||
             (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context, noteRoundResult = false))
-            note.note(usable)
             // 进共享日志：用户说「启停方案、部署要等很久」时，看是等锁、准备文件、起引擎还是编译慢（12-08 群友）。
             FileLogger.w(TAG, "applySchemaChanges: wait=${lockedAt - startedAt}ms data=${dataAt - lockedAt}ms " +
                 "init=${initAt - dataAt}ms deploy=${android.os.SystemClock.elapsedRealtime() - initAt}ms usable=$usable")
             if (usable) PreparationProgress.enter(PreparationProgress.Step.DONE)
             preparedInProcess = usable
             roundSuccess = usable
+            note.note(usable)
             usable
           }
         }
@@ -284,8 +287,8 @@ object RimeConfigHelper {
             val prefs = SettingsPreferences.getPrefsPublic(context)
             prefs.edit().putLong(DEPLOYMENT_REVISION, prefs.getLong(DEPLOYMENT_REVISION, 0L) + 1L).apply()
         }
-        note.note(success)
         roundSuccess = success
+        note.note(success)
         success
         }
     }
@@ -409,8 +412,8 @@ object RimeConfigHelper {
         }
         val prefs = SettingsPreferences.getPrefsPublic(context)
         prefs.edit().putLong(DEPLOYMENT_REVISION, prefs.getLong(DEPLOYMENT_REVISION, 0L) + 1L).apply()
-        note.note(true)
         roundSuccess = true
+        note.note(true)
         true
         }
     }
@@ -546,7 +549,9 @@ object RimeConfigHelper {
             if (noteRoundResult) runCatching { DeploymentFallback.noteResult(context, false) }
             throw failure
         }
-        if (noteRoundResult) DeploymentFallback.noteResult(context, success)
+        // 先置成功再记账（2.0.72 条 15）：记账抛异常只记日志，不把成功的部署变失败。
+        if (noteRoundResult) runCatching { DeploymentFallback.noteResult(context, success) }
+            .onFailure { FileLogger.w(TAG, "部署记账失败：${it.message}") }
         return success
     }
 
@@ -1111,14 +1116,47 @@ object RimeConfigHelper {
         }
         if (copied) {
             seedBuiltinPackageVersion(context)
-            val custom = File(targetDir, ASSETS_DEFAULT_CUSTOM)
-            if (previousCustom != null) custom.writeBytes(previousCustom)
-            else context.assets.open(ASSETS_DEFAULT_CUSTOM).use { input ->
-                custom.outputStream().use { input.copyTo(it) }
-            }
+            writeDefaultCustomAtomic(previousCustom,
+                { context.assets.open(ASSETS_DEFAULT_CUSTOM) },
+                File(targetDir, ASSETS_DEFAULT_CUSTOM))
         }
         syncBuiltinDefaultCustom(context, targetDir)
         return copied
+    }
+
+    /** default.custom.yaml 原子写（2.0.72 条 12）：以前 writeBytes/outputStream 直写，
+     * 中途被杀留半截文件、方案列表残缺；走 copyStreamAtomic 临时文件+原子改名，
+     * 写失败原文件不动。 */
+    internal fun writeDefaultCustomAtomic(
+        previousCustom: ByteArray?, openAsset: () -> java.io.InputStream, custom: File,
+    ) {
+        if (previousCustom != null) copyStreamAtomic(previousCustom.inputStream(), custom)
+        else openAsset().use { input -> copyStreamAtomic(input, custom) }
+    }
+
+    /**
+     * 内容相等对账（2.0.72 条 11）：文件已与 assets 相等、但上次备份/记哈希失败时，
+     * builtin 独占条目把哈希对齐、备份缺失或内容不对就补抄。返回是否真对账改了东西。
+     * 调用方持部署锁。 */
+    internal fun reconcileEqualBuiltinFile(
+        childTarget: File, childAsset: String,
+        entry: org.json.JSONObject?, manifestEntries: org.json.JSONObject?, backupDir: File,
+    ): Boolean {
+        if (entry == null || SchemaManifestManager.jsonArrayToList(
+                entry.optJSONArray("claimedBy") ?: org.json.JSONArray()) != listOf("builtin")) return false
+        val hash = SchemaManifestManager.fileSha256(childTarget) ?: return false
+        val backup = File(backupDir, childAsset)
+        val manifestEntry = manifestEntries?.optJSONObject(childAsset)
+        if (entry.optString("sha256") == hash &&
+            manifestEntry?.optString("sha256") == hash &&
+            SchemaManifestManager.fileSha256(backup) == hash) return false
+        SchemaManifestManager.copyToBuiltinBackup(childTarget, backupDir, childAsset)
+        entry.apply { put("sha256", hash); put("size", childTarget.length()) }
+        // 清单里没这条也补记（条 11）：只对齐注册表，清单永远缺一条。
+        manifestEntries?.put(childAsset, (manifestEntry ?: org.json.JSONObject()).apply {
+            put("sha256", hash); put("size", childTarget.length())
+        })
+        return true
     }
 
     /**
@@ -1278,7 +1316,13 @@ object RimeConfigHelper {
                 } else if (fileName.endsWith(".yaml") || fileName.endsWith(".lua")) {
                     if (fileName.endsWith(".custom.yaml") || suppliedByNewBundle(childAsset)) continue
                     if (childTarget.exists()) {
-                        if (assetContentEquals(context, "$ASSETS_RIME_DIR/$childAsset", childTarget)) continue
+                        if (assetContentEquals(context, "$ASSETS_RIME_DIR/$childAsset", childTarget)) {
+                            if (reconcileEqualBuiltinFile(childTarget, childAsset,
+                                    entries?.optJSONObject(childAsset),
+                                    manifestEntries,
+                                    SchemaManager.getMarketDir(context, "builtin"))) updated++
+                            continue
+                        }
                         if (!SchemaManifestManager.canUpdateBuiltinFile(entries?.optJSONObject(childAsset),
                                 SchemaManifestManager.fileSha256(childTarget))) continue
                     }
@@ -1286,10 +1330,11 @@ object RimeConfigHelper {
                     // 接着把半截/旧文件的哈希写进 registry/manifest，清单和文件对不上。
                     if (!copyAssetFile(context, "$ASSETS_RIME_DIR/$childAsset", childTarget)) continue
                     val hash = SchemaManifestManager.fileSha256(childTarget) ?: continue
-                    entries?.optJSONObject(childAsset)?.apply { put("sha256", hash); put("size", childTarget.length()) }
-                    manifestEntries?.optJSONObject(childAsset)?.apply { put("sha256", hash); put("size", childTarget.length()) }
+                    // 备份成功再记哈希（条 11）：备份抛错时哈希不进清单，下次内容相等对账补齐。
                     SchemaManifestManager.copyToBuiltinBackup(childTarget,
                         SchemaManager.getMarketDir(context, "builtin"), childAsset)
+                    entries?.optJSONObject(childAsset)?.apply { put("sha256", hash); put("size", childTarget.length()) }
+                    manifestEntries?.optJSONObject(childAsset)?.apply { put("sha256", hash); put("size", childTarget.length()) }
                     updated++
                 }
             }

@@ -198,10 +198,19 @@ object SentenceEngineSwitches {
                 .getOrDefault(false)
             // 装卸报成功还要核对 rime/ 里真的是这一档，不假报已切换。
             if (ok && CandidateModelAssets.activeSentenceTierId(context) == tierId) {
+                // 用户亲手切档拨动了新引擎开关，清它的待开回（2.0.72 条 3）；
+                // 手动打开新引擎时调一次开回（条 6）：只剩第二意见待办、模型在就开回。
+                if (targetV11 != previousV11) MissingModels.userToggledSwitch(context, MissingModels.Kind.NEW_ENGINE)
+                val reopenFailure = if (targetV11)
+                    runCatching { MissingModels.reopenRecordedSwitchesIfReady(context) }
+                        .onFailure { FileLogger.w("SentenceSwitches", "开回第二意见出错：${it.message}") }
+                        .getOrElse { "长句第二意见开关没能开回，请在设置里手动打开" } else null
                 ModelManager.notifyInstalledModelsChanged()
                 SentenceModelGuarantee.ensure(context)
-                return@synchronized Outcome(targetV11, previousSecond, applied = true,
-                    message = "已切换到「$name」，正在用这一档。")
+                return@synchronized Outcome(targetV11,
+                    SettingsPreferences.secondOpinionEnabled(context), applied = true,
+                    message = listOfNotNull("已切换到「$name」，正在用这一档。", reopenFailure)
+                        .joinToString(" "))
             }
             // 没切到位：开关和选定档恢复到切换前并按旧状态重新装卸，不留半切换状态。
             SettingsPreferences.setSentenceEngineV11(context, previousV11)
@@ -227,13 +236,24 @@ object SentenceEngineSwitches {
                 .onFailure { FileLogger.w("SentenceSwitches", "开关切换装卸出错：${it.message}") }
                 .getOrDefault(false)
             if (ok) {
+                // 用户自己拨过的开关清待开回（2.0.72 条 3），没拨的那个待办留着；
+                // 手动打开新引擎时调一次开回（条 6）：只剩第二意见待办、模型在就开回。
+                if (sentenceEngineV11 != previousV11)
+                    MissingModels.userToggledSwitch(context, MissingModels.Kind.NEW_ENGINE)
+                if (secondOpinion != previousSecond)
+                    MissingModels.userToggledSwitch(context, MissingModels.Kind.SECOND_OPINION)
+                val reopenFailure = if (sentenceEngineV11)
+                    runCatching { MissingModels.reopenRecordedSwitchesIfReady(context) }
+                        .onFailure { FileLogger.w("SentenceSwitches", "开回第二意见出错：${it.message}") }
+                        .getOrElse { "长句第二意见开关没能开回，请在设置里手动打开" } else null
                 ModelManager.notifyInstalledModelsChanged()
                 SentenceModelGuarantee.ensure(context)
                 // 开关打开但模型没下载：装卸本身算成功（没东西可装），但不能干等——
                 // 报出缺哪一档，界面跳模型详情页引导下载，开关保持打开、下完自动生效。
-                val missing = missingDownloadTarget(context, sentenceEngineV11, secondOpinion)
-                return@synchronized Outcome(sentenceEngineV11, secondOpinion, applied = true,
-                    message = when (missing) {
+                val secondNow = SettingsPreferences.secondOpinionEnabled(context)
+                val missing = missingDownloadTarget(context, sentenceEngineV11, secondNow)
+                return@synchronized Outcome(sentenceEngineV11, secondNow, applied = true,
+                    message = reopenFailure ?: when (missing) {
                         CandidateModelCatalog.NGRAM_V11_SMALL ->
                             "新整句引擎已打开，但还没下载新引擎整句模型。去下载一档（推荐均衡档），下完自动生效。"
                         CandidateModelCatalog.SECOND_OPINION ->

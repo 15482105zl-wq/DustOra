@@ -27,12 +27,18 @@ import java.util.zip.ZipInputStream
 object ModelImporter {
     private const val TAG = "ModelImporter"
 
-    data class Report(val installed: List<String>, val unmatched: List<String>, val failed: List<String>) {
+    data class Report(val installed: List<String>, val unmatched: List<String>, val failed: List<String>,
+        /** 装好了但收尾没到位的提醒（如开关没开回，2.0.72 条 2），显示给用户不吞掉。 */
+        val warnings: List<String> = emptyList()) {
         fun message(): String = buildString {
             if (installed.isNotEmpty()) append("已导入：${installed.joinToString("、")}")
             if (failed.isNotEmpty()) {
                 if (isNotEmpty()) append("；")
                 append("导入失败：${failed.joinToString("、")}")
+            }
+            if (warnings.isNotEmpty()) {
+                if (isNotEmpty()) append("；")
+                append(warnings.joinToString("；"))
             }
             if (unmatched.isNotEmpty()) {
                 if (isNotEmpty()) append("；")
@@ -96,9 +102,10 @@ object ModelImporter {
             val used = matches.flatMap { it.files.values + listOfNotNull(it.archive) }.toSet()
             val installed = mutableListOf<String>()
             val failed = mutableListOf<String>()
+            val warnings = mutableListOf<String>()
             for (match in matches) {
                 try {
-                    ModelManager.installLocal(context, match.model, match.version) { staging ->
+                    val reopenFailure = ModelManager.installLocal(context, match.model, match.version) { staging ->
                         if (match.archive != null) {
                             ModelDownloader.extractTarBz2(match.archive, staging)
                         } else {
@@ -116,12 +123,13 @@ object ModelImporter {
                         context, match.model, match.version, ModelInstallOrigin.USER_SPECIFIED,
                     )
                     installed += match.model.name
+                    reopenFailure?.let { warnings += it }
                 } catch (e: Exception) {
                     FileLogger.e(TAG, "Import failed: ${match.model.id}: ${e.message}", e)
                     failed += match.model.name
                 }
             }
-            Report(installed, intake.skipped + files.filter { it !in used }.map { it.name.substringAfter("__") }, failed)
+            Report(installed, intake.skipped + files.filter { it !in used }.map { it.name.substringAfter("__") }, failed, warnings)
         } finally {
             work.deleteRecursively()
         }

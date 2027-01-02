@@ -149,11 +149,20 @@ class Items2071Test {
         val model = ModelManager.getModel(modelId) ?: return
         val version = model.downloadableVersions.firstOrNull() ?: return
         val dir = ModelStorage.getModelDir(app, modelId).apply { mkdirs() }
+        val runtime = File(app.filesDir, "rime").apply { mkdirs() }
         for (file in version.files) {
             val target = File(dir, file.name)
             target.parentFile?.mkdirs()
             if (!target.isFile || target.length() != file.sizeBytes) {
                 RandomAccessFile(target, "rw").use { it.setLength(file.sizeBytes) }
+            }
+            // 硬链接进 rime/：装卸认同一份文件（2.0.72 条 2 后装卸失败不清待办，
+            // 假文件哈希不对会装卸失败，待办清不掉不是本条要验的）。
+            val runtimeFile = File(runtime, file.name)
+            runtimeFile.parentFile?.mkdirs()
+            if (!runtimeFile.exists()) {
+                runCatching { java.nio.file.Files.createLink(runtimeFile.toPath(), target.toPath()) }
+                    .onFailure { target.copyTo(runtimeFile, overwrite = true) }
             }
         }
     }
@@ -295,7 +304,7 @@ class Items2071Test {
         assertTrue(SchemaManifestManager.jsonArrayToList(entry.getJSONArray("claimedBy")).contains(schemeId))
     }
 
-    /** 条 10：编译产物备份失败时卸载报失败，源文件/产物/清单都留着能重试。 */
+    /** 条 10（2.0.72 条 14 更正）：产物备份损坏按源文件重做，卸载照常成功、产物一起删。 */
     @Test fun item10UninstallArtifactBackupFailureRollsBack() = runBlocking {
         val schemeId = "pkg2071artifact"
         val staged = File(app.cacheDir, "staged-$schemeId").apply { mkdirs() }
@@ -304,34 +313,27 @@ class Items2071Test {
             app, schemeId, "test", "1", true, staged, listOf("artifact2071.schema.yaml"))
         val build = RimePaths.candidateBuild(app).apply { mkdirs() }
         val artifact = File(build, "artifact2071.prism.bin").apply { writeText("compiled") }
-        // 产物备份校验必然失败（版本备份里同哈希文件内容不对）：纳入备份时卸载必须
-        // 停下回滚，不许删一半报成功。源文件备份预先放好正确的，只让产物备份失败。
+        // 产物备份损坏（版本备份里同哈希文件内容不对）：2.0.72 起按源文件覆盖重做，
+        // 不再报失败卡死卸载。源文件备份预先放好正确的。
         fun sha256(file: File) = java.security.MessageDigest.getInstance("SHA-256")
             .digest(file.readBytes()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         val versionDir = File(app.filesDir, ".schema-file-versions").apply { mkdirs() }
         val source = File(SchemaManager.getRimeDir(app), "artifact2071.schema.yaml")
         File(versionDir, sha256(source)).writeBytes(source.readBytes())
         val badBackup = File(versionDir, sha256(artifact)).apply { writeText("wrong") }
-        try {
-            val result = SchemaManifestManager.uninstallWithManifest(app, schemeId)
-            assertFalse("产物备份失败还报卸载成功：${result.message}", result.success)
-            assertTrue(source.isFile)
-            assertNotNull(SchemaManifestManager.loadManifest(app, schemeId))
-        } finally {
-            badBackup.delete()
-        }
-        assertEquals("compiled", artifact.readText())
-        // 修好后能正常卸载，产物一起删。
-        val ok = SchemaManifestManager.uninstallWithManifest(app, schemeId)
-        assertTrue(ok.message, ok.success)
+        val result = SchemaManifestManager.uninstallWithManifest(app, schemeId)
+        assertTrue("损坏备份把卸载卡死：${result.message}", result.success)
+        assertFalse(source.exists())
         assertFalse(artifact.exists())
+        assertFalse("卸载成功临时备份还留着", badBackup.exists())
     }
 
-    /** 条 11：记账先置标记，记账抛异常也不记第二次；副本保存失败不清计数。 */
+    /** 条 11（2.0.72 条 15/16 更正）：记账抛异常只记日志不记两次；
+     * 部署成功清失败计数，副本没存上把旧副本作废。 */
     @Test fun item11NoteOnceAndSnapshotFailureKeepsCount() {
         var calls = 0
         val note = RimeConfigHelper.RoundNote { calls++; error("note boom") }
-        assertThrows(IllegalStateException::class.java) { note.note(true) }
+        note.note(true) // 记账异常不许把成功变失败
         note.noteException()
         note.note(false)
         assertEquals("记了两次账", 1, calls)
@@ -343,10 +345,11 @@ class Items2071Test {
         snapshot.writeText("not a directory")
         try {
             DeploymentFallback.recordSuccess(app)
-            assertEquals("副本没存上却清了失败计数", 1,
+            assertEquals("部署成功没清失败计数", 0,
                 prefs.getInt("deployment_consecutive_failures", 0))
+            assertFalse("副本没存上旧副本没作废", snapshot.exists())
         } finally {
-            snapshot.delete()
+            snapshot.deleteRecursively()
             prefs.edit().remove("deployment_consecutive_failures").commit()
         }
     }

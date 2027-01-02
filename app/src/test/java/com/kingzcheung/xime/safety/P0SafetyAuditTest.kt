@@ -85,7 +85,9 @@ class P0SafetyAuditTest {
                 "\".version-cache/\${model.id}\").deleteRecursively()"),
             "com/kingzcheung/xime/rime/RimeConfigHelper.kt" to listOf("buildDir.deleteRecursively()"),
             // 配置回退暂存/备份：createTempDirectory 自建的临时目录，换入后整份清掉，不碰用户文件
-            "com/kingzcheung/xime/rime/DeploymentFallback.kt" to listOf("staging.deleteRecursively()", "backup.deleteRecursively()"),
+            // 副本没存上作废旧副本：snapshotDir 是 filesDir/config-fallback 写死子目录，只删自己的配置副本
+            "com/kingzcheung/xime/rime/DeploymentFallback.kt" to listOf("staging.deleteRecursively()", "backup.deleteRecursively()",
+                "snapshotDir(context).deleteRecursively()"),
             "com/kingzcheung/xime/service/DevLearningReceiver.kt" to listOf("dir.deleteRecursively()"),
             "com/kingzcheung/xime/settings/BackupRestoreTransaction.kt" to listOf("staging.deleteRecursively()"),
             // 备份导出暂存：cacheDir 下 UUID 临时目录，拷选词记录核对后整份清掉，不碰用户文件
@@ -95,7 +97,9 @@ class P0SafetyAuditTest {
             "com/kingzcheung/xime/settings/JapanesePack.kt" to listOf("\"azookey/dictionary\").deleteRecursively()"),
             "com/kingzcheung/xime/settings/JapaneseSchemas.kt" to listOf("staging.deleteRecursively()", "retired.deleteRecursively()"),
             "com/kingzcheung/xime/settings/SchemaManager.kt" to listOf("dir.deleteRecursively()", "staged.deleteRecursively()", "pkgDir.deleteRecursively()"),
-            "com/kingzcheung/xime/settings/SchemaManifestManager.kt" to listOf("oldManifests.deleteRecursively()"),
+            // backup 是 .schema-file-versions/<sha256> 写死路径，损坏成目录时删掉按源文件重做
+            "com/kingzcheung/xime/settings/SchemaManifestManager.kt" to listOf("oldManifests.deleteRecursively()",
+                "backup.deleteRecursively()"),
             "com/kingzcheung/xime/settings/StorageHousekeeping.kt" to listOf("file.deleteRecursively()"),
             "com/kingzcheung/xime/settings/StorageStats.kt" to listOf("dir.deleteRecursively()", "legacyAsrModelsDir(context).deleteRecursively()", "f.deleteRecursively()",
                 // 「导出快照与临时数据」只删 DEV_EXPORT_ENTRIES 写明的几样（P0 0002，取代 exportTarget 那一版）

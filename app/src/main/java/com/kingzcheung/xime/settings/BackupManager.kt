@@ -93,7 +93,10 @@ object BackupManager {
     internal val DEVICE_STATE_KEYS = setOf(
         "deployment_done", "builtin_schemas_merged", "deployment_hash", "rime_assets_version",
         "setup_completed", "installed_market_ids",
-        "clipboard_sync_enabled", "clipboard_sync_plugin_id", "backup_plugin_id"
+        "clipboard_sync_enabled", "clipboard_sync_plugin_id", "backup_plugin_id",
+        // 缺模型待下载/待开回是本机状态（2.0.72 条 4）：不随备份导出/导入，
+        // 换机恢复后按本机模型重新对账记。
+        "missing_models_pending", "missing_models_pending_switches"
     )
 
     private const val MAX_ARCHIVE_BYTES = 256L * 1024 * 1024

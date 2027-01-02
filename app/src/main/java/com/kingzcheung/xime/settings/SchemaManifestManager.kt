@@ -200,13 +200,34 @@ object SchemaManifestManager {
     private fun keepVersion(context: Context, source: File): String {
         val hash = fileSha256(source) ?: error("无法备份 ${source.name}")
         val backup = versionFile(context, hash)
-        if (!backup.isFile) {
+        if (!backup.isFile || fileSha256(backup) != hash) {
+            // 备份路径被写成目录也算损坏（条 14）：删掉再按源文件重抄。
+            if (backup.exists() && !backup.isFile) backup.deleteRecursively()
             backup.parentFile!!.mkdirs()
-            // 原子复制：中途被杀不留半截的版本备份（下次 keepVersion 会认它已存在）。
+            // 备份损坏自愈（2.0.72 条 14）：同哈希备份内容不对（半截/写坏）时以前
+            // 只校验报错、永远堵死卸载；源文件还在，按源覆盖重抄再验。
+            // 原子复制：中途被杀不留半截的版本备份。
             CellDictionaryStore.copyAtomic(source, backup)
         }
         check(fileSha256(backup) == hash) { "备份校验失败: ${source.name}" }
         return hash
+    }
+
+    /** 删掉注册表已不引用的版本备份（条 13）；删不掉只记日志，不把已成功的卸载报失败。 */
+    private fun deleteUnreferencedVersions(context: Context, hashes: Collection<String>, entries: JSONObject) {
+        if (hashes.isEmpty()) return
+        val referenced = mutableSetOf<String>()
+        fun collect(entry: JSONObject) {
+            entry.optString("sha256").takeIf { it.isNotEmpty() }?.let { referenced += it }
+            val history = entry.optJSONArray("previous") ?: return
+            for (i in 0 until history.length()) history.optJSONObject(i)?.let(::collect)
+        }
+        for (name in entries.keys()) entries.optJSONObject(name)?.let(::collect)
+        for (hash in hashes.distinct()) {
+            if (hash in referenced) continue
+            runCatching { versionFile(context, hash).delete() }
+                .onFailure { Log.w(TAG, "清理版本备份失败: $hash", it) }
+        }
     }
 
     /**
@@ -528,17 +549,23 @@ object SchemaManifestManager {
                         com.kingzcheung.xime.rime.RimePaths.candidateBuild(context),
                         changes.filterValues { it == null }.keys)
                     if (cleaned > 0) Log.i(TAG, "Removed $cleaned build artifacts of $schemeId")
+                    // 卸载成功后删掉回滚备份（2.0.72 条 13）：产物/源文件备份只为回滚，
+                    // 成功后还留着永久占空间；注册表里还引用的（previous 层/当前层）保留。
+                    deleteUnreferencedVersions(context,
+                        (backups.values + artifactBackups.values).filterNotNull(), entries)
                 } catch (failure: Throwable) {
                     // 抓 Throwable 回滚后抛出（条 10）：Error 也不能留删一半的状态。
                     // 回滚：已删/已换的文件按备份恢复，注册表和清单写回卸载前；
                     // 回滚本身某一步失败记 suppressed，不盖掉原始失败。
+                    val restoredHashes = mutableListOf<String>()
                     for ((name, hash) in backups) {
                         runCatching {
                             val target = safeTarget(SchemaManager.getRimeDir(context), name)
                             if (hash == null) {
                                 if (target.exists()) check(target.delete()) { "回滚时删不掉: $name" }
                             } else CellDictionaryStore.copyAtomic(versionFile(context, hash), target)
-                        }.onFailure { failure.addSuppressed(it) }
+                        }.onSuccess { hash?.let { restoredHashes += it } }
+                            .onFailure { failure.addSuppressed(it) }
                     }
                     // 编译产物按备份恢复（条 10）。
                     val buildDir = com.kingzcheung.xime.rime.RimePaths.candidateBuild(context)
@@ -546,12 +573,21 @@ object SchemaManifestManager {
                         runCatching {
                             buildDir.mkdirs()
                             CellDictionaryStore.copyAtomic(versionFile(context, hash), File(buildDir, artifactName))
-                        }.onFailure { failure.addSuppressed(it) }
+                        }.onSuccess { restoredHashes += hash }
+                            .onFailure { failure.addSuppressed(it) }
                     }
-                    runCatching { saveRegistryLocked(context, JSONObject(registryBefore)) }
-                        .onFailure { failure.addSuppressed(it) }
+                    val registryRestored = runCatching {
+                        saveRegistryLocked(context, JSONObject(registryBefore))
+                    }.onFailure { failure.addSuppressed(it) }.isSuccess
                     runCatching { saveManifestLocked(context, schemeId, manifest) }
                         .onFailure { failure.addSuppressed(it) }
+                    // 回滚完成后删掉临时备份（2.0.72 条 13）：只删已恢复成功那几份，
+                    // 注册表还引用的保留；没恢复成功的备份留着还能人工恢复。
+                    // 注册表没写回就不删，引用关系说不准。
+                    if (registryRestored) {
+                        val restoredEntries = JSONObject(registryBefore).optJSONObject("files") ?: JSONObject()
+                        deleteUnreferencedVersions(context, restoredHashes, restoredEntries)
+                    }
                     throw failure
                 }
                 UninstallResult(true, deletedFiles = deleted, message = "已卸载，其他模式与个人配置已保留")
@@ -932,6 +968,14 @@ object SchemaManifestManager {
             })
         }
 
+        // 先备份成功再提交清单/注册表（2.0.72 条 10）：以前先 save 再 copyToBuiltinBackup，
+        // 备份失败时文件已被记成已追踪，下次刷新 untracked 为空直接返回，备份永不重试。
+        val builtinDir = SchemaManager.getMarketDir(context, BUILTIN_PACKAGE_ID)
+        builtinDir.mkdirs()
+        for ((relPath, file) in untracked) {
+            copyToBuiltinBackup(file, builtinDir, relPath)
+        }
+
         // 更新或创建 builtin 清单
         if (existingManifest != null) {
             existingManifest.put("files", fileEntries)
@@ -952,13 +996,6 @@ object SchemaManifestManager {
 
         registry.put("files", allFiles)
         saveRegistryLocked(context, registry)
-
-        // 同步备份到 market/builtin/
-        val builtinDir = SchemaManager.getMarketDir(context, BUILTIN_PACKAGE_ID)
-        builtinDir.mkdirs()
-        for ((relPath, file) in untracked) {
-            copyToBuiltinBackup(file, builtinDir, relPath)
-        }
 
         Log.i(TAG, "refreshBuiltinManifest: added ${untracked.size} untracked files")
     }

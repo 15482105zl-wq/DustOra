@@ -21,26 +21,44 @@ object ModelManager {
     val installedRevision: StateFlow<Long> = _installedRevision
     fun notifyInstalledModelsChanged() { _installedRevision.update { it + 1 } }
 
+    /**
+     * 模型装好完成钩子（2.0.72 条 1）：把对账关掉并记下的开关开回。
+     * 每条完成路径都调（内置安装、本地导入都走 installLocal/installBundled，
+     * applyExisting、排队合并已装、安装包取回、联网下载完成），以前本地导入/
+     * 内置安装和 applyExisting 没调，下好开关也不开回。
+     * 返回失败原因（成功 null）：不许把返回值丢掉（条 2），失败挂到这个模型的
+     * 下载状态上显示给用户，调用方有进度回调/报告的再带出去。
+     */
+    private fun onModelInstalled(context: Context, modelId: String, version: String? = null): String? {
+        val failure = runCatching { MissingModels.reopenRecordedSwitchesIfReady(context) }
+            .onFailure { FileLogger.w(TAG, "开回记下开关失败：${it.message}") }
+            .getOrElse { "模型已装好，但开关没能开回，请在设置里手动打开新整句引擎和长句第二意见" }
+        if (failure != null) publishDownloadState(modelId, ModelDownloadState.Error(failure), version)
+        return failure
+    }
+
     /** 智能联想增强包落盘/删除后让联想引擎重载，自动生效（见 AssociationManager.onAssociationPackChanged）。 */
     private fun onModelFilesChanged(id: String) {
         if (id == BuiltinModelCatalog.ASSOCIATION_LARGE)
             com.kingzcheung.xime.association.AssociationManager.onAssociationPackChanged()
     }
 
-    internal suspend fun installBundled(context: Context, entry: org.json.JSONObject) {
+    /** 返回开回开关的失败原因（成功 null），调用方决定怎么显示（条 2）。 */
+    internal suspend fun installBundled(context: Context, entry: org.json.JSONObject): String? {
         val id = entry.getString("id")
         val model = requireNotNull(getModel(id))
         val target = model.versions.first { it.version == entry.getString("version") }
         val guard = installGuards.getOrPut(id) { ModelInstallGuard() }
         val generation = guard.currentGeneration()
-        downloadLocks.getOrPut(id) { Mutex() }.withLock {
+        return downloadLocks.getOrPut(id) { Mutex() }.withLock {
             // 已装着同一版或更新的版本就不动；装着旧版时换成安装包里的新版（自动更新从安装包取回也走这里）。
             ModelStorage.migrateLegacyForModel(context, id)
             val installed = installedVersionOf(context, model)
             if (installed != null && !ModelAutoUpdater.isNewer(model, target, installed)) {
                 // 旧版早就装着、从没进过版本缓存：趁这次确认把它留进缓存，切走再切回不重下。
                 ModelDownloader.cacheInstalledVersion(context, id, installed)
-                return@withLock
+                // 模型本来就在也算装好路径（条 1）：待开回的开关趁这次开回。
+                return@withLock onModelInstalled(context, id, installed.version)
             }
             // 换成安装包里的新版前，先把正在装的旧版留进版本缓存，覆盖后切回旧版不重下。
             if (installed != null) ModelDownloader.cacheInstalledVersion(context, id, installed)
@@ -67,6 +85,7 @@ object ModelManager {
                 publishDownloadState(id, ModelDownloadState.Complete, target.version)
                 notifyInstalledModelsChanged()
                 onModelFilesChanged(id)
+                onModelInstalled(context, id, target.version)
             } catch (error: Exception) {
                 publishDownloadState(id, ModelDownloadState.Error(error.message ?: "内置模型准备失败"), target.version)
                 throw error
@@ -78,11 +97,12 @@ object ModelManager {
      * 安装用户从本机提供的模型文件：[fill] 把文件放进暂存目录，之后与网络下载走同一套
      * 校验（文件清单、大小、sha256）和替换流程，校验不过不会覆盖已安装的模型。
      */
+    /** 返回开回开关的失败原因（成功 null），导入报告带给用户看（条 2）。 */
     internal suspend fun installLocal(context: Context, model: ModelInfo, version: ModelVersion,
-        replaceUnknown: Boolean = false, fill: (File) -> Unit) {
+        replaceUnknown: Boolean = false, fill: (File) -> Unit): String? {
         val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
         val generation = guard.currentGeneration()
-        downloadLocks.getOrPut(model.id) { Mutex() }.withLock {
+        return downloadLocks.getOrPut(model.id) { Mutex() }.withLock {
             val root = ModelStorage.getModelsRoot(context).apply { mkdirs() }
             val staging = File(root, ".import-${model.id}-${java.util.UUID.randomUUID()}").apply { mkdirs() }
             // 从安装包取回/本地导入也挂正在装的这一版，进度不串到别的版本卡片上。
@@ -100,6 +120,7 @@ object ModelManager {
                 ModelDownloader.cacheInstalledVersion(context, model.id, version)
                 publishDownloadState(model.id, ModelDownloadState.Complete, version.version)
                 notifyInstalledModelsChanged()
+                onModelInstalled(context, model.id, version.version)
             } catch (error: Exception) {
                 // 失败别把「正在装这一版」挂住：清掉进度，调用方照旧收到异常决定重试/下载。
                 publishDownloadState(model.id, ModelDownloadState.Idle)
@@ -322,13 +343,20 @@ object ModelManager {
 
     internal fun isManualDownload(modelId: String): Boolean = manualDownloads[modelId]?.get() == true
 
-    /** 自动更新叫停下载（条 4）：手动下载（或已被手动并入升级的）不取消，返回是否真取消了。 */
-    internal fun cancelAutoDownload(modelId: String): Boolean {
-        if (isManualDownload(modelId)) return false
-        downloads.cancel(modelId)
-        return true
-    }
     private val downloadClaimLock = Any()
+    /** 卸载代号（2.0.72 条 7）：卸载时在 downloadClaimLock 内加一；等收尾重试重启前
+     * 在同一把锁内复查，卸载夹在复查和重启之间也下不回来。 */
+    private val downloadGenerations = mutableMapOf<String, Long>()
+    private fun downloadGeneration(modelId: String): Long = downloadGenerations[modelId] ?: 0L
+
+    /** 自动更新叫停下载（条 4）：手动下载（或已被手动并入升级的）不取消，返回是否真取消了。
+     * 判定和取消都在 downloadClaimLock 内（2.0.72 条 8）：手动并入升级手动标记也在同一把锁内，
+     * 以前锁外判定、锁内升级，自动叫停能夹在中间把刚升级成手动的下载取消掉。 */
+    internal fun cancelAutoDownload(modelId: String): Boolean = synchronized(downloadClaimLock) {
+        if (isManualDownload(modelId)) return@synchronized false
+        downloads.cancel(modelId)
+        true
+    }
 
     /** 这个模型正被哪一版占着（下载中或等确认）；没占为 null。界面拒绝第二版时说明用。 */
     fun claimedDownloadVersion(modelId: String): String? = downloadClaims.claimedVersion(modelId)
@@ -341,11 +369,52 @@ object ModelManager {
 
     internal fun isDownloadClaimHeld(claim: ModelDownloadClaims.Claim): Boolean = downloadClaims.isHeld(claim)
 
+    /** 占着的下载真开始了没有（2.0.72 条 9）：同版手动点击并入已开始的任务/等收尾重试，
+     * 等确认的占位还没开始，不能绕过确认并入。 */
+    internal fun claimedDownloadStarted(modelId: String): Boolean = downloadClaims.claimedStarted(modelId)
+
     /** 拒绝第二版时的人话说明（条 5：直接拒绝并说明，不静默排队）。 */
     internal fun downloadClaimRejection(modelName: String, claimedVersion: String?, wantedVersion: String): String =
         if (claimedVersion != null && claimedVersion != wantedVersion)
             "「$modelName」正在下载 $claimedVersion 版，等这一版下完再点其他版本"
         else "「$modelName」$wantedVersion 版已经在下载或等确认，不重复下载"
+
+    /** 等正在取消的任务收尾后重启（条 7）：重启前在 downloadClaimLock 内复查卸载代号，
+     * 等待期间卸载过就作废，不把删掉的模型下回来。调用方持 downloadClaimLock。 */
+    private fun retryAfterCancellingLocked(
+        context: Context, model: ModelInfo, onProgress: (ModelDownloadState) -> Unit,
+        version: ModelVersion?, onlyIfDefaultPending: Boolean, replaceUnknown: Boolean,
+        stillWanted: (() -> Boolean)?, preClaimed: ModelDownloadClaims.Claim?,
+    ): kotlinx.coroutines.Deferred<Unit> {
+        val generation = downloadGeneration(model.id)
+        return downloads.retryAfterCancelling(model.id) {
+            synchronized(downloadClaimLock) {
+                if (downloadGeneration(model.id) != generation) {
+                    onProgress(ModelDownloadState.Idle)
+                    kotlinx.coroutines.CompletableDeferred(Unit)
+                } else downloadModelInBackground(context, model, onProgress, version,
+                    onlyIfDefaultPending, replaceUnknown, stillWanted, preClaimed)
+            }
+        }
+    }
+
+    /** 并入已开始的同版任务（条 9）：完成时把最终状态报给并入的调用方，
+     * 不然它等完只知道结束了，下好还是失败看不出来。 */
+    private fun mergedJob(
+        job: kotlinx.coroutines.Deferred<Unit>, modelId: String,
+        onProgress: (ModelDownloadState) -> Unit,
+    ): kotlinx.coroutines.Deferred<Unit> {
+        job.invokeOnCompletion { cause ->
+            when {
+                cause is CancellationException -> onProgress(ModelDownloadState.Idle)
+                cause != null -> onProgress(ModelDownloadState.Error(cause.message ?: "下载失败"))
+                else -> onProgress(
+                    (_downloadStates.value[modelId] as? ModelDownloadState.Error)
+                        ?: ModelDownloadState.Complete)
+            }
+        }
+        return job
+    }
 
     fun downloadModelInBackground(context: Context, model: ModelInfo,
         onProgress: (ModelDownloadState) -> Unit = {}, version: ModelVersion? = null,
@@ -376,15 +445,13 @@ object ModelManager {
                     if (downloadClaims.claimedVersion(model.id) == targetVersion) {
                         downloads.peek(model.id)?.let {
                             if (manual) manualDownloads[model.id]?.set(true)
-                            return it
+                            return mergedJob(it, model.id, onProgress)
                         }
                         // 同版任务正在取消（条 4）：不并入已取消任务，等它收尾后重新下这一版，
                         // 不让界面一直挂「下载中」。
                         if (downloads.peekCancelling(model.id) != null) {
-                            return downloads.retryAfterCancelling(model.id) {
-                                downloadModelInBackground(context, model, onProgress, version,
-                                    onlyIfDefaultPending, replaceUnknown, stillWanted, preClaimed)
-                            }
+                            return retryAfterCancellingLocked(context, model, onProgress, version,
+                                onlyIfDefaultPending, replaceUnknown, stillWanted, preClaimed)
                         }
                     }
                     // 同一模型已有一版在下/排队/等确认：第二版直接拒绝并说明（条 5），
@@ -398,13 +465,11 @@ object ModelManager {
                 // 同版重复请求（占位令牌同一份）：并到正在下的任务，不新开一份。
                 downloads.peek(model.id)?.let {
                     if (manual) manualDownloads[model.id]?.set(true)
-                    return it
+                    return mergedJob(it, model.id, onProgress)
                 }
                 if (downloads.peekCancelling(model.id) != null) {
-                    return downloads.retryAfterCancelling(model.id) {
-                        downloadModelInBackground(context, model, onProgress, version,
-                            onlyIfDefaultPending, replaceUnknown, stillWanted, preClaimed)
-                    }
+                    return retryAfterCancellingLocked(context, model, onProgress, version,
+                        onlyIfDefaultPending, replaceUnknown, stillWanted, preClaimed)
                 }
             }
             claim.started = true
@@ -426,8 +491,13 @@ object ModelManager {
 
     /** 卸载时停下载并作废占位（条 8）：下载中的任务取消，等确认的令牌失效。 */
     internal fun cancelDownload(modelId: String) {
-        downloads.cancel(modelId)
-        downloadClaims.invalidate(modelId)
+        // 代号作废、取消任务、作废占位同一把锁（条 7）：等收尾重试的重启复查也在
+        // 这把锁内，卸载后重试下不回来；手动重新点击是新代号，照常能下。
+        synchronized(downloadClaimLock) {
+            downloadGenerations[modelId] = downloadGeneration(modelId) + 1
+            downloads.cancel(modelId)
+            downloadClaims.invalidate(modelId)
+        }
         if (_downloadStates.value[modelId] is ModelDownloadState.Downloading)
             publishDownloadState(modelId, ModelDownloadState.Idle)
     }
@@ -463,9 +533,8 @@ object ModelManager {
                 ModelDownloader.cacheInstalledVersion(context, model.id, target)
             publishDownloadState(model.id, ModelDownloadState.Complete, target.version)
             onModelFilesChanged(model.id)
-            // 模型下好把对账关掉的开关开回（2.0.71 条 3，手动下载这条路也算）。
-            runCatching { MissingModels.reopenRecordedSwitchesIfReady(context) }
-            onProgress(ModelDownloadState.Complete)
+            val reopenFailure = onModelInstalled(context, model.id, target.version)
+            onProgress(reopenFailure?.let { ModelDownloadState.Error(it) } ?: ModelDownloadState.Complete)
             true
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) {
@@ -521,7 +590,8 @@ object ModelManager {
                 (model.category != ModelCategory.CANDIDATE || isModelDownloaded(context, model))) {
                 ModelDownloader.cacheInstalledVersion(context, model.id, target)
                 publishDownloadState(model.id, ModelDownloadState.Complete, target.version)
-                onProgress(ModelDownloadState.Complete)
+                val reopenFailure = onModelInstalled(context, model.id, target.version)
+                onProgress(reopenFailure?.let { ModelDownloadState.Error(it) } ?: ModelDownloadState.Complete)
                 return@withLock
             }
             // 自动下载排队期间用户已亲手装好一版（点哪版下哪版）：自动这份不再下，
@@ -548,11 +618,14 @@ object ModelManager {
                         CandidateModelAssets.installDownloaded(context, model, target, replaceUnknown)
                         MarketVersionStore.setModelVersion(context, model.id, target.version)
                     }
-                    val state = if (applied) ModelDownloadState.Complete else ModelDownloadState.Idle
+                    var state: ModelDownloadState =
+                        if (applied) ModelDownloadState.Complete else ModelDownloadState.Idle
                     publishDownloadState(model.id, state, target.version)
                     if (applied) {
                         ModelDownloader.cacheInstalledVersion(context, model.id, target)
                         notifyInstalledModelsChanged(); onModelFilesChanged(model.id)
+                        onModelInstalled(context, model.id, target.version)
+                            ?.let { state = ModelDownloadState.Error(it) }
                     }
                     onProgress(state)
                     return@withLock
@@ -562,9 +635,10 @@ object ModelManager {
                     if (state is ModelDownloadState.Downloading && stillWanted?.invoke() == false)
                         throw CancellationException("自动更新已停")
                     publishDownloadState(model.id, state, target.version)
+                    var progressState = state
                     if (state is ModelDownloadState.Complete) {
-                        // 模型下好把对账关掉的开关开回（2.0.71 条 3，手动下载这条路也算）。
-                        runCatching { MissingModels.reopenRecordedSwitchesIfReady(context) }
+                        onModelInstalled(context, model.id, target.version)
+                            ?.let { progressState = ModelDownloadState.Error(it) }
                         // 日语词库下好马上解开、引擎设为只读，不等下次 Rime 准备。
                         com.kingzcheung.xime.settings.JapanesePack.afterInstall(context, model.id)
                         // 轻量版下好汉字手写模型时，生僻字模板一起下。
@@ -572,7 +646,7 @@ object ModelManager {
                         notifyInstalledModelsChanged()
                         onModelFilesChanged(model.id)
                     }
-                    onProgress(state)
+                    onProgress(progressState)
                 }, target, install = { staging, destination ->
                     guard.install(generation, staging, destination,
                         isStillRequested = { stillWanted?.invoke() != false &&
@@ -778,6 +852,8 @@ class ModelDownloadClaims {
     }
 
     @Synchronized fun claimedVersion(modelId: String): String? = claimed[modelId]?.version
+
+    @Synchronized fun claimedStarted(modelId: String): Boolean = claimed[modelId]?.started == true
 
     @Synchronized fun isClaimed(modelId: String): Boolean = modelId in claimed
 

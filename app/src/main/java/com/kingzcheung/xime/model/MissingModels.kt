@@ -56,18 +56,23 @@ object MissingModels {
     }
 
     /** 待下载项现在是不是真还缺（开关关了也算，条 10）；下好了返回 false 并从清单清掉。
-     * 第二意见同一口径（2.0.71 条 3）：新引擎关着、又没有「下好新引擎就开回」的待办时
-     * 不催第二意见；两个开关都被对账关掉记了待办时，第二意见照常提醒。 */
+     * 第二意见只看模型在不在（2.0.72 条 6）：新引擎关了只是现在不催，
+     * 不许把待下载项从清单删掉——以后打开新引擎还要提醒、开回。 */
     internal fun pendingStillMissing(
         kind: Kind, sentencePresent: Boolean, v11Present: Boolean,
         secondOpinionPresent: Boolean, voicePresent: Boolean, bundledModels: Boolean,
-        sentenceEngineV11: Boolean = false, reopenV11Pending: Boolean = false,
     ): Boolean = when (kind) {
         Kind.NEW_ENGINE -> !v11Present
         Kind.SENTENCE -> !bundledModels && !sentencePresent
-        Kind.SECOND_OPINION -> (sentenceEngineV11 || reopenV11Pending) && !secondOpinionPresent
+        Kind.SECOND_OPINION -> !secondOpinionPresent
         Kind.VOICE -> !voicePresent
     }
+
+    /** 待下载项现在要不要提醒（条 6 与删除分开）：第二意见在新引擎关着、又没有
+     * 「下好新引擎就开回」的待办时不催，但清单里留着；其余缺了就提醒。 */
+    internal fun pendingShouldRemind(
+        kind: Kind, sentenceEngineV11: Boolean, reopenV11Pending: Boolean,
+    ): Boolean = kind != Kind.SECOND_OPINION || sentenceEngineV11 || reopenV11Pending
 
     private const val KEY_PENDING = "missing_models_pending"
     /** 对账时被关掉、模型下好要开回的开关（2.0.71 条 3）：只记真关掉的，没关的不记、
@@ -101,11 +106,21 @@ object MissingModels {
         SettingsPreferences.getPrefsPublic(context).getStringSet(KEY_PENDING_SWITCHES, emptySet()).orEmpty()
             .mapNotNull { name -> Kind.entries.firstOrNull { it.name == name } }.toSet()
 
-    private fun clearPendingSwitches(context: Context, kinds: Collection<Kind>) {
+    internal fun clearPendingSwitches(context: Context, kinds: Collection<Kind>) {
         if (kinds.isEmpty()) return
         val prefs = SettingsPreferences.getPrefsPublic(context)
         val left = prefs.getStringSet(KEY_PENDING_SWITCHES, emptySet()).orEmpty() - kinds.map { it.name }.toSet()
         prefs.edit().putStringSet(KEY_PENDING_SWITCHES, left).commit()
+    }
+
+    /** 用户自己拨过某个开关（2.0.72 条 3）：清掉它的待开回记录，
+     * 以后下别的模型不许又替他打开。待下载清单不动，模型缺了照常提醒。 */
+    fun userToggledSwitch(context: Context, kind: Kind) = clearPendingSwitches(context, listOf(kind))
+
+    /** 清掉两项待办（待下载清单 + 待开回开关）：每次恢复备份对账先清旧的（条 4）。 */
+    internal fun clearAllPending(context: Context) {
+        SettingsPreferences.getPrefsPublic(context).edit()
+            .remove(KEY_PENDING).remove(KEY_PENDING_SWITCHES).commit()
     }
 
     private fun clearPending(context: Context, kinds: Collection<Kind>) {
@@ -136,12 +151,14 @@ object MissingModels {
         if (pending.isEmpty()) return current
         val reopenPending = pendingSwitches(context)
         val stillMissing = pending.filter {
-            pendingStillMissing(it, sentencePresent, v11Present, secondPresent, voicePresent, bundled,
-                sentenceEngineV11 = v11, reopenV11Pending = Kind.NEW_ENGINE in reopenPending)
+            pendingStillMissing(it, sentencePresent, v11Present, secondPresent, voicePresent, bundled)
         }
-        // 已经下好的待下载项清掉，不再提醒。
+        // 已经下好的待下载项清掉，不再提醒；没下好的留着，哪怕现在不催（条 6）。
         clearPending(context, pending - stillMissing.toSet())
-        val extra = stillMissing.filter { kind -> current.none { it.kind == kind } }.map { missingOf(it) }
+        val extra = stillMissing
+            .filter { kind -> current.none { it.kind == kind } }
+            .filter { pendingShouldRemind(it, v11, Kind.NEW_ENGINE in reopenPending) }
+            .map { missingOf(it) }
         return (current + extra).sortedBy { it.kind.ordinal }
     }
 
@@ -176,6 +193,10 @@ object MissingModels {
      * （现在下载 / 以后再说）。清单按关开关之前的状态算，用户看得到原来缺的是哪个。
      */
     fun reconcileAfterBackupImport(context: Context): ReconcileResult {
+        // 每次对账先清掉旧的两项待办再按本次结果记（2.0.72 条 4）：以前没关开关
+        // 直接返回，旧待办还在，下次下好模型会把早就过期的开关开回。
+        // 两项待办是本机状态，不随备份导出/导入（BackupManager.DEVICE_STATE_KEYS）。
+        clearAllPending(context)
         val before = missing(context)
         val (turnOffV11, turnOffSecond) = switchesToTurnOff(
             sentenceEngineV11 = SettingsPreferences.sentenceEngineV11(context),
@@ -260,8 +281,10 @@ object MissingModels {
         sentenceEngineV11On: Boolean,
     ): Pair<Boolean, Boolean> {
         val reopenV11 = Kind.NEW_ENGINE in recorded && v11Present
+        // 开回第二意见要求新引擎模型确实在（2.0.72 条 5）：只看开关开着，
+        // 模型被删了开关还开着时也会把第二意见打开干等。
         val reopenSecond = Kind.SECOND_OPINION in recorded && secondOpinionPresent &&
-            (sentenceEngineV11On || reopenV11)
+            v11Present && (sentenceEngineV11On || reopenV11)
         return reopenV11 to reopenSecond
     }
 
@@ -296,8 +319,12 @@ object MissingModels {
                 failure = listOfNotNull(failure, "模型已下载，但装卸未到位，请在模型中心检查整句模型")
                     .joinToString("；")
             }
-            clearPendingSwitches(context, reopened)
-            clearPending(context, reopened)
+            // 装卸失败不清待办（2.0.72 条 2）：清了就再没人重试开回，
+            // 开关开着、模型没装上干等；留着待办，下次下好/打开新引擎再试。
+            if (installed) {
+                clearPendingSwitches(context, reopened)
+                clearPending(context, reopened)
+            }
             ModelManager.notifyInstalledModelsChanged()
             SentenceModelGuarantee.ensure(context)
         }

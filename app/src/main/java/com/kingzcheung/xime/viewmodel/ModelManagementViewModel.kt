@@ -114,6 +114,14 @@ internal fun enqueueReplace(
     else -> current to queued + next
 }
 
+/**
+ * 模型页同版本再点放行判定（2.0.72 条 9）：占着的正是要下的这一版、且已真开始
+ * （下载中或正在取消等收尾）才放行并入/重试；等确认没开始的不放行（不绕过确认），
+ * 不同版本不放行。
+ */
+internal fun sameVersionMergeAllowed(claimedVersion: String?, wantedVersion: String?, started: Boolean): Boolean =
+    claimedVersion != null && claimedVersion == wantedVersion && started
+
 internal fun dequeueReplace(
     queued: List<PendingReplace>,
 ): Pair<PendingReplace?, List<PendingReplace>> =
@@ -422,7 +430,12 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             return false
         }
         val claimedVersion = ModelManager.claimedDownloadVersion(modelId)
-        if (preClaimed == null && (claimedVersion != null ||
+        // 同版本已真开始下载（或正在取消等收尾）：放行走 ModelManager 并入/重试
+        // （2.0.72 条 9），以前这里先以「已占位」拒绝，走不到并入/重试。
+        // 同版本还在等确认（没开始）不放行，不绕过流量/替换确认；不同版本照旧拒绝。
+        val sameVersionStarted = preClaimed == null && sameVersionMergeAllowed(
+            claimedVersion, target?.version, ModelManager.claimedDownloadStarted(modelId))
+        if (preClaimed == null && !sameVersionStarted && (claimedVersion != null ||
                 item.downloadState is ModelDownloadState.Downloading ||
                 ModelManager.downloadStates.value[modelId] is ModelDownloadState.Downloading)) {
             _uiState.update { it.copy(toastMessage = ModelManager.downloadClaimRejection(
@@ -444,7 +457,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             else -> ModelInstallOrigin.SYSTEM_SELECTED
         }
         // 整句模型自动下载只走 Wi-Fi；用户手动点下载不受此限，但移动数据下先确认流量。
-        if (!meteredConfirmed &&
+        if (!sameVersionStarted && !meteredConfirmed &&
             (modelId in com.kingzcheung.xime.model.CandidateModelCatalog.ALL_SENTENCE_TIERS ||
                 modelId == com.kingzcheung.xime.model.CandidateModelCatalog.SECOND_OPINION) &&
             com.kingzcheung.xime.update.AppUpdater.isMeteredNetwork(context)) {
@@ -471,7 +484,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             return false
         }
         val unknown = item.unknownFiles
-        if (!replaceUnknown && unknown.isNotEmpty()) {
+        if (!sameVersionStarted && !replaceUnknown && unknown.isNotEmpty()) {
             val claim = preClaimed ?: ModelManager.tryClaimDownload(modelId, target.version)
             if (claim == null) {
                 _uiState.update { it.copy(toastMessage = ModelManager.downloadClaimRejection(
@@ -493,8 +506,11 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         }
 
         // 点击当下同步占位：协程还没跑、界面状态还没置上时，第二次点击另一版也直接拒绝不排队。
-        val claim = preClaimed ?: ModelManager.tryClaimDownload(modelId, target.version)
-        if (claim == null) {
+        // 同版本已开始的不再占位（条 9）：claim 为 null 进 ModelManager 并入/重试，
+        // 占位还是原来那份，结束时不释放别人的位。
+        val claim = preClaimed ?: if (sameVersionStarted) null
+            else ModelManager.tryClaimDownload(modelId, target.version)
+        if (claim == null && !sameVersionStarted) {
             _uiState.update { it.copy(toastMessage = ModelManager.downloadClaimRejection(
                 item.model.name, ModelManager.claimedDownloadVersion(modelId), target.version)) }
             return false
@@ -586,7 +602,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             }
           } finally {
             // 下载任务结束 ModelManager 已释放占位；这里兜底释放（令牌对不上不动别人的位）。
-            ModelManager.releaseDownloadClaim(claim)
+            claim?.let { ModelManager.releaseDownloadClaim(it) }
           }
         }
         return true

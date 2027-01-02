@@ -111,9 +111,14 @@ internal object DeploymentFallback {
             val saved = runCatching { snapshotCurrent(rimeDir(context), snapshotDir(context)) }
                 .onFailure { FileLogger.w(TAG, "保存配置副本失败：${it.message}") }
                 .isSuccess
-            // 副本保存失败不清失败计数（2.0.71 条 11）：副本没存上又把计数清了，
-            // 后面连续失败凑不满回退、也没有新副本可回退。计数留着，下一轮成功再清。
-            if (saved && !SettingsPreferences.getPrefsPublic(context).edit().remove(KEY_FAILURES).commit()) {
+            if (!saved) {
+                // 副本没存上就把旧副本作废（2.0.72 条 16）：留着旧副本，
+                // 以后连续失败会回退到更早的配置，覆盖已经成功的这一轮。
+                runCatching { snapshotDir(context).deleteRecursively() }
+                    .onFailure { FileLogger.w(TAG, "作废旧配置副本失败：${it.message}") }
+            }
+            // 部署成功就清失败计数（2.0.72 条 16，更正 2.0.71 条 11）：副本没存上也清。
+            if (!SettingsPreferences.getPrefsPublic(context).edit().remove(KEY_FAILURES).commit()) {
                 FileLogger.w(TAG, "部署失败计数清零落盘失败")
             }
         }
