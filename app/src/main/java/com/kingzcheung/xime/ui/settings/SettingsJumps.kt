@@ -39,6 +39,7 @@ internal fun settingsJumpEntry(label: String, index: List<SettingsSearchEntry> =
             "插件管理", "扩展" -> "扩展管理"
             "其他设置" -> "界面语言"
             "高级设置", "词库与同步" -> "备份与同步"
+            "词库" -> "词库管理"
             else -> parts[i]
         }
         val parent = parts.getOrNull(i - 1)

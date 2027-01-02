@@ -61,8 +61,6 @@ internal object SettingsSearchExempt {
         "MoreSettingsScreen.kt: row.title" to { EXTENSION_ROWS.map { it.title } },
         "LayoutDisplaySettingsScreen.kt: category.title" to { LayoutInputCategory.entries.map { it.title } },
         "LayoutDisplaySettingsScreen.kt: KEY_EDITOR_TITLE" to { listOf(KEY_EDITOR_TITLE) },
-        "LayoutDisplaySettingsScreen.kt: keyboardPanelTitle(com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Panel.ARRANGE)" to
-            { listOf(keyboardPanelTitle(com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Panel.ARRANGE)) },
     )
 
     /** 标题是拼出来的、故意不进搜索的行 → 理由。 */
@@ -75,6 +73,7 @@ internal object SettingsSearchExempt {
         "SettingsMainScreen.kt: missing.title" to "首页模型下载卡片临时行，只在缺模型时出现、下完就没了；搜「模型管理」到模型页下载",
         "SettingsMainScreen.kt: row.title" to "首页临时提示，只在有模型或插件更新时出现；搜「模型管理」到模型页更新、搜「扩展管理」到插件更新",
         "ExternalGlideSettings.kt: \"导入方案滑行 \$id\"" to "每个导入方案一行，名字来自方案",
+        "PermissionsSettingsScreen.kt: row.title" to "权限状态页每个权限一行，搜「权限状态」到那一页",
     )
 }
 

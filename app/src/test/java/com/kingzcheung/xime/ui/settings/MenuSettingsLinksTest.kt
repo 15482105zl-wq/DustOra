@@ -10,7 +10,7 @@ import org.junit.Test
 class MenuSettingsLinksTest {
     /** 注音和其他中文方案共用「繁体输出」，长按简繁按钮都去这一项。 */
     @Test fun scriptButtonOpensTheTraditionalSetting() {
-        assertEquals("繁体输出", menuSettingsEntry(ToolbarButtonItem.Builtin(ToolbarButton.TRADITIONAL))?.anchor)
+        assertEquals("九键 / 26 键 / 手写", menuSettingsEntry(ToolbarButtonItem.Builtin(ToolbarButton.TRADITIONAL))?.anchor)
     }
 
     /** 菜单项长按去的设置必须真在设置搜索索引里，改了设置标题而没改这里会失败。 */

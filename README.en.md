@@ -4,7 +4,16 @@
   <a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
-**DustOra** is an Android input method based on Cyletix's [CyIME](https://github.com/Cyletix/CyIME). It runs on the [Rime](https://rime.im/) engine. It supports Chinese Pinyin (26-key, 9-key, 14-key), Shuangpin, Wubi, stroke, Cangjie and Zhuyin, plus Japanese, English, Spanish and other languages. Voice, handwriting and photo text recognition run on the device, with models downloaded as needed. Live captions, contacts and some other plugins are not preinstalled; install them from the plugin market if you need them.
+**DustOra** is an Android input method based on Cyletix's [CyIME](https://github.com/Cyletix/CyIME). It runs on the [Rime](https://rime.im/) engine. Chinese Pinyin, Shuangpin, Wubi, stroke, Cangjie and Zhuyin, plus Japanese, English and Spanish, handwriting, voice and photo text recognition all run on the device. It also has live captions for people who are hard of hearing.
+
+## Highlights
+
+- **Everything works offline**: dictionaries, handwriting, speech recognition, photo text recognition and live captions all run on the phone. There is a single ARM64 package; voice, handwriting, prediction and translation models are not bundled — download the ones you need in "Extensions › Models", then they work offline.
+- **Sentence models**: 9-key, 14-key, 26-key and Shuangpin all have sentence models, so you can type a whole sentence and pick words key by key.
+- **One keyboard, many ways to type**: 26-key Pinyin, 9-key, 14-key; six built-in Shuangpin layouts plus your own; Wubi, stroke, Cangjie, Zhuyin; Japanese, English and Spanish.
+- **Write several characters at once**: Chinese, English and Japanese handwriting in one go, math formulas recognized as LaTeX, S Pen support.
+- **Live captions for people who are hard of hearing**: turns speech around you into captions, tells speakers apart, works during calls, and vibrates when someone says your name.
+- **Put it where you want**: fixed, floating or split; the floating keyboard can be moved, resized and rotated; color themes, glass effect, your own picture as background.
 
 ## Download and install
 
@@ -12,7 +21,7 @@ Requires Android 9.0 (API 28) or later. Packages are ARM64 only.
 
 1. Download from [Releases](https://github.com/15482105zl-wq/DustOra/releases). There is a single ARM64 package, `DustOra-<version>-arm64-v8a.apk`, without voice, handwriting or prediction models; download the models you need in "Extensions › Models" and they then work offline.
 2. Enable **DustOra** in the system settings and make it the current keyboard.
-3. Later updates: "Settings › About › Check for updates" downloads the package in chunks inside the app and hands it to the system installer.
+3. Later updates: "Settings › About › Check for updates" downloads the package in chunks inside the app — it works on networks in mainland China too — and hands it to the system installer.
 
 **Official packages**: DustOra is only released from this repo's [Releases](https://github.com/15482105zl-wq/DustOra/releases), package name `com.dustan.dustora`.
 Official signing certificate SHA-256: `C9:5A:56:36:C8:09:2F:C4:E5:11:30:E6:D6:CF:9E:90:7E:08:E8:55:90:02:6C:ED:3E:5F:5A:AC:69:1B:B5:63`.
@@ -51,7 +60,7 @@ Features marked "off by default" have to be turned on in the settings.
 - Filter other voices (experimental, off by default): tries to recognize only your own voice and keep other people talking nearby out of the result.
 - Photo text recognition: take a photo or pick an image from the clipboard panel and get the text, offline.
 
-**Captions** (plugin, not preinstalled; install it from the plugin market)
+**Captions**
 
 - Turns speech around you into live captions in Chinese, English or Japanese, split by speaker; speakers can be named.
 - Floating captions over other apps, call captions, caption history (search, share, kept 3 days by default), vibration when someone says your name. Captions have their own launcher icon.
@@ -73,7 +82,7 @@ Features marked "off by default" have to be turned on in the settings.
 **Settings**
 
 - Settings search (synonyms, typos, Traditional characters), device-based recommended setup, performance levels.
-- Extensions: download schemes and models. The translation plugin ships preinstalled; live captions, contacts and some other plugins are not preinstalled and install from the plugin market as needed. Lua plugins (`.xipk`) can be imported from files.
+- Extensions: download schemes and models. Translation, live captions and contacts plugins ship preinstalled, and Lua plugins (`.xipk`) can be imported from files.
 - The AI rewrite plugin installs from the plugin market: a local Qwen3-0.6B model runs offline with six actions — polish, fix typos, more formal, more casual, shorten, translate.
 
 ## Build

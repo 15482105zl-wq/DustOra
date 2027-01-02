@@ -78,11 +78,11 @@ class SettingsConsolidationTest {
     }
 
     @Test fun movedRowsSearchToTheirNewPage() {
-        // 屏蔽外放音方式：行搬到语音页，搜索直接落语音页并定位那一行，不再去高级设置。
+        // 屏蔽外放音方式在首页语音组，搜索落首页并定位那一行。
         val otherAudio = SettingsSearchIndex.single { it.title == "屏蔽外放音方式" }
-        assertEquals(SettingsRoutes.SimpleVoice, otherAudio.target)
+        assertEquals(SettingsRoutes.Main, otherAudio.target)
         assertEquals("屏蔽外放音方式", otherAudio.anchor)
-        assertTrue(otherAudio.path.contains("更多语音设置"))
+        assertTrue(otherAudio.path.contains("语音输入"))
         // 过滤旁人声音标实验，锚点仍是原名（说明里的跳转、旧搜索词都认）。
         val filter = SettingsSearchIndex.single { it.anchor == "过滤旁人声音" }
         assertEquals("过滤旁人声音（实验）", filter.title)
@@ -98,31 +98,29 @@ class SettingsConsolidationTest {
 
     @Test fun advancedItemsLiveAtTheirNewPlaces() {
         fun entry(title: String) = SettingsSearchIndex.single { it.title == title }
-        // 词库、智能联想进键盘页更多设置。
-        assertEquals("设置 › 键盘 › 更多设置", entry("词库").path)
-        assertEquals(SettingsRoutes.Dictionary, entry("词库").target)
-        assertEquals("设置 › 键盘 › 更多设置", entry("联想推荐").path)
-        assertEquals(SettingsRoutes.SmartPrediction, entry("联想推荐").target)
-        // 备份与恢复、网盘同步合成首页「备份与同步」。
+        // 词库管理在辅助工具，联想细项在联想与整句设置。
+        assertEquals("设置 › 辅助工具", entry("词库管理").path)
+        assertEquals(SettingsRoutes.Dictionary, entry("词库管理").target)
+        assertEquals("设置 › 联想与整句", entry("联想与整句设置").path)
+        assertEquals(SettingsRoutes.SmartPrediction, entry("联想与整句设置").target)
         assertEquals(SettingsRoutes.BackupSync, entry("备份与同步").target)
         assertEquals("设置 › 备份与同步", entry("备份与恢复").path)
         assertEquals("设置 › 备份与同步", entry("网盘同步").path)
-        // AI 改写、翻译、插件管理合成首页「扩展管理」，不在首页单独占行。
         assertEquals(SettingsRoutes.Extensions, entry("扩展管理").target)
-        assertEquals("设置 › 扩展管理", entry("AI 改写").path)
-        assertEquals("设置 › 扩展管理", entry("翻译").path)
+        assertEquals("设置 › 辅助工具 › 扩展管理", entry("AI 改写").path)
+        assertEquals("设置 › 辅助工具 › 扩展管理", entry("翻译").path)
         assertEquals(SettingsRoutes.Plugins, entry("全部插件").target)
         // 性能与省电首页一行；界面语言进关于页；关于点版本更新进去。
-        assertEquals("设置", entry("性能与省电").path)
+        assertEquals("设置 › 更多", entry("性能与省电").path)
         assertEquals(SettingsRoutes.Performance, entry("性能与省电").target)
         assertEquals(SettingsRoutes.About, entry("界面语言").target)
         assertEquals(SettingsRoutes.About, entry("关于").target)
-        assertEquals(SettingsRoutes.About, entry("版本更新").target)
+        assertEquals(SettingsRoutes.VersionUpdate, entry("版本更新").target)
     }
 
     @Test fun oldNamesStillFindTheNewEntries() {
         val advanced = searchSettings("高级设置").map { it.title }
-        for (title in listOf("备份与同步", "扩展管理", "性能与省电", "词库", "联想推荐", "界面语言")) {
+        for (title in listOf("备份与同步", "扩展管理", "性能与省电", "词库管理", "联想与整句设置", "界面语言")) {
             assertTrue("搜高级设置找不到 $title：$advanced", title in advanced)
         }
         val plugins = searchSettings("插件管理").map { it.title }
@@ -139,10 +137,12 @@ class SettingsConsolidationTest {
     @Test fun homeEntriesInOrderAndNoDuplicateRecommendationEntries() {
         val main = java.io.File(
             "src/main/java/com/kingzcheung/xime/ui/settings/SettingsMainScreen.kt").readText()
-        val rows = Regex("SimpleRow\\(" + '"' + "([^" + '"' + "]+)" + '"').findAll(main).map { it.groupValues[1] }.toList()
+        assertTrue("首页问题反馈卡不在了", "SimpleRow(\"问题反馈\"" in main)
+        val groups = java.io.File(
+            "src/main/java/com/kingzcheung/xime/ui/settings/SettingsHomeGroups.kt").readText()
+        val rows = Regex("HomeGroupTitle\\(" + '"' + "([^" + '"' + "]+)" + '"').findAll(groups).map { it.groupValues[1] }.toList()
         assertEquals(
-            listOf("问题反馈", "快速设置", "语音", "键盘", "皮肤", "剪贴板", "备份与同步", "扩展管理",
-                "性能与省电", "版本更新", "打字统计", "我们的开源应用", "官方网站"),
+            listOf("语音输入", "联想与整句", "键盘打字", "辅助工具", "隐私与权限", "更多"),
             rows)
         // 语音转文本页、性能与省电页的重复推荐入口已删，只留首页快速设置。
         for (file in listOf("SpeechToTextSettingsScreen.kt", "PerformanceSettingsScreen.kt")) {
